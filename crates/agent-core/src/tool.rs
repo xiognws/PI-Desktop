@@ -171,6 +171,20 @@ impl Permission {
 
 pub trait PermissionGate: Send + Sync {
     fn decide(&self, tool_name: &str, arguments: &Value) -> Permission;
+
+    /// The same decision, for a gate that has to wait for something — a reviewer
+    /// judging an `ask` is a provider request, and the call site is already
+    /// asynchronous.
+    ///
+    /// The default is the synchronous answer, so a gate that has nothing to wait
+    /// for pays nothing and keeps exactly its previous behaviour.
+    fn decide_with_review<'a>(
+        &'a self,
+        tool_name: &'a str,
+        arguments: &'a Value,
+    ) -> crate::provider::BoxFuture<'a, Permission> {
+        Box::pin(async move { self.decide(tool_name, arguments) })
+    }
 }
 
 /// Gate used by the self-check and by tests: every tool is allowed.
@@ -391,7 +405,12 @@ impl ToolRegistry {
                 call.name
             ));
         }
-        if let Some(reason) = self.gate.decide(&call.name, &call.arguments).deny_outcome() {
+        if let Some(reason) = self
+            .gate
+            .decide_with_review(&call.name, &call.arguments)
+            .await
+            .deny_outcome()
+        {
             return error(reason);
         }
         // The execution boundary runs before anything is dispatched: a command shape

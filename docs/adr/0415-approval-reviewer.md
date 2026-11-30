@@ -51,8 +51,13 @@ for the calls the rules leave at `ask`.
    answer, one line parsed. A file body is not evidence of blast radius, and
    sending one would make the judgement the most expensive request of a turn.
 6. **The judge is a trait.** The kernel does not grow a provider client for this:
-   the sidecar injects a `Judge`, and tests inject a stub. A session that never
-   opts in builds no reviewer and spends nothing.
+   `review_judge::ProviderJudge` is the only transport, it reuses the session's
+   own provider and model, and tests inject a stub instead of a socket. A session
+   that never opts in builds no reviewer and spends nothing.
+
+The decision is asynchronous (`PermissionGate::decide_with_review`) because a
+judgement is a provider request; the synchronous `decide` keeps its old answer so
+any caller that cannot wait is unaffected.
 
 The prompt tells the reviewer what to allow: reversible or cheap to redo, inside
 the workspace, no credentials, blast radius matching what the session was asked

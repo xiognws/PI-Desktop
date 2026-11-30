@@ -546,46 +546,67 @@ impl ApprovalGate {
 }
 
 impl crate::tool::PermissionGate for ApprovalGate {
+    /// The rule verdict, and nothing else.
+    ///
+    /// Kept synchronous and unchanged: a caller that cannot wait gets today's
+    /// answer, which is the one the host turns into a card.
     fn decide(&self, tool_name: &str, arguments: &Value) -> crate::tool::Permission {
         use crate::tool::Permission;
         match self.inner.decide(tool_name, arguments) {
             Permission::Deny(reason) => Permission::Deny(reason),
             Permission::Ask => Permission::Ask,
-            Permission::Allow => {
-                let verdict = self.approval.evaluate(tool_name, arguments);
-                match &verdict {
-                    Verdict::Allow { .. } => Permission::Allow,
-                    // An `ask` is the only verdict a reviewer may narrow: it sees the
-                    // tool, arguments, level and rule-layer sentence a person would have
-                    // been shown, and it can only turn "ask the person" into "run it" or
-                    // into a refusal that says why.
-                    Verdict::Ask { level, reason } => {
-                        let reviewed = self.reviewer.as_ref().map(|reviewer| {
-                            reviewer.review(&crate::reviewer::ReviewRequest {
-                                tool: tool_name,
-                                arguments,
-                                level: *level,
-                                reason,
-                            })
-                        });
-                        match reviewed {
-                            Some(crate::reviewer::ReviewVerdict::Allow) => Permission::Allow,
-                            Some(crate::reviewer::ReviewVerdict::Deny(note)) => {
-                                Permission::Deny(format!(
-                                    "refused by the approval reviewer — {note}. Nothing was run."
-                                ))
-                            }
-                            // Unsure, or no reviewer at all: the refusal a person turns
-                            // into a prompt.
-                            _ => Permission::Deny(verdict.refusal().unwrap_or_default()),
+            Permission::Allow => match self.approval.evaluate(tool_name, arguments) {
+                Verdict::Allow { .. } => Permission::Allow,
+                // The kernel cannot prompt, so an `ask` verdict travels as a refusal
+                // whose text says what to approve. The host turns it into a prompt.
+                verdict => Permission::Deny(verdict.refusal().unwrap_or_default()),
+            },
+        }
+    }
+
+    /// The same decision with the reviewer in front of the refusal.
+    ///
+    /// A reviewer may only narrow an `ask`: a `deny` never reaches it, and an
+    /// `Unsure` answer (no judge, a timeout, a garbled reply) restores the refusal
+    /// the session would have had anyway.
+    fn decide_with_review<'a>(
+        &'a self,
+        tool_name: &'a str,
+        arguments: &'a Value,
+    ) -> crate::provider::BoxFuture<'a, crate::tool::Permission> {
+        use crate::tool::Permission;
+        Box::pin(async move {
+            match self.inner.decide(tool_name, arguments) {
+                Permission::Deny(reason) => return Permission::Deny(reason),
+                Permission::Ask => return Permission::Ask,
+                Permission::Allow => {}
+            }
+            let verdict = self.approval.evaluate(tool_name, arguments);
+            match &verdict {
+                Verdict::Allow { .. } => Permission::Allow,
+                Verdict::Ask { level, reason } => {
+                    let Some(reviewer) = self.reviewer.as_ref() else {
+                        return Permission::Deny(verdict.refusal().unwrap_or_default());
+                    };
+                    let request = crate::reviewer::ReviewRequest {
+                        tool: tool_name,
+                        arguments,
+                        level: *level,
+                        reason,
+                    };
+                    match reviewer.review(&request).await {
+                        crate::reviewer::ReviewVerdict::Allow => Permission::Allow,
+                        crate::reviewer::ReviewVerdict::Deny(note) => Permission::Deny(format!(
+                            "refused by the approval reviewer — {note}. Nothing was run."
+                        )),
+                        crate::reviewer::ReviewVerdict::Unsure => {
+                            Permission::Deny(verdict.refusal().unwrap_or_default())
                         }
                     }
-                    // The kernel cannot prompt, so a `deny` travels as a refusal whose
-                    // text says why.
-                    Verdict::Deny { .. } => Permission::Deny(verdict.refusal().unwrap_or_default()),
                 }
+                Verdict::Deny { .. } => Permission::Deny(verdict.refusal().unwrap_or_default()),
             }
-        }
+        })
     }
 }
 
@@ -893,8 +914,9 @@ mod tests {
         fn name(&self) -> &str {
             "fixed"
         }
-        fn judge(&self, _prompt: &str) -> Option<String> {
-            self.0.map(str::to_string)
+        fn judge<'a>(&'a self, _prompt: &'a str) -> crate::provider::BoxFuture<'a, Option<String>> {
+            let answer = self.0.map(str::to_string);
+            Box::pin(async move { answer })
         }
     }
 
@@ -916,21 +938,21 @@ mod tests {
         )
     }
 
-    #[test]
-    fn a_reviewer_can_narrow_an_ask_into_an_allow() {
+    #[tokio::test]
+    async fn a_reviewer_can_narrow_an_ask_into_an_allow() {
         use crate::tool::PermissionGate;
         let gate = gate_with_reviewer(Some("allow"));
         assert_eq!(
-            gate.decide("Bash", &json!({"command": "cargo test"})),
+            gate.decide_with_review("Bash", &json!({"command": "cargo test"})).await,
             crate::tool::Permission::Allow
         );
     }
 
-    #[test]
-    fn a_reviewer_refusal_says_that_a_reviewer_refused() {
+    #[tokio::test]
+    async fn a_reviewer_refusal_says_that_a_reviewer_refused() {
         use crate::tool::PermissionGate;
         let gate = gate_with_reviewer(Some("deny: rewrites the repository's history"));
-        match gate.decide("Bash", &json!({"command": "git reset --hard"})) {
+        match gate.decide_with_review("Bash", &json!({"command": "git reset --hard"})).await {
             crate::tool::Permission::Deny(reason) => {
                 assert!(reason.contains("approval reviewer"), "{reason}");
                 assert!(
@@ -942,11 +964,11 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_reviewer_never_softens_hardline() {
+    #[tokio::test]
+    async fn a_reviewer_never_softens_hardline() {
         use crate::tool::PermissionGate;
         let gate = gate_with_reviewer(Some("allow"));
-        match gate.decide("Write", &json!({"path": "~/.ssh/id_rsa", "content": "x"})) {
+        match gate.decide_with_review("Write", &json!({"path": "~/.ssh/id_rsa", "content": "x"})).await {
             crate::tool::Permission::Deny(reason) => {
                 assert!(
                     reason.contains("hardline"),
@@ -957,11 +979,11 @@ mod tests {
         }
     }
 
-    #[test]
-    fn an_unsure_reviewer_leaves_the_original_refusal_in_place() {
+    #[tokio::test]
+    async fn an_unsure_reviewer_leaves_the_original_refusal_in_place() {
         use crate::tool::PermissionGate;
         let gate = gate_with_reviewer(None);
-        match gate.decide("Bash", &json!({"command": "cargo test"})) {
+        match gate.decide_with_review("Bash", &json!({"command": "cargo test"})).await {
             crate::tool::Permission::Deny(reason) => {
                 assert!(reason.contains("needs approval"), "{reason}");
             }

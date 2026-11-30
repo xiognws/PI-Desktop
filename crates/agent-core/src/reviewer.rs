@@ -56,9 +56,12 @@ pub struct ReviewRequest<'a> {
 }
 
 /// The model, or whatever else answers. `None` means "could not decide".
+///
+/// Asynchronous because the honest implementation is a provider request: making
+/// the gate block a runtime thread for it would turn an approval into a stall.
 pub trait Judge: Send + Sync {
     fn name(&self) -> &str;
-    fn judge(&self, prompt: &str) -> Option<String>;
+    fn judge<'a>(&'a self, prompt: &'a str) -> crate::provider::BoxFuture<'a, Option<String>>;
 }
 
 #[derive(Debug, Clone)]
@@ -195,7 +198,7 @@ impl Reviewer {
     }
 
     /// Decide one call that the rule layer asked about.
-    pub fn review(&self, request: &ReviewRequest<'_>) -> ReviewVerdict {
+    pub async fn review(&self, request: &ReviewRequest<'_>) -> ReviewVerdict {
         let Some(judge) = self.judge.as_ref() else {
             return ReviewVerdict::Unsure;
         };
@@ -208,7 +211,7 @@ impl Reviewer {
             return ReviewVerdict::Unsure;
         }
         let prompt = build_prompt(request, self.policy.max_args_chars);
-        match judge.judge(&prompt) {
+        match judge.judge(&prompt).await {
             Some(answer) => parse_verdict(&answer),
             None => ReviewVerdict::Unsure,
         }
@@ -245,11 +248,12 @@ mod tests {
         fn name(&self) -> &str {
             "stub"
         }
-        fn judge(&self, prompt: &str) -> Option<String> {
+        fn judge<'a>(&'a self, prompt: &'a str) -> crate::provider::BoxFuture<'a, Option<String>> {
             if let Ok(mut seen) = self.seen.lock() {
                 seen.push(prompt.to_string());
             }
-            self.answer.map(str::to_string)
+            let answer = self.answer.map(str::to_string);
+            Box::pin(async move { answer })
         }
     }
 
@@ -272,42 +276,50 @@ mod tests {
         }
     }
 
-    #[test]
-    fn an_allow_answer_lets_the_call_run() {
+    #[tokio::test]
+    async fn an_allow_answer_lets_the_call_run() {
         let arguments = json!({ "command": "rm -rf build" });
         let reviewer = enabled(StubJudge::answering("allow"));
         assert_eq!(
-            reviewer.review(&request(DangerLevel::Dangerous, &arguments)),
+            reviewer
+                .review(&request(DangerLevel::Dangerous, &arguments))
+                .await,
             ReviewVerdict::Allow
         );
     }
 
-    #[test]
-    fn a_deny_answer_carries_its_reason_to_the_model() {
+    #[tokio::test]
+    async fn a_deny_answer_carries_its_reason_to_the_model() {
         let arguments = json!({ "command": "rm -rf src" });
         let reviewer = enabled(StubJudge::answering("deny: removes tracked sources"));
         assert_eq!(
-            reviewer.review(&request(DangerLevel::Dangerous, &arguments)),
+            reviewer
+                .review(&request(DangerLevel::Dangerous, &arguments))
+                .await,
             ReviewVerdict::Deny("removes tracked sources".into())
         );
     }
 
-    #[test]
-    fn hardline_is_never_reviewed_even_when_the_judge_would_allow() {
+    #[tokio::test]
+    async fn hardline_is_never_reviewed_even_when_the_judge_would_allow() {
         let arguments = json!({ "command": "cp ~/.ssh/id_rsa /tmp/x" });
         let reviewer = enabled(StubJudge::answering("allow"));
         assert_eq!(
-            reviewer.review(&request(DangerLevel::Hardline, &arguments)),
+            reviewer
+                .review(&request(DangerLevel::Hardline, &arguments))
+                .await,
             ReviewVerdict::Unsure,
             "credentials stay a person's decision"
         );
     }
 
-    #[test]
-    fn silence_and_garbage_are_both_unsure() {
+    #[tokio::test]
+    async fn silence_and_garbage_are_both_unsure() {
         let arguments = json!({ "command": "npm test" });
         assert_eq!(
-            enabled(StubJudge::silent()).review(&request(DangerLevel::Dangerous, &arguments)),
+            enabled(StubJudge::silent())
+                .review(&request(DangerLevel::Dangerous, &arguments))
+                .await,
             ReviewVerdict::Unsure
         );
         assert_eq!(
@@ -317,13 +329,15 @@ mod tests {
         assert_eq!(parse_verdict(""), ReviewVerdict::Unsure);
     }
 
-    #[test]
-    fn a_disabled_policy_never_spends_a_judgement() {
+    #[tokio::test]
+    async fn a_disabled_policy_never_spends_a_judgement() {
         let judge = StubJudge::answering("allow");
         let reviewer = Reviewer::new(ReviewPolicy::default(), Some(judge.clone()));
         let arguments = json!({ "command": "npm test" });
         assert_eq!(
-            reviewer.review(&request(DangerLevel::Dangerous, &arguments)),
+            reviewer
+                .review(&request(DangerLevel::Dangerous, &arguments))
+                .await,
             ReviewVerdict::Unsure
         );
         assert!(judge.seen.lock().unwrap().is_empty(), "no prompt was built");
