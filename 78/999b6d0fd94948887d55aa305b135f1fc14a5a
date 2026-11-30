@@ -1,0 +1,40 @@
+docs/spec/03-runtime/02-agent-runtime.md
+  h_201ed4c689ac8b 1883-1892
+crates/host-core/src/tools/mod.rs
+  h_201ed4c689ac8b 3714-3717,3731-3734,3737-3747
+docs/adr/0420-the-checklist-carries-a-graph.md
+  h_201ed4c689ac8b 1-82
+docs/zh-CN/spec/03-runtime/02-agent-runtime.md
+  h_201ed4c689ac8b 1068-1071
+docs/zh-CN/spec/01-product/03-capability-parity.md
+  h_201ed4c689ac8b 67
+crates/host-core/src/rpc/todos.rs
+  h_201ed4c689ac8b 214-239,256-257,440-450,486-493
+docs/adr/README.md
+  h_201ed4c689ac8b 460
+docs/spec/01-product/03-capability-parity.md
+  h_201ed4c689ac8b 67
+crates/host-core/src/db/schema.rs
+  h_201ed4c689ac8b 11-18,30-31
+crates/host-core/src/db/todo_graph_test.rs
+  h_201ed4c689ac8b 1-124
+crates/host-core/src/db.rs
+  h_201ed4c689ac8b 33
+crates/host-core/src/db/migrations.rs
+  h_201ed4c689ac8b 822-825
+crates/host-core/src/todos.rs
+  h_201ed4c689ac8b 28-37,60-63,67-89,184,264-343,346,350-351,353,357-452,479-480,484-485,487-494,584-586,590,594-595,630-760
+crates/host-core/src/db/todo_graph_migration.rs
+  h_201ed4c689ac8b 1-65
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "78999b6d0fd94948887d55aa305b135f1fc14a5a",
+  "prompts": {},
+  "humans": {
+    "h_201ed4c689ac8b": {
+      "author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
