@@ -76,6 +76,14 @@ pub struct TurnConfig {
     /// the turn; the default is bounded, because a turn that never gives up is
     /// indistinguishable from a hung app.
     pub infinite_provider_retry: bool,
+    /// How many times a response cut mid-stream is re-requested.
+    ///
+    /// A user-facing turn retries: the person is waiting, and re-sending the same
+    /// request is the whole recovery. A background pass that retries its own run —
+    /// the skill review does — sets this to zero, because the two budgets multiply:
+    /// one cut would then cost ten requests for a review the reference says is worth
+    /// exactly one retry.
+    pub truncated_retries: u32,
     /// Whether the main-line request asks the provider to cache its prefix.
     pub cache: CacheRetention,
 }
@@ -91,6 +99,7 @@ impl TurnConfig {
             max_output_tokens: None,
             thinking: ThinkingLevel::Off,
             infinite_provider_retry: false,
+            truncated_retries: crate::retry::TRUNCATED_MAX_RETRIES,
             cache: CacheRetention::default(),
         }
     }
@@ -804,7 +813,11 @@ impl TurnEngine {
                             crate::retry::RetryBudget::Transient => &mut transient_attempts,
                             crate::retry::RetryBudget::Truncated => &mut truncated_attempts,
                         };
-                        if !config.infinite_provider_retry && *used >= budget.max_retries() {
+                        let limit = match budget {
+                            crate::retry::RetryBudget::Truncated => config.truncated_retries,
+                            _ => budget.max_retries(),
+                        };
+                        if !config.infinite_provider_retry && *used >= limit {
                             self.emit(
                                 session_id,
                                 turn_id,

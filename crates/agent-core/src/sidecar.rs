@@ -152,12 +152,26 @@ impl RecordingLines {
         event_type: &str,
         timeout: std::time::Duration,
     ) -> Option<Value> {
+        self.wait_for_event_matching(|params| params["event"]["type"] == event_type, timeout)
+            .await
+    }
+
+    /// The same wait for a caller that needs a narrower match than the event type.
+    ///
+    /// The idle status is emitted last, after the end event and any review notice, so
+    /// a test that waits for the end event and then counts statuses races the write.
+    /// Waiting on the status it actually means to assert removes the race.
+    pub async fn wait_for_event_matching(
+        &self,
+        matches: impl Fn(&Value) -> bool,
+        timeout: std::time::Duration,
+    ) -> Option<Value> {
         let deadline = tokio::time::Instant::now() + timeout;
         loop {
             if let Some(found) = self
                 .notifications("agent.event")
                 .into_iter()
-                .find(|params| params["event"]["type"] == event_type)
+                .find(|params| matches(params))
             {
                 return Some(found);
             }
@@ -1877,6 +1891,7 @@ impl Sidecar {
                         max_steps: config.max_steps,
                         temperature: config.temperature,
                         max_output_tokens: config.max_output_tokens,
+                        truncated_retries: crate::retry::TRUNCATED_MAX_RETRIES,
                         // The background review is a second, tool-using
                         // conversation that re-reads its own prefix step by step.
                         cache: crate::provider::CacheRetention::resolve(
@@ -2065,6 +2080,7 @@ impl Sidecar {
             max_output_tokens: config.max_output_tokens,
             thinking: ThinkingLevel::Off,
             infinite_provider_retry: false,
+            truncated_retries: crate::retry::TRUNCATED_MAX_RETRIES,
             // Compaction is a summary of the transcript, not agent work.
             delegate_mechanical: false,
             // Prefix caching is the largest token lever on a long session; a
@@ -4883,6 +4899,10 @@ async fn skill_review_pass(input: SkillReviewInput) {
         cache: crate::provider::CacheRetention::None,
         thinking: crate::provider::ThinkingLevel::Off,
         infinite_provider_retry: false,
+        // The pass below retries a cut request itself, once. Letting the turn retry
+        // as well multiplies the two budgets into ten requests for one cut, on a
+        // review that is meant to be worth a single extra try.
+        truncated_retries: 0,
         // A review pass reads a transcript and writes one skill: it is the
         // worker of its own turn, not an orchestrator.
         delegate_mechanical: false,
@@ -5055,6 +5075,7 @@ impl crate::delegate::DelegateRunner for SidecarDelegateRunner {
                 // A delegate inherits the session's policy: the same gateway can
                 // fail it, and the same retry that saves the parent saves it.
                 infinite_provider_retry: self.infinite_provider_retry,
+                truncated_retries: crate::retry::TRUNCATED_MAX_RETRIES,
                 cache: self.cache,
                 // A delegate is the worker: it runs the tools the orchestrator
                 // refused to run itself.

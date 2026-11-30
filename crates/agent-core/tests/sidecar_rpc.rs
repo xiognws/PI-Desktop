@@ -1030,6 +1030,19 @@ async fn a_turn_announces_its_run_state_before_and_after() {
         .await
         .expect("the turn ends");
 
+    // The idle status is written last — after the end event and any review notice — so
+    // counting statuses the moment the turn ends races that write.
+    lines
+        .wait_for_event_matching(
+            |params| {
+                params["event"]["type"] == "status"
+                    && params["event"]["status"]["isRunning"] == false
+            },
+            Duration::from_secs(15),
+        )
+        .await
+        .expect("the turn reports idle when it is done");
+
     let statuses: Vec<Value> = lines
         .notifications("agent.event")
         .into_iter()
