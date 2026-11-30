@@ -99,3 +99,19 @@ test("the transcript marks the pinned row instead of passing a flag down", async
 test("the marker attribute is the one CSS selects on", () => {
   assert.equal(PINNED_PROMPT_ATTR, "data-pinned-prompt");
 });
+
+test("a pinned prompt collapses instead of covering the answer", async () => {
+  const styles = await readFile(new URL("../src/styles/chat-shell.css", import.meta.url), "utf8");
+  const rule = styles.match(/\.message-row\[data-pinned-prompt\] \.message-bubble \{([^}]*)\}/);
+  assert.ok(rule, "the pinned bubble needs its own rule");
+  const body = rule[1];
+  // Three text lines plus the bubble's own vertical padding: a pasted log or a
+  // long instruction used to push the whole answer under the fold.
+  assert.match(body, /max-height:\s*calc\(3em \* var\(--leading-chat\) \+ 20px\)/);
+  // The fade needs a clip; a bare `overflow: hidden` would grow the bubble's
+  // min-content size and un-shrink every short prompt.
+  assert.match(body, /overflow:\s*clip/);
+  assert.match(body, /mask-image:\s*linear-gradient/);
+  // Only the pinned copy collapses: the row in the transcript stays whole.
+  assert.doesNotMatch(styles, /\.message-row\.user \.message-bubble \{[\s\S]{0,400}max-height/);
+});

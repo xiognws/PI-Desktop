@@ -216,6 +216,28 @@
   content-visibility: visible;
   background: var(--ds-bg-primary);
 }
+
+/*
+  A pinned prompt is a reminder, not a second copy of the message. A pasted log
+  or a long instruction used to occupy the whole top of the transcript while
+  the answer streamed in behind it, so the bubble collapses to three lines once
+  the row sticks. The last visible line fades instead of being cut mid-glyph.
+  The bubble keeps its `max-content` width while collapsed: `clip` does not
+  force a min-content size the way a scroll container would, so a short prompt
+  still sizes to its text instead of stretching to the 82%/600px plate.
+*/
+.message-row[data-pinned-prompt] .message-bubble {
+  max-height: calc(3em * var(--leading-chat) + 20px);
+  overflow: hidden;
+  overflow: clip;
+  overflow-clip-margin: 0;
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    #000 calc(100% - 16px),
+    transparent 100%
+  );
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 16px), transparent 100%);
+}
 /* Destination pages have ordinary document scrolling. Keep this separate from
  * `.thread-scroll`, whose Composer reserve, follow behavior, and occlusion mask
  * are specific to the chat transcript. */
