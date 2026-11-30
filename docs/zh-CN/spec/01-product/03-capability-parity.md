@@ -55,7 +55,7 @@
 | G4 | 命名权限档 | Codex 命名 profile 加继承、路径 glob、域名规则；Cursor 团队级沙箱策略 | 有审批策略与三种模式，但不可命名、不可继承、不能按路径或域名表达拒绝 | 配置 schema 加求值器加设置页；约 4 至 6 天 | 与 G3 同批设计 |
 | G5 | 生命周期钩子 | Claude 二十余事件乘五种处理器、Codex 十四个事件含模型请求前后并按内容哈希信任、Cursor 兼容前者 | 只有编译进内核的 `ToolHook` 策略链（`crates/agent-core/src/hooks.rs`），全仓检索 `PreToolUse`、`PostToolUse`、`SessionStart` 零命中 | 事件面加外部处理器加配置加哈希信任加权限；约 8 至 12 天，需 ADR | 暂缓 |
 | G6 | 侧问与 recap | Claude 的 /btw 与 /recap、Codex 的 /side、Factory 的 /btw | 检索 `sideQuestion` 与 `promptSuggestion` 零命中 | 绕过转录的旁路回合加回合摘要复用；约 2 至 3 天 | 便宜，做 |
-| G7 | 输出风格 | Claude 内置四种加自定义加插件分发 | 有自定义系统提示（`custom-system-prompt.ts`），检索 `outputStyle` 零命中，缺命名与可切换这一层 | 在自定义系统提示上加命名、选择器与插件贡献；约 2 至 3 天 | 便宜，做 |
+| G7 | 输出风格 | Claude 内置四种加自定义加插件分发 | 已交付：三档风格（`default`、`concise`、`explanatory`）在设置里选择，追加进已解析的自定义提示（ADR 0418）。目前还不能由插件分发风格 | 插件分发：约 1 天 | 已完成（不含插件分发） |
 | G8 | 笔记本编辑 | Claude 原生支持 ipynb 单元编辑 | 只在 `crates/agent-core/src/exec_policy.rs:239` 的工具名映射里出现过 | 单元级编辑加输出渲染；约 3 至 5 天 | 按用户需求 |
 | G9 | 结构化输出 | Codex 的 exec 输出 schema、Claude SDK 的结构化输出 | 无头内核加 NDJSON 事件流与宿主 RPC 已经完整，缺用 schema 约束最终输出 | provider 侧 schema 透传加校验加重试；约 2 至 4 天 | 集成客户会要 |
 | G10 | 跨会话消息 | Claude 跨会话消息与会话团队、Factory 多人会话 | 检索 `crossSession` 与 `agent team` 零命中；`SessionTask` 与 RACP 已能跨会话派活，但缺任意两会话互发一条消息的原语 | 宿主消息表加投递加界面入口；约 5 至 8 天 | 中期 |
