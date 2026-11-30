@@ -1,0 +1,80 @@
+apps/desktop/electron/main/builtin-commands.ts
+  h_201ed4c689ac8b 15
+apps/desktop/electron/main/ipc/agent-ipc.ts
+  h_201ed4c689ac8b 2,19,711-804
+apps/desktop/electron/main/rewind-cut.ts
+  h_201ed4c689ac8b 1-29
+apps/desktop/src/components/RewindDialog.tsx
+  h_201ed4c689ac8b 1-193
+apps/desktop/src/features/app/AppShell.tsx
+  h_201ed4c689ac8b 5,203
+apps/desktop/src/lib/api.ts
+  h_201ed4c689ac8b 20-22,1422-1426
+apps/desktop/src/lib/commands.ts
+  h_201ed4c689ac8b 21-23
+apps/desktop/src/stores/app-state.ts
+  h_201ed4c689ac8b 197-199
+apps/desktop/src/stores/slices/initial-state.ts
+  h_201ed4c689ac8b 51
+apps/desktop/src/stores/slices/interaction-slice.ts
+  h_201ed4c689ac8b 69,364-366
+apps/desktop/src/styles/globals.css
+  h_201ed4c689ac8b 42
+apps/desktop/src/styles/rewind-dialog.css
+  h_201ed4c689ac8b 1-119
+apps/desktop/test/builtin-commands.test.mjs
+  h_201ed4c689ac8b 17,24,43
+apps/desktop/test/rewind-cut.test.mjs
+  h_201ed4c689ac8b 1-37
+apps/desktop/test/rewind-wiring.test.mjs
+  h_201ed4c689ac8b 1-77
+crates/agent-core/src/checkpoint.rs
+  h_201ed4c689ac8b 57-63,120-132,150,203-224,236-258
+crates/agent-core/src/sidecar.rs
+  h_201ed4c689ac8b 3000,3008-3010,3023
+docs/adr/0414-rewind-is-a-host-owned-truncation.md
+  h_201ed4c689ac8b 1-86
+docs/adr/README.md
+  h_201ed4c689ac8b 454
+docs/spec/03-runtime/01-ipc-protocol.md
+  h_201ed4c689ac8b 396-428
+docs/spec/04-ux/04-builtin-commands.md
+  h_201ed4c689ac8b 5,18,27,35,76,95
+docs/zh-CN/spec/03-runtime/01-ipc-protocol.md
+  h_201ed4c689ac8b 55-56,291-319
+docs/zh-CN/spec/04-ux/04-builtin-commands.md
+  h_201ed4c689ac8b 7,19,26,34,66,82
+packages/i18n/src/locales/de/index.ts
+  h_201ed4c689ac8b 3287-3298
+packages/i18n/src/locales/en/index.ts
+  h_201ed4c689ac8b 3333-3344
+packages/i18n/src/locales/es/index.ts
+  h_201ed4c689ac8b 3287-3298
+packages/i18n/src/locales/fr/index.ts
+  h_201ed4c689ac8b 3287-3298
+packages/i18n/src/locales/ko/index.ts
+  h_201ed4c689ac8b 3324-3335
+packages/i18n/src/locales/pt-BR/index.ts
+  h_201ed4c689ac8b 3263-3274
+packages/i18n/src/locales/tr/index.ts
+  h_201ed4c689ac8b 3323-3334
+packages/i18n/src/locales/zh-CN/index.ts
+  h_201ed4c689ac8b 3291-3302
+packages/i18n/src/locales/zh-TW/index.ts
+  h_201ed4c689ac8b 3289-3300
+packages/shared/src/protocol.ts
+  h_201ed4c689ac8b 127-128
+packages/shared/src/types/agent.ts
+  h_201ed4c689ac8b 372-411
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "3f725e481a4f9e4439fda7e1ba85e77fae00bd56",
+  "prompts": {},
+  "humans": {
+    "h_201ed4c689ac8b": {
+      "author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
