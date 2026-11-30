@@ -1,0 +1,28 @@
+docs/spec/01-product/03-capability-parity.md
+  h_201ed4c689ac8b 1-97
+docs/spec/01-product/README.md
+  h_201ed4c689ac8b 8
+docs/spec/08-meta/open-questions.md
+  h_201ed4c689ac8b 19-25
+docs/spec/NAV.md
+  h_201ed4c689ac8b 14
+docs/zh-CN/spec/01-product/03-capability-parity.md
+  h_201ed4c689ac8b 1-95
+docs/zh-CN/spec/01-product/README.md
+  h_201ed4c689ac8b 11
+docs/zh-CN/spec/08-meta/open-questions.md
+  h_201ed4c689ac8b 22-28
+docs/zh-CN/spec/NAV.md
+  h_201ed4c689ac8b 17
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "41482f6d45b69a4d11050bd2f348065ae409c4e7",
+  "prompts": {},
+  "humans": {
+    "h_201ed4c689ac8b": {
+      "author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
