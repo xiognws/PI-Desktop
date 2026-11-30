@@ -78,7 +78,10 @@ export function registerAutotestIpc({
       await service.ensureStarted();
     }
     const current = snapshot();
-    const url = autotestWorkbenchUrl(current.port);
+    // Where the page already is, when it is on this port: a re-attach must not
+    // reset a navigated workbench to its home page. A stopped or restarted
+    // service has no page to keep, and `reload()` has already forgotten it.
+    const url = view.currentUrl(current.port) ?? autotestWorkbenchUrl(current.port);
     const bounds = view.lastBounds();
     // A rect from an earlier visit still describes the pane: place the page as
     // soon as it is attachable instead of waiting for a resize event.
@@ -98,7 +101,8 @@ export function registerAutotestIpc({
     async (_event, raw: unknown) => {
       const bounds = normalizeBounds(raw);
       if (!bounds) return;
-      const url = autotestWorkbenchUrl(service.state().port);
+      const port = service.state().port;
+      const url = view.currentUrl(port) ?? autotestWorkbenchUrl(port);
       if (service.state().status !== "ready" || !url) return;
       // `show` attaches when it is not attached yet, so the first measurement
       // after a start is also what puts the view on screen.
@@ -120,6 +124,29 @@ export function registerAutotestIpc({
   registrar.handle(IPC.invoke.autotestWorkbenchLocation, async () => ({
     path: view.location(),
   }));
+
+  /**
+   * The renderer's way to read the service: main asks, because the page is not on
+   * the service's origin and the service sends no CORS headers.
+   *
+   * Restricted to `/api/` on purpose — this is a proxy for one origin, not a
+   * general fetcher, and it must not become one.
+   */
+  registrar.handle(
+    IPC.invoke.autotestWorkbenchFetch,
+    async (payload: { path?: unknown }) => {
+      const path = typeof payload?.path === "string" ? payload.path : "";
+      if (!path.startsWith("/api/")) {
+        throw new Error(`[autotest] this channel only reads /api/, refused: ${path}`);
+      }
+      const current = service.state();
+      if (current.status !== "ready" || !current.port) {
+        throw new Error("[autotest] the test service is not ready");
+      }
+      const response = await fetch(`http://127.0.0.1:${current.port}${path}`);
+      return { status: response.status, body: await response.text() };
+    },
+  );
 
   registrar.handleWithEvent(
     IPC.invoke.autotestWorkbenchNavigate,

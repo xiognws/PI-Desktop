@@ -19,6 +19,17 @@ export const AUTOTEST_PIPELINE = [
 
 export type AutotestPipelineStep = (typeof AUTOTEST_PIPELINE)[number];
 
+/**
+ * The project's landing view — the overview of all seven stages.
+ *
+ * It is a view like the others (`/project/<id>/pipeline`), but not one of the
+ * seven: it is where the work as a whole is read, so it is not numbered and not
+ * part of the list above. The client draws this one itself (see
+ * `native/native-views.ts`), which is why the constant lives here — the sidebar
+ * and that set have to agree on the string.
+ */
+export const AUTOTEST_OVERVIEW_VIEW = "pipeline";
+
 /** The step a page route belongs to, or null when the route is not a step. */
 export function autotestPipelineStep(view: string): AutotestPipelineStep | null {
   if (!view) return null;

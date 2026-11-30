@@ -19,7 +19,7 @@ export const APP_NAME = "Pi-Workspace";
  * instead of abandoning it.
  */
 export const DATA_IDENTIFIER = "PiWorkspace";
-export const APP_VERSION = "0.21.0";
+export const APP_VERSION = "0.22.0";
 
 export const APP_MENU_COMMANDS = [
   "newTask",
@@ -569,6 +569,16 @@ export const IPC = {
     autotestWorkbenchRestart: "pi-desktop/autotest/workbench/restart",
     autotestWorkbenchNavigate: "pi-desktop/autotest/workbench/navigate",
     autotestWorkbenchLocation: "pi-desktop/autotest/workbench/location",
+    /**
+     * Read a path from the running test service.
+     *
+     * The workbench page is served by the service, so its own requests are
+     * same-origin. A page the client draws is not: the renderer's origin is not
+     * the loopback one, and the service sends no CORS headers, so a direct `fetch`
+     * fails. Main asks on the renderer's behalf, the same way it owns every other
+     * boundary.
+     */
+    autotestWorkbenchFetch: "pi-desktop/autotest/workbench/fetch",
     /** Pop the same workbench out into the window it used to open by itself. */
     autotestWorkbenchOpenWindow: "pi-desktop/autotest/workbench/openWindow",
   },

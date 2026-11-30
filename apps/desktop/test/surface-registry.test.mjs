@@ -88,7 +88,12 @@ test("the AutoTest surface hides its native view behind every overlay", () => {
   // A WebContentsView paints above renderer content: leaving it attached over a
   // dialog makes the dialog unreachable.
   assert.match(autotestShell, /overlaysOpen/);
-  assert.match(autotestShell, /const visible = active && !overlaysOpen;/);
+  // One rule, in one place: attached only while the surface owns the window, no
+  // overlay is up, and the route is not one the client draws itself.
+  assert.match(
+    autotestShell,
+    /const visible = shouldAttachWorkbench\(\{ active, overlaysOpen, view \}\)/,
+  );
   assert.match(autotestShell, /autotestWorkbenchDetach/);
   // Attaching is what starts the local service; both live in the same call, and
   // the call carries the window's resolved theme.

@@ -450,3 +450,4 @@ Each ADR includes:
 | 0410 | [The window has surfaces, and the chat sidebar is not the window](0410-surface-model.md) | Accepted |
 | 0411 | [The AutoTest platform service is a Rust binary, not a Python process](0411-autotest-service-in-rust.md) | Accepted |
 | 0412 | [A session keeps a ledger of what it finished](0412-session-ledger.md) | Accepted (related 0062, 0405) |
+| 0413 | [The AutoTest engine becomes an executor, and host-core owns its data](0413-autotest-engine-as-executor.md) | Accepted (related 0411) |

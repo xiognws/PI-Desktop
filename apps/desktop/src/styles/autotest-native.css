@@ -1,0 +1,384 @@
+/*
+  AutoTest — the pages the client draws itself.
+
+  The workbench is still the embedded Vue app for every view except these, so
+  this file is the beginning of one visual language instead of two: same tokens,
+  same tile-and-hairline grammar as the rest of the window, no second palette.
+  Everything here sizes from the token scales so a font-scale change carries.
+
+  The page fills the pane the `WebContentsView` used to occupy. That pane is
+  `position: relative; overflow: hidden`, so the page is absolutely placed and
+  scrolls itself — a `height: 100%` child of a clipped flex parent would push its
+  own footer out of reach instead of scrolling.
+*/
+
+.autotest-native {
+  position: absolute;
+  inset: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  background: var(--ds-bg-primary);
+  color: var(--ds-text-primary);
+}
+
+.autotest-native-inner {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  width: 100%;
+  max-width: 1040px;
+  margin: 0 auto;
+  padding: 20px 24px 28px;
+}
+
+/* --- head ---------------------------------------------------------------- */
+
+.autotest-native-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.autotest-native-head-copy {
+  min-width: 0;
+}
+
+.autotest-native-title {
+  margin: 0;
+  font-size: var(--text-lg);
+  font-weight: var(--font-weight-semibold);
+  line-height: var(--leading-tight);
+  color: var(--ds-text-primary);
+}
+
+.autotest-native-lede {
+  margin: 4px 0 0;
+  max-width: 62ch;
+  font-size: var(--text-md);
+  line-height: var(--leading-body);
+  color: var(--ds-text-secondary);
+}
+
+.autotest-native-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+
+.autotest-native-picker {
+  width: 232px;
+}
+
+/* --- states -------------------------------------------------------------- */
+
+.autotest-native-placeholder {
+  margin: 0;
+  padding: 28px 0;
+  font-size: var(--text-sm);
+  color: var(--ds-text-faint);
+  text-align: center;
+}
+
+.autotest-native-notice {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 32px auto;
+  padding: 16px 18px;
+  max-width: 520px;
+}
+
+.autotest-native-notice-title {
+  margin: 0;
+  font-size: var(--text-md);
+  font-weight: var(--font-weight-semibold);
+  color: var(--ds-text-primary);
+}
+
+.autotest-native-notice-detail {
+  margin: 0;
+  font-size: var(--text-sm);
+  line-height: var(--leading-body);
+  color: var(--ds-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+/* A failed reading is a warning band, not a modal: the rows that did arrive are
+   still worth reading, so the band sits above them and offers the retry. */
+.autotest-native-errors {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 10px 14px;
+  border-radius: var(--radius-sm);
+  background: color-mix(in oklab, var(--ds-warning) 12%, transparent);
+  color: var(--ds-text-primary);
+}
+
+.autotest-native-errors-title {
+  margin: 0;
+  font-size: var(--text-sm);
+  font-weight: var(--font-weight-semibold);
+}
+
+.autotest-native-errors ul {
+  margin: 0;
+  padding-left: 18px;
+  font-size: var(--text-xs);
+  line-height: var(--leading-body);
+  color: var(--ds-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+/* --- summary strip ------------------------------------------------------- */
+
+.autotest-native-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px 16px;
+}
+
+.autotest-native-summary-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.autotest-native-progress-label {
+  font-size: var(--text-md);
+  font-weight: var(--font-weight-medium);
+  color: var(--ds-text-primary);
+}
+
+.autotest-native-progress-value {
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+  color: var(--ds-text-muted);
+}
+
+.autotest-native-progress {
+  height: 4px;
+  border-radius: var(--radius-full);
+  background: var(--ds-tile-hover);
+  overflow: hidden;
+}
+
+.autotest-native-progress-fill {
+  display: block;
+  height: 100%;
+  border-radius: var(--radius-full);
+  background: var(--ds-accent);
+  transition: width var(--motion-duration-normal) var(--motion-ease-out);
+}
+
+.autotest-native-summary-run {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  font-size: var(--text-xs);
+  color: var(--ds-text-muted);
+}
+
+.autotest-native-summary-sep {
+  color: var(--ds-text-faint);
+}
+
+/* --- the seven stages ---------------------------------------------------- */
+
+.autotest-native-steps {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-radius: var(--radius-md);
+  background: var(--ds-tile);
+  overflow: hidden;
+}
+
+.autotest-native-step {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--ds-border-subtle);
+  /* The state rail is the row's colour: one 2px mark, read before the badge. */
+  box-shadow: inset 2px 0 0 var(--ds-border-strong);
+}
+
+.autotest-native-step:last-child {
+  border-bottom: 0;
+}
+
+.autotest-native-step[data-state="done"] {
+  box-shadow: inset 2px 0 0 var(--ds-success);
+}
+
+.autotest-native-step[data-state="failed"] {
+  box-shadow: inset 2px 0 0 var(--ds-error);
+}
+
+.autotest-native-step-seq {
+  flex: none;
+  width: 22px;
+  padding-top: 2px;
+  font-size: var(--text-2xs);
+  font-variant-numeric: tabular-nums;
+  color: var(--ds-text-faint);
+}
+
+.autotest-native-step-body {
+  min-width: 0;
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.autotest-native-step-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.autotest-native-step-name {
+  font-size: var(--text-md);
+  font-weight: var(--font-weight-medium);
+  color: var(--ds-text-primary);
+}
+
+.autotest-native-step-hint {
+  margin: 0;
+  font-size: var(--text-xs);
+  color: var(--ds-text-faint);
+}
+
+.autotest-native-step-evidence {
+  margin: 0;
+  font-size: var(--text-sm);
+  line-height: var(--leading-body);
+  color: var(--ds-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.autotest-native-open {
+  flex: none;
+  align-self: flex-start;
+  color: var(--ds-text-muted);
+}
+
+.autotest-native-open:hover:not(:disabled) {
+  color: var(--ds-text-primary);
+}
+
+.autotest-native-failures {
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.autotest-native-failures li {
+  display: flex;
+  gap: 6px;
+  min-width: 0;
+  font-size: var(--text-xs);
+  color: var(--ds-text-secondary);
+}
+
+.autotest-native-failure-name {
+  flex: none;
+  color: var(--ds-error);
+  font-variant-numeric: tabular-nums;
+}
+
+.autotest-native-failure-detail {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* --- recent runs --------------------------------------------------------- */
+
+.autotest-native-runs {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.autotest-native-runs-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.autotest-native-runs-head h3 {
+  margin: 0;
+  font-size: var(--text-md);
+  font-weight: var(--font-weight-semibold);
+  color: var(--ds-text-primary);
+}
+
+.autotest-native-runs-count {
+  font-size: var(--text-2xs);
+  font-variant-numeric: tabular-nums;
+  color: var(--ds-text-faint);
+}
+
+.autotest-native-run-list {
+  margin: 0;
+  padding: 2px;
+  list-style: none;
+  border-radius: var(--radius-sm);
+  background: var(--ds-tile);
+}
+
+.autotest-native-run {
+  display: grid;
+  grid-template-columns: minmax(96px, auto) minmax(0, 1fr) auto auto;
+  align-items: baseline;
+  gap: 10px;
+  padding: 5px 10px;
+  border-radius: var(--radius-2xs);
+  font-size: var(--text-xs);
+  color: var(--ds-text-secondary);
+}
+
+.autotest-native-run[data-current="true"] {
+  background: var(--ds-tile-hover);
+  color: var(--ds-text-primary);
+}
+
+.autotest-native-run-id {
+  font-variant-numeric: tabular-nums;
+  color: var(--ds-text-primary);
+}
+
+.autotest-native-run-ref {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.autotest-native-run-stage {
+  color: var(--ds-text-muted);
+  white-space: nowrap;
+}
+
+.autotest-native-run-time {
+  font-variant-numeric: tabular-nums;
+  color: var(--ds-text-faint);
+  white-space: nowrap;
+}

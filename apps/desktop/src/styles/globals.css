@@ -21,6 +21,7 @@
 @import "./overlays.css";
 @import "./session-search.css";
 @import "./surfaces.css";
+@import "./autotest-native.css";
 @import "./theme-overrides.css";
 @import "./composer-menus.css";
 @import "./settings.css";

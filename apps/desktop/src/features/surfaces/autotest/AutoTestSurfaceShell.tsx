@@ -6,7 +6,9 @@ import { IconChevronRight, IconSidebar } from "../../../components/icons";
 import { api } from "../../../lib/api";
 import { useAppStore } from "../../../stores/app-store";
 import type { SurfaceShellProps } from "../registry";
-import { AUTOTEST_PIPELINE } from "./pipeline";
+import { AUTOTEST_OVERVIEW_VIEW, AUTOTEST_PIPELINE } from "./pipeline";
+import { PipelineOverviewPage } from "./native/PipelineOverviewPage";
+import { isNativeAutotestView, shouldAttachWorkbench } from "./native/native-views";
 
 /**
  * The AutoTest surface.
@@ -68,6 +70,7 @@ export function AutoTestSurfaceShell({ overlaysOpen, runtime }: SurfaceShellProp
   const setService = useAppStore((s) => s.setAutotestService);
   const route = useAppStore((s) => s.autotestRoute);
   const setRoute = useAppStore((s) => s.setAutotestRoute);
+  const { projectId, view } = route;
   const active = surface === "autotest" && page !== "settings";
   const paneRef = useRef<HTMLDivElement | null>(null);
   const [busy, setBusy] = useState(false);
@@ -122,22 +125,39 @@ export function AutoTestSurfaceShell({ overlaysOpen, runtime }: SurfaceShellProp
 
   // Show while this surface owns the window; hide the moment it does not. An
   // overlay also hides it, because the view would otherwise paint over the
-  // dialog instead of behind it. The cleanup matters as much as the branch: this
-  // component unmounts when another surface takes over, and a native view left
-  // attached would keep drawing the workbench over that surface.
-  const visible = active && !overlaysOpen;
+  // dialog instead of behind it. A route the client draws detaches it too: a
+  // `WebContentsView` paints above renderer content, so "native page plus
+  // attached view" is a native page covered by the Vue one. The cleanup matters
+  // as much as the branch: this component unmounts when another surface takes
+  // over, and a native view left attached would keep drawing the workbench over
+  // that surface.
+  const visible = shouldAttachWorkbench({ active, overlaysOpen, view });
+  const native = isNativeAutotestView(view);
+  // `attach()` cannot create the view until the service has a port, and reaching
+  // that moment does not change `visible` — so the effect below must also depend on
+  // the service becoming ready, or the pane stays empty forever. Measured: the pane
+  // was blank with the service up and no error in the log.
+  const serviceReady = service.status === "ready";
+  // A poll's result must not undo a navigation the user just made. The read is
+  // async and the interval keeps firing, so a reply that started before the click
+  // can land after it and put the workbench's own route back — which detaches
+  // nothing and re-attaches the view over the page that was asked for.
+  const navToken = useRef(0);
   useEffect(() => {
     if (!visible) {
       void api.autotestWorkbenchDetach().catch(() => undefined);
       return;
     }
+    // `attach()` also starts a stopped service, so it is called either way; the
+    // re-run when `serviceReady` flips is what actually creates the view, because
+    // the first call has no port to load.
     void attach().then(() => requestAnimationFrame(measure));
     return () => {
       // surface.unmounted.detach — one marker, so the packaged bundle can be
       // checked for this behaviour without reading the whole chunk.
       void api.autotestWorkbenchDetach().catch(() => undefined);
     };
-  }, [attach, measure, visible]);
+  }, [attach, measure, serviceReady, visible]);
 
   // Nothing has asked the service anything yet is one answer away from starting,
   // so an idle row reads as starting here and everywhere else that reads it.
@@ -175,10 +195,11 @@ export function AutoTestSurfaceShell({ overlaysOpen, runtime }: SurfaceShellProp
     if (!visible || state !== "ready") return;
     let cancelled = false;
     const read = () => {
+      const token = navToken.current;
       void api
         .autotestWorkbenchLocation()
         .then((result) => {
-          if (cancelled) return;
+          if (cancelled || token !== navToken.current) return;
           const next = parseLocation(result.path);
           setRoute({ projectId: next.projectId, view: next.view });
         })
@@ -191,8 +212,6 @@ export function AutoTestSurfaceShell({ overlaysOpen, runtime }: SurfaceShellProp
       window.clearInterval(timer);
     };
   }, [setRoute, state, visible]);
-
-  const { projectId, view } = route;
 
   // The project name for the top band: only the service knows it, and it is on
   // loopback with permissive CORS, so the surface asks it directly.
@@ -219,10 +238,18 @@ export function AutoTestSurfaceShell({ overlaysOpen, runtime }: SurfaceShellProp
   }, [projectId, service.port, setRoute]);
 
   const go = async (target: string) => {
+    const next = parseLocation(target);
+    navToken.current += 1;
+    // A view the client draws is not a page load: sending the workbench there
+    // would load a document nobody sees, and the next attach would show it.
+    if (isNativeAutotestView(next.view)) {
+      setRoute({ projectId: next.projectId, view: next.view });
+      return;
+    }
     const result = await api.autotestWorkbenchNavigate(target).catch(() => null);
     if (!result) return;
-    const next = parseLocation(result.path);
-    setRoute({ projectId: next.projectId, view: next.view });
+    const reached = parseLocation(result.path);
+    setRoute({ projectId: reached.projectId, view: reached.view });
   };
 
   const restart = async () => {
@@ -306,20 +333,42 @@ export function AutoTestSurfaceShell({ overlaysOpen, runtime }: SurfaceShellProp
                   ordered, and a menu that appears only once a project exists
                   reads as an empty sidebar. Without one the steps stay inert. */}
               <nav className="autotest-nav" data-nav="autotest-menu">
-                  {AUTOTEST_PIPELINE.map((item) => (
+                  {/* The overview is where a project lands, and the only way back
+                      to it once a step is open — it is not one of the seven, so
+                      it sits above them in its own group. */}
+                  <div className="autotest-nav-group">
                     <button
-                      key={item.path}
                       type="button"
-                      className={cx("autotest-nav-item", view === item.path && "is-active")}
-                      data-nav={`autotest-nav-${item.path}`}
-                      aria-current={view === item.path ? "page" : undefined}
+                      className={cx(
+                        "autotest-nav-item",
+                        view === AUTOTEST_OVERVIEW_VIEW && "is-active",
+                      )}
+                      data-nav="autotest-nav-overview"
+                      aria-current={view === AUTOTEST_OVERVIEW_VIEW ? "page" : undefined}
                       aria-disabled={projectId ? undefined : true}
-                      onClick={() => projectId && void go(`/project/${projectId}/${item.path}`)}
+                      onClick={() =>
+                        projectId && void go(`/project/${projectId}/${AUTOTEST_OVERVIEW_VIEW}`)
+                      }
                     >
-                      <span className="autotest-nav-step">{item.step}</span>
-                      <span>{item.name}</span>
+                      <span>{t("autotest.overview.nav")}</span>
                     </button>
-                  ))}
+                  </div>
+                  <div className="autotest-nav-group">
+                    {AUTOTEST_PIPELINE.map((item) => (
+                      <button
+                        key={item.path}
+                        type="button"
+                        className={cx("autotest-nav-item", view === item.path && "is-active")}
+                        data-nav={`autotest-nav-${item.path}`}
+                        aria-current={view === item.path ? "page" : undefined}
+                        aria-disabled={projectId ? undefined : true}
+                        onClick={() => projectId && void go(`/project/${projectId}/${item.path}`)}
+                      >
+                        <span className="autotest-nav-step">{item.step}</span>
+                        <span>{item.name}</span>
+                      </button>
+                    ))}
+                  </div>
                   <button
                     type="button"
                     className="autotest-nav-item is-back"
@@ -360,7 +409,17 @@ export function AutoTestSurfaceShell({ overlaysOpen, runtime }: SurfaceShellProp
           </span>
         </header>
         <div ref={paneRef} className="autotest-pane" data-state={state}>
-          {state === "ready" ? null : (
+          {state === "ready" ? (
+            // A native route draws itself here; the workbench view is detached
+            // for it (`visible` is false), so nothing is layered underneath.
+            native ? (
+              <PipelineOverviewPage
+                port={service.port}
+                projectId={projectId}
+                onOpen={(target) => void go(`/project/${projectId}/${target}`)}
+              />
+            ) : null
+          ) : (
             <div className="autotest-pane-placeholder" role="status">
               <p className="autotest-pane-heading">
                 {state === "failed"

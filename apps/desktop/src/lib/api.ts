@@ -2410,6 +2410,8 @@ export const api = {
    * send it somewhere.
    */
   autotestWorkbenchLocation: () => invoke<{ path: string }>(IPC.invoke.autotestWorkbenchLocation),
+  autotestWorkbenchFetch: (path: string) =>
+    invoke<{ status: number; body: string }>(IPC.invoke.autotestWorkbenchFetch, { path }),
   autotestWorkbenchNavigate: (path: string) =>
     invoke<{ path: string }>(IPC.invoke.autotestWorkbenchNavigate, { path }),
   autotestWorkbenchOpenWindow: () => invoke<void>(IPC.invoke.autotestWorkbenchOpenWindow),

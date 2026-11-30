@@ -128,6 +128,27 @@ test("a new port is a new page", () => {
   assert.deepEqual(loads, ["http://127.0.0.1:4000/", "http://127.0.0.1:4100/"]);
 });
 
+test("re-attaching has to place the route the page is on, not the root", () => {
+  const { view, loads } = harness();
+  const url = "http://127.0.0.1:4000/";
+  view.show(url, RECT);
+  // The surface detaches while a natively drawn route is on screen; the page it
+  // left is what has to come back, so the caller asks where it is.
+  view.navigate("/project/p1/cases");
+  assert.equal(view.currentUrl(4000), "http://127.0.0.1:4000/project/p1/cases");
+  // A different origin is not this page: a restarted service has a new port.
+  assert.equal(view.currentUrl(4100), null);
+  assert.equal(view.currentUrl(null), null);
+  // Showing the remembered URL re-attaches without a second load.
+  view.hide();
+  view.show(view.currentUrl(4000) ?? url, RECT);
+  assert.deepEqual(loads, [url, "http://127.0.0.1:4000/project/p1/cases"]);
+  // Hiding keeps the page warm, so the route survives until `reload()` discards
+  // it — that is what makes a switch away and back land where the user was.
+  view.reload();
+  assert.equal(view.currentUrl(4000), null, "a discarded page has no route left");
+});
+
 test("setBounds moves an attached view and is ignored while detached", () => {
   const { view, bounds } = harness();
   view.setBounds(RECT);

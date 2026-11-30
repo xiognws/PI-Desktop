@@ -266,6 +266,24 @@ export class AutotestWorkbenchView {
   }
 
   /**
+   * The document the page is on, while it is on `port`.
+   *
+   * Re-attaching has to place the view the user left, not the root URL: the
+   * surface detaches for the routes the client draws itself, and coming back
+   * from one of those must not send the workbench home. The port is checked
+   * because a restarted service is a different origin — `reload()` already
+   * forgets the page in that case, and this guards the paths that do not.
+   */
+  currentUrl(port: number | null | undefined): string | null {
+    if (!this.url || typeof port !== "number" || !Number.isInteger(port)) return null;
+    try {
+      return new URL(this.url).port === String(port) ? this.url : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
    * Send the page somewhere else.
    *
    * The workbench menu is drawn by the shell's sidebar now, but the router lives
