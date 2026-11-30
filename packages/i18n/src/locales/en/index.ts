@@ -1475,6 +1475,8 @@ sklm: {
       openPluginLauncher: "Plugin launcher",
       toggleSidebar: "Toggle sidebar",
       openWorkPanel: "Toggle side panel",
+      surfaceChat: "Switch to chat",
+      surfaceAutotest: "Switch to AutoTest",
       abort: "Stop active task",
       toggleWindow: "Show or hide the window",
       resetZoom: "Reset zoom",

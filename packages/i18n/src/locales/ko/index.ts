@@ -1471,6 +1471,8 @@ sklm: {
       openPluginLauncher: "플러그인 실행기",
       toggleSidebar: "사이드바 전환",
       openWorkPanel: "사이드 패널 전환",
+      surfaceChat: "채팅 화면으로 전환",
+      surfaceAutotest: "AutoTest 화면으로 전환",
       abort: "활성 작업 중지",
       toggleWindow: "창 표시 또는 숨기기",
       resetZoom: "확대/축소 초기화",

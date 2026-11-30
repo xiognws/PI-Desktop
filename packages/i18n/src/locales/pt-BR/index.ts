@@ -1449,6 +1449,8 @@ export const ptBR = {
       openPluginLauncher: "Abrir seletor de plugins",
       toggleSidebar: "Alternar barra lateral",
       openWorkPanel: "Alternar painel lateral",
+      surfaceChat: "Mudar para o chat",
+      surfaceAutotest: "Mudar para o AutoTest",
       abort: "Interromper tarefa ativa",
       toggleWindow: "Mostrar ou ocultar a janela",
       resetZoom: "Redefinir zoom",

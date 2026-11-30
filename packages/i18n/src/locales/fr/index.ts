@@ -1465,6 +1465,8 @@ sklm: {
       "openPluginLauncher": "Lanceur de plug-in",
       "toggleSidebar": "Basculer la barre latérale",
       "openWorkPanel": "Basculer le panneau latéral",
+      "surfaceChat": "Passer à la discussion",
+      "surfaceAutotest": "Passer à AutoTest",
       "abort": "Arrêter la tâche active",
       "toggleWindow": "Afficher ou masquer la fenêtre",
       "resetZoom": "Réinitialiser le zoom",

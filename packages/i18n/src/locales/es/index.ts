@@ -1465,6 +1465,8 @@ sklm: {
       "openPluginLauncher": "Lanzador de complementos",
       "toggleSidebar": "Alternar barra lateral",
       "openWorkPanel": "Alternar panel lateral",
+      "surfaceChat": "Cambiar al chat",
+      "surfaceAutotest": "Cambiar a AutoTest",
       "abort": "Detener tarea activa",
       "toggleWindow": "Mostrar u ocultar la ventana",
       "resetZoom": "Restablecer zoom",

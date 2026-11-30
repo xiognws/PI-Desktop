@@ -1462,6 +1462,8 @@ sklm: {
       openPluginLauncher: "插件启动器",
       toggleSidebar: "切换侧边栏",
       openWorkPanel: "切换侧边面板",
+      surfaceChat: "切换到对话界面",
+      surfaceAutotest: "切换到 AutoTest 界面",
       abort: "停止当前任务",
       toggleWindow: "呼出或隐藏窗口",
       resetZoom: "重置缩放",

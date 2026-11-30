@@ -1471,6 +1471,8 @@ sklm: {
       openPluginLauncher: "Eklenti başlatıcı",
       toggleSidebar: "Kenar çubuğunu aç/kapat",
       openWorkPanel: "Yan paneli aç/kapat",
+      surfaceChat: "Sohbete geç",
+      surfaceAutotest: "AutoTest'e geç",
       abort: "Aktif görevi durdur",
       toggleWindow: "Pencereyi göster veya gizle",
       resetZoom: "Yakınlaştırmayı sıfırla",

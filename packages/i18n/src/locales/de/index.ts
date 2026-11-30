@@ -1465,6 +1465,8 @@ sklm: {
       "openPluginLauncher": "Plugin-Launcher",
       "toggleSidebar": "Seitenleiste um-/ausblenden",
       "openWorkPanel": "Seitenpanel umschalten",
+      "surfaceChat": "Zum Chat wechseln",
+      "surfaceAutotest": "Zu AutoTest wechseln",
       "abort": "Aktive Aufgabe stoppen",
       "toggleWindow": "Fenster zeigen oder verbergen",
       "resetZoom": "Zoom zurücksetzen",
