@@ -1,0 +1,40 @@
+apps/desktop/src/components/TodoDock.tsx
+  h_201ed4c689ac8b 4,79,92-97,119-121,165-170,182-191,195-198,200-204,208-224
+apps/desktop/src/styles/composer.css
+  h_201ed4c689ac8b 936-975
+apps/desktop/test/todo-dock-rendering.test.mjs
+  h_201ed4c689ac8b 141-211
+packages/i18n/src/locales/de/index.ts
+  h_201ed4c689ac8b 626
+packages/i18n/src/locales/en/index.ts
+  h_201ed4c689ac8b 633
+packages/i18n/src/locales/es/index.ts
+  h_201ed4c689ac8b 626
+packages/i18n/src/locales/fr/index.ts
+  h_201ed4c689ac8b 626
+packages/i18n/src/locales/ko/index.ts
+  h_201ed4c689ac8b 635
+packages/i18n/src/locales/pt-BR/index.ts
+  h_201ed4c689ac8b 625
+packages/i18n/src/locales/tr/index.ts
+  h_201ed4c689ac8b 635
+packages/i18n/src/locales/zh-CN/index.ts
+  h_201ed4c689ac8b 628
+packages/i18n/src/locales/zh-TW/index.ts
+  h_201ed4c689ac8b 628
+packages/shared/src/session-todos.test.ts
+  h_201ed4c689ac8b 1-73
+packages/shared/src/session-todos.ts
+  h_201ed4c689ac8b 11-18,20-21,25-28,37-96
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "8774aed23b1daf9cabb581738a60439f2ab20009",
+  "prompts": {},
+  "humans": {
+    "h_201ed4c689ac8b": {
+      "author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
