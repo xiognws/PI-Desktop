@@ -1,11 +1,15 @@
 import assert from "node:assert/strict";
+import { register } from "node:module";
 import * as fs from "node:fs";
 import test from "node:test";
 import ts from "typescript";
 import { IPC } from "../../../packages/shared/src/protocol.ts";
+// Registered before resolution: the launcher module imports `./host-unavailable` as
+// a value, and a static import would resolve before this file ever runs.
+register(new URL("./helpers/ts-import-hooks.mjs", import.meta.url));
 import { pluginProviderCatalogEntries } from "../electron/main/plugin-provider-catalog.ts";
 import { createSessionPushGate } from "../electron/main/plugin-session-push-gate.ts";
-import { normalizeLauncherLaunch } from "../electron/main/ipc/plugin-launcher-ipc.ts";
+const { normalizeLauncherLaunch } = await import("../electron/main/ipc/plugin-launcher-ipc.ts");
 
 /** Load the real main-process registration function with unrelated hosts stubbed. */
 function loadPluginUiIpc({ gateFactory = () => () => ({ ignored: false }) } = {}) {

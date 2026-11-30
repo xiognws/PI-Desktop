@@ -1,7 +1,13 @@
 import assert from "node:assert/strict";
+import { register } from "node:module";
 import test from "node:test";
 import { IPC } from "@pi-workspace/shared";
-import { registerWorktreeIpc } from "../electron/main/ipc/worktree-ipc.ts";
+// The hook must be registered before the module is resolved, and static imports
+// resolve before any statement runs — so the main-process module is loaded
+// dynamically. It imports `./host-unavailable` as a value, which only the hook can
+// map to the `.ts` file on disk.
+register(new URL("./helpers/ts-import-hooks.mjs", import.meta.url));
+const { registerWorktreeIpc } = await import("../electron/main/ipc/worktree-ipc.ts");
 
 function setup(responses = {}) {
   const handlers = new Map();
