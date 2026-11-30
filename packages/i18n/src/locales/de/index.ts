@@ -478,6 +478,8 @@ export const de = {
     "sessionSelected": "Ausgewählt",
     "sessionCompleted": "Fertig",
     "sessionFailed": "Benötigt Aufmerksamkeit",
+    "sessionPermission": "Wartet auf deine Freigabe",
+    "sessionNeedsInput": "Wartet auf deine Antwort",
     "projectRunningCount": "{{count}} laufen in diesem Projekt",
     "projectWaitingCount": "{{count}} warten auf Freigabe",
     "sortSessions": "Projekte und Chats sortieren",

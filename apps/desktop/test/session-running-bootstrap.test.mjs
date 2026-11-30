@@ -17,6 +17,7 @@ await build({
       export { useAppStore } from "./src/stores/app-store";
       export { api } from "./src/lib/api";
       export { sidebarSessionStatus } from "./src/lib/sidebar-session-status";
+      export { headAsk } from "./src/lib/pending-asks";
       export { PROTOCOL_VERSION } from "@pi-workspace/shared";
     `,
     resolveDir: join(root, "apps/desktop"),
@@ -34,10 +35,49 @@ after(() => rm(temp, { recursive: true, force: true }));
 const require = createRequire(import.meta.url);
 function harness(runningSessionIds = ["running"]) {
   delete require.cache[entry];
-  const { useAppStore, api, sidebarSessionStatus, PROTOCOL_VERSION } = require(entry);
+  const { useAppStore, api, sidebarSessionStatus, headAsk, PROTOCOL_VERSION } = require(entry);
   const snapshot = seedRunningSessionApi(api, PROTOCOL_VERSION, runningSessionIds);
-  return { useAppStore, api, snapshot, sidebarSessionStatus };
+  return { useAppStore, api, snapshot, sidebarSessionStatus, headAsk };
 }
+
+/**
+ * The row's dot is the only signal a person watching another window gets. A
+ * pending question used to fall through to "running", so the question timed out
+ * while the row still said working — the ask queue now decides the status the same
+ * way a permission prompt does, and the *head* ask counts: a session with one
+ * pending question has nothing queued behind it.
+ */
+test("a pending question turns the session row's status purple", () => {
+  const h = harness();
+  h.useAppStore.getState().handleAgentEvent({
+    sessionId: "running",
+    ts: 1,
+    event: {
+      type: "asktool_request",
+      request: {
+        sessionId: "running",
+        requestId: "req-1",
+        toolCallId: "call-1",
+        questions: [{ id: "q1", question: "Which build?", options: [] }],
+      },
+    },
+  });
+  const state = h.useAppStore.getState();
+  assert.ok(state.pendingAsks.running?.length === 1, "the question reached the store");
+  const hasPendingAsk = h.headAsk(state.pendingAsks, "running") !== undefined;
+  assert.equal(hasPendingAsk, true, "the head ask counts as pending");
+  assert.equal(
+    h.sidebarSessionStatus({
+      running: true,
+      selected: false,
+      outcome: undefined,
+      hasPendingPermission: false,
+      hasPendingAsk,
+    }),
+    "ask",
+    "a question outranks the running dot",
+  );
+});
 
 // #1912: a new renderer missed agent_start while the host kept the turn alive.
 test("reopening restores running badges and the selected session before another agent event", async () => {

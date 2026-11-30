@@ -480,6 +480,8 @@ export const zhTW = {
     sessionSelected: "已選中",
     sessionCompleted: "已完成",
     sessionFailed: "未完成",
+    sessionPermission: "等待你授權",
+    sessionNeedsInput: "等待你回答",
     projectRunningCount: "該專案有 {{count}} 個任務執行中",
     projectWaitingCount: "{{count}} 個等待授權",
     sortSessions: "專案與對話排序",

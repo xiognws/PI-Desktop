@@ -477,6 +477,8 @@ export const ptBR = {
     sessionSelected: "Selecionada",
     sessionCompleted: "Concluída",
     sessionFailed: "Requer atenção",
+    sessionPermission: "Aguardando sua aprovação",
+    sessionNeedsInput: "Aguardando sua resposta",
     projectRunningCount: "{{count}} em execução neste projeto",
     projectWaitingCount: "{{count}} aguardando aprovação",
     sortSessions: "Ordenar projetos e conversas",

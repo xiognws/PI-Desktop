@@ -344,7 +344,8 @@
   animation: sidebar-status-breathe 1.6s ease-in-out 2;
 }
 
-.thread-item-status.permission::before {
+.thread-item-status.permission::before,
+.thread-item-status.ask::before {
   width: 6px;
   height: 6px;
   border-radius: var(--radius-full);
@@ -440,7 +441,8 @@
   .thread-item-status.running::before {
     animation: none;
   }
-  .thread-item-status.permission::before {
+  .thread-item-status.permission::before,
+  .thread-item-status.ask::before {
     animation: none;
   }
 }

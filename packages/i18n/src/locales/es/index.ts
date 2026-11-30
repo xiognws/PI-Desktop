@@ -478,6 +478,8 @@ export const es = {
     "sessionSelected": "Seleccionado",
     "sessionCompleted": "Listo",
     "sessionFailed": "Necesita atención",
+    "sessionPermission": "Esperando tu aprobación",
+    "sessionNeedsInput": "Esperando tu respuesta",
     "projectRunningCount": "{{count}} en ejecución en este proyecto",
     "projectWaitingCount": "{{count}} esperando aprobación",
     "sortSessions": "Ordenar proyectos y chats",
