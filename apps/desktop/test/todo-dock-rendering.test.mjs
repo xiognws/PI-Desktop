@@ -138,3 +138,74 @@ test("TodoDock uses a quiet disclosure animation and state surfaces", async () =
   assert.doesNotMatch(css, /\.todo-dock-more\s*\{/);
   assert.match(css, /@media \(prefers-reduced-motion: reduce\)\s*\{[\s\S]*?\.todo-dock-content/);
 });
+
+/**
+ * The dependency graph as the user sees it (ADR 0420).
+ *
+ * A row waiting on something must say so, and a row with an acceptance criterion
+ * must show it — otherwise the graph exists only in SQLite and the model's `ready`
+ * and `blocked` counts have no counterpart on screen.
+ */
+test("TodoDock shows what a row waits for and what would prove it done", async () => {
+  const server = await createServer({
+    root: fileURLToPath(new URL("..", import.meta.url)),
+    configFile: false,
+    server: { middlewareMode: true, hmr: false, ws: false },
+    esbuild: { jsx: "automatic" },
+    appType: "custom",
+    optimizeDeps: { noDiscovery: true, include: [] },
+  });
+  try {
+    const { TodoDock } = await server.ssrLoadModule("/src/components/TodoDock.tsx");
+    const { useAppStore } = await server.ssrLoadModule("/src/stores/app-store.ts");
+    const i18n = createInstance();
+    await i18n.init({ lng: "en", resources: { en: { translation: catalogs.en } } });
+
+    Object.assign(useAppStore.getInitialState(), {
+      sessionTodos: {
+        "session-graph-test": {
+          sessionId: "session-graph-test",
+          revision: 1,
+          updatedAt: 1,
+          todos: [
+            {
+              id: "spec",
+              content: "read the grammar",
+              status: "in_progress",
+              priority: "high",
+            },
+            {
+              id: "parser",
+              content: "write the parser",
+              status: "pending",
+              priority: "medium",
+              dependsOn: ["spec"],
+              acceptance: "the parser round-trips the fixtures",
+            },
+          ],
+        },
+      },
+    });
+
+    const html = renderToStaticMarkup(
+      createElement(
+        I18nextProvider,
+        { i18n },
+        createElement(TodoDock, { sessionId: "session-graph-test" }),
+      ),
+    );
+
+    // The blocked row carries the state as an attribute and a class, so it reads
+    // as waiting without parsing the note.
+    assert.match(html, /data-blocked="true"/);
+    assert.match(html, /class="todo-dock-row todo-dock-row-pending todo-dock-row-blocked"/);
+    assert.match(html, /class="todo-dock-row-note" title="Waiting on read the grammar">Waiting on read the grammar<\/span>/);
+    // The acceptance criterion is a second line under the content.
+    assert.match(html, /class="todo-dock-row-acceptance" title="the parser round-trips the fixtures">the parser round-trips the fixtures<\/span>/);
+    // The dependency's own row is not blocked, and has no note.
+    assert.equal((html.match(/todo-dock-row-note/g) ?? []).length, 1, "only the blocked row has a note");
+    assert.doesNotMatch(html, /data-blocked="true"[^>]*>[^<]*read the grammar<\/span><span class="todo-dock-row-note"/);
+  } finally {
+    await server.close();
+  }
+});

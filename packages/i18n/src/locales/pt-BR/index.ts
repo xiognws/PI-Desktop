@@ -622,6 +622,7 @@ export const ptBR = {
       completed: "{{completed}}/{{total}} concluídos",
       updated: "Checklist atualizado",
       updating: "Atualizando checklist",
+      waitingOn: "Aguardando {{items}}",
       expand: "Expandir checklist",
       collapse: "Recolher checklist",
       status: { pending: "Pendente", in_progress: "Em andamento", completed: "Concluído", cancelled: "Cancelado" },

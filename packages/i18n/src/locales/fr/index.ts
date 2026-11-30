@@ -623,6 +623,7 @@ export const fr = {
       "completed": "{{completed}}/{{total}} terminées",
       "updated": "Liste mise à jour",
       "updating": "Mise à jour de la liste",
+      "waitingOn": "En attente de {{items}}",
       "expand": "Développer la liste de tâches",
       "collapse": "Réduire la liste de tâches",
       "status": { "pending": "En attente", "in_progress": "En cours", "completed": "Terminée", "cancelled": "Annulée" }

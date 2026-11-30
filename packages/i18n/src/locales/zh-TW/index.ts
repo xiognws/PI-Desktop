@@ -625,6 +625,7 @@ export const zhTW = {
       completed: "已完成 {{completed}}/{{total}}",
       updated: "清單已更新",
       updating: "正在更新清單",
+      waitingOn: "等待 {{items}}",
       expand: "展開任務清單",
       collapse: "收起任務清單",
       status: { pending: "待辦", in_progress: "進行中", completed: "已完成", cancelled: "已取消" },

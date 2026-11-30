@@ -1,6 +1,7 @@
 import { useEffect, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { SessionTodo, TodoStatus } from "@pi-workspace/shared";
+import { todoGraphState } from "@pi-workspace/shared";
 import { Button } from "./ui";
 import { IconCheck, IconChevronDown, IconChevronUp } from "./icons";
 import { useSessionTodosRecovery } from "../features/chat/todos/useSessionTodosRecovery";
@@ -75,6 +76,7 @@ export function TodoPanel({
   interactive: boolean;
   labelledBy?: string;
 }) {
+  const graph = todoGraphState(todos);
   return (
     <div
       id={listId}
@@ -87,7 +89,12 @@ export function TodoPanel({
           a keyboard user can reach that scrollport only while it is on screen. */}
       <div className="todo-dock-list" role="list" tabIndex={interactive ? 0 : -1}>
         {todos.map((todo, index) => (
-          <TodoRow key={`${index}:${todo.content}`} todo={todo} shimmer={interactive} />
+          <TodoRow
+            key={`${index}:${todo.content}`}
+            todo={todo}
+            shimmer={interactive}
+            blockedBy={graph.rows[index]?.blockedBy ?? []}
+          />
         ))}
       </div>
     </div>
@@ -109,6 +116,9 @@ export function TodoDock({ sessionId }: { sessionId: string }) {
   if (!snapshot || snapshot.todos.length === 0) return null;
 
   const progress = todoProgress(snapshot.todos, t);
+  // One graph read for every row: `todoGraphState` is the same rule the tool
+  // result reports, so a blocked row cannot be drawn as startable (ADR 0420).
+  const graph = todoGraphState(snapshot.todos);
   const currentShimmers = !expanded && progress.current !== undefined;
   return (
     <div className={`todo-dock${expanded ? " is-expanded" : ""}`}>
@@ -152,7 +162,12 @@ export function TodoDock({ sessionId }: { sessionId: string }) {
             tabIndex={expanded ? 0 : -1}
           >
             {snapshot.todos.map((todo, index) => (
-              <TodoRow key={`${index}:${todo.content}`} todo={todo} shimmer={expanded} />
+              <TodoRow
+                key={`${index}:${todo.content}`}
+                todo={todo}
+                shimmer={expanded}
+                blockedBy={graph.rows[index]?.blockedBy ?? []}
+              />
             ))}
           </div>
         </div>
@@ -164,20 +179,49 @@ export function TodoDock({ sessionId }: { sessionId: string }) {
 /* `shimmer` is only true while the list is open: the collapsed header already
    carries the working step's text, and the list stays mounted behind the
    disclosure, so without this gate the same text would sweep twice. */
-function TodoRow({ todo, shimmer }: { todo: SessionTodo; shimmer: boolean }) {
+function TodoRow({
+  todo,
+  shimmer,
+  blockedBy,
+}: {
+  todo: SessionTodo;
+  shimmer: boolean;
+  /** Contents of the dependencies that are still open; empty when startable. */
+  blockedBy: string[];
+}) {
   const { t } = useTranslation();
   const label = t(`chat.todo.status.${todo.status}`);
   const working = shimmer && todo.status === "in_progress";
+  const blocked = blockedBy.length > 0;
+  // The note names the dependency by its content, and the title keeps the whole
+  // sentence reachable when the row is narrow.
+  const waitingOn = t("chat.todo.waitingOn", { items: blockedBy.join(", ") });
   return (
-    <div className={`todo-dock-row todo-dock-row-${todo.status}`} role="listitem">
+    <div
+      className={`todo-dock-row todo-dock-row-${todo.status}${blocked ? " todo-dock-row-blocked" : ""}`}
+      role="listitem"
+      data-blocked={blocked ? "true" : undefined}
+    >
       <span className="todo-dock-row-symbol" role="img" aria-label={label} title={label}>
         {todo.status === "completed" ? <IconCheck size={13} aria-hidden /> : statusSymbol(todo.status)}
       </span>
-      <span
-        className={`todo-dock-row-content${working ? " todo-dock-shimmer" : ""}`}
-        title={todo.content}
-      >
-        {todo.content}
+      <span className="todo-dock-row-body">
+        <span
+          className={`todo-dock-row-content${working ? " todo-dock-shimmer" : ""}`}
+          title={todo.content}
+        >
+          {todo.content}
+        </span>
+        {blocked ? (
+          <span className="todo-dock-row-note" title={waitingOn}>
+            {waitingOn}
+          </span>
+        ) : null}
+        {todo.acceptance ? (
+          <span className="todo-dock-row-acceptance" title={todo.acceptance}>
+            {todo.acceptance}
+          </span>
+        ) : null}
       </span>
     </div>
   );

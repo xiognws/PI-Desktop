@@ -933,6 +933,46 @@
   white-space: nowrap;
 }
 
+/* The row's text stack: content on the first line, then the graph note and the
+   acceptance criterion when the model wrote them. Both stay on one line and
+   truncate, so a long sentence cannot push the list around. */
+.todo-dock-row-body {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 1px;
+}
+
+/* A row that cannot start yet reads as waiting rather than as available: the
+   marker is muted and the note names what it is waiting for (ADR 0420). */
+.todo-dock-row-blocked {
+  color: var(--ds-text-muted);
+}
+
+.todo-dock-row-blocked .todo-dock-row-symbol {
+  opacity: 0.55;
+}
+
+.todo-dock-row-note,
+.todo-dock-row-acceptance {
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--text-xs);
+  line-height: var(--leading-snug);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.todo-dock-row-note {
+  color: var(--ds-text-muted);
+}
+
+.todo-dock-row-acceptance {
+  color: var(--ds-text-muted);
+  font-style: italic;
+  opacity: 0.85;
+}
+
 /* The one moving part: a light band travelling across the text of the step
    that is currently running. It is painted into the text itself
    (`background-clip: text`), so nothing changes shape and no row gains a fill.
