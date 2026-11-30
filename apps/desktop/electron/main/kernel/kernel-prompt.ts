@@ -65,6 +65,11 @@ export const FORWARDED_PROMPT_PARAMS = [
   "stepBudget",
   "workspaceRoot",
   "projectPath",
+  // A temporary session has no project and no worktree, so this is the only
+  // directory it owns. The kernel falls back to it when choosing the workspace
+  // the prompt declares, which keeps a temporary session from being told to
+  // work in the sidecar's own process directory.
+  "scratchDir",
   // The kernel reads both of these on `agent.prompt` (prompt value first, then
   // the configured value) — reasoning level and the command shell identity the
   // Bash tool hands to `tools.execute`.
@@ -140,7 +145,6 @@ export const FORWARDED_PROMPT_PARAMS = [
 export const KNOWN_UNSUPPORTED_PROMPT_PARAMS = [
   "fastMode",
   "attachmentsDir",
-  "scratchDir",
   "visualizationsDir",
   "projectMemory",
   "streamRules",

@@ -3110,9 +3110,22 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     // it. A temporary session (no project, no worktree) has neither path and
     // gets no line. The isolated worktree wins over the project checkout: that
     // is the directory this session actually reads and writes.
-    const workspace = (this.workspaceRoot ?? this.projectPath)?.trim();
+    // A temporary session has neither a project nor a worktree; the scratch
+    // directory the host created for it is the only directory it owns.
+    // A temporary session has no project and no worktree; the scratch directory
+    // the host created for it is the only directory it owns. The isolated
+    // worktree wins over the project checkout because that is the directory the
+    // session actually reads and writes.
+    const workspace = (this.workspaceRoot ?? this.projectPath ?? this.scratchDir)?.trim();
+    // A POSIX shell session must never see a backslash path in its prompt: the
+    // base runtime section already normalises the scratch dir for the dialect,
+    // and this line has to agree with it or the model copies the wrong form.
+    const declaredWorkspace =
+      workspace && this.commandShell?.dialect === "posix"
+        ? workspace.replaceAll("\\", "/")
+        : workspace;
     this.composedSections = {
-      ...(workspace ? { workspace: `当前工作区：\`${workspace}\`` } : {}),
+      ...(declaredWorkspace ? { workspace: `当前工作区：\`${declaredWorkspace}\`` } : {}),
       runtime: this.baseSystemPrompt,
       ...(this.trackToolActivation && this.declarationPolicy ? {
         [TOOL_ACTIVATION_SECTION]: toolActivationSection(this.declarationPolicy.key, this.activeDeferredToolNames),

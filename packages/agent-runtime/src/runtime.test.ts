@@ -2832,6 +2832,11 @@ describe("DesktopAgentRuntime configuration matching", () => {
 
     const posixScratch = "C:/Users/User/.pi-desktop/scratch/sess-123";
     expect(systemPrompt).toContain(`\`${posixScratch}\``);
+    // The workspace declaration follows the same dialect rule as the scratch
+    // guidance, so nothing in this prompt teaches the model a backslash path.
+    expect(
+      (runtime as any).composedSections.workspace,
+    ).toBe("当前工作区：`C:/Users/User/.pi-desktop/scratch/sess-123`");
     expect(systemPrompt).toContain("in Bash: $PI_SCRATCH_DIR");
     expect(systemPrompt).not.toContain(windowsScratch);
     expect(bash.description).toContain(posixScratch);
@@ -2873,7 +2878,15 @@ describe("DesktopAgentRuntime configuration matching", () => {
     await runtime.dispose();
   });
 
-  it("a temporary session with no workspace gets no declaration", async () => {
+  it("a temporary session declares its scratch directory", async () => {
+    const runtime = createRuntime({ scratchDir: "/data/scratch/sess-1" });
+    const composed = (runtime as unknown as { composedSections: Record<string, string> })
+      .composedSections;
+    expect(composed.workspace).toBe("当前工作区：`/data/scratch/sess-1`");
+    await runtime.dispose();
+  });
+
+  it("declares nothing when a session owns no directory at all", async () => {
     const runtime = createRuntime({});
     const composed = (runtime as unknown as { composedSections: Record<string, string> })
       .composedSections;

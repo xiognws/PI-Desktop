@@ -101,14 +101,22 @@ test("a launch payload reaches the kernel with its endpoint, model and identity"
 });
 
 test("launch parameters the kernel cannot read are reported, not dropped", () => {
-  const { unsupported } = adaptKernelPrompt(LAUNCH);
-  for (const key of [
-    "projectMemory",
-    "attachmentsDir",
-    "scratchDir",
-  ]) {
+  const { params, unsupported } = adaptKernelPrompt(LAUNCH);
+  for (const key of ["projectMemory", "attachmentsDir"]) {
     assert.ok(unsupported.includes(key), `${key} is reported as unsupported`);
   }
+  // A temporary session owns no project and no worktree, so its scratch dir is
+  // the only directory the kernel can declare. Reporting it as a gap would
+  // leave such a session pointing at the sidecar's process directory instead.
+  assert.equal(
+    params.scratchDir,
+    "D:/data/scratch/session-1",
+    "scratchDir reaches the kernel, so a temporary session has a directory",
+  );
+  assert.ok(
+    !unsupported.includes("scratchDir"),
+    "scratchDir is no longer a parity gap",
+  );
   for (const key of [
     "mode",
     "thinkingLevel",
@@ -179,6 +187,7 @@ test("every forwarded key is one the kernel actually reads", () => {
       "pluginSkills",
       "projectInstructions",
       "projectPath",
+      "scratchDir",
       "sessionId",
       "skillReview",
       "smartTurn",
