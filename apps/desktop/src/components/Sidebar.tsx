@@ -284,6 +284,9 @@ export function Sidebar({
   // rather than re-derived per row.
   const runningAffordances = resolveSidebarRunningAffordances(settings);
   const prefetchSession = useAppStore((s) => s.prefetchSession);
+  const cancelSessionPrefetchRequest = useAppStore(
+    (s) => s.cancelSessionPrefetch,
+  );
   const selectSession = useAppStore((s) => s.selectSession);
   const newSession = useAppStore((s) => s.newSession);
   const forkSessionAction = useAppStore((s) => s.forkSession);
@@ -1202,6 +1205,7 @@ export function Sidebar({
   const cancelSessionPrefetch = () => {
     window.clearTimeout(sessionPrefetchTimerRef.current);
     sessionPrefetchTimerRef.current = undefined;
+    cancelSessionPrefetchRequest();
   };
 
   const openSessionFromHover = useCallback(async (sessionId: string) => {

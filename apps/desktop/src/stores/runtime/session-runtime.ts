@@ -89,6 +89,13 @@ export type SessionRuntime = {
       contentLimit?: number;
     },
   ) => ReturnType<typeof api.getSession>;
+  /**
+   * Warm a session's pane from a sidebar hover. Reads the short tail window only;
+   * resolves immediately when another prefetch is already in flight.
+   */
+  prefetchSessionWindow: (id: string) => Promise<void>;
+  /** Stop queued prefetches after the pointer left the row. */
+  cancelSessionPrefetches: () => void;
   loadFullSessionMessages: (id: string, cache?: boolean) => Promise<UiMessage[] | null>;
   insertOptimisticUserMessage: (sessionId: string, message: UiMessage) => void;
   retractOptimisticUserMessage: (sessionId: string, message: UiMessage) => void;
@@ -386,6 +393,36 @@ export function createSessionRuntime({ get, set }: StoreAccess): SessionRuntime 
     );
   }
 
+  /**
+   * Hover prefetch is a legibility head start, not a full read. A pointer that
+   * sweeps down a long sidebar fires one of these per row, and a full 100-row
+   * window per row is what stalls the first click (the renderer main thread is
+   * still decoding and committing the earlier answers). The selected session
+   * re-reads the full window in the background, so a short tail is enough here.
+   */
+  const SESSION_PREFETCH_MESSAGES = 30;
+  const SESSION_PREFETCH_CONTENT_LIMIT = 16 * 1024;
+  const SESSION_PREFETCH_QUEUE = 2;
+  const sessionPrefetchAborts = new Set<() => void>();
+  let sessionPrefetchInFlight = 0;
+
+  function prefetchWindow(id: string) {
+    return loadSessionDetail(id, {
+      messageLimit: SESSION_PREFETCH_MESSAGES,
+      contentLimit: SESSION_PREFETCH_CONTENT_LIMIT,
+    });
+  }
+
+  /**
+   * Drop prefetches the pointer has already left. The abandoned read cannot be
+   * aborted once it is on the wire — the IPC call has no cancel — so cancel
+   * only stops the queued ones from starting and reports the rest as no-ops.
+   */
+  function cancelSessionPrefetches(): void {
+    for (const abort of sessionPrefetchAborts) abort();
+    sessionPrefetchAborts.clear();
+  }
+
   function queueWorkspaceAlignment<T>(task: () => Promise<T>): Promise<T> {
     const next = sessionWorkspaceQueue.then(task, task);
     sessionWorkspaceQueue = next.then(
@@ -439,6 +476,28 @@ export function createSessionRuntime({ get, set }: StoreAccess): SessionRuntime 
           0,
     cacheSessionTranscript,
     loadSessionDetail,
+    prefetchSessionWindow: async (id: string) => {
+      if (!id || sessionTranscriptCache.has(id)) return;
+      if (sessionDetailLoads.has(id)) return;
+      if (sessionPrefetchInFlight >= SESSION_PREFETCH_QUEUE) return;
+      sessionPrefetchInFlight += 1;
+      let cancelled = false;
+      const abort = () => {
+        cancelled = true;
+      };
+      sessionPrefetchAborts.add(abort);
+      try {
+        if (cancelled) return;
+        await prefetchWindow(id);
+      } catch {
+        // A prefetch failure is invisible by design: the selection itself
+        // re-reads and reports.
+      } finally {
+        sessionPrefetchAborts.delete(abort);
+        sessionPrefetchInFlight -= 1;
+      }
+    },
+    cancelSessionPrefetches,
     loadFullSessionMessages,
     insertOptimisticUserMessage,
     retractOptimisticUserMessage,

@@ -219,3 +219,50 @@ test("a cold switch keeps the visible pane legible instead of dimming it", () =>
     /@media \(prefers-reduced-motion: reduce\)[\s\S]*?\.session-switch-progress > span[\s\S]*?animation: none/,
   );
 });
+
+test("a durable read that agrees with the committed pane does not re-render it", () => {
+  const selectBlock =
+    sessionSlice.match(
+      /selectSession: async \(id, opts\) => \{[\s\S]*?\n    \},\n/,
+    )?.[0] ?? "";
+  assert.ok(selectBlock, "selectSession block must be readable");
+  // The cached panel lands first, then the durable window normally answers with
+  // the same rows. Committing again re-renders the whole transcript and
+  // re-anchors its scroll position for no new information.
+  assert.match(
+    selectBlock,
+    /const settled =\s*precommittedMessages !== undefined &&\s*get\(\)\.activeSessionId === id &&\s*sessionHistoryWindowEquals\(/,
+  );
+  assert.match(selectBlock, /sameSessionMessageSnapshot\(precommittedMessages, selectedMessages\)/);
+  assert.match(
+    selectBlock,
+    /if \(!settled\) commitSelection\(selectedMessages, false, historyWindow\);/,
+  );
+  assert.doesNotMatch(selectBlock, /\n {8}commitSelection\(selectedMessages, false, historyWindow\);/);
+});
+
+test("only a row the client rewrote forces the durable commit", () => {
+  // `registerSessionMessageRewrite` hands back fresh row objects when the host
+  // revision (updatedAt) or the identity changed, so the snapshot moves and the
+  // commit happens. Everything else keeps row identity and settles.
+  assert.match(sessionSlice, /const leftIds = getSessionMessageSnapshot\(left\)\.positions;/);
+  assert.match(sessionSlice, /if \(rightIds\.get\(id\) !== index\) return false;/);
+});
+
+test("a sidebar hover warms a short tail instead of a full window", () => {
+  // A pointer sweeping down a long sidebar fires one prefetch per row; a full
+  // 100-row read per row is what the first click has to wait behind.
+  assert.match(store, /const SESSION_PREFETCH_MESSAGES = 30;/);
+  assert.match(store, /const SESSION_PREFETCH_CONTENT_LIMIT = 16 \* 1024;/);
+  assert.match(sessionSlice, /await runtime\.prefetchSessionWindow\(id\);/);
+  assert.match(store, /if \(sessionPrefetchInFlight >= SESSION_PREFETCH_QUEUE\) return;/);
+});
+
+test("leaving a sidebar row cancels instead of letting the read run on", () => {
+  assert.match(
+    sidebar,
+    /const cancelSessionPrefetch = \(\) => \{[\s\S]*?cancelSessionPrefetchRequest\(\);/,
+  );
+  assert.match(store, /function cancelSessionPrefetches\(\): void \{/);
+  assert.match(store, /const abort = \(\) => \{\s*cancelled = true;\s*\};/);
+});

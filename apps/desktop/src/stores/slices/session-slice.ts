@@ -441,7 +441,8 @@ export function createSessionSlice({
       // warm pane should reach `pane-ready` before the read is issued at all,
       // and the durable phase should end `settled` instead of re-rendering.
       // Samples stay in-process, content-free, and dev/test-only.
-      const switchPhase = beginRenderDiagnostic("session-switch", "session-switch", {
+      const switchPhase = beginRenderDiagnostic("session-switch", {
+        reason: "switch",
         messageCount: stateAtStart.messages.length,
         prefetched: runtime.sessionTranscriptCache.has(id),
       });

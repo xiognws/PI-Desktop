@@ -4,7 +4,8 @@ export type RenderDiagnosticStage =
   | "markdown-normalize"
   | "markdown-split"
   | "markdown-react-render"
-  | "code-highlight";
+  | "code-highlight"
+  | "session-switch";
 
 export type RenderDiagnosticFields = {
   sourceLength?: number;
@@ -17,6 +18,8 @@ export type RenderDiagnosticFields = {
   startTime?: number;
   commitTime?: number;
   reason?: string;
+  messageCount?: number;
+  prefetched?: boolean;
   renderPhase?: string;
 };
 
