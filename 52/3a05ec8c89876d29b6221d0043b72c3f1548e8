@@ -1,0 +1,20 @@
+apps/desktop/electron/main/providers/gateway-process.ts
+  h_201ed4c689ac8b 139-146,181-188
+apps/desktop/electron/main/providers/in-app-providers.ts
+  h_201ed4c689ac8b 38-62,262-268,282,405,412-413,426-428,562,583,634,638,647-729
+apps/desktop/test/in-app-providers.test.mjs
+  h_201ed4c689ac8b 14,34,80-83,96,716-769
+docs/spec/03-runtime/11-provider-model-system.md
+  h_201ed4c689ac8b 604-614
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "523a05ec8c89876d29b6221d0043b72c3f1548e8",
+  "prompts": {},
+  "humans": {
+    "h_201ed4c689ac8b": {
+      "author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
