@@ -762,6 +762,27 @@ test("an intentional stop does not resurrect the gateway", async () => {
   assert.equal(supervisor.status()[0].running, false);
 });
 
+test("a gateway that never becomes healthy is attempted again by itself", async () => {
+  // A boot that fails is not a reason to wait for the user to open Settings: the
+  // row is already selected in their sessions, so the ladder takes over.
+  const { supervisor, spawned } = harness({ healthy: false });
+  await supervisor.start();
+  const afterBoot = spawned.length;
+  assert.ok(afterBoot >= 1, "the boot attempted the gateway");
+
+  // The boot failure and the cold-start retry each took a rung, so the next
+  // attempt is the second one on the ladder.
+  await new Promise((resolve) => setTimeout(resolve, GATEWAY_RESTART_DELAYS_MS[1] + 500));
+
+  assert.ok(
+    spawned.length > afterBoot,
+    `a gateway that cannot start must be retried (attempts: ${spawned.length})`,
+  );
+  const [status] = supervisor.status();
+  assert.equal(status.running, false);
+  assert.ok(status.reason, "the card still explains why it is down");
+});
+
 test("the restart ladder backs off, then holds instead of giving up", () => {
   // A gateway that keeps dying is still retried: giving up would leave every
   // session on that provider failing until the app restarts.

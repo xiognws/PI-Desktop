@@ -385,7 +385,12 @@ export function registerApplicationStartup(deps: StartupDependencies): void {
     // user opened a chat.
     if (!bootError) {
       void startInAppProviders().catch((error: unknown) => {
-        logger.app("provider", "warn", "in-app gateway start failed", { data: String(error) });
+        // Loud on purpose: a gateway that never came up leaves the provider row
+        // pointing at a port nothing answers on, and every turn on it fails with a
+        // transport error that says nothing about the cause.
+        logger.app("provider", "error", "in-app gateway start failed", {
+          data: { error: String(error) },
+        });
       });
     }
     const curatorMaintenance = createCuratorMaintenance({

@@ -371,9 +371,13 @@ export class InAppProviders {
       return await this.startOne(provider, options);
     } catch (error) {
       this.failureReasons.set(provider.id, describeError(error));
-      this.log("warn", `[in-app] ${provider.id}: gateway start failed`, {
+      this.log("error", `[in-app] ${provider.id}: gateway start failed`, {
         error: describeError(error),
       });
+      // A gateway that cannot start is the same defect as one that died: the row
+      // is still selected in the user's sessions, and the only other way back is
+      // toggling the switch by hand. The ladder is what makes it self-healing.
+      this.scheduleRestart(provider);
       return false;
     }
   }
@@ -562,16 +566,18 @@ export class InAppProviders {
     this.watch(provider, handle);
     if (!(await this.waitForHealth(provider, port))) {
       this.failureReasons.set(provider.id, `no healthy gateway on port ${port}`);
-      this.log("warn", `[in-app] ${provider.id}: gateway did not become healthy`, {
+      this.log("error", `[in-app] ${provider.id}: gateway did not become healthy`, {
         port,
       });
       await this.forget(provider.id);
+      this.scheduleRestart(provider);
       return false;
     }
     const models = await this.fetchModels(provider, port, apiKey);
     if (models.length === 0) {
       this.failureReasons.set(provider.id, "the gateway published no models");
-      this.log("warn", `[in-app] ${provider.id}: gateway published no models`);
+      this.log("error", `[in-app] ${provider.id}: gateway published no models`);
+      this.scheduleRestart(provider);
       return false;
     }
     const rowId = await this.upsertProviderRow(provider, port, models, apiKey, {
@@ -698,8 +704,15 @@ export class InAppProviders {
 
   /** Try to bring a crashed gateway back, and keep trying if it stays down. */
   private async restart(provider: InAppProvider): Promise<void> {
+    // A cold-start retry may have brought it up while this timer was pending; a
+    // serving gateway must not be replaced under the sessions using it.
+    if (this.handles.has(provider.id) && this.modelCounts.has(provider.id)) return;
     let restored = false;
     try {
+      if (this.handles.has(provider.id)) {
+        // Listening but not serving: stop it before the next attempt takes a port.
+        await this.forget(provider.id);
+      }
       restored = await this.startOne(provider, { refresh: true });
     } catch (error) {
       this.failureReasons.set(provider.id, describeError(error));

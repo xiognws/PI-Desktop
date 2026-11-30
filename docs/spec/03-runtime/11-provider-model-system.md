@@ -611,7 +611,11 @@ endpoint the application owns.
    rewriting the row from the port that actually answered. A gateway that stays
    up for a minute resets that ladder; a gateway the user switched off is left
    down, and the exit of a handle that a refresh or a shutdown already replaced
-   never restarts anything.
+   never restarts anything. A start that fails is treated the same way — the boot
+   failure and the cold-start retry each take a rung, so a gateway whose bridge is
+   not ready yet keeps being attempted instead of waiting for the user to toggle
+   the switch — and it is reported at error level with the reason, which the
+   settings card shows.
 
 The row registration is an idempotent upsert performed on every boot: create the
 row when it is absent, update the fields the application owns when it is
