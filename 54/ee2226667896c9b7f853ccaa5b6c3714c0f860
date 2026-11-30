@@ -1,0 +1,16 @@
+apps/desktop/test/sidebar-navigation.test.mjs
+  h_201ed4c689ac8b 11-16,36-39,41-42,44-46,72-75
+apps/desktop/test/utility-navigation.test.mjs
+  h_201ed4c689ac8b 13-16
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "54ee2226667896c9b7f853ccaa5b6c3714c0f860",
+  "prompts": {},
+  "humans": {
+    "h_201ed4c689ac8b": {
+      "author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
