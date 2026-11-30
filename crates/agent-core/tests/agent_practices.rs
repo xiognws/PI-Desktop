@@ -14,9 +14,9 @@ use agent_core::provider::scripted::ScriptedProvider;
 use agent_core::tool_use::RepeatPolicy;
 use agent_core::verify::{CompletionPolicy, VERIFICATION_NUDGE};
 use agent_core::{
-    AllowAll, CancelToken, EventSink, Provider, RecordingSink, Result, Role, StopReason,
-    StreamEvent, Tool, ToolCall, ToolContext, ToolRegistry, ToolSpec, TurnConfig, TurnEngine,
-    Usage,
+    AgentEvent, AllowAll, CancelToken, EventSink, Provider, RecordingSink, Result, Role,
+    StopReason, StreamEvent, Tool, ToolCall, ToolContext, ToolRegistry, ToolSpec, TurnConfig,
+    TurnEngine, Usage,
 };
 use serde_json::Value;
 
@@ -232,6 +232,17 @@ async fn an_edit_without_a_check_is_sent_back_once() {
         .find(|message| message.text().starts_with("Before you report this as done"));
     assert!(nudge.is_some(), "the verification nudge was delivered");
     assert_eq!(nudge.unwrap().text(), VERIFICATION_NUDGE);
+    // Delivered to the model, not to the renderer: every persisted user row is
+    // drawn as a bubble the user is assumed to have typed, which is how this
+    // sentence used to appear in the middle of real conversations.
+    assert!(
+        !sink.events().iter().any(|event| matches!(
+            event,
+            AgentEvent::MessageStart { message } | AgentEvent::MessageEnd { message }
+                if message.text().starts_with("Before you report this as done")
+        )),
+        "the verification nudge is model-only and must not be published as a row"
+    );
     assert!(transcript
         .messages()
         .iter()

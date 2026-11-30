@@ -517,29 +517,14 @@ impl TurnEngine {
                 let decision = meter.lock().expect("budget meter poisoned").note_step();
                 match decision {
                     RunBudgetDecision::Continue => {}
-                    // The warning is a user row rather than a system note: it is
-                    // in force for the rest of the turn, and a row is what the
-                    // renderer already knows how to show.
+                    // The warning reaches the model for the rest of the turn but is
+                    // not persisted: it is the harness talking, and a persisted user
+                    // row is drawn as something the user typed. Same rule as the
+                    // verification nudge below.
                     RunBudgetDecision::Wrap { used, limit } => {
-                        let message = Message::user_text(format!(
+                        transcript.push(Message::user_text(format!(
                             "[run budget] {used} of {limit} tokens used for this turn. Finish the current step and report; do not start new work."
-                        ));
-                        self.emit(
-                            session_id,
-                            turn_id,
-                            AgentEvent::MessageStart {
-                                message: message.clone(),
-                            },
-                        );
-                        self.emit(
-                            session_id,
-                            turn_id,
-                            AgentEvent::MessageEnd {
-                                message: message.clone(),
-                            },
-                        );
-                        added_ids.push(message.id.clone());
-                        transcript.push(message);
+                        )));
                     }
                     RunBudgetDecision::Exhausted {
                         used,
@@ -921,23 +906,15 @@ impl TurnEngine {
                             %reason,
                             "sending the turn back for verification"
                         );
-                        let message = Message::user_text(VERIFICATION_NUDGE);
-                        self.emit(
-                            session_id,
-                            turn_id,
-                            AgentEvent::MessageStart {
-                                message: message.clone(),
-                            },
-                        );
-                        self.emit(
-                            session_id,
-                            turn_id,
-                            AgentEvent::MessageEnd {
-                                message: message.clone(),
-                            },
-                        );
-                        added_ids.push(message.id.clone());
-                        transcript.push(message);
+                        // Delivered to the model, not persisted: this is the harness
+                        // talking ("you changed files and have not run a check"), and
+                        // every persisted user row is drawn as a bubble the user is
+                        // assumed to have typed — which is how this sentence ended up
+                        // in the middle of someone's conversation. It stays in the
+                        // transcript for the rest of the turn, which is all the next
+                        // step reads, and it is not part of the history a resumed
+                        // session restores.
+                        transcript.push(Message::user_text(VERIFICATION_NUDGE));
                         continue;
                     }
                 }
