@@ -35,11 +35,13 @@ await writeFile(catalogPath, JSON.stringify({
 test.after(() => rm(fixtureDirectory, { recursive: true, force: true }));
 
 const runtimeModule = new URL("../electron/main/runtime/provider-catalog.ts", import.meta.url);
-// The production bundler resolves this extensionless TypeScript import.
+// The production bundler resolves extensionless TypeScript imports; Node's type
+// stripping does not, so every relative specifier from that module gets its `.ts`
+// sibling (`../models-dev-catalog`, `../ipc/host-unavailable`).
 const resolution = registerHooks({
   resolve(specifier, context, nextResolve) {
-    if (context.parentURL === runtimeModule.href && specifier === "../models-dev-catalog") {
-      return nextResolve("../models-dev-catalog.ts", context);
+    if (context.parentURL === runtimeModule.href && specifier.startsWith(".") && !/\.[a-z]+$/i.test(specifier)) {
+      return nextResolve(`${specifier}.ts`, context);
     }
     return nextResolve(specifier, context);
   },

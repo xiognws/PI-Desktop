@@ -10,6 +10,7 @@ const module = { exports: {} };
 const imports = {
   electron: { shell: {} }, "node:fs": {}, "node:path": {},
   "@pi-workspace/shared": { IPC, ErrorCodes, isModeId }, "../importers": {},
+  "./host-unavailable": { hostUnavailable: () => new Error("internal/host unavailable") },
   "../services/session-collaboration": {}, "../bootstrap/remote-hosts.js": {},
   "../services/session-search": {}, "../native-sessions": { nativeSessionClient: () => ({ call: async () => ({}) }), nativeSessionStore: () => ({ get: async () => null, fork: async () => null, list: async () => [] }) },
 };
