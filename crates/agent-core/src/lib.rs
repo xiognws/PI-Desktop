@@ -57,6 +57,7 @@ pub mod prompt;
 pub mod provider;
 pub mod redaction;
 pub mod restore;
+pub mod reviewer;
 pub mod retry;
 pub mod rpc;
 pub mod schedule;

@@ -452,3 +452,4 @@ Each ADR includes:
 | 0412 | [A session keeps a ledger of what it finished](0412-session-ledger.md) | Accepted (related 0062, 0405) |
 | 0413 | [The AutoTest engine becomes an executor, and host-core owns its data](0413-autotest-engine-as-executor.md) | Accepted (related 0411) |
 | 0414 | [Rewind is a host-owned truncation, not a kernel state swap](0414-rewind-is-a-host-owned-truncation.md) | Accepted (related 0412) |
+| 0415 | [The approval gate may consult a reviewer, and a reviewer may only narrow an ask](0415-approval-reviewer.md) | Accepted for implementation (related 0409) |

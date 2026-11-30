@@ -519,6 +519,9 @@ impl Default for ApprovalCell {
 pub struct ApprovalGate {
     inner: Arc<dyn crate::tool::PermissionGate>,
     approval: Arc<ApprovalCell>,
+    /// Judgement for the calls the rules leave at `ask`. `None` keeps the gate
+    /// exactly as it was: the rule verdict, and a refusal that names it.
+    reviewer: Option<Arc<crate::reviewer::Reviewer>>,
 }
 
 impl ApprovalGate {
@@ -526,7 +529,19 @@ impl ApprovalGate {
         inner: Arc<dyn crate::tool::PermissionGate>,
         approval: Arc<ApprovalCell>,
     ) -> Arc<Self> {
-        Arc::new(Self { inner, approval })
+        Self::with_reviewer(inner, approval, None)
+    }
+
+    pub fn with_reviewer(
+        inner: Arc<dyn crate::tool::PermissionGate>,
+        approval: Arc<ApprovalCell>,
+        reviewer: Option<Arc<crate::reviewer::Reviewer>>,
+    ) -> Arc<Self> {
+        Arc::new(Self {
+            inner,
+            approval,
+            reviewer,
+        })
     }
 }
 
@@ -536,12 +551,40 @@ impl crate::tool::PermissionGate for ApprovalGate {
         match self.inner.decide(tool_name, arguments) {
             Permission::Deny(reason) => Permission::Deny(reason),
             Permission::Ask => Permission::Ask,
-            Permission::Allow => match self.approval.evaluate(tool_name, arguments) {
-                Verdict::Allow { .. } => Permission::Allow,
-                // The kernel cannot prompt, so an `ask` verdict travels as a refusal
-                // whose text says what to approve. The host turns it into a prompt.
-                verdict => Permission::Deny(verdict.refusal().unwrap_or_default()),
-            },
+            Permission::Allow => {
+                let verdict = self.approval.evaluate(tool_name, arguments);
+                match &verdict {
+                    Verdict::Allow { .. } => Permission::Allow,
+                    // An `ask` is the only verdict a reviewer may narrow: it sees the
+                    // tool, arguments, level and rule-layer sentence a person would have
+                    // been shown, and it can only turn "ask the person" into "run it" or
+                    // into a refusal that says why.
+                    Verdict::Ask { level, reason } => {
+                        let reviewed = self.reviewer.as_ref().map(|reviewer| {
+                            reviewer.review(&crate::reviewer::ReviewRequest {
+                                tool: tool_name,
+                                arguments,
+                                level: *level,
+                                reason,
+                            })
+                        });
+                        match reviewed {
+                            Some(crate::reviewer::ReviewVerdict::Allow) => Permission::Allow,
+                            Some(crate::reviewer::ReviewVerdict::Deny(note)) => {
+                                Permission::Deny(format!(
+                                    "refused by the approval reviewer — {note}. Nothing was run."
+                                ))
+                            }
+                            // Unsure, or no reviewer at all: the refusal a person turns
+                            // into a prompt.
+                            _ => Permission::Deny(verdict.refusal().unwrap_or_default()),
+                        }
+                    }
+                    // The kernel cannot prompt, so a `deny` travels as a refusal whose
+                    // text says why.
+                    Verdict::Deny { .. } => Permission::Deny(verdict.refusal().unwrap_or_default()),
+                }
+            }
         }
     }
 }
@@ -838,6 +881,89 @@ mod tests {
             Permission::Deny(reason) => {
                 assert!(reason.contains("needs approval"), "{reason}");
                 assert!(reason.contains("dangerous"), "{reason}");
+            }
+            other => panic!("expected a refusal, got {other:?}"),
+        }
+    }
+
+    /// A judge that always says the same thing, or nothing.
+    struct FixedJudge(Option<&'static str>);
+
+    impl crate::reviewer::Judge for FixedJudge {
+        fn name(&self) -> &str {
+            "fixed"
+        }
+        fn judge(&self, _prompt: &str) -> Option<String> {
+            self.0.map(str::to_string)
+        }
+    }
+
+    fn gate_with_reviewer(answer: Option<&'static str>) -> Arc<ApprovalGate> {
+        use crate::tool::PermissionGate;
+        let host: Arc<dyn PermissionGate> = Arc::new(crate::tool::AllowAll);
+        let judge: Arc<dyn crate::reviewer::Judge> = Arc::new(FixedJudge(answer));
+        let reviewer = crate::reviewer::Reviewer::new(
+            crate::reviewer::ReviewPolicy {
+                enabled: true,
+                ..crate::reviewer::ReviewPolicy::default()
+            },
+            Some(judge),
+        );
+        ApprovalGate::with_reviewer(
+            host,
+            ApprovalCell::new(ApprovalPolicy::reviewer()),
+            Some(reviewer),
+        )
+    }
+
+    #[test]
+    fn a_reviewer_can_narrow_an_ask_into_an_allow() {
+        use crate::tool::PermissionGate;
+        let gate = gate_with_reviewer(Some("allow"));
+        assert_eq!(
+            gate.decide("Bash", &json!({"command": "cargo test"})),
+            crate::tool::Permission::Allow
+        );
+    }
+
+    #[test]
+    fn a_reviewer_refusal_says_that_a_reviewer_refused() {
+        use crate::tool::PermissionGate;
+        let gate = gate_with_reviewer(Some("deny: rewrites the repository's history"));
+        match gate.decide("Bash", &json!({"command": "git reset --hard"})) {
+            crate::tool::Permission::Deny(reason) => {
+                assert!(reason.contains("approval reviewer"), "{reason}");
+                assert!(
+                    reason.contains("rewrites the repository's history"),
+                    "{reason}"
+                );
+            }
+            other => panic!("expected a refusal, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_reviewer_never_softens_hardline() {
+        use crate::tool::PermissionGate;
+        let gate = gate_with_reviewer(Some("allow"));
+        match gate.decide("Write", &json!({"path": "~/.ssh/id_rsa", "content": "x"})) {
+            crate::tool::Permission::Deny(reason) => {
+                assert!(
+                    reason.contains("hardline"),
+                    "credentials stay human-only: {reason}"
+                );
+            }
+            other => panic!("expected a refusal, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn an_unsure_reviewer_leaves_the_original_refusal_in_place() {
+        use crate::tool::PermissionGate;
+        let gate = gate_with_reviewer(None);
+        match gate.decide("Bash", &json!({"command": "cargo test"})) {
+            crate::tool::Permission::Deny(reason) => {
+                assert!(reason.contains("needs approval"), "{reason}");
             }
             other => panic!("expected a refusal, got {other:?}"),
         }
