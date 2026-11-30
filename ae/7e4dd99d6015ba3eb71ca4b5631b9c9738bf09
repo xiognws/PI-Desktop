@@ -1,0 +1,16 @@
+crates/agent-core/src/turn.rs
+  h_201ed4c689ac8b 520-523,525,527,909-917
+crates/agent-core/tests/agent_practices.rs
+  h_201ed4c689ac8b 17-19,235-245
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "ae7e4dd99d6015ba3eb71ca4b5631b9c9738bf09",
+  "prompts": {},
+  "humans": {
+    "h_201ed4c689ac8b": {
+      "author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
