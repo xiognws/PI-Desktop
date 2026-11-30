@@ -62,12 +62,12 @@ export async function startPiHost(config: PiHostConfig, options: { log?: HostLog
   const approvals: ApprovalPort = {
     async resolveTool(requestId, decision) {
       const host = getHost();
-      if (!host) throw new Error("host unavailable");
+      if (!host) throw new Error("internal/host unavailable");
       await host.call("permissions.resolve", { requestId, decision });
     },
     async resolveContract(input) {
       const host = getHost();
-      if (!host) throw new Error("host unavailable");
+      if (!host) throw new Error("internal/host unavailable");
       const pending = await host.call<{ plans?: Array<{ id: string; turnId?: string; toolCallId?: string }> }>("plans.pending", { sessionId: input.sessionId });
       const proposal = (pending.plans ?? []).find((candidate) => candidate.id === input.proposalId);
       if (!proposal) throw Object.assign(new Error(`proposal ${input.proposalId} is not pending`), { errorCode: "NOT_FOUND" });
@@ -190,6 +190,15 @@ export async function startPiHost(config: PiHostConfig, options: { log?: HostLog
           context: { requestId: `ext-${Date.now().toString(36)}`, ...(typeof params.idempotencyKey === "string" ? { idempotencyKey: params.idempotencyKey } : {}) },
         }),
       queuePrioritize: async (params) => agentHost.prioritizeTurn({ subject: "extension", roles: ["controller"] }, String(params.id ?? "")),
+      // A headless host runs no extension modules, so the kernel is told there is
+      // nothing to ask: no hook events have handlers and no agent tools were
+      // declared. The kernel then skips both round trips for every prompt, which is
+      // the same answer `runner.hasHandlers()` gives when nothing registered.
+      describe: async () => ({ events: [], tools: [] }),
+      emitHook: async () => ({}),
+      executeExtensionTool: async () => {
+        throw new Error("extension tools are not available on a headless host");
+      },
     });
     state.sidecar = sidecar;
     runtime.attachSidecar(sidecar);
@@ -232,7 +241,7 @@ export async function startPiHost(config: PiHostConfig, options: { log?: HostLog
         log,
         sessionRoot: async (sessionId) => {
           const host = getHost();
-          if (!host) throw new Error("host unavailable");
+          if (!host) throw new Error("internal/host unavailable");
           const result = await host.call<{ session?: { projectPath?: string } | null }>("session.get", { id: sessionId, messageLimit: 1 });
           const root = result.session?.projectPath?.trim();
           if (!root) throw Object.assign(new Error("the session has no project root"), { errorCode: "CONFLICT" });
