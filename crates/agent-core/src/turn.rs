@@ -852,6 +852,16 @@ impl TurnEngine {
                     }
                 }
             };
+            // Price the step as soon as it arrives: the branches below `break`
+            // out of the loop on the final step, and that step is where most of
+            // the output tokens — and therefore most of the money — are.
+            let step_cost = config.price.map(|price| price.cost_of(&assembled.usage));
+            if let Some(cost) = step_cost {
+                match total_cost.as_mut() {
+                    Some(total) => total.merge(&cost),
+                    None => total_cost = Some(cost),
+                }
+            }
 
             total_usage.merge(&assembled.usage);
             transcript.push(assembled.message.clone());
@@ -934,13 +944,6 @@ impl TurnEngine {
                 break;
             }
 
-            let step_cost = config.price.map(|price| price.cost_of(&assembled.usage));
-            if let Some(cost) = step_cost {
-                match total_cost.as_mut() {
-                    Some(total) => total.merge(&cost),
-                    None => total_cost = Some(cost),
-                }
-            }
             self.emit(
                 session_id,
                 turn_id,

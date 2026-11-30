@@ -6426,7 +6426,6 @@ mod prompt_parameter_tests {
             mode: Arc::new(std::sync::RwLock::new(crate::prompt::SessionMode::Agent)),
             infinite_provider_retry: false,
             cache: crate::provider::CacheRetention::resolve(None, None),
-            price: None,
         };
         let request = delegate_request(None);
         let parent_turn = request.parent_turn_id.clone();

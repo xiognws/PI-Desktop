@@ -409,6 +409,70 @@ async fn an_interrupted_transcript_is_repaired_before_the_next_request() {
 }
 
 #[tokio::test]
+async fn a_priced_turn_reports_its_cost_once_per_turn() {
+    // $3 per million input tokens, $15 per million output tokens. Two steps, so the
+    // per-turn number has to be a sum and not just the last step's.
+    let provider = Arc::new(ScriptedProvider::new(vec![
+        vec![
+            StreamEvent::ToolCallStart {
+                index: 0,
+                id: "call_1".into(),
+                name: "echo".into(),
+            },
+            StreamEvent::ToolCallDelta {
+                index: 0,
+                arguments_delta: "{\"text\":\"a\"}".into(),
+            },
+            StreamEvent::Usage(Usage {
+                input_tokens: 1_000_000,
+                output_tokens: 0,
+                ..Usage::default()
+            }),
+            StreamEvent::Finish(StopReason::ToolUse),
+        ],
+        vec![
+            StreamEvent::TextDelta("done".into()),
+            StreamEvent::Usage(Usage {
+                input_tokens: 0,
+                output_tokens: 1_000_000,
+                ..Usage::default()
+            }),
+            StreamEvent::Finish(StopReason::EndTurn),
+        ],
+    ]));
+    let sink = Arc::new(RecordingSink::new());
+    let engine = engine(provider, sink.clone());
+    let mut transcript = agent_core::session::Transcript::new();
+    transcript.push(Message::user_text("go"));
+
+    let mut config = TurnConfig::new("test-model");
+    config.price = agent_core::pricing::ModelPrice::from_model_config(&serde_json::json!({
+        "input": 3.0, "output": 15.0
+    }));
+
+    engine
+        .run_turn("s1", "t1", &mut transcript, &config, CancelToken::new())
+        .await
+        .unwrap();
+
+    // The turn's last usage event carries the sum: $3 of input plus $15 of output.
+    let cost = sink
+        .events()
+        .iter()
+        .rev()
+        .find_map(|event| match event {
+            AgentEvent::Usage {
+                cost: Some(cost), ..
+            } => Some(*cost),
+            _ => None,
+        })
+        .expect("a priced turn reports a cost");
+    assert_eq!(cost.total, 18_000_000, "18 dollars in micro-dollars");
+    assert_eq!(cost.input, 3_000_000);
+    assert_eq!(cost.output, 15_000_000);
+}
+
+#[tokio::test]
 async fn usage_from_every_step_is_reported() {
     let provider = Arc::new(ScriptedProvider::new(vec![
         vec![
@@ -457,8 +521,14 @@ async fn usage_from_every_step_is_reported() {
     assert_eq!(outcome.usage.output_tokens, 5);
     assert!(sink.events().iter().any(|event| matches!(
         event,
-        AgentEvent::Usage { usage } if usage.input_tokens == 25
+        AgentEvent::Usage { usage, .. } if usage.input_tokens == 25
     )));
+    // No price was configured, so no cost is claimed — not even a zero one.
+    assert!(sink
+        .events()
+        .iter()
+        .filter(|event| matches!(event, AgentEvent::Usage { .. }))
+        .all(|event| matches!(event, AgentEvent::Usage { cost: None, .. })));
     assert_eq!(
         transcript
             .messages()
