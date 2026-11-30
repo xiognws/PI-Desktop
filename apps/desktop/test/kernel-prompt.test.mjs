@@ -117,6 +117,21 @@ test("launch parameters the kernel cannot read are reported, not dropped", () =>
     !unsupported.includes("scratchDir"),
     "scratchDir is no longer a parity gap",
   );
+  // What a temporary session actually sends: no project, no worktree. The
+  // kernel's chain must land on the scratch dir, not on some ambient directory
+  // inherited from the desktop process.
+  const temporary = adaptKernelPrompt({
+    ...LAUNCH,
+    projectPath: undefined,
+    workspaceRoot: undefined,
+  });
+  assert.equal(temporary.params.projectPath, undefined);
+  assert.equal(temporary.params.workspaceRoot, undefined);
+  assert.equal(
+    temporary.params.scratchDir,
+    "D:/data/scratch/session-1",
+    "a temporary session's only directory is its scratch dir",
+  );
   for (const key of [
     "mode",
     "thinkingLevel",
