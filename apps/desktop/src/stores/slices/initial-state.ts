@@ -49,6 +49,7 @@ export function createInitialState(): AppStateData {
     openProjectPaths: initialSidebarPreferences.openProjectPaths,
     createProjectDialogOpen: false,
     rewindDialogOpen: false,
+    sideQuestionKind: null,
     activeProjectPath: undefined,
     projectMeta: initialSidebarPreferences.projectMeta,
     projectCollapsed: Object.fromEntries(

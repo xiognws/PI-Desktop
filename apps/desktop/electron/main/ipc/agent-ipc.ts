@@ -1,5 +1,5 @@
 import { expandMcpInvocation } from "../composer-mcp";
-import { IPC, ErrorCodes, compactionRecordId, effectivePermissionMode, composeMentionPrompt, findSkillMentions, isGlobalPermissionMode, isRpcTimeoutError, type AgentEventEnvelope, type AgentPromptRequest, type AgentSteerRequest, type UiMessage, type AgentQueuePushRequest, type AgentStopRequest, type AgentStopSubagentsRequest, type SessionCheckpoint, type AgentRewindRequest, type AskToolResolution, type GlobalPermissionMode, type MessageUsage, type PendingInteractiveRequests, type PlanExecutionFinishStatus, type PlanResolutionResult, type PlanResolveRequest, type VoiceOrigin } from "@pi-workspace/shared";
+import { IPC, ErrorCodes, compactionRecordId, effectivePermissionMode, composeMentionPrompt, findSkillMentions, isGlobalPermissionMode, isRpcTimeoutError, type AgentEventEnvelope, type AgentPromptRequest, type AgentSteerRequest, type UiMessage, type AgentQueuePushRequest, type AgentStopRequest, type AgentStopSubagentsRequest, type SessionCheckpoint, type AgentRewindRequest, type AgentSideQuestionRequest, type AskToolResolution, type GlobalPermissionMode, type MessageUsage, type PendingInteractiveRequests, type PlanExecutionFinishStatus, type PlanResolutionResult, type PlanResolveRequest, type VoiceOrigin } from "@pi-workspace/shared";
 import type { FinishTurn } from "../runtime/plans";
 import { modeContinuationOrigin, type ModeRunCoordinator, type PreparedModeTurn } from "../runtime/mode-runs";
 import { expandSlashInvocation, visionFromModelConfig, type ComposerTemplate } from "@pi-workspace/agent-runtime";
@@ -737,6 +737,32 @@ export function registerAgentIpc({
       launch.sidecarParams,
     );
     return { checkpoints: result?.checkpoints ?? [] };
+  });
+
+  handle(IPC.invoke.agentSideQuestion, async (req: AgentSideQuestionRequest) => {
+    rejectNativeAgentOperation(req.sessionId);
+    if (!host || !sidecar) throw new Error("backend unavailable");
+    const detail = await host.call<{ session?: any }>("session.get", {
+      id: req.sessionId,
+      messageLimit: 1,
+    });
+    if (!detail.session) {
+      throw Object.assign(new Error("Session not found"), {
+        errorCode: ErrorCodes.NOT_FOUND,
+      });
+    }
+    const settings = await host.call<any>("settings.get");
+    const launch = await resolveAgentRuntimeLaunch(req.sessionId, detail.session, settings);
+    // Nothing here opens a turn: the kernel answers from the words it already
+    // has and returns text the renderer shows once (ADR 0416).
+    const result = await sidecar.call<{ text?: string; kind?: string }>(
+      "agent.sideQuestion",
+      { ...launch.sidecarParams, question: req.question ?? "", kind: req.kind ?? "question" },
+    );
+    return {
+      text: typeof result?.text === "string" ? result.text : "",
+      kind: result?.kind === "recap" ? "recap" : "question",
+    };
   });
 
   handle(IPC.invoke.agentRewind, async (req: AgentRewindRequest) => {

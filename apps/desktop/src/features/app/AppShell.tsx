@@ -3,6 +3,7 @@ import { ExtensionPromptHost } from "../../components/ExtensionPromptDialog";
 import { LifecycleConfirmationDialog } from "../../components/LifecycleConfirmationDialog";
 import { ProjectCreateDialog } from "../../components/ProjectCreateDialog";
 import { RewindDialog } from "../../components/RewindDialog";
+import { SideQuestionPanel } from "../../components/SideQuestionPanel";
 import { SearchDialog } from "../../components/SearchDialog";
 import { StartupRecovery } from "../../components/StartupRecovery";
 import { ToastHost } from "../../components/Toast";
@@ -201,6 +202,7 @@ export function AppShell() {
       ) : null}
       <ProjectCreateDialog />
       <RewindDialog />
+      <SideQuestionPanel />
       <LifecycleConfirmationDialog />
       {splash}
       {startupRecovery}

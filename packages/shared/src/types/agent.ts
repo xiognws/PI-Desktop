@@ -402,6 +402,21 @@ export type AgentRewindRequest = {
   checkpointId: string;
 };
 
+/** Which shape of side answer to produce (ADR 0416). */
+export type SideQuestionKind = "question" | "recap";
+
+export type AgentSideQuestionRequest = {
+  sessionId: string;
+  /** The question. Empty is allowed only for `recap`, which has its own. */
+  question: string;
+  kind: SideQuestionKind;
+};
+
+export type AgentSideQuestionResponse = {
+  text: string;
+  kind: SideQuestionKind;
+};
+
 export type AgentRewindResponse = {
   rewound: boolean;
   checkpointId: string;

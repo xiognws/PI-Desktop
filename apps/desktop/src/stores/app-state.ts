@@ -197,6 +197,12 @@ export type AppState = {
   /** The rewind picker for the active session (ADR 0414). */
   rewindDialogOpen: boolean;
   setRewindDialogOpen: (open: boolean) => void;
+  /**
+   * The side-question panel: `question` waits for the user's own question,
+   * `recap` asks "where are we" straight away. `null` closes it (ADR 0416).
+   */
+  sideQuestionKind: "question" | "recap" | null;
+  setSideQuestionKind: (kind: "question" | "recap" | null) => void;
   activeProjectPath?: string;
   projectMeta: Record<string, ProjectMeta>;
   /** Kept as a flat map for lightweight consumers (Sidebar). */
@@ -331,6 +337,8 @@ export type AppState = {
   bootstrap: () => Promise<void>;
   refreshSessions: (options?: RefreshSessionsOptions) => Promise<void>;
   prefetchSession: (id: string) => Promise<void>;
+  /** Stop prefetches queued by a hover the pointer has already left. */
+  cancelSessionPrefetch: () => void;
   navigateTranscript: (target: Omit<TranscriptSearchTarget, "requestId">) => Promise<void>;
   restoreTranscriptReading: (sessionId: string, position: TranscriptReadingPosition, signal: AbortSignal) => Promise<boolean>;
   loadTranscriptPage: (sessionId: string, direction: "before" | "after") => Promise<void>;

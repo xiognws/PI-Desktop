@@ -126,6 +126,7 @@ export const IPC = {
     agentCompact: "pi-desktop/agent/compact",
     agentCheckpoints: "pi-desktop/agent/checkpoints",
     agentRewind: "pi-desktop/agent/rewind",
+    agentSideQuestion: "pi-desktop/agent/side-question",
     agentAbort: "pi-desktop/agent/abort",
     agentStopSubagents: "pi-desktop/agent/stop-subagents",
     agentStop: "pi-desktop/agent/stop",

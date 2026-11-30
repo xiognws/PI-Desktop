@@ -21,6 +21,12 @@ export async function runPaletteCommand(commandId: string): Promise<void> {
     case "builtin.session.rewind":
       store.setRewindDialogOpen(true);
       break;
+    case "builtin.session.btw":
+      store.setSideQuestionKind("question");
+      break;
+    case "builtin.session.recap":
+      store.setSideQuestionKind("recap");
+      break;
     case "builtin.session.fast":
       await toggleSessionFastMode();
       break;

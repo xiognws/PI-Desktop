@@ -64,6 +64,7 @@ pub mod rpc;
 pub mod schedule;
 pub mod session;
 pub mod session_surface;
+pub mod side_question;
 pub mod sidecar;
 pub mod skill_manage;
 pub mod skill_overlap;

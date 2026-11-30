@@ -20,6 +20,8 @@ import type {
   AgentCheckpointsResponse,
   AgentRewindRequest,
   AgentRewindResponse,
+  AgentSideQuestionRequest,
+  AgentSideQuestionResponse,
   AgentPromptRequest,
   AgentSteerRequest,
   UiMessage,
@@ -1424,6 +1426,9 @@ export const api = {
     invoke<AgentCheckpointsResponse>(IPC.invoke.agentCheckpoints, req),
   rewind: (req: AgentRewindRequest) =>
     invoke<AgentRewindResponse>(IPC.invoke.agentRewind, req),
+  /** Ask about the conversation without adding it to the transcript (ADR 0416). */
+  sideQuestion: (req: AgentSideQuestionRequest) =>
+    invoke<AgentSideQuestionResponse>(IPC.invoke.agentSideQuestion, req),
   abort: (sessionId: string) =>
     invoke(IPC.invoke.agentAbort, { sessionId }),
   stopSubagents: (req: AgentStopSubagentsRequest) =>

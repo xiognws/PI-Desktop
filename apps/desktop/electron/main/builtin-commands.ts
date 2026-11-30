@@ -12,6 +12,8 @@ export type BuiltinCommandDef = CommandItem & {
 export const BUILTIN_COMMANDS: BuiltinCommandDef[] = [
   { id: "builtin.session.new", title: "New task", category: "Session", keywords: ["new", "chat", "task"], source: "builtin", slash: "new" },
   { id: "builtin.agent.compact", title: "Compact conversation context", category: "Session", keywords: ["compact", "context", "tokens"], source: "builtin", slash: "compact" },
+  { id: "builtin.session.btw", title: "Ask beside the conversation", category: "Session", keywords: ["btw", "aside", "side", "question"], source: "builtin", slash: "btw" },
+  { id: "builtin.session.recap", title: "Recap where this session stands", category: "Session", keywords: ["recap", "summary", "where", "status"], source: "builtin", slash: "recap" },
   { id: "builtin.session.rewind", title: "Rewind to an earlier turn", category: "Session", keywords: ["rewind", "checkpoint", "undo", "restore", "history"], source: "builtin", slash: "rewind" },
   { id: "builtin.mode.agent", title: "Switch to Agent mode", category: "Session", keywords: ["mode", "agent"], source: "builtin", slash: "agent-mode" },
   { id: "builtin.mode.plan", title: "Switch to Plan mode", category: "Session", keywords: ["mode", "plan", "planning"], source: "builtin", slash: "plan-mode" },

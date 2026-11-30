@@ -453,3 +453,4 @@ Each ADR includes:
 | 0413 | [The AutoTest engine becomes an executor, and host-core owns its data](0413-autotest-engine-as-executor.md) | Accepted (related 0411) |
 | 0414 | [Rewind is a host-owned truncation, not a kernel state swap](0414-rewind-is-a-host-owned-truncation.md) | Accepted (related 0412) |
 | 0415 | [The approval gate may consult a reviewer, and a reviewer may only narrow an ask](0415-approval-reviewer.md) | Accepted (related 0409, 0414) |
+| 0416 | [A side question is answered from the conversation, not inside it](0416-side-questions-do-not-join-the-conversation.md) | Accepted |

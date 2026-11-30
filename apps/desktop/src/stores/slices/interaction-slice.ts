@@ -67,6 +67,7 @@ export function createInteractionSlice({
   | "resolvePlan"
   | "showToast"
   | "setRewindDialogOpen"
+  | "setSideQuestionKind"
   | "dismissToast"
   | "noteHostLinkStarting"
   | "noteHostLinkReady"
@@ -363,6 +364,9 @@ export function createInteractionSlice({
     },
     setRewindDialogOpen: (open) => {
       if (get().rewindDialogOpen !== open) set({ rewindDialogOpen: open });
+    },
+    setSideQuestionKind: (kind) => {
+      if (get().sideQuestionKind !== kind) set({ sideQuestionKind: kind });
     },
     noteHostLinkStarting: () => {
       if (!get().hostLinkStarting) set({ hostLinkStarting: true });

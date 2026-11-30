@@ -455,6 +455,21 @@ pub struct Sidecar {
     deliveries: Mutex<crate::delivery::DeliveryQueue>,
 }
 
+/// The directory a session works in, as the prompt should declare it.
+///
+/// An isolated session reads and writes its worktree; an ordinary one reads and
+/// writes the project checkout; a temporary session has neither and owns only
+/// the scratch directory the host made for it. Nothing else qualifies: in
+/// particular the sidecar's own process directory is not a fallback, because it
+/// belongs to no session and may not even be writable.
+fn session_workspace_root(request: &Request) -> Option<&str> {
+    request
+        .str_param("workspaceRoot")
+        .or_else(|| request.str_param("projectPath"))
+        .or_else(|| request.str_param("scratchDir"))
+        .filter(|value| !value.trim().is_empty())
+}
+
 impl Sidecar {
     pub fn new(out: Arc<dyn LineSink>, gate: Arc<dyn PermissionGate>) -> Self {
         let sink: Arc<dyn crate::EventSink> = Arc::new(NotificationSink { out: out.clone() });
@@ -617,6 +632,7 @@ impl Sidecar {
             // round trip, and no second store to keep in step with the transcript.
             "agent.plan" => self.plan_status(request),
             "agent.checkpoints" => self.checkpoints(request),
+            "agent.sideQuestion" => self.side_question(request).await,
             "agent.rewind" => self.rewind(request).await,
             "agent.execPolicy" => self.exec_policy_rpc(request),
             "agent.approvalPolicy" => self.approval_policy_rpc(request),
@@ -1137,10 +1153,13 @@ impl Sidecar {
         tool_activation: Option<&str>,
     ) -> crate::prompt::ComposedPrompt {
         let fs: Arc<dyn crate::prompt::PromptFs> = Arc::new(crate::prompt::StdFs);
-        let workspace_root = request
-            .str_param("workspaceRoot")
-            .or_else(|| request.str_param("projectPath"))
-            .or_else(|| request.str_param("cwd"));
+        // A temporary session has no project and no worktree: its directory is
+        // the per-session scratch dir the host created for it. Process `cwd` is
+        // deliberately not a fallback — it is wherever the sidecar happened to
+        // start (often the user's home directory), not a directory this session
+        // owns, and declaring it would tell the model to work somewhere it may
+        // not be allowed to write.
+        let workspace_root = session_workspace_root(request);
         let mut inputs = crate::prompt::PromptInputs::new(workspace_root);
         inputs.workspace_path = request
             .str_param("workspacePath")
@@ -2972,6 +2991,76 @@ impl Sidecar {
                 "submitted": session.plan.submitted(),
             }
         }))
+    }
+
+    /// Answer a question about the conversation without joining it.
+    ///
+    /// Nothing here opens a turn: no turn row, no transcript write, no events. The
+    /// answer is returned to the caller, shown once, and dropped — which is the
+    /// whole point, because a question and its answer inside the transcript cost
+    /// every later turn a slice of its window.
+    async fn side_question(&self, request: &Request) -> Result<Value, RpcError> {
+        let session_id = request.require_str("sessionId")?;
+        let question = request.require_str("question")?.trim().to_string();
+        let kind = crate::side_question::SideQuestionKind::parse(
+            request.str_param("kind").unwrap_or("question"),
+        );
+        if question.is_empty() && kind == crate::side_question::SideQuestionKind::Question {
+            return Err(RpcError::invalid_params("`question` must not be empty"));
+        }
+        let provider = match request
+            .params
+            .get("provider")
+            .filter(|value| !value.is_null())
+        {
+            Some(spec) => build_provider_hooked(spec, None)?,
+            None => self
+                .provider
+                .lock()
+                .map_err(|_| RpcError::internal("provider lock poisoned"))?
+                .clone()
+                .ok_or_else(|| {
+                    RpcError::app(
+                        "PROVIDER_NOT_CONFIGURED",
+                        "the side question carries no provider and none is configured",
+                    )
+                })?,
+        };
+        let model = request
+            .params
+            .get("provider")
+            .and_then(|provider| provider.get("modelConfig"))
+            .and_then(|config| config.get("model"))
+            .and_then(Value::as_str)
+            .map(str::to_string)
+            .or_else(|| self.config.lock().ok().map(|config| config.model.clone()))
+            .unwrap_or_default();
+        if model.is_empty() {
+            return Err(RpcError::app(
+                "PROVIDER_NOT_CONFIGURED",
+                "the side question has no model to run on",
+            ));
+        }
+        let session = self.session(session_id)?;
+        let messages = session.transcript.lock().await.messages().to_vec();
+        let body = crate::side_question::build_request(kind, &question, &messages, model);
+        let mut stream = provider
+            .stream(body, crate::cancel::CancelToken::new())
+            .await
+            .map_err(|error| RpcError::app("SIDE_QUESTION_FAILED", error.to_string()))?;
+        let assembled = stream
+            .collect()
+            .await
+            .map_err(|error| RpcError::app("SIDE_QUESTION_FAILED", error.to_string()))?;
+        let text = assembled.message.text();
+        tracing::info!(
+            target: "agent_core::side_question",
+            %session_id,
+            kind = kind.as_str(),
+            chars = text.chars().count(),
+            "side question answered"
+        );
+        Ok(json!({ "text": text, "kind": kind.as_str() }))
     }
 
     /// The rewind points this session has, newest last.
@@ -5890,6 +5979,36 @@ mod prompt_parameter_tests {
     /// orchestrating half *and* a worker that actually resolved. Either one alone
     /// is wrong in opposite ways — no worker would refuse every tool in a
     /// single-model session, no routing decision would never fire at all.
+    #[test]
+    fn workspace_root_follows_the_session_kind() {
+        let root = |params: Value| {
+            let request = prompt_request(params);
+            session_workspace_root(&request).map(str::to_string)
+        };
+
+        // Isolated session: the worktree is what it reads and writes.
+        assert_eq!(
+            root(json!({"workspaceRoot": "/wt", "projectPath": "/proj"})),
+            Some("/wt".to_string())
+        );
+        // Ordinary session: the project checkout.
+        assert_eq!(
+            root(json!({"projectPath": "/proj"})),
+            Some("/proj".to_string())
+        );
+        // Temporary session: no project, no worktree — only its scratch dir.
+        assert_eq!(
+            root(json!({"scratchDir": "/data/scratch/s1"})),
+            Some("/data/scratch/s1".to_string())
+        );
+        // The sidecar's process directory is never the session's directory, even
+        // when the request carries one.
+        assert_eq!(root(json!({"cwd": "C:\\Users\\someone"})), None);
+        // A blank path is not a directory.
+        assert_eq!(root(json!({"scratchDir": "   "})), None);
+        assert_eq!(root(json!({})), None);
+    }
+
     #[test]
     fn the_delegation_gate_needs_an_orchestrating_turn_and_a_worker() {
         let mut params = json!({"sessionId": "s", "turnId": "t", "content": "hi"});
