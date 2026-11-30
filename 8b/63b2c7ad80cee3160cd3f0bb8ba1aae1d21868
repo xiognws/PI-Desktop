@@ -1,0 +1,18 @@
+apps/desktop/test/auto-update.test.mjs
+  h_201ed4c689ac8b 54-58,213-214,216-223
+apps/desktop/test/close-behavior-tray.test.mjs
+  h_201ed4c689ac8b 74-77
+apps/desktop/test/tools-page.test.mjs
+  h_201ed4c689ac8b 22-24,41-42
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "8b63b2c7ad80cee3160cd3f0bb8ba1aae1d21868",
+  "prompts": {},
+  "humans": {
+    "h_201ed4c689ac8b": {
+      "author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
