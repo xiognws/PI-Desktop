@@ -1,0 +1,18 @@
+apps/desktop/test/mode-session-create.test.mjs
+  h_201ed4c689ac8b 13
+apps/desktop/test/model-binding-catalog-source.test.mjs
+  h_201ed4c689ac8b 9-11,14-15
+apps/desktop/test/provider-catalog-runtime.test.mjs
+  h_201ed4c689ac8b 38-40,43-44
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "7be5958aeb802c68afb60aeb7348a6e21fba3533",
+  "prompts": {},
+  "humans": {
+    "h_201ed4c689ac8b": {
+      "author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
