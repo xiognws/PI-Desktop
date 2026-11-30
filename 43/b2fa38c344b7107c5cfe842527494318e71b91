@@ -1,0 +1,64 @@
+packages/i18n/src/locales/es/index.ts
+  h_201ed4c689ac8b 336-398
+packages/i18n/src/locales/tr/index.ts
+  h_201ed4c689ac8b 345-407
+packages/i18n/src/locales/ko/index.ts
+  h_201ed4c689ac8b 345-407
+packages/i18n/src/locales/pt-BR/index.ts
+  h_201ed4c689ac8b 335-397
+packages/i18n/src/locales/de/index.ts
+  h_201ed4c689ac8b 336-398
+packages/i18n/src/locales/en/index.ts
+  h_201ed4c689ac8b 343-405
+packages/i18n/src/locales/fr/index.ts
+  h_201ed4c689ac8b 336-398
+packages/i18n/src/locales/zh-CN/index.ts
+  h_201ed4c689ac8b 338-400
+packages/i18n/src/locales/zh-TW/index.ts
+  h_201ed4c689ac8b 338-400
+apps/desktop/electron/autotest/workbench-view.ts
+  h_201ed4c689ac8b 268-285
+apps/desktop/electron/main/ipc/autotest-ipc.ts
+  h_201ed4c689ac8b 81-84,104-105,128-150
+apps/desktop/electron/test/autotest-workbench-view.test.mjs
+  h_201ed4c689ac8b 131-151
+apps/desktop/src/features/surfaces/autotest/AutoTestSurfaceShell.tsx
+  h_201ed4c689ac8b 9-11,73,128-145,151-153,160,198,202,241-248,251-252,336-339,342-347,349-351,353,355-371,412-422
+apps/desktop/src/features/surfaces/autotest/native/PipelineOverviewPage.tsx
+  h_201ed4c689ac8b 1-284
+apps/desktop/src/features/surfaces/autotest/native/native-views.ts
+  h_201ed4c689ac8b 1-45
+apps/desktop/src/features/surfaces/autotest/native/pipeline-overview.ts
+  h_201ed4c689ac8b 1-467
+apps/desktop/src/features/surfaces/autotest/native/use-pipeline-overview.ts
+  h_201ed4c689ac8b 1-199
+apps/desktop/src/features/surfaces/autotest/pipeline.ts
+  h_201ed4c689ac8b 22-32
+apps/desktop/src/lib/api.ts
+  h_201ed4c689ac8b 2413-2414
+apps/desktop/src/styles/autotest-native.css
+  h_201ed4c689ac8b 1-384
+apps/desktop/src/styles/globals.css
+  h_201ed4c689ac8b 24
+apps/desktop/test/autotest-native-overview.test.mjs
+  h_201ed4c689ac8b 1-305
+apps/desktop/test/surface-registry.test.mjs
+  h_201ed4c689ac8b 91-96
+docs/adr/0413-autotest-engine-as-executor.md
+  h_201ed4c689ac8b 1-93
+docs/adr/README.md
+  h_201ed4c689ac8b 453
+packages/shared/src/protocol.ts
+  h_201ed4c689ac8b 22,572-581
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "43b2fa38c344b7107c5cfe842527494318e71b91",
+  "prompts": {},
+  "humans": {
+    "h_201ed4c689ac8b": {
+      "author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
