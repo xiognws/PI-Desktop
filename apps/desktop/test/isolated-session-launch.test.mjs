@@ -11,7 +11,9 @@ const { build } = createRequire(join(root, "packages/agent-runtime/package.json"
 
 // ADR 0329: an isolated session reads files (AGENTS.md) from its worktree while
 // project-keyed configuration (group instructions, memory) stays on the project.
-test("an isolated session launches in its worktree with its project's configuration", async () => {
+// The same launch decides what a temporary session declares as its workspace:
+// its scratch dir under the data dir, never the process cwd or HOME.
+test("a session launches with its worktree, its project config, or its scratch dir", async () => {
   const temp = await mkdtemp(join(root, "apps/desktop/.isolated-launch-test-"));
   const priorHome = process.env.HOME;
   process.env.HOME = temp;
@@ -122,6 +124,22 @@ test("an isolated session launches in its worktree with its project's configurat
     const ordinaryText = text(ordinary.sidecarParams.projectInstructions);
     assert.match(ordinaryText, /MAIN CHECKOUT RULES/);
     assert.match(ordinaryText, /Additional root/);
+
+    // A temporary session binds to no project and no remote, so it has neither
+    // a project path nor a worktree. It still declares a workspace to the model:
+    // its own per-session scratch directory under the data dir (ADR 0124) —
+    // never the sidecar's process cwd.
+    const temporary = await launch({ projectPath: undefined });
+    assert.equal(temporary.projectPath, undefined);
+    assert.equal(temporary.workspaceRoot, undefined);
+    assert.equal("workspaceRoot" in temporary.sidecarParams, false);
+    const temporaryScratch = temporary.sidecarParams.scratchDir;
+    assert.equal(temporaryScratch, join(temp, "scratch", "session-fixture"));
+    assert.ok(
+      temporaryScratch.startsWith(temp + "\\") ||
+        temporaryScratch.startsWith(temp + "/"),
+      `a temporary session's workspace ${temporaryScratch} must sit under ${temp}`,
+    );
 
     locationAvailable = false;
     await assert.rejects(
