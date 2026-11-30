@@ -196,6 +196,13 @@ export function createSmartRouting({ logger, statePath }: SmartRoutingDeps) {
       previousTurnUsedTools: turn.steps > 0,
       updatedAt: Date.now(),
     });
+    // One line per closed turn. The state file has not changed all day while turns kept
+    // closing, and from the outside "the router never saw a turn_end" and "it saw them and
+    // wrote nothing" look identical — this line separates them.
+    logger.app("session", "info", "smart routing turn closed", {
+      sessionId,
+      data: { steps: turn.steps, owed, stickyMain, failed: turn.failed },
+    });
   }
 
   /**
