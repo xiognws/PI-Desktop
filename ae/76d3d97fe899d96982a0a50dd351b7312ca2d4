@@ -1,0 +1,16 @@
+apps/desktop/src/styles/chat-shell.css
+  h_201ed4c689ac8b 219-240
+apps/desktop/test/transcript-pinned-prompt.test.mjs
+  h_201ed4c689ac8b 102-117
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "ae76d3d97fe899d96982a0a50dd351b7312ca2d4",
+  "prompts": {},
+  "humans": {
+    "h_201ed4c689ac8b": {
+      "author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
