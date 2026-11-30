@@ -236,6 +236,15 @@ pub fn compose_system_prompt(inputs: &PromptInputs<'_>) -> ComposedPrompt {
     );
 
     let mut sections = Vec::new();
+    if let Some(root) = inputs
+        .workspace_root
+        .filter(|r| !r.trim().is_empty())
+    {
+        sections.push(PromptSection {
+            name: "workspace",
+            text: format!("当前工作区：`{root}`"),
+        });
+    }
     if !base.is_empty() {
         sections.push(PromptSection {
             name: "runtime",
@@ -386,6 +395,27 @@ mod tests {
         assert!(composed.section("skills").is_none());
     }
 
+    #[test]
+    fn workspace_root_is_declared_at_the_top_when_present() {
+        let inputs = PromptInputs::new(Some("D:\\Code\\PI-Desktop-main"));
+        let composed = compose_system_prompt(&inputs);
+        let workspace = composed.section("workspace").expect("workspace section");
+        assert_eq!(workspace, "当前工作区：`D:\\Code\\PI-Desktop-main`");
+        // It must lead the system prompt, ahead of the persona.
+        assert!(composed.system.starts_with(workspace));
+        assert!(composed.system.starts_with("当前工作区："));
+    }
+
+    #[test]
+    fn a_temporary_session_without_workspace_root_has_no_workspace_section() {
+        let composed = compose_system_prompt(&PromptInputs::new(None));
+        assert!(composed.section("workspace").is_none());
+        assert!(!composed.system.contains("当前工作区："));
+        // Blank/whitespace roots are treated as absent too.
+        let blank = compose_system_prompt(&PromptInputs::new(Some("   ")));
+        assert!(blank.section("workspace").is_none());
+    }
+
     fn tool(name: &str) -> ToolSpec {
         ToolSpec::new(name, "does a thing", json!({"type": "object"}))
     }
@@ -447,8 +477,8 @@ mod tests {
             .collect();
         assert_eq!(
             names,
-            vec!["runtime", "context", "mode", WORKING_STYLE_SECTION],
-            "working style sits after the mode and before the activation block"
+            vec!["workspace", "runtime", "context", "mode", WORKING_STYLE_SECTION],
+            "the workspace path leads, then persona, context, mode, and working style"
         );
         let context = composed.section("context").unwrap();
         let append_at = context.find("APPENDED").unwrap();
@@ -537,7 +567,10 @@ mod tests {
         let fs = files(&[]);
         let inputs = PromptInputs::new(Some("/w"));
         let composed = build_system_prompt(&fs, &inputs);
-        assert!(composed.system.starts_with(DEFAULT_RUNTIME_SYSTEM_PROMPT));
+        // The workspace path leads; the persona follows it. What this test pins
+        // is that neither disappears just because no instruction file was found.
+        assert!(composed.system.starts_with("当前工作区：`/w`"));
+        assert!(composed.system.contains(DEFAULT_RUNTIME_SYSTEM_PROMPT));
         assert!(composed.section("context").is_none());
         assert!(composed.system.contains("Agent mode"));
     }

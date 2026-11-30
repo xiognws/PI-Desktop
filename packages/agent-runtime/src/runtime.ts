@@ -3105,7 +3105,14 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     const projectPrompt = projectInstructionsPrompt(this.projectInstructions);
     const memoryPrompt = projectMemoryPrompt(this.projectMemory);
     const optionalToolsPrompt = this.optionalToolsPrompt();
+    // Declare the workspace at the top of every non-temporary session, so the
+    // model knows the absolute directory it is working in without probing for
+    // it. A temporary session (no project, no worktree) has neither path and
+    // gets no line. The isolated worktree wins over the project checkout: that
+    // is the directory this session actually reads and writes.
+    const workspace = (this.workspaceRoot ?? this.projectPath)?.trim();
     this.composedSections = {
+      ...(workspace ? { workspace: `当前工作区：\`${workspace}\`` } : {}),
       runtime: this.baseSystemPrompt,
       ...(this.trackToolActivation && this.declarationPolicy ? {
         [TOOL_ACTIVATION_SECTION]: toolActivationSection(this.declarationPolicy.key, this.activeDeferredToolNames),

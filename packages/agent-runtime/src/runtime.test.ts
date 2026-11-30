@@ -2852,6 +2852,36 @@ describe("DesktopAgentRuntime configuration matching", () => {
     await second.dispose();
   });
 
+  it("declares the workspace at the top of a session prompt", async () => {
+    const runtime = createRuntime({ projectPath: "/fixture/project" });
+    const composed = (runtime as unknown as { composedSections: Record<string, string> })
+      .composedSections;
+    // First key wins, because the sections are joined in insertion order.
+    expect(Object.keys(composed)[0]).toBe("workspace");
+    expect(composed.workspace).toBe("当前工作区：`/fixture/project`");
+    await runtime.dispose();
+  });
+
+  it("prefers the isolated worktree over the project checkout", async () => {
+    const runtime = createRuntime({
+      projectPath: "/fixture/project",
+      workspaceRoot: "/fixture/worktree",
+    });
+    const composed = (runtime as unknown as { composedSections: Record<string, string> })
+      .composedSections;
+    expect(composed.workspace).toBe("当前工作区：`/fixture/worktree`");
+    await runtime.dispose();
+  });
+
+  it("a temporary session with no workspace gets no declaration", async () => {
+    const runtime = createRuntime({});
+    const composed = (runtime as unknown as { composedSections: Record<string, string> })
+      .composedSections;
+    expect(composed.workspace).toBeUndefined();
+    expect(Object.values(composed).join("\n\n")).not.toContain("当前工作区：");
+    await runtime.dispose();
+  });
+
   it("sends the default Bash timeout and preserves explicit overrides", async () => {
     const host = {
       call: vi.fn().mockResolvedValue({ ok: true, content: "done" }),

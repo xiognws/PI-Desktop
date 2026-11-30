@@ -1673,6 +1673,7 @@ gains no affinity header or body key.
 ## 7. System prompt composition
 
 ```text
++ [workspace declaration: 当前工作区：`<absolute path>` — omitted for a temporary session]
 [base product prompt in English]
 + [operating-state prompt: agent/plan/goal]
 + [workspace info]
@@ -1680,6 +1681,15 @@ gains no affinity header or body key.
 + [project instruction chain, when present]
 + [optional user custom instructions]
 ```
+
+The opening declaration names the directory this session actually reads and
+writes: the isolated worktree when the session has one, otherwise the project
+checkout. A temporary session has neither, so it gets no line at all — the
+model is not told about a directory that does not belong to the session.
+Both runtimes emit it (`crates/agent-core/src/prompt/mod.rs`
+`compose_system_prompt` and `packages/agent-runtime/src/runtime.ts`
+`composeSystemPrompt`), keyed on the same `workspaceRoot ?? projectPath`
+value the launch parameters already carry.
 
 ### 7.0.0 Chronological system state (issue #1285)
 
