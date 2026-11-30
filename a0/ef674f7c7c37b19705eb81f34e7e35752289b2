@@ -1,0 +1,18 @@
+crates/agent-core/src/sidecar.rs
+  h_201ed4c689ac8b 154-167,174,1894,2083,4902-4905,5078
+crates/agent-core/src/turn.rs
+  h_201ed4c689ac8b 79-86,102,816-820
+crates/agent-core/tests/sidecar_rpc.rs
+  h_201ed4c689ac8b 1033-1045
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "a0ef674f7c7c37b19705eb81f34e7e35752289b2",
+  "prompts": {},
+  "humans": {
+    "h_201ed4c689ac8b": {
+      "author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
