@@ -148,6 +148,42 @@ describe("turn routing", () => {
     });
   });
 
+  it("sends a picture to the half that can see it, and nothing else there", () => {
+    // Ability outranks economy: a text-only model cannot read a photo no matter how
+    // cheap it is, and answering about an image it never saw is worse than paying.
+    const seeingCheap = { vision: true, imageGeneration: false };
+    const blindCheap = { vision: false, imageGeneration: false };
+
+    expect(routeTurn({ prompt: "这张图里是什么", imageAttachments: 1, subCapabilities: seeingCheap })).toEqual({
+      tier: "sub",
+      reason: "capability-sub",
+    });
+    expect(routeTurn({ prompt: "这张图里是什么", imageAttachments: 1, subCapabilities: blindCheap })).toEqual({
+      tier: "main",
+      reason: "capability-main",
+    });
+    // Unknown capabilities are not permission: the pair must not guess.
+    expect(routeTurn({ prompt: "这张图里是什么", imageAttachments: 1 }).tier).toBe("main");
+
+    // An image the turn is asked to produce is the same question.
+    const drawingCheap = { vision: false, imageGeneration: true };
+    expect(routeTurn({ prompt: "帮我画一张猫", subCapabilities: drawingCheap })).toEqual({
+      tier: "sub",
+      reason: "capability-sub",
+    });
+    expect(routeTurn({ prompt: "帮我画一张猫", subCapabilities: blindCheap })).toEqual({
+      tier: "main",
+      reason: "capability-main",
+    });
+    // Merely mentioning an image is not asking for one.
+    // (A prompt with a judgement word in it goes to the strong half for that reason,
+    // not for this one, so the case uses a plain statement about images.)
+    expect(routeTurn({ prompt: "图片查看器空白了", subCapabilities: seeingCheap })).toEqual({
+      tier: "sub",
+      reason: "simple-turn",
+    });
+  });
+
   it("supervises the turn after a long one, however short the prompt is", () => {
     // The live case: "继续会话…" started a 758-step, 135-tool-error turn on the cheap
     // half. Words cannot see that; the previous turn's step count can.

@@ -29,6 +29,7 @@ import {
   type Risk,
   type SessionThinkingLevel,
   ErrorCodes as SharedErrorCodes,
+  type SmartCapabilities,
   type SmartTier,
   trustedExtensionAgentKeyFromProviderId,
   type UserSkillRecord,
@@ -37,6 +38,7 @@ import {
 import { kernelRuntimeRequested } from "../agent-sidecar-launch";
 import { getActiveRemoteHostsBoot } from "../bootstrap/remote-hosts";
 import { builtinSkills, effectiveDisabledBuiltinSkills, VISUALIZE_SKILL_ID } from "../builtin-skills";
+import { hostUnavailable } from "../ipc/host-unavailable";
 import type { Logger } from "../logger";
 import {
   catalogModelConfigFor,
@@ -51,7 +53,6 @@ import type { UserMcpRuntime } from "../user-mcp";
 import type { RuntimeState } from "./context";
 import type { RuntimeProvider } from "./provider-catalog";
 import type { SmartRouting } from "./smart-routing";
-import { hostUnavailable } from "../ipc/host-unavailable";
 
 const ErrorCodes = {
   ...SharedErrorCodes,
@@ -381,6 +382,47 @@ export function createSessionLaunchRuntime({
     };
   }
 
+  /**
+   * What the cheap half of a pair can actually do.
+   *
+   * Vision is the binding's own override when the user pinned one, otherwise the
+   * catalog's published modalities — the same rule the send path uses, so a turn is
+   * never routed to a model that cannot read what it was given. Image generation is not
+   * a chat capability at all: a model is one only if the app lists it as an
+   * image-generation binding.
+   */
+  function resolveSubCapabilities(
+    sub: { providerId: string; modelId: string },
+    rows: readonly RuntimeProvider[],
+    settings: any,
+  ): SmartCapabilities {
+    const row = rows.find((candidate) => candidate.id === sub.providerId);
+    const binding = row?.models?.find(
+      (model) => model.id.trim().toLowerCase() === sub.modelId.trim().toLowerCase(),
+    );
+    const modelConfig = row
+      ? catalogModelConfigFor(modelsDevCatalog, {
+          providerId: row.id,
+          vendorKey: row.vendorKey,
+          baseUrl: row.baseUrl,
+          apiStyle: row.apiStyle,
+          modelId: sub.modelId,
+        })
+      : undefined;
+    const catalogSeesImages = modelConfig ? visionFromModelConfig(modelConfig) : false;
+    return {
+      // A pinned false is a decision, not a gap: it stays false.
+      vision: binding?.supportsImages === false
+        ? false
+        : binding?.supportsImages === true || catalogSeesImages,
+      imageGeneration: isImageGenerationModel(
+        imageGenerationBindings(settings.imageGenerationModels, settings.imageGeneration),
+        sub.providerId,
+        sub.modelId,
+      ),
+    };
+  }
+
   async function resolveAgentRuntimeLaunch(
     sessionId: string,
     session: any,
@@ -395,6 +437,8 @@ export function createSessionLaunchRuntime({
       smart?: {
         prompt: string;
         attachments: number;
+        /** Of those attachments, the images: something has to be able to see them. */
+        imageAttachments?: number;
         stagedMode: boolean;
         override?: SmartTier;
       };
@@ -425,6 +469,15 @@ export function createSessionLaunchRuntime({
           providers: providers.providers,
           prompt: overrides.smart.prompt,
           attachments: overrides.smart.attachments,
+          imageAttachments: overrides.smart.imageAttachments ?? 0,
+          // Resolved here because this is where the catalog, the binding overrides and
+          // the image-generation settings already are. `undefined` when the session has
+          // no pair, and also when either side cannot be resolved: the router treats a
+          // missing answer as "cannot", which costs one strong turn instead of a wrong
+          // cheap one.
+          ...(session.smartMode?.sub
+            ? { subCapabilities: resolveSubCapabilities(session.smartMode.sub, providers.providers, settings) }
+            : {}),
           stagedMode: overrides.smart.stagedMode,
           messageCount: typeof session.messageCount === "number" ? session.messageCount : 0,
           ...(overrides.smart.override ? { override: overrides.smart.override } : {}),

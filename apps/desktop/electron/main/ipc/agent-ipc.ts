@@ -348,6 +348,10 @@ export function registerAgentIpc({
         smart: {
           prompt: sessionMessage?.content ?? req.content,
           attachments: req.attachments?.length ?? 0,
+          // A document can wait for the strong half; a picture cannot, because a
+          // text-only model would answer about something it never saw.
+          imageAttachments:
+            req.attachments?.filter((attachment) => attachment.kind === "image").length ?? 0,
           stagedMode:
             Boolean(modeOrigin) ||
             (typeof session.mode === "string" && session.mode !== "agent"),

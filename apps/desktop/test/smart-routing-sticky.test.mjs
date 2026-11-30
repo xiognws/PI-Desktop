@@ -139,3 +139,41 @@ test("a long turn keeps the next one supervised", () => {
   assert.equal(next.tier, "main");
   assert.equal(next.reason, "work-followup");
 });
+
+test("a picture goes cheap only when the cheap half can see it", () => {
+  // Ability outranks economy: a text-only cheap model cannot read a photo, and an answer
+  // about a picture it never saw is worse than paying for the strong half.
+  const routing = createSmartRouting({ logger });
+  const withView = (subCapabilities, imageAttachments = 1) =>
+    routing.planTurn({
+      sessionId: SESSION,
+      smartMode,
+      providers,
+      prompt: "这张图里是什么",
+      attachments: imageAttachments,
+      imageAttachments,
+      ...(subCapabilities ? { subCapabilities } : {}),
+      stagedMode: false,
+      messageCount: 3,
+    });
+
+  assert.equal(withView({ vision: true, imageGeneration: false }).tier, "sub");
+  assert.equal(withView({ vision: false, imageGeneration: false }).reason, "capability-main");
+  // Unresolved capabilities are not permission.
+  assert.equal(withView(undefined).tier, "main");
+  // And a turn asked for a picture follows the same rule.
+  const draw = (subCapabilities) =>
+    routing.planTurn({
+      sessionId: SESSION,
+      smartMode,
+      providers,
+      prompt: "帮我画一张猫",
+      attachments: 0,
+      imageAttachments: 0,
+      subCapabilities,
+      stagedMode: false,
+      messageCount: 3,
+    });
+  assert.equal(draw({ vision: false, imageGeneration: true }).tier, "sub");
+  assert.equal(draw({ vision: false, imageGeneration: false }).reason, "capability-main");
+});

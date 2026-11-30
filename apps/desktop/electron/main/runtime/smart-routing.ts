@@ -4,6 +4,7 @@ import {
   type AgentEventEnvelope,
   type SmartBinding,
   type SmartModeSnapshot,
+  type SmartCapabilities,
   type SmartRouteReason,
   type SmartTier,
 } from "@pi-workspace/shared";
@@ -53,6 +54,15 @@ export type SmartPlanInput = {
   messageCount: number;
   /** The user named a tier for this turn (`/main`, `/sub`). */
   override?: SmartTier;
+  /** Images on this turn, which somebody has to be able to see. */
+  imageAttachments?: number;
+  /**
+   * What the cheap binding can do, as resolved by the caller: the catalog and the
+   * image-generation bindings live there, and the router must not read a second copy of
+   * either. Absent means "assume nothing", so an unresolved pair routes the turn to the
+   * strong half rather than handing a picture to a model that cannot read it.
+   */
+  subCapabilities?: SmartCapabilities;
 };
 
 export type SmartPlan = {
@@ -260,6 +270,8 @@ export function createSmartRouting({ logger, statePath }: SmartRoutingDeps) {
         ...(input.override ? { override: input.override } : {}),
         previousTurnUsedTools: remembered.previousTurnUsedTools,
         previousTurnSteps: remembered.previousTurnSteps,
+        imageAttachments: input.imageAttachments ?? 0,
+        ...(input.subCapabilities ? { subCapabilities: input.subCapabilities } : {}),
         subAvailable,
       },
       snapshot.policy,
