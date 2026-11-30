@@ -9,6 +9,7 @@ import { resolve } from "node:path";
 import type { AgentSidecar } from "./agent-sidecar";
 import type { HostProcess } from "./host-process";
 import type { Logger } from "./logger";
+import { hostUnavailable } from "./ipc/host-unavailable";
 
 type PlanUiProbeRequest = {
   operation?: unknown;
@@ -193,7 +194,7 @@ export function createPlanUiProbe(deps: PlanUiProbeDeps) {
       }
 
       const activeHost = deps.getHost();
-      if (!activeHost) throw new Error("host unavailable");
+      if (!activeHost) throw hostUnavailable();
       if (operation === "settle") {
         const sessionId = planUiProbeString(input.sessionId, "sessionId").trim();
         const turnId = planUiProbeString(input.turnId, "turnId").trim();

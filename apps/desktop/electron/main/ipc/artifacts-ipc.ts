@@ -10,6 +10,7 @@ import { IPC } from "@pi-workspace/shared";
 
 import type { HostProcess } from "../host-process";
 import type { IpcRegistrar } from "./types";
+import { hostUnavailable } from "./host-unavailable";
 
 const MAX_LIMIT = 1000;
 
@@ -35,7 +36,7 @@ export function registerArtifactsIpc({
 }): void {
   registrar.handle(IPC.invoke.artifactsList, async (input?: unknown) => {
     const host = getHost();
-    if (!host) throw new Error("host unavailable");
+    if (!host) throw hostUnavailable();
     return host.call("artifacts.list", listParams(input));
   });
 }

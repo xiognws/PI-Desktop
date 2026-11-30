@@ -352,7 +352,7 @@ export class AgentSidecar {
         (async () => {
           if (hostAuthorised) {
             if (imageGeneration) imageGenerationPrompts(input.args);
-            if (!this.host) throw new Error("host unavailable");
+            if (!this.host) throw new Error("internal/host unavailable");
             const gate = await this.host.call<LocalToolResult>("tools.execute", params);
             if (!gate.ok) return gate;
             controller.signal.throwIfAborted();
@@ -641,7 +641,7 @@ export class AgentSidecar {
           );
           return;
         }
-        if (!this.host) throw new Error("host unavailable");
+        if (!this.host) throw new Error("internal/host unavailable");
         const result = await this.host.call(method, params);
         this.writeToChild(
           JSON.stringify({ jsonrpc: "2.0", id: msg.id, result }) + "\n",

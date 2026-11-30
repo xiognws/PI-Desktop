@@ -25,6 +25,7 @@ import {
   type SkillSourceKind,
 } from "../importers/agent-skill-scan";
 import type { IpcRegistrar } from "./types";
+import { hostUnavailable } from "./host-unavailable";
 
 export type HostCall = <T = unknown>(method: string, params?: unknown) => Promise<T>;
 
@@ -261,7 +262,7 @@ export function registerAgentImportIpc({
 
   registrar.handle(IPC.invoke.skillImportRun, async (payload: SkillImportRunPayload) => {
     const host = getHost();
-    if (!host) throw new Error("host unavailable");
+    if (!host) throw hostUnavailable();
     const hostCall: HostCall = (method, params) => host.call(method, params);
     const result = await runSkillImport(hostCall, payload);
     if (result.imported.length) {
@@ -283,7 +284,7 @@ export function registerAgentImportIpc({
 
   registrar.handle(IPC.invoke.mcpImportRun, async (payload: McpImportRunPayload) => {
     const host = getHost();
-    if (!host) throw new Error("host unavailable");
+    if (!host) throw hostUnavailable();
     const hostCall: HostCall = (method, params) => host.call(method, params);
     const result = await runMcpImport(hostCall, payload);
     if (result.imported.length) {

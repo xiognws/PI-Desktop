@@ -35,6 +35,7 @@ const { registerSessionIpc } = load("../electron/main/ipc/session-ipc.ts", {
   "node:path": path,
   "@pi-workspace/shared": shared,
   "../importers": {},
+  "./host-unavailable": { hostUnavailable: () => new Error("internal/host unavailable") },
   "../services/session-collaboration": collaboration,
   "../bootstrap/remote-hosts.js": { getActiveRemoteHostsBoot: () => null },
   "../services/session-search": { searchSessionsAcrossSources: async () => ({ hits: [], nextOffset: null }) },

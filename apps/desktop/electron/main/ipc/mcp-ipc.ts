@@ -4,6 +4,7 @@ import type { HostProcess } from "../host-process";
 import type { McpRegistrySearchResult } from "../mcp-registry-catalog";
 import type { UserMcpRuntime } from "../user-mcp";
 import type { IpcRegistrar } from "./types";
+import { hostUnavailable } from "./host-unavailable";
 
 export type McpIpcDependencies = {
   registrar: IpcRegistrar;
@@ -54,7 +55,7 @@ export function registerMcpIpc({
   );
 
 handle(IPC.invoke.mcpList, async (query: Partial<AgentCapabilityQuery> = {}) => {
-    if (!host) throw new Error("host unavailable");
+    if (!host) throw hostUnavailable();
     const result = await host.call<{ servers: McpServerRecord[]; statuses?: McpServerStatus[] }>(
       "mcp.list",
       query,
@@ -72,7 +73,7 @@ handle(IPC.invoke.mcpList, async (query: Partial<AgentCapabilityQuery> = {}) => 
   });
 
   handle(IPC.invoke.mcpUpsert, async (server: McpServerInput) => {
-    if (!host) throw new Error("host unavailable");
+    if (!host) throw hostUnavailable();
     const res = await host.call<{ server: McpServerRecord }>("mcp.upsert", { server });
     await refreshUserMcp(currentWorkspacePath());
     sendToRenderer(IPC.event.pluginChanged, { reason: "mcp", pluginId: res.server?.id });
@@ -90,7 +91,7 @@ handle(IPC.invoke.mcpList, async (query: Partial<AgentCapabilityQuery> = {}) => 
   handle(
     IPC.invoke.mcpRemove,
     async (payload: { id: string } & Partial<AgentCapabilityQuery>) => {
-      if (!host) throw new Error("host unavailable");
+      if (!host) throw hostUnavailable();
       const res = await host.call("mcp.remove", payload);
       await oauth?.deleteOAuth(payload.id);
       await refreshUserMcp(currentWorkspacePath());
@@ -102,7 +103,7 @@ handle(IPC.invoke.mcpList, async (query: Partial<AgentCapabilityQuery> = {}) => 
   handle(
     IPC.invoke.mcpSetEnabled,
     async (payload: { id: string; enabled: boolean } & Partial<AgentCapabilityQuery>) => {
-      if (!host) throw new Error("host unavailable");
+      if (!host) throw hostUnavailable();
       const res = await host.call("mcp.setEnabled", payload);
       await refreshUserMcp(currentWorkspacePath());
       sendToRenderer(IPC.event.pluginChanged,{ reason: "mcp", pluginId: payload.id });
@@ -113,7 +114,7 @@ handle(IPC.invoke.mcpList, async (query: Partial<AgentCapabilityQuery> = {}) => 
   handle(
     IPC.invoke.mcpSetScope,
     async (payload: { id: string; scope: ActivationScope }) => {
-      if (!host) throw new Error("host unavailable");
+      if (!host) throw hostUnavailable();
       const res = await host.call("mcp.setScope", payload);
       await refreshUserMcp(currentWorkspacePath());
       sendToRenderer(IPC.event.pluginChanged,{ reason: "mcp", pluginId: payload.id });
@@ -129,7 +130,7 @@ handle(IPC.invoke.mcpList, async (query: Partial<AgentCapabilityQuery> = {}) => 
    * an occupied destination renames it.
    */
   handle(IPC.invoke.mcpTransfer, async (payload: AgentCapabilityMove) => {
-    if (!host) throw new Error("host unavailable");
+    if (!host) throw hostUnavailable();
     const res = await host.call<{ server: McpServerRecord }>("mcp.transfer", payload);
     if (res.server?.id && payload.id && payload.id !== res.server.id) {
       await oauth?.transferOAuth(payload.id, res.server.id);
@@ -142,7 +143,7 @@ handle(IPC.invoke.mcpList, async (query: Partial<AgentCapabilityQuery> = {}) => 
   handle(
     IPC.invoke.mcpTest,
     async (payload: { id: string } & Partial<AgentCapabilityQuery>) => {
-      if (!host) throw new Error("host unavailable");
+      if (!host) throw hostUnavailable();
       const query = {
         ...(payload.level ? { level: payload.level } : {}),
         ...(payload.projectPath ? { projectPath: payload.projectPath } : {}),
@@ -166,7 +167,7 @@ handle(IPC.invoke.mcpList, async (query: Partial<AgentCapabilityQuery> = {}) => 
   handle(
     IPC.invoke.mcpOauthStart,
     async (payload: { id: string } & Partial<AgentCapabilityQuery>) => {
-      if (!host) throw new Error("host unavailable");
+      if (!host) throw hostUnavailable();
       if (!oauth) throw new Error("OAuth manager unavailable");
       const query = {
         ...(payload.level ? { level: payload.level } : {}),
@@ -197,7 +198,7 @@ handle(IPC.invoke.mcpList, async (query: Partial<AgentCapabilityQuery> = {}) => 
    * single bad entry costs that entry rather than the whole paste.
    */
   handle(IPC.invoke.mcpImport, async (payload: { text: string }) => {
-    if (!host) throw new Error("host unavailable");
+    if (!host) throw hostUnavailable();
     const parsed = parseMcpImport(String(payload?.text ?? ""));
     const imported: McpServerRecord[] = [];
     const failed = [...parsed.skipped];

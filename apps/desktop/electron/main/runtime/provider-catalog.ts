@@ -19,6 +19,7 @@ import {
 } from "@pi-workspace/agent-runtime";
 import { resolveBindingLimits } from "@pi-workspace/shared";
 import type { HostProcess } from "../host-process";
+import { hostUnavailable } from "../ipc/host-unavailable";
 import {
   catalogModelConfigFor,
   type ModelsDevCatalog,
@@ -362,7 +363,7 @@ export function createProviderCatalogRuntime({
 
   const listRuntimeProviders = async (includeDisabled = true) => {
     const host = getHost();
-    if (!host) throw new Error("host unavailable");
+    if (!host) throw hostUnavailable();
     const result = await host.call<{ providers: RuntimeProvider[] }>(
       "providers.list",
       { includeDisabled },

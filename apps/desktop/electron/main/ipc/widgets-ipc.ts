@@ -22,6 +22,7 @@ import type { HostProcess } from "../host-process";
 import { stripWinLongPrefix } from "../path-utils";
 import { WidgetCommandHost } from "../widget-commands";
 import type { IpcRegistrar } from "./types";
+import { hostUnavailable } from "./host-unavailable";
 
 const MAX_ID_CHARS = 200;
 const MAX_ACTION_CHARS = 120;
@@ -84,7 +85,7 @@ export function registerWidgetsIpc({
   const widgetHost = new WidgetCommandHost({
     callHost: (method, params) => {
       const host = getHost();
-      if (!host) throw new Error("host unavailable");
+      if (!host) throw hostUnavailable();
       return host.call(method, params);
     },
     pythonInterpreter: () => process.env.PI_DESKTOP_WIDGET_PYTHON || undefined,
@@ -119,7 +120,7 @@ export function registerWidgetsIpc({
 
   registrar.handle(IPC.invoke.widgetsList, async () => {
     const host = getHost();
-    if (!host) throw new Error("host unavailable");
+    if (!host) throw hostUnavailable();
     const listed = (await host.call("widgets.list", {})) as {
       packages?: WidgetSummary[];
     };
@@ -138,7 +139,7 @@ export function registerWidgetsIpc({
 
   registrar.handle(IPC.invoke.widgetsSetEnabled, async (input?: unknown) => {
     const host = getHost();
-    if (!host) throw new Error("host unavailable");
+    if (!host) throw hostUnavailable();
     const result = await host.call("widgets.setEnabled", toggleParams(input));
     const packages = ((result as { packages?: WidgetSummary[] }).packages ?? []);
     const sidecar = getSidecar();
@@ -148,7 +149,7 @@ export function registerWidgetsIpc({
 
   registrar.handle(IPC.invoke.widgetsTrust, async (input?: unknown) => {
     const host = getHost();
-    if (!host) throw new Error("host unavailable");
+    if (!host) throw hostUnavailable();
     const result = await host.call("widgets.setTrusted", trustParams(input));
     const packages = ((result as { packages?: WidgetSummary[] }).packages ?? []);
     const sidecar = getSidecar();
@@ -158,7 +159,7 @@ export function registerWidgetsIpc({
 
   registrar.handle(IPC.invoke.widgetsReveal, async (input?: unknown) => {
     const host = getHost();
-    if (!host) throw new Error("host unavailable");
+    if (!host) throw hostUnavailable();
     const { path } = (await host.call("widgets.dir", {
       id: requireId(input, "widgets.reveal"),
     })) as { path?: string };
@@ -173,7 +174,7 @@ export function registerWidgetsIpc({
    */
   registrar.handle(IPC.invoke.widgetsRoot, async () => {
     const host = getHost();
-    if (!host) throw new Error("host unavailable");
+    if (!host) throw hostUnavailable();
     const { path } = (await host.call("widgets.root", {})) as { path?: string };
     if (!path) throw new Error("widget directory unavailable");
     shell.showItemInFolder(stripWinLongPrefix(path));

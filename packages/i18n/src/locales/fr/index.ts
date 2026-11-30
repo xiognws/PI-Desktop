@@ -3198,6 +3198,7 @@ sklm: {
     "degraded": "Limité",
     "hostOk": "Connecté",
     "hostDown": "Déconnecté",
+    "connecting": "Connexion au service local…",
     "restarting": "Reconnexion…",
     "restored": "Connexion restaurée",
     "fatal": "Impossible d'atteindre le service local",

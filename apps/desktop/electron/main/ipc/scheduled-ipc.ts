@@ -2,6 +2,7 @@ import { IPC } from "@pi-workspace/shared";
 import type { HostProcess } from "../host-process";
 import type { IpcRegistrar } from "./types";
 import { executeScheduledTask } from "../runtime/scheduled-runner";
+import { hostUnavailable } from "./host-unavailable";
 
 export type ScheduledIpcDependencies = {
   registrar: IpcRegistrar;
@@ -26,7 +27,7 @@ export function registerScheduledIpc({
     IPC.invoke.scheduledListRuns,
     async (options: { taskId?: unknown; limit?: unknown; latestPerTask?: unknown } = {}) => {
       const host = getHost();
-      if (!host) throw new Error("host unavailable");
+      if (!host) throw hostUnavailable();
       const taskId = typeof options?.taskId === "string" ? options.taskId.trim() : "";
       const limit = options?.limit === undefined ? undefined : options.limit;
       if (limit !== undefined && (typeof limit !== "number" || !Number.isFinite(limit))) {
@@ -42,7 +43,7 @@ export function registerScheduledIpc({
   registrar.handle(IPC.invoke.scheduledExecute, async (id: string, automatic = false) => {
     if (typeof id !== "string" || typeof automatic !== "boolean") throw new Error("invalid task request");
     const host = getHost();
-    if (!host) throw new Error("host unavailable");
+    if (!host) throw hostUnavailable();
     return executeScheduledTask({
       host, id, automatic, runs: scheduledRunsBySession,
       isCurrent: () => !isQuitting() && getHost() === host,
@@ -54,25 +55,25 @@ export function registerScheduledIpc({
   };
 
   handle(IPC.invoke.scheduledList, async (host: HostProcess | null) => {
-    if (!host) throw new Error("host unavailable");
+    if (!host) throw hostUnavailable();
     return host.call("scheduled.list");
   });
   handle(IPC.invoke.scheduledCreate, async (host: HostProcess | null, input: any = {}) => {
-    if (!host) throw new Error("host unavailable");
+    if (!host) throw hostUnavailable();
     const prompt = String(input.prompt || "").trim();
     if (!prompt) throw new Error("prompt required");
     return host.call("scheduled.create", { ...input, prompt });
   });
   handle(IPC.invoke.scheduledUpdate, async (host: HostProcess | null, input: any = {}) => {
-    if (!host) throw new Error("host unavailable");
+    if (!host) throw hostUnavailable();
     return host.call("scheduled.update", input);
   });
   handle(IPC.invoke.scheduledDelete, async (host: HostProcess | null, id: string) => {
-    if (!host) throw new Error("host unavailable");
+    if (!host) throw hostUnavailable();
     return host.call("scheduled.delete", { id });
   });
   handle(IPC.invoke.scheduledRun, async (host: HostProcess | null, id: string) => {
-    if (!host) throw new Error("host unavailable");
+    if (!host) throw hostUnavailable();
     const result = await host.call<{
       sessionId: string;
       prompt: string;

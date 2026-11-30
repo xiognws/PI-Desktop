@@ -23,6 +23,7 @@ import {
 import type { HostProcess } from "../host-process";
 import type { Logger } from "../logger";
 import type { IpcRegistrar } from "./types";
+import { hostUnavailable } from "./host-unavailable";
 /**
  * One line explaining why a candidate sweep found nothing: every endpoint that
  * was tried and what it answered. The list is the explanation the settings
@@ -108,7 +109,7 @@ export function registerProviderIpc({
     return enrichProviderList({ providers: await listRuntimeProviders() });
   });
   handle(IPC.invoke.providersReorder, async (input: ProviderReorderInput) => {
-    if (!host) throw new Error("host unavailable");
+    if (!host) throw hostUnavailable();
     return host.call("providers.reorder", input);
   });
   handle(IPC.invoke.providersRefreshModelCatalog, async () => {
@@ -170,7 +171,7 @@ export function registerProviderIpc({
     },
   );
   handle(IPC.invoke.providersCreate, async (input: unknown) => {
-    if (!host) throw new Error("host unavailable");
+    if (!host) throw hostUnavailable();
     const result = await host.call<{ provider: RuntimeProvider }>(
       "providers.create",
       input,
@@ -179,7 +180,7 @@ export function registerProviderIpc({
     return { ...result, provider: enrichProvider(result.provider) };
   });
   handle(IPC.invoke.providersUpdate, async (input: unknown) => {
-    if (!host) throw new Error("host unavailable");
+    if (!host) throw hostUnavailable();
     const providerId = input && typeof input === "object" && typeof (input as { id?: unknown }).id === "string"
       ? (input as { id: string }).id
       : "";
@@ -196,7 +197,7 @@ export function registerProviderIpc({
   handle(
     IPC.invoke.providersSetSecret,
     async (input: { id: string; secretValue?: string }) => {
-      if (!host) throw new Error("host unavailable");
+      if (!host) throw hostUnavailable();
       const result = await host.call<{ provider?: RuntimeProvider | null }>(
         "providers.setSecret",
         input,
@@ -209,14 +210,14 @@ export function registerProviderIpc({
     },
   );
   handle(IPC.invoke.providersDelete, async (id: string) => {
-    if (!host) throw new Error("host unavailable");
+    if (!host) throw hostUnavailable();
     const result = await host.call("providers.delete", { id });
     modelsDevCatalog.deleteAccount(id);
     await onProviderInvalidated?.(id);
     return result;
   });
   handle(IPC.invoke.providersTest, async (id: string) => {
-    if (!host) throw new Error("host unavailable");
+    if (!host) throw hostUnavailable();
     // Config-level validation first (secret present etc.)
     const local = await host.call<{ ok: boolean; message?: string }>(
       "providers.testConnection",
@@ -348,7 +349,7 @@ export function registerProviderIpc({
             source?: "cache" | "refresh";
           },
     ) => {
-      if (!host) throw new Error("host unavailable");
+      if (!host) throw hostUnavailable();
       const req = typeof input === "string" ? { providerId: input } : input ?? {};
       const providers = req.source === "cache"
         ? (await host.call<{ providers: RuntimeProvider[] }>("providers.list", {
@@ -726,18 +727,18 @@ export function registerProviderIpc({
 
   // Secret material never crosses to the renderer: set/delete/has only.
   handle(IPC.invoke.secretsSet, async (input: { secretRef: string; value: string }) => {
-    if (!host) throw new Error("host unavailable");
+    if (!host) throw hostUnavailable();
     return host.call("secrets.set", {
       secretRef: input?.secretRef,
       value: input?.value,
     });
   });
   handle(IPC.invoke.secretsDelete, async (secretRef: string) => {
-    if (!host) throw new Error("host unavailable");
+    if (!host) throw hostUnavailable();
     return host.call("secrets.delete", { secretRef });
   });
   handle(IPC.invoke.secretsHas, async (secretRef: string) => {
-    if (!host) throw new Error("host unavailable");
+    if (!host) throw hostUnavailable();
     return host.call("secrets.has", { secretRef });
   });
 

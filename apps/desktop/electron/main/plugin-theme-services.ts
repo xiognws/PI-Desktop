@@ -1,6 +1,7 @@
 import { IPC } from "@pi-workspace/shared";
 import type { HostProcess } from "./host-process";
 import type { PluginRuntime } from "./plugin-runtime";
+import { hostUnavailable } from "./ipc/host-unavailable";
 
 export type PluginThemeServiceWiring = {
   plugins: PluginRuntime;
@@ -25,7 +26,7 @@ export function wirePluginThemeRuntimeServices({
   plugins.setServices({
     setThemePreference: async (theme: string) => {
       const host = getHost();
-      if (!host) throw new Error("host unavailable");
+      if (!host) throw hostUnavailable();
       await host.call("settings.set", { theme });
       applyAppThemePreference(theme);
       sendToRenderer(IPC.event.settingsChanged, { theme });

@@ -13,6 +13,7 @@ import { globalInstructionPath } from "@pi-workspace/agent-runtime";
 import type { HostProcess } from "../host-process";
 import type { AppUpdaterController } from "../updater";
 import type { IpcRegistrar } from "./types";
+import { hostUnavailable } from "./host-unavailable";
 
 export type AppIpcDependencies = {
   registrar: IpcRegistrar;
@@ -66,19 +67,19 @@ export function registerAppIpc({
 
   handle(IPC.invoke.appHealth, async () => {
     const host = getHost();
-    if (!host) throw new Error("host unavailable");
+    if (!host) throw hostUnavailable();
     return host.call("app.health");
   });
 
   handle(IPC.invoke.appGetOnboarding, async () => {
     const host = getHost();
-    if (!host) throw new Error("host unavailable");
+    if (!host) throw hostUnavailable();
     return host.call("app.getOnboarding");
   });
 
   handle(IPC.invoke.appDismissOnboarding, async () => {
     const host = getHost();
-    if (!host) throw new Error("host unavailable");
+    if (!host) throw hostUnavailable();
     const settings = await host.call<any>("settings.get");
     await host.call("settings.set", { ...settings, onboardingDismissed: true });
     return { ok: true };
@@ -132,7 +133,7 @@ export function registerAppIpc({
 
   const managedProjectPath = async (input: unknown): Promise<string> => {
     const host = getHost();
-    if (!host) throw new Error("host unavailable");
+    if (!host) throw hostUnavailable();
     const requestedPath = typeof input === "string" ? input.trim() : "";
     if (!requestedPath) {
       throw Object.assign(new Error("project path required"), {

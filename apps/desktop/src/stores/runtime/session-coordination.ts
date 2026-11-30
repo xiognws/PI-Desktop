@@ -32,6 +32,7 @@ import type { AppState, DraftSessionConfiguration } from "../app-state";
 import type { SessionRuntime } from "./session-runtime";
 import type { StoreAccess } from "../slices/types";
 import { switchWorkPanelSession } from "../slices/work-panel-slice";
+import { retryWhileHostNotReady } from "../../lib/host-ready-retry";
 
 export type PersistSessionOptions = {
   intent?: number;
@@ -92,7 +93,7 @@ export function createSessionCoordination({
         const config = runtime.pendingSessionConfigurations.get(sessionId);
         if (!config) break;
         try {
-          const result = await api.configureSession(sessionId, config);
+          const result = await retryWhileHostNotReady(() => api.configureSession(sessionId, config));
           if (runtime.pendingSessionConfigurations.get(sessionId) === config) {
             runtime.pendingSessionConfigurations.delete(sessionId);
           }

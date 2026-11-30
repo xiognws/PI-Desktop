@@ -3198,6 +3198,7 @@ sklm: {
     "degraded": "Eingeschränkt",
     "hostOk": "Verbunden",
     "hostDown": "Getrennt",
+    "connecting": "Verbindung zum lokalen Dienst wird hergestellt…",
     "restarting": "Verbindung wird wiederhergestellt…",
     "restored": "Verbindung wiederhergestellt",
     "fatal": "Kann den lokalen Dienst nicht erreichen",

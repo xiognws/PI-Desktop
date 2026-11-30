@@ -62,6 +62,7 @@ import { createPluginProjectLister } from "./plugin-projects";
 import { createComposerSuggestionRelay } from "./composer-suggestion";
 import type { Logger } from "../logger";
 import type { PluginAppearance } from "../../shared/plugin-panel-chrome";
+import { hostUnavailable } from "../ipc/host-unavailable";
 
 export type PluginServicesDependencies = {
   dataDir: string;
@@ -159,7 +160,7 @@ export function createPluginServices({
     input: Record<string, unknown>,
   ): Promise<unknown> => {
     if (!getHost()) {
-      throw Object.assign(new Error("host unavailable"), { code: "UNSUPPORTED" });
+      throw Object.assign(hostUnavailable(), { code: "UNSUPPORTED" });
     }
     const result = await getHost()!.call(method, { ...input, pluginId });
     const body = (result ?? {}) as Record<string, unknown>;
@@ -192,7 +193,7 @@ export function createPluginServices({
     input: Record<string, unknown>,
   ): Promise<unknown> => {
     if (!getHost()) {
-      throw Object.assign(new Error("host unavailable"), { code: "UNSUPPORTED" });
+      throw Object.assign(hostUnavailable(), { code: "UNSUPPORTED" });
     }
     const result = await getHost()!.call<{
       project?: { id?: number; path?: string; name?: string };
@@ -400,7 +401,7 @@ export function createPluginServices({
     },
     getSessionContext: async (sessionId, stripToolName) => {
       if (!getHost()) {
-        throw Object.assign(new Error("host unavailable"), { code: "UNSUPPORTED" });
+        throw Object.assign(hostUnavailable(), { code: "UNSUPPORTED" });
       }
       const detail = await getHost()!.call<{
         session?: {
@@ -453,7 +454,7 @@ export function createPluginServices({
     },
     complete: async (input): Promise<PluginCompleteResult> => {
       if (!getHost()) {
-        throw Object.assign(new Error("host unavailable"), { code: "UNSUPPORTED" });
+        throw Object.assign(hostUnavailable(), { code: "UNSUPPORTED" });
       }
       const parsed = parsePluginModelKey(input.modelKey);
       if (!parsed) {
@@ -567,7 +568,7 @@ export function createPluginServices({
   const mcpOAuth: McpOAuthManager = new McpOAuthManager({
     call: async (method, params) => {
       const h = getHost();
-      if (!h) throw new Error("host unavailable");
+      if (!h) throw hostUnavailable();
       return h.call(method, params);
     },
     emit: (event) => sendToRenderer(IPC.event.mcpOauth, event),

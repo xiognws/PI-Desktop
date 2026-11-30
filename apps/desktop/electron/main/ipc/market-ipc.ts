@@ -5,6 +5,7 @@ import type { AgentExtensionBridge } from "../agent-extensions";
 import type { HostProcess } from "../host-process";
 import type { PluginRuntime } from "../plugin-runtime";
 import type { IpcRegistrar } from "./types";
+import { hostUnavailable } from "./host-unavailable";
 
 export type MarketIpcDependencies = {
   registrar: IpcRegistrar;
@@ -34,12 +35,12 @@ export function registerMarketIpc({
     });
   };
   handle(IPC.invoke.marketRefresh, async (payload?: { force?: boolean }) => {
-    if (!host) throw new Error("host unavailable");
+    if (!host) throw hostUnavailable();
     return host.call("market.refresh", { force: payload?.force ?? true });
   });
 
   handle(IPC.invoke.marketSearch, async (payload?: { query?: string; category?: string }) => {
-    if (!host) throw new Error("host unavailable");
+    if (!host) throw hostUnavailable();
     return host.call("market.search", {
       query: payload?.query ?? "",
       category: payload?.category ?? "",
@@ -47,7 +48,7 @@ export function registerMarketIpc({
   });
 
   handle(IPC.invoke.marketGetDetail, async (id: string) => {
-    if (!host) throw new Error("host unavailable");
+    if (!host) throw hostUnavailable();
     return host.call("market.getDetail", { id });
   });
 
@@ -58,7 +59,7 @@ export function registerMarketIpc({
     autoUpdate?: boolean;
     grantedPermissions?: string[];
   }) => {
-    if (!host) throw new Error("host unavailable");
+    if (!host) throw hostUnavailable();
     const installed = await host.call<{ result: any }>("market.install", payload);
     const plugin = installed.result?.plugin;
     if (plugin?.enabled && plugin?.path) {
@@ -74,7 +75,7 @@ export function registerMarketIpc({
   handle(
     IPC.invoke.marketCheckUpdates,
     async (payload?: { refreshRemote?: boolean }) => {
-      if (!host) throw new Error("host unavailable");
+      if (!host) throw hostUnavailable();
       return host.call("market.checkUpdates", {
         refreshRemote: payload?.refreshRemote ?? true,
       });
@@ -82,7 +83,7 @@ export function registerMarketIpc({
   );
 
   handle(IPC.invoke.marketApplyUpdates, async (payload?: { onlyAuto?: boolean }) => {
-    if (!host) throw new Error("host unavailable");
+    if (!host) throw hostUnavailable();
     const applied = await host.call<{ results: any[]; plugins: any[] }>("market.applyUpdates", {
       onlyAuto: payload?.onlyAuto ?? true,
     });
@@ -97,7 +98,7 @@ export function registerMarketIpc({
   });
 
   handle(IPC.invoke.marketCancelInstall, async (payload: { id: string }) => {
-    if (!host) throw new Error("host unavailable");
+    if (!host) throw hostUnavailable();
     // The host answers whether an install was actually running: only a
     // download can be interrupted, and the surface says so rather than
     // assuming the click did something.
@@ -108,19 +109,19 @@ export function registerMarketIpc({
   // plugin ids or one query, and host-core owns the trusted center origin,
   // the bounds, and the error mapping. Nothing here authenticates or mutates.
   handle(IPC.invoke.marketReviewSummaries, async (payload?: { pluginIds?: unknown }) => {
-    if (!host) throw new Error("host unavailable");
+    if (!host) throw hostUnavailable();
     const pluginIds = Array.isArray(payload?.pluginIds) ? payload.pluginIds : [];
     return host.call("market.reviewSummaries", { pluginIds });
   });
 
   handle(IPC.invoke.marketReviewTickers, async (payload?: { pluginIds?: unknown }) => {
-    if (!host) throw new Error("host unavailable");
+    if (!host) throw hostUnavailable();
     const pluginIds = Array.isArray(payload?.pluginIds) ? payload.pluginIds : [];
     return host.call("market.reviewTickers", { pluginIds });
   });
 
   handle(IPC.invoke.marketReviews, async (payload?: Partial<PluginReviewQuery>) => {
-    if (!host) throw new Error("host unavailable");
+    if (!host) throw hostUnavailable();
     return host.call("market.reviews", { ...(payload ?? {}) });
   });
 

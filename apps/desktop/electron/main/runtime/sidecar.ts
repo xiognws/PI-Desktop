@@ -41,6 +41,7 @@ import type { RuntimeState } from "./context";
 import type { FinishTurn } from "./plans";
 import { formatSkillToolContent, listSkillResources, type LoadedSkillDocument } from "../skill-document";
 import { currentSystemProxyRelayUrl } from "../network-proxy";
+import { hostUnavailable } from "../ipc/host-unavailable";
 
 export type SidecarRuntimeDependencies = {
   runtimeState: RuntimeState;
@@ -864,7 +865,7 @@ export function createSidecarRuntime({
       }
     },
     registerDevPlugin: async (path) => {
-      if (!runtimeState.host) throw new Error("host unavailable");
+      if (!runtimeState.host) throw hostUnavailable();
       const loaded = await runtimeState.host.call<{ plugin?: { permissions?: string[] } }>(
         "plugins.loadDev",
         { path },

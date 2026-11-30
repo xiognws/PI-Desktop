@@ -15,6 +15,7 @@ import {
   type SkillMarketFailureKind,
 } from "../skill-market-scan";
 import type { IpcRegistrar } from "./types";
+import { hostUnavailable } from "./host-unavailable";
 
 export type SkillsIpcDependencies = {
   registrar: IpcRegistrar;
@@ -150,7 +151,7 @@ export function registerSkillsIpc({
 // --- Skills the user owns -------------------------------------------------
 
   handle(IPC.invoke.skillList, async (query: Partial<AgentCapabilityQuery> = {}) => {
-    if (!host) throw new Error("host unavailable");
+    if (!host) throw hostUnavailable();
     return host.call("skills.list", query);
   });
 
@@ -160,7 +161,7 @@ export function registerSkillsIpc({
    * restore; the rows are the same shape `skills.list` returns.
    */
   handle(IPC.invoke.skillArchived, async (query: SkillArchiveQuery = {}) => {
-    if (!host) throw new Error("host unavailable");
+    if (!host) throw hostUnavailable();
     const payload: Record<string, unknown> = {};
     if (query.level === "global" || query.level === "project") payload.level = query.level;
     if (typeof query.projectPath === "string" && query.projectPath) {
@@ -181,7 +182,7 @@ export function registerSkillsIpc({
       level?: unknown;
       projectPath?: unknown;
     } = {}) => {
-      if (!host) throw new Error("host unavailable");
+      if (!host) throw hostUnavailable();
       if (typeof payload.id !== "string" || !payload.id) {
         throw new Error("invalid skill restore request");
       }
@@ -208,7 +209,7 @@ export function registerSkillsIpc({
       staleAfterDays?: unknown;
       archiveAfterDays?: unknown;
     } = {}) => {
-      if (!host) throw new Error("host unavailable");
+      if (!host) throw hostUnavailable();
       const payload: Record<string, unknown> = {};
       if (typeof request.projectPath === "string" && request.projectPath) {
         payload.projectPath = request.projectPath;
@@ -245,7 +246,7 @@ export function registerSkillsIpc({
       level?: unknown;
       projectPath?: unknown;
     } = {}) => {
-      if (!host) throw new Error("host unavailable");
+      if (!host) throw hostUnavailable();
       if (typeof payload.id !== "string" || !payload.id) {
         throw new Error("invalid skill merge request");
       }
@@ -280,7 +281,7 @@ export function registerSkillsIpc({
       level?: unknown;
       projectPath?: unknown;
     } = {}) => {
-      if (!host) throw new Error("host unavailable");
+      if (!host) throw hostUnavailable();
       if (typeof payload.id !== "string" || !payload.id) {
         throw new Error("invalid skill pin request");
       }
@@ -299,7 +300,7 @@ export function registerSkillsIpc({
   );
 
   handle(IPC.invoke.skillBuiltinList, async () => {
-    if (!host) throw new Error("host unavailable");
+    if (!host) throw hostUnavailable();
     const disabled = await disabledBuiltinSkills();
     const off = new Set(disabled);
     const builtins: BuiltinSkillRecord[] = builtinSkillCatalog().map((skill) => ({
@@ -314,7 +315,7 @@ export function registerSkillsIpc({
   handle(
     IPC.invoke.skillBuiltinSetEnabled,
     async (payload: { id?: unknown; enabled?: unknown } = {}) => {
-      if (!host) throw new Error("host unavailable");
+      if (!host) throw hostUnavailable();
       if (typeof payload.id !== "string" || typeof payload.enabled !== "boolean") {
         throw new Error("invalid builtin skill activation request");
       }
@@ -331,7 +332,7 @@ export function registerSkillsIpc({
   );
 
   handle(IPC.invoke.skillCreate, async (skill: Record<string, unknown>) => {
-    if (!host) throw new Error("host unavailable");
+    if (!host) throw hostUnavailable();
     const res = await host.call("skills.create", { skill });
     sendToRenderer(IPC.event.pluginChanged,{ reason: "skill" });
     return res;
@@ -351,7 +352,7 @@ export function registerSkillsIpc({
       } = {},
     ) => {
       const currentHost = host;
-      if (!currentHost) throw new Error("host unavailable");
+      if (!currentHost) throw hostUnavailable();
       const { sourceKind, mode, ...rest } = query;
       if (sourceKind === "dir") {
         const dataDir = process.env.PI_DESKTOP_DATA_DIR ?? app.getPath("userData");
@@ -399,7 +400,7 @@ export function registerSkillsIpc({
   handle(
     IPC.invoke.skillUpdate,
     async (payload: { id: string } & Record<string, unknown>) => {
-      if (!host) throw new Error("host unavailable");
+      if (!host) throw hostUnavailable();
       const { id, ...skill } = payload;
       const res = await host.call("skills.update", { id, skill });
       sendToRenderer(IPC.event.pluginChanged,{ reason: "skill" });
@@ -410,7 +411,7 @@ export function registerSkillsIpc({
   handle(
     IPC.invoke.skillRead,
     async (payload: string | ({ id: string } & Partial<AgentCapabilityQuery>)) => {
-      if (!host) throw new Error("host unavailable");
+      if (!host) throw hostUnavailable();
       const request = typeof payload === "string" ? { id: payload } : payload;
       return host.call("skills.read", request);
     },
@@ -419,7 +420,7 @@ export function registerSkillsIpc({
   handle(
     IPC.invoke.skillRemove,
     async (payload: string | ({ id: string } & Partial<AgentCapabilityQuery>)) => {
-      if (!host) throw new Error("host unavailable");
+      if (!host) throw hostUnavailable();
       const request = typeof payload === "string" ? { id: payload } : payload;
       const res = await host.call("skills.remove", request);
       sendToRenderer(IPC.event.pluginChanged,{ reason: "skill" });
@@ -430,7 +431,7 @@ export function registerSkillsIpc({
   handle(
     IPC.invoke.skillSetEnabled,
     async (payload: { id: string; enabled: boolean } & Partial<AgentCapabilityQuery>) => {
-      if (!host) throw new Error("host unavailable");
+      if (!host) throw hostUnavailable();
       const res = await host.call("skills.setEnabled", payload);
       sendToRenderer(IPC.event.pluginChanged,{ reason: "skill" });
       return res;
@@ -440,7 +441,7 @@ export function registerSkillsIpc({
   handle(
     IPC.invoke.skillSetScope,
     async (payload: { id: string; scope: ActivationScope }) => {
-      if (!host) throw new Error("host unavailable");
+      if (!host) throw hostUnavailable();
       const res = await host.call("skills.setScope", payload);
       sendToRenderer(IPC.event.pluginChanged,{ reason: "skill" });
       return res;
@@ -454,7 +455,7 @@ export function registerSkillsIpc({
    * skill ended up under, because a move into an occupied destination renames it.
    */
   handle(IPC.invoke.skillTransfer, async (payload: AgentCapabilityMove) => {
-    if (!host) throw new Error("host unavailable");
+    if (!host) throw hostUnavailable();
     const res = await host.call<{ skill: UserSkillRecord }>("skills.transfer", payload);
     sendToRenderer(IPC.event.pluginChanged,{ reason: "skill" });
     return res;
@@ -468,7 +469,7 @@ export function registerSkillsIpc({
   handle(
     IPC.invoke.skillReveal,
     async (payload: string | ({ id: string } & Partial<AgentCapabilityQuery>)) => {
-      if (!host) throw new Error("host unavailable");
+      if (!host) throw hostUnavailable();
       const request = typeof payload === "string" ? { id: payload } : payload;
       const res = await host.call<{ skill: UserSkillRecord | null }>("skills.read", request);
       const path = res.skill?.path;
@@ -481,7 +482,7 @@ export function registerSkillsIpc({
   // --- Subagents the user owns ----------------------------------------------
 
   handle(IPC.invoke.subagentList, async () => {
-    if (!host) throw new Error("host unavailable");
+    if (!host) throw hostUnavailable();
     return host.call("agents.list");
   });
 
@@ -517,7 +518,7 @@ export function registerSkillsIpc({
   });
 
   handle(IPC.invoke.subagentCreate, async (subagent: Record<string, unknown>) => {
-    if (!host) throw new Error("host unavailable");
+    if (!host) throw hostUnavailable();
     const res = await host.call("agents.create", { subagent });
     sendToRenderer(IPC.event.pluginChanged,{ reason: "subagent" });
     return res;
@@ -526,7 +527,7 @@ export function registerSkillsIpc({
   handle(
     IPC.invoke.subagentUpdate,
     async (payload: { id: string } & Record<string, unknown>) => {
-      if (!host) throw new Error("host unavailable");
+      if (!host) throw hostUnavailable();
       const { id, ...subagent } = payload;
       const res = await host.call("agents.update", { id, subagent });
       sendToRenderer(IPC.event.pluginChanged,{ reason: "subagent" });
@@ -535,12 +536,12 @@ export function registerSkillsIpc({
   );
 
   handle(IPC.invoke.subagentRead, async (id: string) => {
-    if (!host) throw new Error("host unavailable");
+    if (!host) throw hostUnavailable();
     return host.call("agents.read", { id });
   });
 
   handle(IPC.invoke.subagentRemove, async (id: string) => {
-    if (!host) throw new Error("host unavailable");
+    if (!host) throw hostUnavailable();
     const res = await host.call("agents.remove", { id });
     sendToRenderer(IPC.event.pluginChanged,{ reason: "subagent" });
     return res;
@@ -549,7 +550,7 @@ export function registerSkillsIpc({
   handle(
     IPC.invoke.subagentSetEnabled,
     async (payload: { id: string; enabled: boolean }) => {
-      if (!host) throw new Error("host unavailable");
+      if (!host) throw hostUnavailable();
       const res = await host.call("agents.setEnabled", payload);
       sendToRenderer(IPC.event.pluginChanged,{ reason: "subagent" });
       return res;
@@ -564,7 +565,7 @@ export function registerSkillsIpc({
   handle(
     IPC.invoke.subagentSetBuiltinEnabled,
     async (payload: { id: string; enabled: boolean }) => {
-      if (!host) throw new Error("host unavailable");
+      if (!host) throw hostUnavailable();
       const res = await host.call("agents.setBuiltinEnabled", payload);
       sendToRenderer(IPC.event.pluginChanged, { reason: "subagent" });
       return res;
@@ -574,7 +575,7 @@ export function registerSkillsIpc({
   handle(
     IPC.invoke.subagentSetScope,
     async (payload: { id: string; scope: ActivationScope }) => {
-      if (!host) throw new Error("host unavailable");
+      if (!host) throw hostUnavailable();
       const res = await host.call("agents.setScope", payload);
       sendToRenderer(IPC.event.pluginChanged,{ reason: "subagent" });
       return res;
@@ -587,7 +588,7 @@ export function registerSkillsIpc({
    * shell, so this channel cannot be used to reveal arbitrary locations.
    */
   handle(IPC.invoke.subagentReveal, async (payload: { id?: string; path?: string }) => {
-    if (!host) throw new Error("host unavailable");
+    if (!host) throw hostUnavailable();
     if (!payload.id) throw new Error("subagent id required");
     const res = await host.call<{ subagent: UserSubagentRecord | null }>(
       "agents.read",

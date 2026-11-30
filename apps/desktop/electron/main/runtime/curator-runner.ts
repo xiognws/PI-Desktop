@@ -54,6 +54,7 @@
  * `cron_rewrites.skipped`.
  */
 import type { SkillCurationReport } from "@pi-workspace/shared";
+import { hostUnavailable } from "../ipc/host-unavailable";
 import {
   acquireCuratorLock,
   curatorBackupsRoot,
@@ -570,7 +571,7 @@ export function createCuratorMaintenance(options: {
 
   const status = async (): Promise<CuratorStatus> => {
     const host = options.getHost();
-    if (!host) throw new Error("host unavailable");
+    if (!host) throw hostUnavailable();
     const config = resolveCuratorConfig(await readSettings(host));
     const { backupEnabled: _backupEnabled, backupKeep: _backupKeep, ...visible } = config;
     return visible;
@@ -580,7 +581,7 @@ export function createCuratorMaintenance(options: {
   const setPaused = async (paused: boolean): Promise<CuratorStatus> => {
     if (typeof paused !== "boolean") throw new Error("curatorPaused must be a boolean");
     const host = options.getHost();
-    if (!host) throw new Error("host unavailable");
+    if (!host) throw hostUnavailable();
     await host.call("settings.set", { [CURATOR_PAUSED_SETTING]: paused });
     options.log("info", paused ? "curator.paused" : "curator.resumed", {});
     return status();

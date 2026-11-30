@@ -51,6 +51,7 @@ import type { UserMcpRuntime } from "../user-mcp";
 import type { RuntimeState } from "./context";
 import type { RuntimeProvider } from "./provider-catalog";
 import type { SmartRouting } from "./smart-routing";
+import { hostUnavailable } from "../ipc/host-unavailable";
 
 const ErrorCodes = {
   ...SharedErrorCodes,
@@ -295,7 +296,7 @@ export function createSessionLaunchRuntime({
   }
 
   async function resolveEffectiveCommandShell(): Promise<CommandShellCatalog> {
-    if (!runtimeState.host) throw new Error("host unavailable");
+    if (!runtimeState.host) throw hostUnavailable();
     const catalog = await runtimeState.host!.call<CommandShellCatalog>("commandShells.list");
     if (!isCommandShellCatalog(catalog)) {
       throw Object.assign(new Error("Host returned an invalid command shell catalog"), {
@@ -321,7 +322,7 @@ export function createSessionLaunchRuntime({
     session: { worktree?: unknown } | null | undefined,
   ): Promise<string | undefined> {
     if (!session?.worktree) return undefined;
-    if (!runtimeState.host) throw new Error("host unavailable");
+    if (!runtimeState.host) throw hostUnavailable();
     const result = await runtimeState.host.call<{ path?: string }>("worktree.location", {
       sessionId,
     });
@@ -399,7 +400,7 @@ export function createSessionLaunchRuntime({
       };
     } = {},
   ) {
-    if (!runtimeState.host) throw new Error("host unavailable");
+    if (!runtimeState.host) throw hostUnavailable();
     await modelsDevCatalog.ensureLoaded();
     const remoteWorkspace = session.remoteWorkspace as { hostKey: string; path: string } | undefined;
     const remoteBoot = remoteWorkspace ? getActiveRemoteHostsBoot() : null;

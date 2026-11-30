@@ -3244,6 +3244,7 @@ importConfirm: "Imported extensions run inside the agent process with the same a
     degraded: "Limited",
     hostOk: "Connected",
     hostDown: "Disconnected",
+    connecting: "Connecting to the local service…",
     restarting: "Reconnecting…",
     restored: "Connection restored",
     fatal: "Can't reach the local service",

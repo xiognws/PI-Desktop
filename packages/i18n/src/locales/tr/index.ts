@@ -3234,6 +3234,7 @@ importConfirm: "İçe aktarılan uzantılar ajan sürecinde, ajanın kendi araç
     degraded: "Sınırlı",
     hostOk: "Bağlı",
     hostDown: "Bağlantı kesildi",
+    connecting: "Yerel hizmete bağlanılıyor…",
     restarting: "Yeniden bağlanılıyor…",
     restored: "Bağlantı geri geldi",
     fatal: "Yerel servise ulaşılamıyor",

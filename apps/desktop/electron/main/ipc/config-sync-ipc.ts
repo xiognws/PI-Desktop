@@ -1,6 +1,7 @@
 import { IPC } from "@pi-workspace/shared";
 import type { HostProcess } from "../host-process";
 import type { IpcRegistrar } from "./types";
+import { hostUnavailable } from "./host-unavailable";
 
 export type ConfigSyncIpcDependencies = {
   registrar: IpcRegistrar;
@@ -16,13 +17,13 @@ export function registerConfigSyncIpc({
 }: ConfigSyncIpcDependencies): void {
   const callHost = (method: string, params?: unknown) => {
     const host = getHost();
-    if (!host) throw new Error("host unavailable");
+    if (!host) throw hostUnavailable();
     return params === undefined ? host.call(method) : host.call(method, params);
   };
   const handle = (channel: string, fn: (...args: unknown[]) => Promise<unknown>) => {
     registrar.handle(channel, async (...args: unknown[]) => {
       const host = getHost();
-      if (!host) throw new Error("host unavailable");
+      if (!host) throw hostUnavailable();
       const result = await fn(...args);
       if (channel !== IPC.invoke.configSyncTest && channel !== IPC.invoke.configSyncListHistory) {
         sendToRenderer(IPC.event.configSyncChanged, result);

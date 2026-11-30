@@ -22,6 +22,7 @@ import { PluginViewHost } from "../plugin-view-host";
 import { rendererCallError } from "../plugin-renderer-extension";
 import { callAfterHandshake } from "../host-handshake-retry.ts";
 import type { IpcRegistrar } from "./types";
+import { hostUnavailable } from "./host-unavailable";
 
 export type PluginIpcDependencies = {
   registrar: IpcRegistrar;
@@ -98,7 +99,7 @@ export function registerPluginIpc({
   }));
 
   handle(IPC.invoke.pluginDirsAdd, async () => {
-    if (!host) throw new Error("host unavailable");
+    if (!host) throw hostUnavailable();
     const picked = await dialog.showOpenDialog({ properties: ["openDirectory"] });
     if (picked.canceled || !picked.filePaths[0]) {
       return { canceled: true, dirs: listPluginDirectories(dataDir) };
@@ -115,7 +116,7 @@ export function registerPluginIpc({
   });
 
   handle(IPC.invoke.pluginDirsRemove, async (path: string) => {
-    if (!host) throw new Error("host unavailable");
+    if (!host) throw hostUnavailable();
     const removed = String(path ?? "").trim();
     const current = listPluginDirectories(dataDir).map((entry) => entry.path);
     const written = writePluginPaths(dataDir, removeExtraDir(current, removed));
@@ -148,7 +149,7 @@ export function registerPluginIpc({
     grantedPermissions: string[] = [],
     reason: "loadDev" | "reload",
   ) => {
-    if (!host) throw new Error("host unavailable");
+    if (!host) throw hostUnavailable();
     const loaded = await host.call<{ plugin: any }>("plugins.loadDev", { path });
     await plugins.loadFromPath(path, grantedPermissions, { development: true });
     if (loaded.plugin?.id) plugins.watchDevPlugin(loaded.plugin.id);
@@ -306,7 +307,7 @@ export function registerPluginIpc({
   );
 
   handle(IPC.invoke.pluginLoadDev, async () => {
-    if (!host) throw new Error("host unavailable");
+    if (!host) throw hostUnavailable();
     const result = await dialog.showOpenDialog({
       properties: ["openDirectory"],
     });
@@ -321,7 +322,7 @@ export function registerPluginIpc({
   handle(
     IPC.invoke.pluginLoadDevConfirm,
     async (input: { path?: unknown; grantedPermissions?: unknown }) => {
-      if (!host) throw new Error("host unavailable");
+      if (!host) throw hostUnavailable();
       const path = typeof input?.path === "string" ? input.path : "";
       if (!path) throw new Error("INVALID_PARAMS: path required");
       const granted = Array.isArray(input?.grantedPermissions)
@@ -335,7 +336,7 @@ export function registerPluginIpc({
   );
 
   handle(IPC.invoke.pluginReload, async (id: string) => {
-    if (!host) throw new Error("host unavailable");
+    if (!host) throw hostUnavailable();
     const listed = await host.call<{ plugins: any[] }>("plugins.list");
     const plugin = (listed.plugins ?? []).find((candidate) => candidate?.id === id);
     if (!plugin?.path) throw new Error(`PLUGIN_NOT_FOUND: ${id}`);
@@ -364,7 +365,7 @@ export function registerPluginIpc({
   handle(
     IPC.invoke.pluginReloadConfirm,
     async (input: { id?: unknown; grantedPermissions?: unknown }) => {
-      if (!host) throw new Error("host unavailable");
+      if (!host) throw hostUnavailable();
       const id = typeof input?.id === "string" ? input.id : "";
       if (!id) throw new Error("INVALID_PARAMS: id required");
       const listed = await host.call<{ plugins: any[] }>("plugins.list");
@@ -387,7 +388,7 @@ export function registerPluginIpc({
   handle(
     IPC.invoke.pluginCreateFromTemplate,
     async (req: { template?: string }) => {
-      if (!host) throw new Error("host unavailable");
+      if (!host) throw hostUnavailable();
       const template = req?.template;
       if (!isTemplateName(template)) {
         throw new Error(`unknown plugin template: ${String(template)}`);
@@ -411,7 +412,7 @@ export function registerPluginIpc({
   );
 
   handle(IPC.invoke.pluginInstallFromPath, async () => {
-    if (!host) throw new Error("host unavailable");
+    if (!host) throw hostUnavailable();
     const result = await dialog.showOpenDialog({
       properties: ["openDirectory"],
     });
@@ -440,7 +441,7 @@ export function registerPluginIpc({
   });
 
   handle(IPC.invoke.pluginInstallFromPackage, async () => {
-    if (!host) throw new Error("host unavailable");
+    if (!host) throw hostUnavailable();
     const result = await dialog.showOpenDialog({
       properties: ["openFile"],
       filters: [
@@ -472,7 +473,7 @@ export function registerPluginIpc({
   });
 
   handle(IPC.invoke.pluginEnable, async (id: string) => {
-    if (!host) throw new Error("host unavailable");
+    if (!host) throw hostUnavailable();
     const res = await host.call<{ plugin: any }>("plugins.enable", { id });
     if (res.plugin?.path) {
       await plugins.loadFromPath(res.plugin.path, res.plugin.permissions ?? [], {
@@ -486,7 +487,7 @@ export function registerPluginIpc({
   });
 
   handle(IPC.invoke.pluginDisable, async (id: string) => {
-    if (!host) throw new Error("host unavailable");
+    if (!host) throw hostUnavailable();
     pluginViews.closePlugin(id);
     if (id === BROWSER_PLUGIN_ID) browserHost.disposeGuest();
     await plugins.unload(id);
@@ -497,7 +498,7 @@ export function registerPluginIpc({
   });
 
   handle(IPC.invoke.pluginUninstall, async (id: string) => {
-    if (!host) throw new Error("host unavailable");
+    if (!host) throw hostUnavailable();
     pluginViews.closePlugin(id);
     await plugins.unload(id);
     logger.app("plugin", "info", "plugin uninstalled", { pluginId: id });
@@ -508,7 +509,7 @@ export function registerPluginIpc({
 
   /** Preinstalled ids the user removed, so the page can offer them back. */
   handle(IPC.invoke.pluginPreinstalledRemoved, async () => {
-    if (!host) throw new Error("host unavailable");
+    if (!host) throw hostUnavailable();
     return host.call<{ removed: { id: string; version: string }[] }>(
       "plugins.preinstalledRemoved",
     );
@@ -520,7 +521,7 @@ export function registerPluginIpc({
    * than whatever was removed.
    */
   handle(IPC.invoke.pluginRestorePreinstalled, async (id: string) => {
-    if (!host) throw new Error("host unavailable");
+    if (!host) throw hostUnavailable();
     const res = await host.call<{ plugin: any }>("plugins.restorePreinstalled", { id });
     if (res.plugin?.path) {
       await plugins.loadFromPath(res.plugin.path, res.plugin.permissions ?? [], {
@@ -533,7 +534,7 @@ export function registerPluginIpc({
   });
 
   handle(IPC.invoke.pluginSetAutoUpdate, async (payload: { id: string; enabled: boolean }) => {
-    if (!host) throw new Error("host unavailable");
+    if (!host) throw hostUnavailable();
     return host.call("plugins.setAutoUpdate", {
       id: payload.id,
       enabled: payload.enabled,
@@ -543,7 +544,7 @@ export function registerPluginIpc({
   handle(
     IPC.invoke.pluginSetScope,
     async (payload: { id: string; scope: ActivationScope }) => {
-      if (!host) throw new Error("host unavailable");
+      if (!host) throw hostUnavailable();
       const res = await host.call<{ plugin?: { id?: string; scope?: ActivationScope } }>(
         "plugins.setScope",
         { id: payload.id, scope: payload.scope },

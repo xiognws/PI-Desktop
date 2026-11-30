@@ -16,6 +16,7 @@ const imports = {
   "node:path": path,
   "@pi-workspace/shared": { IPC },
   "../importers": {},
+  "./host-unavailable": { hostUnavailable: () => new Error("internal/host unavailable") },
   "../services/session-collaboration": {},
   "../services/session-search": { localNativeProjectPaths },
   // session-ipc imports the legacy pi JSONL store; listing never reaches it.

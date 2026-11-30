@@ -28,6 +28,9 @@ function loadMarketIpc() {
       trustedExtensionCommandName: () => undefined,
     },
     "../builtin-commands": { builtinPaletteItems: () => [] },
+    "./host-unavailable": {
+      hostUnavailable: () => new Error("internal/host unavailable"),
+    },
   };
   new Function("require", "exports", "module", outputText)(
     (id) => {
@@ -163,6 +166,6 @@ test("an unsupported or unreachable center reaches the caller unchanged", async 
 test("review reads require a running host", async () => {
   const { invoke } = setup({}, { host: false });
   await assert.rejects(invoke(IPC.invoke.marketReviewSummaries, { pluginIds: ["demo.hello"] }), {
-    message: "host unavailable",
+    message: "internal/host unavailable",
   });
 });

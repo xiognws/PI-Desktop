@@ -4,6 +4,7 @@ import type {
   PlanResolveRequest,
 } from "@pi-workspace/shared";
 import { api } from "../../lib/api";
+import { isHostNotReadyError } from "../../lib/host-ready-retry";
 import {
   dropAskDraft as removeAskDraft,
   headAsk,
@@ -66,6 +67,8 @@ export function createInteractionSlice({
   | "resolvePlan"
   | "showToast"
   | "dismissToast"
+  | "noteHostLinkStarting"
+  | "noteHostLinkReady"
   | "dismissAssistantErrorMessage"
 > {
   return {
@@ -325,6 +328,15 @@ export function createInteractionSlice({
     },
 
     showToast: (message, options) => {
+      // A host that has not answered yet is not a failure to read out loud: the
+      // shell raises one connecting band while this holds, and the same call is
+      // retried by its caller. Without this, every restore that races the boot
+      // paints an English `internal/host unavailable` toast (issue: the toast the
+      // user saw on every launch).
+      if (isHostNotReadyError(message)) {
+        get().noteHostLinkStarting();
+        return;
+      }
       const variant = options?.variant ?? "info";
       const duration =
         options?.duration ??
@@ -347,6 +359,12 @@ export function createInteractionSlice({
         ];
         return { toasts: next.slice(-TOAST_STACK_LIMIT) };
       });
+    },
+    noteHostLinkStarting: () => {
+      if (!get().hostLinkStarting) set({ hostLinkStarting: true });
+    },
+    noteHostLinkReady: () => {
+      if (get().hostLinkStarting) set({ hostLinkStarting: false });
     },
     dismissToast: (id) =>
       set((state) => ({

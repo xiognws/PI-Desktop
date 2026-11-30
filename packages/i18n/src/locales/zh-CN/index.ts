@@ -3202,6 +3202,7 @@ sklm: {
     degraded: "部分可用",
     hostOk: "已连接",
     hostDown: "已断开",
+    connecting: "正在连接本地服务…",
     restarting: "正在重新连接…",
     restored: "连接已恢复",
     fatal: "无法连接本地服务",

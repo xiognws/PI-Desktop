@@ -14,6 +14,7 @@ import {
 } from "../../lib/transcript-reading";
 import type { AppState } from "../app-state";
 import type { StoreAccess } from "../slices/types";
+import { retryWhileHostNotReady } from "../../lib/host-ready-retry";
 
 type ReadSession = (
   id: string,
@@ -91,6 +92,12 @@ export function createTranscriptReadingRuntime({ get, set }: StoreAccess, read: 
       get().showToast(error instanceof Error ? error.message : String(error), { variant: "error" });
   }
 
+
+  /** A restore that lands in the boot window waits for the host instead of
+   *  leaving the view on its previous page. */
+  const readHost = (id: string, options: Parameters<typeof read>[1]) =>
+    retryWhileHostNotReady(() => read(id, options));
+
   const actions: ReadingActions = {
     returnToLatestTranscript,
     prepareReturnToLatestTranscript,
@@ -122,7 +129,7 @@ export function createTranscriptReadingRuntime({ get, set }: StoreAccess, read: 
       publish(sessionId, pending);
       signal.addEventListener("abort", rollback, { once: true });
       try {
-        const { session } = await read(sessionId, {
+        const { session } = await readHost(sessionId, {
           messageAround: position.messageId,
           messageLimit: TRANSCRIPT_SEARCH_PAGE_SIZE,
           contentLimit: TRANSCRIPT_CONTENT_LIMIT,
@@ -158,7 +165,7 @@ export function createTranscriptReadingRuntime({ get, set }: StoreAccess, read: 
       const pending: TranscriptView = { ...previous, loading: "target" };
       publish(sessionId, pending);
       try {
-        const { session } = await read(sessionId, {
+        const { session } = await readHost(sessionId, {
           messageAround: focus.messageId,
           messageLimit: TRANSCRIPT_SEARCH_PAGE_SIZE,
           contentLimit: TRANSCRIPT_CONTENT_LIMIT,
@@ -199,7 +206,7 @@ export function createTranscriptReadingRuntime({ get, set }: StoreAccess, read: 
       const pending: TranscriptView = { ...view, loading: direction };
       publish(sessionId, pending);
       try {
-        const { session } = await read(sessionId, {
+        const { session } = await readHost(sessionId, {
           messageBefore:
             direction === "before" ? view.messageStart : (view.messageEnd ?? 0) + limit,
           messageLimit: limit,

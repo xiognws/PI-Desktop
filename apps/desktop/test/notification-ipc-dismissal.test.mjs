@@ -56,6 +56,9 @@ function loadNotificationIpc() {
       if (id === "../notification-policy") {
         return { shouldShowNativeNotification: () => true };
       }
+      if (id === "./host-unavailable") {
+        return { hostUnavailable: () => new Error("internal/host unavailable") };
+      }
       throw new Error(`unexpected dependency: ${id}`);
     },
     module.exports,

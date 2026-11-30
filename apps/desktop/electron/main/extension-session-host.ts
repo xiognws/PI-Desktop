@@ -30,6 +30,7 @@ import type {
   ExtensionSessionConfigureInput,
 } from "./agent-extensions";
 import type { ExtensionToolInfo } from "@pi-workspace/agent-runtime";
+import { hostUnavailable } from "./ipc/host-unavailable";
 
 /** host-core RPC as this module uses it: one method, one answer. */
 export type ExtensionHostCaller = {
@@ -205,7 +206,7 @@ export function createExtensionSessionHost(
 ): AgentExtensionSessionHost {
   const requireHost = (): ExtensionHostCaller => {
     const host = deps.getHost();
-    if (!host) throw new Error("host unavailable");
+    if (!host) throw hostUnavailable();
     return host;
   };
   const requireRuntime = (): ExtensionHostCaller => {

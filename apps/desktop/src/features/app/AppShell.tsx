@@ -12,6 +12,7 @@ import { useCopyTex } from "../../hooks/use-copy-tex";
 import { api } from "../../lib/api";
 import { lazyRoute } from "../../lib/lazy-retry";
 import { PluginRendererHost } from "../../plugins/renderer-host/PluginRendererHost";
+import { useAppStore } from "../../stores/app-store";
 import { SurfaceHost } from "../surfaces/SurfaceHost";
 import { SurfaceRail } from "../surfaces/SurfaceRail";
 import { StatusBar } from "../shell/StatusBar";
@@ -43,6 +44,10 @@ const SettingsPage = lazy(
 
 export function AppShell() {
   const runtime = useAppShellRuntime();
+  // A call that arrived before the host bridge answered: one band says it, instead
+  // of a toast per call. `backendDown` below wins over this when the host really is
+  // down, so the two states never argue on screen.
+  const hostLinkStarting = useAppStore((state) => state.hostLinkStarting);
   const {
     t,
     ready,
@@ -104,6 +109,13 @@ export function AppShell() {
               surface, so it spans the whole window and every interface feeds it
               its own segments; Settings takes the window and the band with it. */}
           {page === "settings" ? null : <StatusBar />}
+
+          {hostLinkStarting && !backendDown && (
+            <div className="backend-banner no-drag warn" role="status">
+              <span className="backend-dot" aria-hidden />
+              <span>{t("status.connecting")}</span>
+            </div>
+          )}
 
           {/* Backend health follows the window, not one interface: it has to be
               readable from whichever surface is on screen. */}

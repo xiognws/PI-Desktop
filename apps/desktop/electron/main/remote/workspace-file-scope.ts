@@ -1,5 +1,6 @@
 import type { ProjectGroupRecord, RemoteWorkspace } from "@pi-workspace/shared";
 import { nativeSessionStore } from "../native-sessions";
+import { hostUnavailable } from "../ipc/host-unavailable";
 
 type FileHost = { call<T>(method: string, input?: unknown): Promise<T> };
 
@@ -30,7 +31,7 @@ export async function sessionForFiles(
 /** Retained file views authorize against their own durable session, not the selected project. */
 export async function remoteWorkspaceForFiles(getHost: () => FileHost | null, sessionId?: string, getSidecar?: () => FileHost | null): Promise<RemoteWorkspace | null> {
   const owner = getHost();
-  if (!owner) throw new Error("host unavailable");
+  if (!owner) throw hostUnavailable();
   let path: string | undefined;
   if (sessionId) {
     const session = await sessionForFiles(getHost, sessionId, getSidecar);

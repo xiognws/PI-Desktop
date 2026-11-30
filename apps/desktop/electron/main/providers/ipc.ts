@@ -12,6 +12,7 @@ import type { Logger } from "../logger";
 import type { IpcRegistrar } from "../ipc/types";
 import { InAppProviders } from "./in-app-providers.ts";
 import { createGatewayStarter, readOrCreateApiKey } from "./gateway-process.ts";
+import { hostUnavailable } from "../ipc/host-unavailable";
 
 export const IN_APP_PROVIDER_CHANNELS = {
   list: "pi-desktop/in-app-providers/list",
@@ -59,7 +60,7 @@ export function createInAppProviderSupervisor({
   return new InAppProviders({
     callHost: async <T>(method: string, params?: Record<string, unknown>) => {
       const host = getHost();
-      if (!host) throw new Error("host unavailable");
+      if (!host) throw hostUnavailable();
       return await host.call<T>(method, params);
     },
     startGateway: createGatewayStarter({
@@ -68,7 +69,7 @@ export function createInAppProviderSupervisor({
     }),
     readSettings: async () => {
       const host = getHost();
-      if (!host) throw new Error("host unavailable");
+      if (!host) throw hostUnavailable();
       return await host.call<Record<string, unknown>>("settings.get");
     },
     readApiKey: (provider) => readOrCreateApiKey(provider),

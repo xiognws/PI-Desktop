@@ -11,6 +11,7 @@ import { IPC } from "@pi-workspace/shared";
 
 import type { HostProcess } from "../host-process";
 import type { IpcRegistrar } from "./types";
+import { hostUnavailable } from "./host-unavailable";
 
 const MAX_ID_CHARS = 200;
 
@@ -36,13 +37,13 @@ export function registerToolPackagesIpc({
 }): void {
   registrar.handle(IPC.invoke.toolPackagesList, async () => {
     const host = getHost();
-    if (!host) throw new Error("host unavailable");
+    if (!host) throw hostUnavailable();
     return host.call("toolPackages.list", {});
   });
 
   registrar.handle(IPC.invoke.toolPackagesSetEnabled, async (input?: unknown) => {
     const host = getHost();
-    if (!host) throw new Error("host unavailable");
+    if (!host) throw hostUnavailable();
     return host.call("toolPackages.setEnabled", toggleParams(input));
   });
 }

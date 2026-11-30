@@ -10,6 +10,7 @@ import { IPC } from "@pi-workspace/shared";
 
 import type { HostProcess } from "../host-process";
 import type { IpcRegistrar } from "./types";
+import { hostUnavailable } from "./host-unavailable";
 
 type Raw = Record<string, unknown>;
 
@@ -144,7 +145,7 @@ export function registerMemoryIpc({
 }): void {
   const forward = (method: string, params?: unknown) => {
     const host = getHost();
-    if (!host) throw new Error("host unavailable");
+    if (!host) throw hostUnavailable();
     return host.call(method, params ?? {});
   };
 

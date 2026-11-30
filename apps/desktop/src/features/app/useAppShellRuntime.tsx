@@ -801,6 +801,9 @@ export function useAppShellRuntime() {
       if (status.archMismatch) setArchMismatch(status.archMismatch);
       if (status.ok) {
         setBackendDown(null);
+        // The connecting band only exists while no host call has succeeded; the
+        // first healthy status is the signal that the boot window is over.
+        useAppStore.getState().noteHostLinkReady();
         if (status.restarted) {
           showToast(t("status.restored"), { variant: "success" });
           void useAppStore.getState().refreshPlanCheckpoints();

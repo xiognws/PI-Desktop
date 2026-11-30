@@ -3168,6 +3168,7 @@ export const ptBR = {
     degraded: "Limitado",
     hostOk: "Conectado",
     hostDown: "Desconectado",
+    connecting: "Conectando ao serviço local…",
     restarting: "Reconectando…",
     restored: "Conexão restaurada",
     fatal: "Não é possível conectar ao serviço local",

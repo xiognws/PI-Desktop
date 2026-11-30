@@ -3235,6 +3235,7 @@ importConfirm: "가져온 확장은 에이전트 프로세스 안에서 에이�
     degraded: "제한됨",
     hostOk: "연결됨",
     hostDown: "연결 끊김",
+    connecting: "로컬 서비스에 연결하는 중…",
     restarting: "다시 연결 중…",
     restored: "연결 복원됨",
     fatal: "로컬 서비스에 연결할 수 없습니다",

@@ -3200,6 +3200,7 @@ sklm: {
     degraded: "部分可用",
     hostOk: "已連線",
     hostDown: "已斷開",
+    connecting: "正在連線本機服務…",
     restarting: "正在重新連線…",
     restored: "連線已恢復",
     fatal: "無法連線本地服務",

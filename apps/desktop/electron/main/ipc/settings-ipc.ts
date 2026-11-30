@@ -7,6 +7,7 @@ import { currentSystemProxyRelayUrl } from "../network-proxy";
 import { writeStartupAnimationPreferences } from "../window-preferences";
 import { writePythonInterpreterPreference } from "../python-preferences.ts";
 import { setPreferredPythonPath } from "../python-runtime.ts";
+import { hostUnavailable } from "./host-unavailable";
 
 export type SettingsIpcDependencies = {
   registrar: IpcRegistrar;
@@ -61,7 +62,7 @@ export function registerSettingsIpc({
   };
 
   handle(IPC.invoke.settingsGet, async () => {
-    if (!host) throw new Error("host unavailable");
+    if (!host) throw hostUnavailable();
     const settings = await host.call("settings.get");
     return normalizeSettings(settings);
   });
@@ -71,7 +72,7 @@ export function registerSettingsIpc({
   });
 
   handle(IPC.invoke.settingsSet, async (settings: unknown) => {
-    if (!host) throw new Error("host unavailable");
+    if (!host) throw hostUnavailable();
     const validatedSettings = validateSettingsWrite(settings);
     const result: AppSettings = await host.call<AppSettings>("settings.set", validatedSettings);
     // Mirror the boot-animation preference: the next launch resolves the

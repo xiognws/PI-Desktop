@@ -10,6 +10,7 @@ import { ErrorCodes, IPC } from "@pi-workspace/shared";
 import type { HostProcess } from "../host-process";
 import type { Logger } from "../logger";
 import type { IpcRegistrar } from "./types";
+import { hostUnavailable } from "./host-unavailable";
 
 export type WorktreeIpcDependencies = {
   registrar: IpcRegistrar;
@@ -40,7 +41,7 @@ export function registerWorktreeIpc({
 }: WorktreeIpcDependencies): void {
   const host = (): HostProcess => {
     const current = getHost();
-    if (!current) throw new Error("host unavailable");
+    if (!current) throw hostUnavailable();
     return current;
   };
 

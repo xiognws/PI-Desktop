@@ -63,6 +63,7 @@ import type { ClipboardHistory } from "../clipboard-history";
 import { getModuleDirectory } from "../module-path";
 import type { PluginRuntime } from "../plugin-runtime";
 import type { IpcRegistrar } from "./types";
+import { hostUnavailable } from "./host-unavailable";
 
 type WorkspaceRecord = { path: string; name: string };
 
@@ -180,7 +181,7 @@ export function registerWorkspaceIpc({
   };
 
   const managedProjectPath = async (input: unknown): Promise<string> => {
-    if (!host) throw new Error("host unavailable");
+    if (!host) throw hostUnavailable();
     const requestedPath = typeof input === "string" ? input.trim() : "";
     if (!requestedPath) {
       throw Object.assign(new Error("project path required"), {
@@ -209,7 +210,7 @@ export function registerWorkspaceIpc({
   };
 
   handle(IPC.invoke.projectGet, async () => {
-    if (!host) throw new Error("host unavailable");
+    if (!host) throw hostUnavailable();
     let res = (await host.call("workspace.get")) as {
       workspace: { path: string; name: string } | null;
     };
@@ -233,7 +234,7 @@ export function registerWorkspaceIpc({
     return { workspace: await withGitBranch(res.workspace) };
   });
   handle(IPC.invoke.projectGroupCreateRemote, async (input: { name?: unknown; hostKey?: unknown; path?: unknown } = {}) => {
-    if (!host) throw new Error("host unavailable");
+    if (!host) throw hostUnavailable();
     const name = typeof input.name === "string" ? input.name.trim() : "";
     const hostKey = typeof input.hostKey === "string" ? input.hostKey.trim() : "";
     const path = typeof input.path === "string" ? input.path.trim() : "";
@@ -249,11 +250,11 @@ export function registerWorkspaceIpc({
     return created;
   });
   handle(IPC.invoke.projectList, async () => {
-    if (!host) throw new Error("host unavailable");
+    if (!host) throw hostUnavailable();
     return host.call("projects.list");
   });
   handle(IPC.invoke.projectGroupList, async () => {
-    if (!host) throw new Error("host unavailable");
+    if (!host) throw hostUnavailable();
     const result = (await host.call("project.groups.list")) as {
       groups?: ProjectGroupRecord[];
     };
@@ -265,7 +266,7 @@ export function registerWorkspaceIpc({
   handle(
     IPC.invoke.projectGroupCreate,
     async (input: { name?: unknown; folders?: unknown } = {}) => {
-      if (!host) throw new Error("host unavailable");
+      if (!host) throw hostUnavailable();
       const name = typeof input.name === "string" ? input.name.trim() : "";
       const folders = Array.isArray(input.folders)
         ? input.folders.filter((path): path is string => typeof path === "string")
@@ -304,7 +305,7 @@ export function registerWorkspaceIpc({
       folders?: unknown;
       primary?: unknown;
     } = {}) => {
-      if (!host) throw new Error("host unavailable");
+      if (!host) throw hostUnavailable();
       const groupId = typeof input.groupId === "string" ? input.groupId.trim() : "";
       const name = typeof input.name === "string" ? input.name.trim() : "";
       const folders = Array.isArray(input.folders)
@@ -358,7 +359,7 @@ export function registerWorkspaceIpc({
   handle(
     IPC.invoke.projectGroupRename,
     async (input: { groupId?: unknown; name?: unknown } = {}) => {
-      if (!host) throw new Error("host unavailable");
+      if (!host) throw hostUnavailable();
       const groupId = typeof input.groupId === "string" ? input.groupId.trim() : "";
       const name = typeof input.name === "string" ? input.name.trim() : "";
       if (!groupId || !name) {
@@ -372,7 +373,7 @@ export function registerWorkspaceIpc({
     },
   );
   handle(IPC.invoke.projectGroupMemoryGet, async (input: { groupId?: unknown } = {}) => {
-    if (!host) throw new Error("host unavailable");
+    if (!host) throw hostUnavailable();
     const groupId = typeof input.groupId === "string" ? input.groupId.trim() : "";
     if (!groupId) throw new Error("project group id required");
     return host.call("project.group.memory.get", { groupId });
@@ -380,7 +381,7 @@ export function registerWorkspaceIpc({
   handle(
     IPC.invoke.projectGroupMemorySave,
     async (input: { groupId?: unknown; entries?: unknown } = {}) => {
-      if (!host) throw new Error("host unavailable");
+      if (!host) throw hostUnavailable();
       const groupId = typeof input.groupId === "string" ? input.groupId.trim() : "";
       if (!groupId || !Array.isArray(input.entries)) {
         throw new Error("project group id and entries required");
@@ -394,7 +395,7 @@ export function registerWorkspaceIpc({
   handle(
     IPC.invoke.projectGroupInstructionsGet,
     async (input: { groupId?: unknown } = {}) => {
-      if (!host) throw new Error("host unavailable");
+      if (!host) throw hostUnavailable();
       const groupId = typeof input.groupId === "string" ? input.groupId.trim() : "";
       if (!groupId) throw new Error("project group id required");
       return host.call("project.group.instructions.get", { groupId });
@@ -403,7 +404,7 @@ export function registerWorkspaceIpc({
   handle(
     IPC.invoke.projectGroupInstructionsSave,
     async (input: { groupId?: unknown; content?: unknown } = {}) => {
-      if (!host) throw new Error("host unavailable");
+      if (!host) throw hostUnavailable();
       const groupId = typeof input.groupId === "string" ? input.groupId.trim() : "";
       const content = typeof input.content === "string" ? input.content : "";
       if (!groupId) throw new Error("project group id required");
@@ -411,7 +412,7 @@ export function registerWorkspaceIpc({
     },
   );
   handle(IPC.invoke.projectOpenFolder, async (path: string) => {
-    if (!host) throw new Error("host unavailable");
+    if (!host) throw hostUnavailable();
     const requestedPath = String(path ?? "").trim();
     if (!requestedPath) {
       throw Object.assign(new Error("project path required"), {
@@ -443,7 +444,7 @@ export function registerWorkspaceIpc({
     return { ok: true, path: projectPath };
   });
   handle(IPC.invoke.projectOpen, async () => {
-    if (!host) throw new Error("host unavailable");
+    if (!host) throw hostUnavailable();
     const result = await openProjectPicker({
       properties: ["openDirectory", "createDirectory"],
     });
@@ -509,7 +510,7 @@ export function registerWorkspaceIpc({
     },
   );
   handle(IPC.invoke.projectSet, async (path: string) => {
-    if (!host) throw new Error("host unavailable");
+    if (!host) throw hostUnavailable();
     const res = (await host.call("workspace.set", { path })) as {
       workspace: { path: string; name: string } | null;
     };
@@ -518,7 +519,7 @@ export function registerWorkspaceIpc({
   });
   handle(IPC.invoke.projectClear, async () => {
     setCurrentWorkspacePath(null);
-    if (!host) throw new Error("host unavailable");
+    if (!host) throw hostUnavailable();
     return host.call("workspace.clear");
   });
   handle(IPC.invoke.projectRemove, async (input: { path?: unknown } = {}) => {
@@ -529,7 +530,7 @@ export function registerWorkspaceIpc({
         errorCode: ErrorCodes.INVALID_ARGUMENT,
       });
     }
-    if (!host) throw new Error("host unavailable");
+    if (!host) throw hostUnavailable();
     // Deletion only touches host records, so a project whose folder was moved
     // or deleted on disk stays deletable: deliberately no existence check.
     const projectPath = requestedPath.startsWith("remote-project:") ? requestedPath : resolve(requestedPath);
@@ -553,7 +554,7 @@ export function registerWorkspaceIpc({
     IPC.invoke.projectMemoryGet,
     async (input: { projectPath?: unknown } = {}) => {
       const projectPath = await managedProjectPath(input.projectPath);
-      if (!host) throw new Error("host unavailable");
+      if (!host) throw hostUnavailable();
       return host.call("project.memory.get", { path: projectPath });
     },
   );
@@ -566,7 +567,7 @@ export function registerWorkspaceIpc({
       entries?: unknown;
     } = {}) => {
       const projectPath = await managedProjectPath(input.projectPath);
-      if (!host) throw new Error("host unavailable");
+      if (!host) throw hostUnavailable();
       if (Array.isArray(input.entries)) {
         return host.call("project.memory.set", {
           path: projectPath,
@@ -600,7 +601,7 @@ export function registerWorkspaceIpc({
       input: { sessionId?: unknown; token?: unknown; reference?: unknown } = {},
     ) => {
       assertMainWindowSender(event);
-      if (!host) throw new Error("host unavailable");
+      if (!host) throw hostUnavailable();
       const sessionId =
         typeof input.sessionId === "string" ? input.sessionId.trim() : "";
       if (!sessionId) {
@@ -654,7 +655,7 @@ handleWithEvent(
     IPC.invoke.composerPasteFiles,
     async (event, input: { sessionId?: unknown; files?: unknown } = {}) => {
       assertMainWindowSender(event);
-      if (!host) throw new Error("host unavailable");
+      if (!host) throw hostUnavailable();
       const sessionId =
         typeof input.sessionId === "string" ? input.sessionId.trim() : "";
       if (!sessionId) {
@@ -694,7 +695,7 @@ handleWithEvent(
   handle(IPC.invoke.workspaceDiff, async (input: { sessionId?: string } = {}) => {
     const remote = await remoteFileWorkspace(input.sessionId);
     if (remote) return readRemoteFiles(remote, "diff");
-    if (!host) throw new Error("host unavailable");
+    if (!host) throw hostUnavailable();
     const res = (await host.call("workspace.get")) as {
       workspace: { path: string } | null;
     };
@@ -710,26 +711,26 @@ handleWithEvent(
     [IPC.invoke.workspaceReviewContext, "review.context"],
   ] as const) {
     handle(channel, async (input: unknown) => {
-      if (!host) throw new Error("host unavailable");
+      if (!host) throw hostUnavailable();
       return host.call(method, input);
     });
   }
   handle(
     IPC.invoke.workspaceReviewRollback,
     async (input: { sessionId: string; snapshotId: string }) => {
-      if (!host) throw new Error("host unavailable");
+      if (!host) throw hostUnavailable();
       return host.call("review.rollback", input);
     },
   );
 
   handle(IPC.invoke.workspaceReviewRollbackFile, async (input: unknown) => {
-    if (!host) throw new Error("host unavailable");
+    if (!host) throw hostUnavailable();
     return host.call("review.rollbackFile", input);
   });
   handleWithEvent(IPC.invoke.workspaceReviewOpenFile, async (event, input: unknown) => {
     assertMainWindowSender(event);
     const owner = getHost();
-    if (!owner) throw new Error("host unavailable");
+    if (!owner) throw hostUnavailable();
     return openReviewedFile(input, {
       target: (sessionId, snapshotId) => owner.call<{ path: string }>("review.fileTarget", { sessionId, snapshotId }),
       isCurrent: () => getHost() === owner,
@@ -742,7 +743,7 @@ handleWithEvent(
   handle(
     IPC.invoke.statsGetTokenUsageHistory,
     async (input?: { startDate?: number; endDate?: number; bucket?: string }) => {
-      if (!host) throw new Error("host unavailable");
+      if (!host) throw hostUnavailable();
       return host.call("stats.getTokenUsageHistory", input ?? {});
     },
   );
@@ -750,7 +751,7 @@ handleWithEvent(
   handle(
     IPC.invoke.statsGetUsageSummary,
     async (input?: { startDate?: number; endDate?: number }) => {
-      if (!host) throw new Error("host unavailable");
+      if (!host) throw hostUnavailable();
       return host.call("stats.getUsageSummary", input ?? {});
     },
   );
@@ -839,7 +840,7 @@ handleWithEvent(
     sessionId?: string,
   ): Promise<WorkspaceRootInfo> => {
     const owner = getHost();
-    if (!owner) throw new Error("host unavailable");
+    if (!owner) throw hostUnavailable();
     let root: string | undefined;
     let worktree: string | undefined;
     let parent: string | undefined;

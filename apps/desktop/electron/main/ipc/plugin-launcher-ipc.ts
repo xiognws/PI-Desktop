@@ -29,6 +29,7 @@ import type { LocalAppCatalog } from "../local-apps";
 import { clampLauncherContentHeight } from "../plugin-launcher-state.ts";
 import type { PluginRuntime } from "../plugin-runtime";
 import type { IpcRegistrar } from "./types";
+import { hostUnavailable } from "./host-unavailable";
 
 /** A plugin may declare at most this many launcher triggers (mirrors Rust). */
 const MAX_TRIGGERS_PER_PLUGIN = 8;
@@ -192,7 +193,7 @@ export function registerPluginLauncherIpc({
     async (event): Promise<LauncherCatalog> => {
       assertLauncherSender(getPluginLauncherWindow, event.sender.id);
       const host = getHost();
-      if (!host) throw new Error("host unavailable");
+      if (!host) throw hostUnavailable();
       const locale = getLocale();
       const listed = await host.call<{ plugins: PluginSummary[] }>("plugins.list");
       const pluginEntries: LauncherPluginEntry[] = [];

@@ -96,6 +96,7 @@ export function createInitialState(): AppStateData {
     navStack: [{ page: "chat" }],
     navIndex: 0,
     toasts: [],
+    hostLinkStarting: false,
     notifications: [],
     unreadNotificationCount: 0,
     composerPrefill: null,

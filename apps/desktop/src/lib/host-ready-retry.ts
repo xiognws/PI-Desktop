@@ -1,8 +1,11 @@
 /**
  * Whether a rejected call failed only because the host is not answering yet.
  *
- * Main throws `new Error("host unavailable")` from every IPC handler until the host
- * bridge is up, so this is the one message a caller may safely retry.
+ * Every producer of that condition rejects with the spec's code,
+ * `internal/host unavailable`: main's IPC handlers, the agent sidecar and the
+ * headless host. The older bare `host unavailable` still classifies, because a
+ * plugin or an un-migrated call site may send it. This is the one message a
+ * caller may safely retry.
  */
 export function isHostNotReadyError(error: unknown): boolean {
   const message = error instanceof Error ? error.message : String(error ?? "");

@@ -1,6 +1,7 @@
 import { IPC } from "@pi-workspace/shared";
 import type { HostProcess } from "../host-process";
 import type { IpcRegistrar } from "./types";
+import { hostUnavailable } from "./host-unavailable";
 
 export type BackgroundTasksIpcDependencies = {
   registrar: IpcRegistrar;
@@ -30,7 +31,7 @@ export function registerBackgroundTasksIpc({
 }: BackgroundTasksIpcDependencies): void {
   const callHost = (method: string, params?: unknown) => {
     const host = getHost();
-    if (!host) throw new Error("host unavailable");
+    if (!host) throw hostUnavailable();
     // A background call returns as soon as the process is spawned, so the
     // default host-call timeout applies to relay latency only.
     return params === undefined ? host.call(method) : host.call(method, params);

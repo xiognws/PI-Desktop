@@ -35,6 +35,7 @@ import { localNativeProjectPaths, searchSessionsAcrossSources } from "../service
 import { nativeSessionClient, nativeSessionStore } from "../native-sessions";
 import type { IpcRegistrar } from "./types";
 import { getActiveRemoteHostsBoot } from "../bootstrap/remote-hosts.js";
+import { hostUnavailable } from "./host-unavailable";
 
 type RuntimeSession = {
   id?: string;
@@ -222,17 +223,17 @@ export function registerSessionIpc({
   };
 
   handle(IPC.invoke.sessionSearch, async (input) => {
-    if (!host) throw new Error("host unavailable");
+    if (!host) throw hostUnavailable();
     // Native search is answered from the pi JSONL store in main; passing the
     // in-process client keeps `searchSessionsAcrossSources` runtime-agnostic.
     return searchSessionsAcrossSources(host, nativeSessionClient(), input);
   });
   handle(IPC.invoke.sessionSearchContext, async (input) => {
-    if (!host) throw new Error("host unavailable");
+    if (!host) throw hostUnavailable();
     return host.call("search.context", input);
   });
   handle(IPC.invoke.todosGet, async (input: { sessionId?: unknown } = {}) => {
-    if (!host) throw new Error("host unavailable");
+    if (!host) throw hostUnavailable();
     if (typeof input.sessionId !== "string" || !input.sessionId.trim()) {
       throw Object.assign(new Error("sessionId is required"), {
         errorCode: ErrorCodes.INVALID_ARGUMENT,
@@ -241,7 +242,7 @@ export function registerSessionIpc({
     return host.call("todos.get", { sessionId: input.sessionId });
   });
   handle(IPC.invoke.sessionList, async () => {
-    if (!host) throw new Error("host unavailable");
+    if (!host) throw hostUnavailable();
     const [projectPaths, result, { providers, defaults }] = await Promise.all([
       localNativeProjectPaths(host),
       host.call<{ sessions: RuntimeSession[] }>("session.list"),
@@ -266,7 +267,7 @@ export function registerSessionIpc({
   });
   handle(IPC.invoke.sessionCreate, async (input = {}) => {
     startProviderGatewaysForUse();
-    if (!host) throw new Error("host unavailable");
+    if (!host) throw hostUnavailable();
     if (!input || typeof input !== "object" || Array.isArray(input) ||
       (input.mode !== undefined && (typeof input.mode !== "string" || !isModeId(input.mode)))) {
       throw Object.assign(new Error("Invalid session creation mode"), { errorCode: ErrorCodes.INVALID_ARGUMENT });
@@ -313,7 +314,7 @@ export function registerSessionIpc({
         });
         return result;
       }
-      if (!host) throw new Error("host unavailable");
+      if (!host) throw hostUnavailable();
       if (!sessionId) {
         throw Object.assign(new Error("sessionId required"), {
           errorCode: ErrorCodes.INVALID_ARGUMENT,
@@ -367,7 +368,7 @@ export function registerSessionIpc({
             contentLimit?: number;
           },
     ) => {
-      if (!host) throw new Error("host unavailable");
+      if (!host) throw hostUnavailable();
       const request = typeof input === "string" ? { id: input } : input ?? {};
       const id = String(request.id ?? "").trim();
       if (!id) throw new Error("session id required");
@@ -405,7 +406,7 @@ export function registerSessionIpc({
     },
   );
   handle(IPC.invoke.sessionCollaboration, async (input?: { sessionId?: unknown }) => {
-    if (!host) throw new Error("host unavailable");
+    if (!host) throw hostUnavailable();
     const sessionId = typeof input?.sessionId === "string" ? input.sessionId.trim() : "";
     rejectNativeMutation(sessionId, "collaboration");
     if (!sessionId || sessionId.length > 256) {
@@ -426,12 +427,12 @@ export function registerSessionIpc({
     if (sessionId.startsWith("native-pi:")) {
       return { sessionId, turnCount: 0, requestCount: 0, providers: [] };
     }
-    if (!host) throw new Error("host unavailable");
+    if (!host) throw hostUnavailable();
     return host.call("session.usageCost", { sessionId });
   });
   handle(IPC.invoke.sessionOpen, async (rawSessionId: string) => {
     startProviderGatewaysForUse();
-    if (!host) throw new Error("host unavailable");
+    if (!host) throw hostUnavailable();
     const sessionId = String(rawSessionId ?? "").trim();
     if (!sessionId) throw new Error("session id required");
     if (sessionId.startsWith("native-pi:")) {
@@ -457,7 +458,7 @@ export function registerSessionIpc({
         errorCode: ErrorCodes.INVALID_ARGUMENT,
       });
     }
-    if (!host) throw new Error("host unavailable");
+    if (!host) throw hostUnavailable();
     const res = await host.call("session.delete", { id });
     await persistenceOutbox.dropSession(id);
     forgetTranscriptRewriteHistory(id);
@@ -484,7 +485,7 @@ export function registerSessionIpc({
         errorCode: ErrorCodes.INVALID_ARGUMENT,
       });
     }
-    if (!host) throw new Error("host unavailable");
+    if (!host) throw hostUnavailable();
     return host.call("session.rename", { id, title });
   });
   handle(IPC.invoke.sessionDeriveTitle, async (id: string, title: string) => {
@@ -493,13 +494,13 @@ export function registerSessionIpc({
         errorCode: ErrorCodes.INVALID_ARGUMENT,
       });
     }
-    if (!host) throw new Error("host unavailable");
+    if (!host) throw hostUnavailable();
     return host.call("session.deriveTitle", { id, title });
   });
   handle(
     IPC.invoke.sessionMoveProject,
     async (input: { sessionId?: string; projectPath?: string } = {}) => {
-      if (!host) throw new Error("host unavailable");
+      if (!host) throw hostUnavailable();
       const sessionId = String(input.sessionId ?? "").trim();
       rejectNativeMutation(sessionId, "project move");
       const projectPath = String(input.projectPath ?? "").trim();
@@ -566,7 +567,7 @@ export function registerSessionIpc({
   handle(
     IPC.invoke.sessionReplaceMessages,
     async (input: { sessionId: string; messages: unknown[] }) => {
-      if (!host) throw new Error("host unavailable");
+      if (!host) throw hostUnavailable();
       const sessionId = String(input?.sessionId || "");
       if (!sessionId) throw new Error("sessionId required");
       const currentHost = host;
@@ -585,7 +586,7 @@ export function registerSessionIpc({
   handle(
     IPC.invoke.sessionDeleteMessage,
     async (input: { sessionId: string; messageId: string }) => {
-      if (!host) throw new Error("host unavailable");
+      if (!host) throw hostUnavailable();
       const sessionId = String(input?.sessionId || "");
       if (!sessionId) throw new Error("sessionId required");
       const currentHost = host;
@@ -604,7 +605,7 @@ export function registerSessionIpc({
   handle(
     IPC.invoke.sessionRetractPendingPrompt,
     async (input: { sessionId: string; userMessageId: string; turnId?: string }) => {
-      if (!host) throw new Error("host unavailable");
+      if (!host) throw hostUnavailable();
       const sessionId = String(input?.sessionId || "");
       if (!sessionId) throw new Error("sessionId required");
       const currentHost = host;
@@ -629,7 +630,7 @@ export function registerSessionIpc({
       messages: unknown[];
       makeActive?: boolean;
     }) => {
-      if (!host) throw new Error("host unavailable");
+      if (!host) throw hostUnavailable();
       rejectNativeMutation(input?.sessionId, "revision save");
       return host.call("session.saveRevision", {
         sessionId: String(input?.sessionId || ""),
@@ -645,7 +646,7 @@ export function registerSessionIpc({
    * counts the session from its first turn.
    */
   handle(IPC.invoke.sessionUsageTotals, async (input: { sessionId?: string }) => {
-    if (!host) throw new Error("host unavailable");
+    if (!host) throw hostUnavailable();
     const sessionId = String(input?.sessionId || "");
     if (!sessionId) throw new Error("sessionUsageTotals expects a sessionId");
     return host.call("session.usageTotals", { sessionId });
@@ -654,7 +655,7 @@ export function registerSessionIpc({
   handle(
     IPC.invoke.sessionListRevisions,
     async (input: { sessionId: string; rootUserId: string }) => {
-      if (!host) throw new Error("host unavailable");
+      if (!host) throw hostUnavailable();
       rejectNativeMutation(input?.sessionId, "revision listing");
       return host.call("session.listRevisions", {
         sessionId: String(input?.sessionId || ""),
@@ -671,7 +672,7 @@ export function registerSessionIpc({
       prefix?: unknown[];
       requireCanonicalPrefix?: boolean;
     }) => {
-      if (!host) throw new Error("host unavailable");
+      if (!host) throw hostUnavailable();
       const sessionId = String(input?.sessionId || "");
       if (!sessionId) throw new Error("sessionId required");
       const currentHost = host;
@@ -694,14 +695,14 @@ export function registerSessionIpc({
   );
   handle(IPC.invoke.sessionGetScratchPath, async (input: { sessionId: string }) => {
     rejectNativeMutation(input?.sessionId, "scratch access");
-    if (!host) throw new Error("host unavailable");
+    if (!host) throw hostUnavailable();
     return host.call<{ path: string }>("session.getScratchPath", {
       sessionId: String(input?.sessionId || ""),
     });
   });
   handle(IPC.invoke.sessionOpenScratchPath, async (input: { sessionId: string }) => {
     rejectNativeMutation(input?.sessionId, "scratch access");
-    if (!host) throw new Error("host unavailable");
+    if (!host) throw hostUnavailable();
     const sessionId = String(input?.sessionId || "").trim();
     const result = await host.call<{ path: string }>("session.getScratchPath", {
       sessionId,
@@ -735,7 +736,7 @@ export function registerSessionIpc({
       },
     ) => {
       rejectNativeMutation(id, "configuration");
-      if (!host) throw new Error("host unavailable");
+      if (!host) throw hostUnavailable();
       // Every mode other than the builtin Agent and Plan carries the parsed
       // definition; the Host persists it as the session's policy snapshot.
       const modeSnapshot = await modeCatalog.snapshotFor(config.mode);
@@ -781,7 +782,7 @@ export function registerSessionIpc({
   handle(
     IPC.invoke.sessionImportRun,
     async (selections: unknown) => {
-      if (!host) throw new Error("host unavailable");
+      if (!host) throw hostUnavailable();
       let imported = 0;
       let skipped = 0;
       let failed = 0;
@@ -828,7 +829,7 @@ export function registerSessionIpc({
   handle(
     IPC.invoke.modelConfigImportRun,
     async (selections: unknown) => {
-      if (!host) throw new Error("host unavailable");
+      if (!host) throw hostUnavailable();
       let imported = 0;
       let skipped = 0;
       let failed = 0;

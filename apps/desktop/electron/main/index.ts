@@ -111,6 +111,7 @@ import { registerShutdownHandlers } from "./bootstrap/shutdown";
 import { disposeLspServers, shutdownLspSessions } from "./lsp/tools";
 import { stripWinLongPrefix } from "./path-utils";
 import { getModuleDirectory } from "./module-path";
+import { hostUnavailable } from "./ipc/host-unavailable";
 
 // Native resize streams can pause briefly while the pointer crosses a display
 // scale boundary. Keep recovery out of that gesture and only run it after the
@@ -298,7 +299,7 @@ const updater = new AppUpdaterController({
   getLocale: () => mainState.updaterLocale,
   readUpdateSettings: async () => {
     const host = getHost();
-    if (!host?.isAvailable()) throw new Error("host unavailable");
+    if (!host?.isAvailable()) throw hostUnavailable();
     return host.call<{
       updatePreference?: unknown;
       lastNotifiedUpdateVersion?: unknown;
@@ -306,12 +307,12 @@ const updater = new AppUpdaterController({
   },
   persistLastNotifiedVersion: async (version) => {
     const host = getHost();
-    if (!host?.isAvailable()) throw new Error("host unavailable");
+    if (!host?.isAvailable()) throw hostUnavailable();
     await host.call("settings.set", { lastNotifiedUpdateVersion: version });
   },
   persistDismissedVersion: async (version) => {
     const host = getHost();
-    if (!host?.isAvailable()) throw new Error("host unavailable");
+    if (!host?.isAvailable()) throw hostUnavailable();
     await host.call("settings.set", { updateDismissedVersion: version });
   },
 });
@@ -335,7 +336,7 @@ const modelsDevCatalog = new ModelsDevCatalog({
 const vendorOAuth = new VendorOAuth({
   call: <T,>(method: string, params?: unknown): Promise<T> => {
     const currentHost = getHost();
-    if (!currentHost) throw new Error("host unavailable");
+    if (!currentHost) throw hostUnavailable();
     return currentHost.call<T>(method, params);
   },
   emit: (event) => sendToRenderer(IPC.event.providersOauth, event),

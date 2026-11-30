@@ -56,6 +56,7 @@ import type { ComposerSuggestionAnswer } from "../services/composer-suggestion";
 import type { IpcRegistrar } from "./types";
 import type { createTraySessions } from "../tray-sessions";
 import type { createTaskbarUnreadBadge } from "../taskbar-unread-badge";
+import { hostUnavailable } from "./host-unavailable";
 
 export type RegisterIpcDependencies = {
   isQuitting: () => boolean;
@@ -481,7 +482,7 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     importRoot: join(dataDir, "plugins", "imported"),
     loadDevPlugin: async (path) => {
       const currentHost = getHost();
-      if (!currentHost) throw new Error("host unavailable");
+      if (!currentHost) throw hostUnavailable();
       const loaded = await currentHost.call<{ plugin: any }>("plugins.loadDev", { path });
       await plugins.loadFromPath(path, loaded.plugin?.permissions ?? [], { development: true });
       if (loaded.plugin?.id) plugins.watchDevPlugin(loaded.plugin.id);
@@ -648,7 +649,7 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     dataDir,
     callHost: async (method, params) => {
       const currentHost = getHost();
-      if (!currentHost) throw new Error("host unavailable");
+      if (!currentHost) throw hostUnavailable();
       return await currentHost.call(method, params);
     },
   });

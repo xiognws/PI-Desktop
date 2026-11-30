@@ -270,6 +270,16 @@ export type AppState = {
   sessionTodos: Record<string, SessionTodoSnapshot>;
   applyTodosChanged: (snapshot: SessionTodoSnapshot) => void;
   toasts: ToastItem[];
+  /**
+   * The host bridge has not answered yet. A call made in that window — a session
+   * restore, a transcript read, a plugin toggle — is rejected with
+   * `internal/host unavailable`, which is not a failure to report as prose: the
+   * shell shows one connecting band while this is true and drops the toast. It
+   * clears on the first `hostStatus.ok` from main.
+   */
+  hostLinkStarting: boolean;
+  noteHostLinkStarting: () => void;
+  noteHostLinkReady: () => void;
   notifications: AppNotification[];
   unreadNotificationCount: number;
   page:

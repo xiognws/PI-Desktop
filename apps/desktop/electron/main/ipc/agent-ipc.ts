@@ -15,6 +15,7 @@ import type { Logger } from "../logger";
 import type { PersistenceOutbox } from "../persistence-outbox";
 import type { ComposerCommandService } from "./composer-ipc";
 import type { IpcRegistrar } from "./types";
+import { hostUnavailable } from "./host-unavailable";
 
 export type AgentIpcDependencies = {
   registrar: IpcRegistrar;
@@ -215,7 +216,7 @@ export function registerAgentIpc({
         userMessageId: req.messageId,
       });
     }
-    if (!host) throw new Error("host unavailable");
+    if (!host) throw hostUnavailable();
     const releaseSessionOperation = await acquireSessionOperation(req.sessionId);
     try {
     const sessionMessage = await resolveSessionMessageInput(host, req);
@@ -830,7 +831,7 @@ export function registerAgentIpc({
     requestId: string;
     decision: string;
   }) => {
-    if (!host) throw new Error("host unavailable");
+    if (!host) throw hostUnavailable();
     logger.app("permission", "info", "permission resolved", {
       data: { requestId: resolution.requestId, decision: resolution.decision },
     });
@@ -885,7 +886,7 @@ export function registerAgentIpc({
   });
 
   handle(IPC.invoke.plansPending, async (input: { sessionId?: string } = {}) => {
-    if (!host) throw new Error("host unavailable");
+    if (!host) throw hostUnavailable();
     return host.call("plans.pending", {
       ...(typeof input.sessionId === "string" && input.sessionId.trim()
         ? { sessionId: input.sessionId.trim() }
@@ -894,7 +895,7 @@ export function registerAgentIpc({
   });
 
   handle(IPC.invoke.plansResolve, async (resolution: PlanResolveRequest) => {
-    if (!host) throw new Error("host unavailable");
+    if (!host) throw hostUnavailable();
     const proposalId = String(resolution?.proposalId ?? "").trim();
     if (!proposalId) throw new Error("proposalId required");
     const sessionId = String(resolution?.sessionId ?? "").trim();

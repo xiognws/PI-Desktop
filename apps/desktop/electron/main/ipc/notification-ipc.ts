@@ -5,6 +5,7 @@ import {
   shouldShowNativeNotification,
 } from "../notification-policy";
 import type { IpcRegistrar } from "./types";
+import { hostUnavailable } from "./host-unavailable";
 
 export type NotificationIpcDependencies = {
   registrar: IpcRegistrar;
@@ -94,14 +95,14 @@ export function registerNotificationIpc({
     IPC.invoke.notificationList,
     async (input: { unreadOnly?: boolean; limit?: number } = {}) => {
       const host = getHost();
-      if (!host) throw new Error("host unavailable");
+      if (!host) throw hostUnavailable();
       return host.call("notification.list", input);
     },
   );
 
   handle(IPC.invoke.notificationMarkRead, async (input: { id?: string } = {}) => {
     const host = getHost();
-    if (!host) throw new Error("host unavailable");
+    if (!host) throw hostUnavailable();
     const id = typeof input.id === "string" ? input.id.trim() : "";
     const result = await host.call<{ ok?: boolean }>("notification.markRead", input);
     if (id && result?.ok !== false) dismissTaskNativeNotification(id);
@@ -110,7 +111,7 @@ export function registerNotificationIpc({
 
   handle(IPC.invoke.notificationMarkAllRead, async () => {
     const host = getHost();
-    if (!host) throw new Error("host unavailable");
+    if (!host) throw hostUnavailable();
     const requestedAt = Date.now();
     const result = await host.call<{ ok?: boolean }>("notification.markAllRead");
     if (result?.ok === false) return result;
@@ -121,7 +122,7 @@ export function registerNotificationIpc({
 
   handle(IPC.invoke.notificationClear, async () => {
     const host = getHost();
-    if (!host) throw new Error("host unavailable");
+    if (!host) throw hostUnavailable();
     const requestedAt = Date.now();
     const result = await host.call<{ ok?: boolean }>("notification.clear");
     if (result?.ok === false) return result;

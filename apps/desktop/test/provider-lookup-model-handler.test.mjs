@@ -73,6 +73,7 @@ function harness(realCatalog) {
       resolveBindingLimits: () => ({}),
     },
     "../oauth": { OAUTH_AUTH_KIND: "oauth" },
+    "./host-unavailable": { hostUnavailable: () => new Error("internal/host unavailable") },
     "../model-discovery": {
       probeProviderEndpoint: async () => {
         throw new Error("the lookup must not probe the network");

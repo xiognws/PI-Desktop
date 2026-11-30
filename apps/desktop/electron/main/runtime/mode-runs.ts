@@ -22,6 +22,7 @@ import type {
   ModeUpdateRequest,
 } from "@pi-workspace/shared";
 import type { ModeCatalogService } from "./mode-catalog";
+import { hostUnavailable } from "../ipc/host-unavailable";
 
 type HostCaller = { call<T = unknown>(method: string, params?: unknown): Promise<T> };
 
@@ -88,7 +89,7 @@ export function createModeRunCoordinator(deps: {
 
   function host(): HostCaller {
     const current = deps.getHost();
-    if (!current) throw Object.assign(new Error("host unavailable"), { errorCode: "HOST_UNAVAILABLE" });
+    if (!current) throw Object.assign(hostUnavailable(), { errorCode: "HOST_UNAVAILABLE" });
     return current;
   }
 
