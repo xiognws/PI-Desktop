@@ -50,6 +50,30 @@ fn token() -> &'static Regex {
     RE.get_or_init(|| Regex::new(r"[A-Za-z0-9_\-./+]{16,}").expect("token pattern"))
 }
 
+/// Whether a scrubbed field is left with anything but labels and the marker.
+///
+/// A body that is only a credential — `token=***REDACTED***` — masks down to
+/// the label plus the marker and carries no fact, so storing it costs recall
+/// budget for nothing. The marker is letters, so it is stripped first; then the
+/// label that introduced it (`token=`, `api_key:`, `Bearer`) is stripped too,
+/// because it only says what the secret was for, not what was learned. What
+/// decides "substance" is a word that is neither: any letter or digit left over
+/// after both strips means the field still says something.
+pub fn is_empty_after_redaction(text: &str) -> bool {
+    let without_marker = text.replace(REDACTED_MARKER, "");
+    // `label=`, `label:`, `Bearer ` — the words a mask leaves behind.
+    let without_labels = orphaned_label().replace_all(&without_marker, " ");
+    !without_labels.chars().any(|c| c.is_alphanumeric())
+}
+
+/// A word immediately followed by an assignment operator, or a scheme word.
+fn orphaned_label() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(r"(?i)\b[A-Za-z0-9_.-]+\s*[:=]|\b(?:bearer|basic)\b").expect("label pattern")
+    })
+}
+
 /// Mask credentials in one string.
 ///
 /// Order matters: the URL form owns its own `@`, and an assignment
@@ -175,5 +199,38 @@ mod tests {
     fn a_batch_without_credentials_is_returned_unchanged() {
         let batch = vec!["alpha".to_string(), "beta".to_string()];
         assert_eq!(scrub_secrets_in_batch(&batch), batch);
+    }
+
+    #[test]
+    fn a_field_entirely_masked_down_is_empty_after_redaction() {
+        // The whole point: a body that is only a credential masks to nothing.
+        assert!(is_empty_after_redaction(""));
+        assert!(is_empty_after_redaction(REDACTED_MARKER));
+        assert!(is_empty_after_redaction("  ***REDACTED***\n"));
+        assert!(is_empty_after_redaction("token=***REDACTED***"));
+        assert!(is_empty_after_redaction("api_key: ***REDACTED***"));
+        assert!(is_empty_after_redaction("Bearer ***REDACTED***"));
+    }
+
+    #[test]
+    fn a_field_with_a_surviving_fact_is_not_empty() {
+        assert!(!is_empty_after_redaction(
+            "the key is ***REDACTED***, the host is prod-1"
+        ));
+        assert!(!is_empty_after_redaction("the build takes 40 seconds"));
+        assert!(!is_empty_after_redaction(
+            "api_key: ***REDACTED*** is the prod proxy key, rotated monthly"
+        ));
+    }
+
+    #[test]
+    fn a_scrubbed_body_that_is_only_a_credential_refuses() {
+        let body = "sk-abcdefghijklmnop".to_string();
+        let scrubbed = scrub_secrets_in_batch(&[body]);
+        assert!(is_empty_after_redaction(&scrubbed[0]), "masked to nothing");
+        // A fact that mentions the same value keeps its substance.
+        let body = "key sk-abcdefghijklmnop is for the prod proxy".to_string();
+        let scrubbed = scrub_secrets_in_batch(&[body]);
+        assert!(!is_empty_after_redaction(&scrubbed[0]), "the fact survives");
     }
 }

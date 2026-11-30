@@ -281,6 +281,57 @@ fn fts_operators_in_the_query_are_inert() {
     }
 }
 
+#[tokio::test]
+async fn a_deduped_row_points_at_its_replacement_not_itself() {
+    let (db, _dir) = db();
+    db.remember(NewMemory::new(
+        MemoryScope::Global,
+        MemoryKind::Fact,
+        "t",
+        "v1",
+    ))
+    .unwrap();
+    db.remember(NewMemory::new(
+        MemoryScope::Global,
+        MemoryKind::Fact,
+        "t",
+        "v2",
+    ))
+    .unwrap();
+
+    let rows: i64 = db
+        .conn
+        .query_row("SELECT count(*) FROM memories", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(rows, 2);
+    let (old_id, old_superseded_by): (String, Option<String>) = db
+        .conn
+        .query_row(
+            "SELECT id, superseded_by FROM memories WHERE body = 'v1'",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap();
+    let new_id: String = db
+        .conn
+        .query_row("SELECT id FROM memories WHERE body = 'v2'", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    // A replaced row points at its replacement, not at itself.
+    assert_eq!(old_superseded_by.as_deref(), Some(new_id.as_str()));
+    assert_ne!(old_superseded_by.as_deref(), Some(old_id.as_str()));
+    let new_superseded_by: Option<String> = db
+        .conn
+        .query_row(
+            "SELECT superseded_by FROM memories WHERE body = 'v2'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(new_superseded_by, None);
+}
+
 #[test]
 fn superseded_memories_leave_recall_but_stay_in_the_table() {
     let (db, _dir) = db();

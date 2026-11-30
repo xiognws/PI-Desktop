@@ -317,10 +317,18 @@ async fn tidy(state: Arc<Mutex<AppState>>, params: Value) -> Result<Value, JsonR
     if let Some(expire) = optional_bool(&params, "expire")? {
         policy.expire = expire;
     }
+    if let Some(supersede) = optional_bool(&params, "supersede")? {
+        policy.supersede = supersede;
+    }
     let st = state.lock().await;
     let outcome = st.db.tidy_memories(&policy).map_err(internal)?;
     Ok(
-        json!({ "removed": outcome.total(), "expired": outcome.expired, "overflow": outcome.overflow }),
+        json!({
+            "removed": outcome.total(),
+            "expired": outcome.expired,
+            "overflow": outcome.overflow,
+            "superseded": outcome.superseded
+        }),
     )
 }
 

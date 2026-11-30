@@ -827,7 +827,7 @@ export type MemoryUpdateInput = {
   pinned?: boolean;
 };
 
-export type MemoryTidyResult = { removed: number; expired: number; overflow: number };
+export type MemoryTidyResult = { removed: number; expired: number; overflow: number; superseded: number };
 
 /** Which interpreter the app runs, and where that answer came from. */
 export type PythonStatus = {
@@ -1257,7 +1257,7 @@ export const api = {
     invoke<{ memory: MemoryRecord }>(IPC.invoke.memoryUpdate, input),
   forgetMemory: (input: { id: string } | { sessionId: string }) =>
     invoke<{ removed: number }>(IPC.invoke.memoryForget, input),
-  tidyMemories: (input?: { maxAgeDays?: number; minConfidence?: number; maxLive?: number; expire?: boolean }) =>
+  tidyMemories: (input?: { maxAgeDays?: number; minConfidence?: number; maxLive?: number; expire?: boolean; supersede?: boolean }) =>
     invoke<MemoryTidyResult>(IPC.invoke.memoryTidy, input),
   supersedeMemory: (id: string, replacementId: string) =>
     invoke<{ superseded: string; replacementId: string }>(IPC.invoke.memorySupersede, {

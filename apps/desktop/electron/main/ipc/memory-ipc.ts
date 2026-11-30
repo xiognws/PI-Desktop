@@ -120,6 +120,8 @@ function tidyParams(input: unknown): Raw {
   if (maxLive !== undefined) params.maxLive = maxLive;
   const expire = pickBoolean(input, "expire");
   if (expire !== undefined) params.expire = expire;
+  const supersede = pickBoolean(input, "supersede");
+  if (supersede !== undefined) params.supersede = supersede;
   return params;
 }
 

@@ -1,12 +1,17 @@
 //! Retention for the durable memory store (ADR 0371, stage 2b).
 //!
-//! Two rules, both explainable to a user staring at their memory list:
+//! Three rules, all explainable to a user staring at their memory list:
 //!
 //! 1. **Expiry** — a memory that was never recalled, carries low confidence,
 //!    is not pinned, and has not been touched for a long time is removed.
 //!    "Never recalled" is the important half: a memory the agent keeps using
 //!    survives no matter how old it is.
-//! 2. **Overflow** — above a hard cap on live rows the least valuable memories
+//! 2. **Supersede** — when several live memories share the same scope, kind
+//!    and exact title (regardless of whether their content differs), only the
+//!    most recently updated one stays live; every older sibling is marked
+//!    `superseded_by` to point at it. Content never changes here: supersede
+//!    only closes history, it never deletes.
+//! 3. **Overflow** — above a hard cap on live rows the least valuable memories
 //!    go first (`pinned`, then `use_count`, then `confidence`, then age).
 //!    Pinned memories are never removed by either rule.
 //!
@@ -32,6 +37,8 @@ pub struct TidyPolicy {
     pub max_live: usize,
     /// When false, only the overflow rule runs.
     pub expire: bool,
+    /// When false, the supersede rule is skipped entirely.
+    pub supersede: bool,
 }
 
 impl Default for TidyPolicy {
@@ -41,6 +48,7 @@ impl Default for TidyPolicy {
             min_confidence: 0.4,
             max_live: 50_000,
             expire: true,
+            supersede: true,
         }
     }
 }
@@ -52,6 +60,8 @@ pub struct TidyOutcome {
     pub expired: usize,
     /// Removed because the live store exceeded its cap.
     pub overflow: usize,
+    /// Marked as replaced by a newer memory with the same scope, kind and title.
+    pub superseded: usize,
 }
 
 impl TidyOutcome {
@@ -80,6 +90,10 @@ impl Database {
                 params![policy.min_confidence, cutoff],
             )?;
             outcome.expired = self.delete_rowids(&ids)?;
+        }
+
+        if policy.supersede {
+            outcome.superseded = self.supersede_same_title_rows()?;
         }
 
         let live: i64 = self.conn.query_row(
@@ -127,6 +141,69 @@ impl Database {
         }
         tx.commit()?;
         Ok(removed)
+    }
+
+    /// Close every live row that has a strictly newer live sibling with the
+    /// same scope, kind and exact title. Unlike expiry and overflow this only
+    /// writes `superseded_by`; it never deletes a row, so a user can still
+    /// read the history. The newest sibling (by `updated_at`, ties broken by
+    /// `id`) stays live.
+    fn supersede_same_title_rows(&self) -> Result<usize> {
+        let now = now_ms();
+        self.conn.execute("DROP TABLE IF EXISTS tidy_supersede_plan", [])?;
+        // Set-based pass over a snapshot: the `tidy_supersede_plan` temp
+        // table records, for every live row, the anchor of its (scope, kind,
+        // title) group — the newest row by `updated_at`, ties broken by max
+        // `id` — and the group size. A group is eligible only when it holds
+        // more than one live row. The UPDATE then closes every non-anchor
+        // member of an eligible group in one statement. Because the plan is
+        // materialised before any row is written, a row superseded by this
+        // very UPDATE can never be picked as an anchor, and the pass never
+        // re-reads its own state.
+        self.conn.execute(
+            "CREATE TEMPORARY TABLE tidy_supersede_plan (
+                id TEXT NOT NULL,
+                anchor_id TEXT NOT NULL,
+                eligible INTEGER NOT NULL
+            )",
+            [],
+        )?;
+        self.conn.execute(
+            "INSERT INTO tidy_supersede_plan (id, anchor_id, eligible)
+             SELECT r.id,
+                    (SELECT a.anchor_id FROM (
+                         SELECT id,
+                                FIRST_VALUE(id) OVER (
+                                    PARTITION BY scope, kind, title
+                                    ORDER BY updated_at DESC, id DESC
+                                ) AS anchor_id
+                         FROM memories WHERE superseded_by IS NULL
+                     ) a WHERE a.id = r.id),
+                    CASE WHEN r.group_size > 1 THEN 1 ELSE 0 END
+             FROM (SELECT id,
+                     count(*) OVER (PARTITION BY scope, kind, title) AS group_size
+                   FROM memories WHERE superseded_by IS NULL) r
+             WHERE r.group_size > 1",
+            [],
+        )?;
+        let closed = self.conn.execute(
+            "UPDATE memories
+                SET superseded_by = (
+                        SELECT p.anchor_id FROM tidy_supersede_plan p
+                          WHERE p.id = memories.id
+                    ),
+                  valid_until = ?1,
+                  updated_at = ?1
+              WHERE EXISTS (
+                      SELECT 1 FROM tidy_supersede_plan p
+                        WHERE p.id = memories.id
+                          AND p.eligible = 1
+                          AND p.anchor_id != memories.id
+                    )",
+            params![now],
+        )?;
+        self.conn.execute("DROP TABLE tidy_supersede_plan", [])?;
+        Ok(closed)
     }
 }
 
@@ -302,5 +379,216 @@ mod tests {
         };
         assert_eq!(db.tidy_memories(&policy).unwrap().total(), 0);
         assert_eq!(count(&db), 1);
+    }
+
+    // --- supersede rule (same scope + kind + exact title) ---
+
+    /// Insert a raw row with a fixed `updated_at` so the tests control the
+    /// "newness" order independently of wall-clock time. The row is written by
+    /// raw SQL, but it uses the *production* `content_hash(title, body)`, so
+    /// the `idx_memories_dedupe` index (on `content_hash, scope,
+    /// project_path, session_id`) is exercised. Rows carry no FTS entry: tidy
+    /// and the assertions below never search.
+    fn insert(
+        db: &Database,
+        scope: MemoryScope,
+        kind: MemoryKind,
+        title: &str,
+        body: &str,
+        created_ms: i64,
+        updated_ms: i64,
+    ) -> String {
+        let id = uuid::Uuid::new_v4().to_string();
+        let hash = crate::memory::content_hash(title, body);
+        let project_path = if scope == MemoryScope::Project {
+            Some("/w/pi".to_string())
+        } else {
+            None
+        };
+        db.conn
+            .execute(
+                "INSERT INTO memories
+                   (id, scope, project_path, kind, title, body, content_hash,
+                    source, confidence, pinned, created_at, updated_at,
+                    valid_from)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'agent', 0.9, 0, ?8, ?9, ?8)",
+                params![
+                    id,
+                    scope.as_str(),
+                    project_path,
+                    kind.as_str(),
+                    title,
+                    body,
+                    hash,
+                    created_ms,
+                    updated_ms
+                ],
+            )
+            .unwrap();
+        id
+    }
+
+    fn superseded_by(db: &Database, id: &str) -> Option<String> {
+        db.conn
+            .query_row(
+                "SELECT superseded_by FROM memories WHERE id = ?1",
+                params![id],
+                |row| row.get(0),
+            )
+            .unwrap()
+    }
+
+    #[test]
+    fn an_older_row_with_a_changed_body_is_superseded() {
+        let (db, _dir) = db();
+        let old = insert(&db, MemoryScope::Project, MemoryKind::Fact, "deploy host", "body v1", now_ms() - 6 * DAY_MS, now_ms() - 5 * DAY_MS);
+        let new = insert(&db, MemoryScope::Project, MemoryKind::Fact, "deploy host", "body v2", now_ms() - 4 * DAY_MS, now_ms());
+        assert_ne!(
+            crate::memory::content_hash("deploy host", "body v1"),
+            crate::memory::content_hash("deploy host", "body v2")
+        );
+
+        let outcome = db.tidy_memories(&TidyPolicy::default()).unwrap();
+        // Supersede only closes history; it never deletes rows.
+        assert_eq!(count(&db), 2);
+        assert_eq!(outcome.superseded, 1);
+        assert_eq!(outcome.expired, 0);
+        assert_eq!(outcome.overflow, 0);
+        // The older row points at the newer one; the newer one stays live.
+        assert_eq!(superseded_by(&db, &old).as_deref(), Some(new.as_str()));
+        assert_eq!(superseded_by(&db, &new), None);
+    }
+
+    #[test]
+    fn supersede_can_be_disabled() {
+        let (db, _dir) = db();
+        let old = insert(&db, MemoryScope::Project, MemoryKind::Fact, "deploy host", "body v1", now_ms() - 6 * DAY_MS, now_ms() - 5 * DAY_MS);
+        let new = insert(&db, MemoryScope::Project, MemoryKind::Fact, "deploy host", "body v2", now_ms() - 4 * DAY_MS, now_ms());
+
+        let policy = TidyPolicy {
+            supersede: false,
+            ..Default::default()
+        };
+        let outcome = db.tidy_memories(&policy).unwrap();
+        // Both rows stay live: the rule is skipped entirely.
+        assert_eq!(count(&db), 2);
+        assert_eq!(outcome.superseded, 0);
+        assert_eq!(superseded_by(&db, &old), None);
+        assert_eq!(superseded_by(&db, &new), None);
+    }
+
+    #[test]
+    fn the_same_title_in_a_different_kind_is_never_superseded() {
+        let (db, _dir) = db();
+        // Distinct bodies are required: the dedupe key
+        // (content_hash, scope, project_path, session_id) has no `kind`, so two
+        // rows with the identical title+body cannot both exist, even in
+        // different kinds. Same title, different body, different kind.
+        let fact = insert(&db, MemoryScope::Project, MemoryKind::Fact, "deploy host", "a", now_ms() - 6 * DAY_MS, now_ms() - 5 * DAY_MS);
+        let decision = insert(
+            &db,
+            MemoryScope::Project,
+            MemoryKind::Decision,
+            "deploy host",
+            "b",
+            now_ms() - 4 * DAY_MS,
+            now_ms(),
+        );
+
+        let outcome = db.tidy_memories(&TidyPolicy::default()).unwrap();
+        // Kinds are never merged: both stay live.
+        assert_eq!(count(&db), 2);
+        assert_eq!(outcome.superseded, 0);
+        assert_eq!(superseded_by(&db, &fact), None);
+        assert_eq!(superseded_by(&db, &decision), None);
+    }
+
+    #[test]
+    fn the_same_title_in_a_different_scope_is_never_superseded() {
+        let (db, _dir) = db();
+        let global = insert(&db, MemoryScope::Global, MemoryKind::Fact, "deploy host", "body", now_ms() - 6 * DAY_MS, now_ms() - 5 * DAY_MS);
+        let project = insert(&db, MemoryScope::Project, MemoryKind::Fact, "deploy host", "body", now_ms() - 4 * DAY_MS, now_ms());
+
+        let outcome = db.tidy_memories(&TidyPolicy::default()).unwrap();
+        // Scopes are never merged: both stay live.
+        assert_eq!(count(&db), 2);
+        assert_eq!(outcome.superseded, 0);
+        assert_eq!(superseded_by(&db, &global), None);
+        assert_eq!(superseded_by(&db, &project), None);
+    }
+
+    /// The dedupe index caps live rows at one per (content_hash, scope,
+    /// project_path, session_id), so a second live row with byte-identical
+    /// title+body cannot exist — the write API would refresh the first row
+    /// instead. The closest state this rule can be probed with is a same-title
+    /// pair whose content differs: the older row is superseded by the newest.
+    #[test]
+    fn an_older_same_title_row_with_different_content_is_superseded() {
+        let (db, _dir) = db();
+        let old = insert(&db, MemoryScope::Project, MemoryKind::Fact, "deploy host", "body v1", now_ms() - 6 * DAY_MS, now_ms() - 5 * DAY_MS);
+        let new = insert(&db, MemoryScope::Project, MemoryKind::Fact, "deploy host", "body v2", now_ms() - 4 * DAY_MS, now_ms());
+        // Distinct bodies, so the rows are real and the supersede rule is what
+        // closes the older one.
+        assert_eq!(count(&db), 2);
+
+        let outcome = db.tidy_memories(&TidyPolicy::default()).unwrap();
+        assert_eq!(outcome.superseded, 1);
+        assert_eq!(superseded_by(&db, &old).as_deref(), Some(new.as_str()));
+        assert_eq!(superseded_by(&db, &new), None);
+    }
+
+    #[test]
+    fn all_but_the_newest_of_three_same_title_rows_are_superseded() {
+        let (db, _dir) = db();
+        let oldest = insert(&db, MemoryScope::Project, MemoryKind::Fact, "deploy host", "body v1", now_ms() - 11 * DAY_MS, now_ms() - 10 * DAY_MS);
+        let middle = insert(&db, MemoryScope::Project, MemoryKind::Fact, "deploy host", "body v2", now_ms() - 6 * DAY_MS, now_ms() - 5 * DAY_MS);
+        let newest = insert(&db, MemoryScope::Project, MemoryKind::Fact, "deploy host", "body v3", now_ms() - 4 * DAY_MS, now_ms());
+        // All three siblings must have distinct content, so this test only
+        // exercises the supersede rule (three rows with the same title, each
+        // different) and not the `remember()` dedupe path.
+
+        let outcome = db.tidy_memories(&TidyPolicy::default()).unwrap();
+        assert_eq!(count(&db), 3);
+        assert_eq!(outcome.superseded, 2);
+        // Both closed rows point at the newest one.
+        assert_eq!(superseded_by(&db, &oldest).as_deref(), Some(newest.as_str()));
+        assert_eq!(superseded_by(&db, &middle).as_deref(), Some(newest.as_str()));
+        assert_eq!(superseded_by(&db, &newest), None);
+    }
+
+    #[test]
+    fn expiry_does_not_touch_the_pair_and_supersede_only_closes() {
+        let (db, _dir) = db();
+        // Two live rows share scope, kind and title. Neither qualifies for
+        // expiry: confidence is above the threshold, and `updated_at` is recent
+        // (only the old body changed, not the recency of the row).
+        let old = insert(&db, MemoryScope::Project, MemoryKind::Fact, "deploy host", "body v1", now_ms() - 2 * DAY_MS, now_ms() - 1 * DAY_MS);
+        let new = insert(&db, MemoryScope::Project, MemoryKind::Fact, "deploy host", "body v2", now_ms() - 1 * DAY_MS, now_ms());
+
+        // expire on, supersede off: nothing happens at all.
+        let policy = TidyPolicy {
+            expire: true,
+            supersede: false,
+            ..Default::default()
+        };
+        let outcome = db.tidy_memories(&policy).unwrap();
+        assert_eq!(outcome.expired, 0);
+        assert_eq!(outcome.superseded, 0);
+        assert_eq!(count(&db), 2);
+        assert_eq!(superseded_by(&db, &old), None);
+
+        // expire on, supersede on: the old row is closed (not deleted) and the
+        // row count is unchanged.
+        let policy = TidyPolicy {
+            expire: true,
+            supersede: true,
+            ..Default::default()
+        };
+        let outcome = db.tidy_memories(&policy).unwrap();
+        assert_eq!(outcome.expired, 0);
+        assert_eq!(outcome.superseded, 1);
+        assert_eq!(count(&db), 2);
+        assert_eq!(superseded_by(&db, &old).as_deref(), Some(new.as_str()));
+        assert_eq!(superseded_by(&db, &new), None);
     }
 }

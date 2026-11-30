@@ -219,7 +219,7 @@ export function registerWorkspaceIpc({
       process.env.PI_DESKTOP_SEED_WORKSPACE ||
       process.env.PI_DESKTOP_WORKSPACE ||
       (isDevelopmentBuild
-        ? join(getModuleDirectory(import.meta.url), "../../..")
+        ? join(getModuleDirectory(import.meta.url), "../../../..")
         : "");
     if (!res.workspace && seed) {
       try {

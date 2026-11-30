@@ -54,7 +54,7 @@ Indexes:
 
 | Index | Query it serves |
 |---|---|
-| `idx_memories_dedupe (content_hash, scope, ifnull(project_path,''), ifnull(session_id,''))` UNIQUE | dedupe lookup |
+| `idx_memories_dedupe (content_hash, scope, ifnull(project_path,''), ifnull(session_id,''))` | dedupe lookup |
 | `idx_memories_scope_created (scope, created_at DESC)` | "recent memories in this scope" |
 | `idx_memories_project_used (project_path, last_used_at DESC, created_at DESC)` | per-project list ordering |
 | `idx_memories_session_created (session_id, created_at DESC)` | session panel |

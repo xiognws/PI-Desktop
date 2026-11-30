@@ -27,7 +27,7 @@ use crate::error::{AgentError, Result};
 use crate::host_bridge::HostError;
 use crate::message::ToolCall;
 use crate::provider::BoxFuture;
-use crate::redaction::scrub_secrets_in_batch;
+use crate::redaction::{is_empty_after_redaction, scrub_secrets_in_batch};
 use crate::skill_overlap::{procedure_needing_a_skill, SkillSummary};
 use crate::skills::SkillCatalog;
 use crate::tool::{Tool, ToolContext, ToolSpec};
@@ -388,6 +388,16 @@ impl MemoryTool {
         let safe_title = scrubbed[0].clone();
         let safe_body = scrubbed[1].clone();
         let safe_tags: Vec<String> = scrubbed[2..].to_vec();
+        // A body that masks down to nothing is not a fact, only a redaction
+        // marker: it would sit in recall budget forever teaching nothing. Refuse
+        // it here, at the layer that owns the mask, rather than let the host
+        // store a placeholder.
+        if is_empty_after_redaction(&safe_body) {
+            return Err(AgentError::Refused(
+                "Not saved: after masking a credential-shaped string, the body is left with nothing to store. State the fact you actually learned (what the setting is, why it holds) instead of the secret, and it will be stored."
+                    .into(),
+            ));
+        }
 
         let mut params = Map::new();
         params.insert("scope".into(), json!(scope.as_str()));
@@ -551,6 +561,14 @@ impl MemoryTool {
                 fields.insert("title".into(), json!(scrubbed[0]));
             }
             if body.is_some() {
+                // Same refusal as `remember`, on the way in: an update must not
+                // overwrite a stored fact with a redaction marker.
+                if is_empty_after_redaction(&scrubbed[1]) {
+                    return Err(AgentError::Refused(
+                        "Not updated: the new body, after masking a credential-shaped string, is left with nothing to store. State the fact you actually learned instead of the secret."
+                            .into(),
+                    ));
+                }
                 fields.insert("body".into(), json!(scrubbed[1]));
             }
         }
@@ -1031,6 +1049,44 @@ mod tests {
         assert!(!sent.contains(&token), "the token never left the kernel");
         assert!(sent.contains("***REDACTED***"));
         assert!(answer.contains("was replaced with ***REDACTED***"));
+    }
+
+    #[tokio::test]
+    async fn a_body_that_is_only_a_credential_is_refused_not_stored() {
+        // Assembled at runtime, same reason as the masking test above.
+        let token = format!("{}{}", "sk-", "abcdefghijklmnop");
+        let host = FakeHost::answering(json!({"memory": {"id": "m1", "title": "Key"}}));
+        let tool = memory_tool(host.clone(), None);
+        let answer = refused(
+            run(
+                &tool,
+                json!({ "action": "remember", "title": "Key", "body": token }),
+            )
+            .await,
+        );
+        assert!(answer.contains("nothing to store"), "got: {answer}");
+        assert!(
+            host.calls().is_empty(),
+            "nothing is written when the body masks to nothing"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_body_that_keeps_a_fact_after_masking_is_still_stored() {
+        let token = format!("{}{}", "sk-", "abcdefghijklmnop");
+        let host = FakeHost::answering(json!({"memory": {"id": "m1", "title": "Proxy"}}));
+        let tool = memory_tool(host.clone(), None);
+        run(
+            &tool,
+            json!({
+                "action": "remember",
+                "title": "Proxy",
+                "body": format!("the staging proxy key is {token}, rotated monthly")
+            }),
+        )
+        .await
+        .expect("a fact that survives masking is stored");
+        assert_eq!(host.calls().len(), 1);
     }
 
     #[tokio::test]

@@ -52,7 +52,7 @@ CREATE TABLE memories (
 
 | 索引 | 它服务的查询 |
 |---|---|
-| `idx_memories_dedupe (content_hash, scope, ifnull(project_path,''), ifnull(session_id,''))` UNIQUE | 去重查找 |
+| `idx_memories_dedupe (content_hash, scope, ifnull(project_path,''), ifnull(session_id,''))` | 去重查找 |
 | `idx_memories_scope_created (scope, created_at DESC)` | 「该作用域内最近的记忆」 |
 | `idx_memories_project_used (project_path, last_used_at DESC, created_at DESC)` | 按项目列出时的排序 |
 | `idx_memories_session_created (session_id, created_at DESC)` | 会话面板 |

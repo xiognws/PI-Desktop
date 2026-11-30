@@ -408,74 +408,122 @@ impl Database {
         let project_path = input.project_path.as_deref().map(str::trim);
         let session_id = input.session_id.as_deref().map(str::trim);
 
-        let existing: Option<(String, f64, i64)> = self
+        // The dedupe key is the memory's identity: scope, project, session and
+        // exact title. A second live row with the same key is the agent
+        // rewriting the memory, not a new one: an identical write refreshes the
+        // live row in place (no new body, no history); a changed one closes the
+        // old body as history (pointed at by the new row's `superseded_by`) and
+        // writes the new one. The unique half of `idx_memories_dedupe` does not
+        // apply, because the key deliberately ignores content — a title's body
+        // is expected to change.
+        let existing: Option<(String, bool, String)> = self
             .conn
             .query_row(
-                "SELECT id, confidence, pinned FROM memories
-                  WHERE content_hash = ?1 AND scope = ?2
-                    AND ifnull(project_path, '') = ifnull(?3, '')
-                    AND ifnull(session_id, '') = ifnull(?4, '')
-                    AND superseded_by IS NULL",
+                "SELECT id, superseded_by IS NOT NULL, ifnull(content_hash, '') FROM memories
+                  WHERE scope = ?1
+                    AND ifnull(project_path, '') = ifnull(?2, '')
+                    AND ifnull(session_id, '') = ifnull(?3, '')
+                    AND title = ?4
+                  ORDER BY superseded_by IS NOT NULL, updated_at DESC
+                  LIMIT 1",
                 params![
-                    hash,
                     input.scope.as_str(),
                     project_path.unwrap_or(""),
-                    session_id.unwrap_or("")
+                    session_id.unwrap_or(""),
+                    input.title.trim()
                 ],
                 |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
             )
             .optional()?;
 
-        if let Some((id, old_confidence, old_pinned)) = existing {
-            let confidence = if input.confidence > old_confidence {
-                input.confidence
-            } else {
-                old_confidence
-            };
-            let pinned = if input.pinned || old_pinned != 0 {
-                1
-            } else {
-                0
-            };
+        // When a live twin is superseded, the old row must point at its
+        // replacement, whose id does not exist until the INSERT below — so the
+        // replacement id is generated up front and reused by both.
+        let mut new_id: Option<String> = None;
+        if let Some((id, _already_superseded, old_hash)) = existing {
+            if old_hash == hash {
+                // The same body under the same key is a rewrite of one memory, not a
+                // second one: refresh the row in place and hand back its id. This
+                // holds whether the row is still live or was already closed by an
+                // earlier supersede — the dedupe index is deliberately not UNIQUE any
+                // more, so nothing else would stop the duplicate from landing.
+                let confidence: f64 = self
+                    .conn
+                    .query_row(
+                        "SELECT confidence FROM memories WHERE id = ?1",
+                        params![id],
+                        |row| row.get(0),
+                    )
+                    .unwrap_or(input.confidence);
+                let new_confidence = if input.confidence > confidence {
+                    input.confidence
+                } else {
+                    confidence
+                };
+                let pinned: i64 = self
+                    .conn
+                    .query_row(
+                        "SELECT pinned FROM memories WHERE id = ?1",
+                        params![id],
+                        |row| row.get(0),
+                    )
+                    .unwrap_or(0);
+                let new_pinned = if input.pinned || pinned != 0 {
+                    1
+                } else {
+                    0
+                };
+                self.conn.execute(
+                    "UPDATE memories SET confidence = ?1, pinned = ?2, updated_at = ?3 WHERE id = ?4",
+                    params![new_confidence, new_pinned, now, id],
+                )?;
+                self.sync_fts_for(&id)?;
+                return Ok(RememberOutcome {
+                    memory: self.get_memory(&id)?,
+                    deduped: true,
+                });
+            }
+            // The old row must point at its replacement, and the replacement's
+            // id does not exist until the INSERT below, so generate it first.
+            let replacement = uuid::Uuid::new_v4().to_string();
             self.conn.execute(
-                "UPDATE memories SET confidence = ?1, pinned = ?2, updated_at = ?3 WHERE id = ?4",
-                params![confidence, pinned, now, id],
+                "UPDATE memories SET valid_until = ?1, updated_at = ?1 WHERE id = ?2",
+                params![now, id],
             )?;
-            self.sync_fts_for(&id)?;
-            return Ok(RememberOutcome {
-                memory: self.get_memory(&id)?,
-                deduped: true,
-            });
+            self.supersede_memory(&id, &replacement)?;
+            new_id = Some(replacement);
         }
 
         if input.pinned {
             self.enforce_pinned_budget()?;
         }
 
-        let id = uuid::Uuid::new_v4().to_string();
+        // A supersede reuses the id the old row already points at; a fresh
+        // write mints its own.
+        let id = new_id.unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
         let tags = serde_json::to_string(&input.tags)?;
         self.conn.execute(
             "INSERT INTO memories (
-                id, scope, project_path, session_id, kind, title, body, tags, source,
-                confidence, pinned, content_hash, use_count, created_at, updated_at,
-                last_used_at, valid_from, valid_until, superseded_by
-             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, 0, ?13, ?13, NULL, ?13, NULL, NULL)",
-            params![
-                id,
-                input.scope.as_str(),
-                project_path,
-                session_id,
-                input.kind.as_str(),
-                input.title.trim(),
-                input.body.trim(),
-                tags,
-                input.source.as_str(),
-                input.confidence,
-                if input.pinned { 1 } else { 0 },
-                hash,
-                now
-            ],
-        )?;
+                        id, scope, project_path, session_id, kind, title, body, tags, source,
+                        confidence, pinned, content_hash, use_count, created_at, updated_at,
+                        last_used_at, valid_from, valid_until, superseded_by
+                     ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, 0, ?13, ?13, NULL, ?13, NULL, NULL)",
+                    params![
+                        id,
+                        input.scope.as_str(),
+                        project_path,
+                        session_id,
+                        input.kind.as_str(),
+                        input.title.trim(),
+                        input.body.trim(),
+                        tags,
+                        input.source.as_str(),
+                        input.confidence,
+                        if input.pinned { 1 } else { 0 },
+                        hash,
+                        now
+                    ],
+                )?;
         self.sync_fts_for(&id)?;
         Ok(RememberOutcome {
             memory: self.get_memory(&id)?,
@@ -1064,6 +1112,22 @@ pub(crate) fn import_retired_entries_tx(tx: &rusqlite::Transaction<'_>) -> Resul
         }
         let id = uuid::Uuid::new_v4().to_string();
         let hash = content_hash(&title, text);
+        // The dedupe index is no longer UNIQUE (a title's body is allowed to
+        // change), so `INSERT OR IGNORE` has nothing to ignore: an entry the store
+        // already holds has to be looked up and skipped here, or the upgrade
+        // duplicates it.
+        let already_stored: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM memories
+                             WHERE content_hash = ?1
+                               AND scope = 'global'
+                               AND ifnull(project_path, '') = ''
+                               AND ifnull(session_id, '') = '')",
+            params![hash],
+            |row| row.get(0),
+        )?;
+        if already_stored {
+            continue;
+        }
         let written = insert.execute(params![id, kind.as_str(), title, text, hash, now])?;
         if written == 0 {
             continue;

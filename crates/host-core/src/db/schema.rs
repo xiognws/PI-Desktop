@@ -66,7 +66,7 @@ CREATE TABLE IF NOT EXISTS memories (
   CHECK ((scope = 'project') = (project_path IS NOT NULL)),
   CHECK ((scope = 'session') = (session_id IS NOT NULL))
 );
-CREATE UNIQUE INDEX IF NOT EXISTS idx_memories_dedupe
+CREATE INDEX IF NOT EXISTS idx_memories_dedupe
   ON memories(content_hash, scope, ifnull(project_path, ''), ifnull(session_id, ''));
 CREATE INDEX IF NOT EXISTS idx_memories_scope_created
   ON memories(scope, created_at DESC);

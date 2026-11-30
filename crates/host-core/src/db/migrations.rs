@@ -819,6 +819,24 @@ pub(crate) fn converge_current_shape(conn: &Connection) -> Result<()> {
     // v35's shape: the session ledger. Additive, so re-asserting it on a current
     // database creates an empty table and rewrites nothing.
     super::ensure_session_ledger_table(&tx)?;
+    // The dedupe index. `CREATE INDEX IF NOT EXISTS` in the base schema cannot
+    // replace a pre-existing UNIQUE index on upgraded databases, so upgraded
+    // and fresh databases would otherwise diverge. Dropping and recreating it
+    // as non-unique cannot fail on duplicate rows (that is precisely what
+    // removing UNIQUE allows), and the pair is a no-op when the index already
+    // exists non-unique on a fresh database. Only run once `memories` exists.
+    let has_memories: bool = tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'memories')",
+        [],
+        |row| row.get(0),
+    )?;
+    if has_memories {
+        tx.execute_batch(
+            "DROP INDEX IF EXISTS idx_memories_dedupe;
+             CREATE INDEX IF NOT EXISTS idx_memories_dedupe
+               ON memories(content_hash, scope, ifnull(project_path, ''), ifnull(session_id, ''));",
+        )?;
+    }
     tx.commit()?;
     // v28's step is a data reconciliation, not a table change: replaying it on
     // an already-reconciled database finds no groups and writes nothing. A

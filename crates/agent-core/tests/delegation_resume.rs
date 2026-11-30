@@ -14,7 +14,7 @@ use agent_core::delegate::{
 };
 use agent_core::{
     AllowAll, CancelToken, ChatRequest, Message, Provider, ProviderStream, RecordingSink, Result,
-    StopReason, StreamEvent, ToolRegistry, TurnConfig, TurnEngine,
+    StopReason, StreamEvent, ToolRegistry, TurnConfig, TurnEngine, Usage,
 };
 use serde_json::Value;
 
@@ -289,6 +289,7 @@ fn the_resume_text_carries_every_report_and_notes_what_is_still_running() {
         report: Some(bounded_report("the finding")),
         error: None,
         report_delivered: false,
+        usage: Usage::default(),
     }];
     let (text, delivered) = agent_core::delegate::format_resume_text(&settled, &[]);
     assert!(text.starts_with(DELEGATION_RESUME_PROMPT));
@@ -317,6 +318,7 @@ fn an_oversized_resume_is_omitted_and_stays_undelivered() {
             report: Some("x".repeat(*size)),
             error: None,
             report_delivered: false,
+            usage: Usage::default(),
         })
         .collect();
     let (text, delivered) = agent_core::delegate::format_resume_text(&views, &[]);

@@ -125,3 +125,27 @@ fn migration_is_idempotent() {
     tx.commit().unwrap();
     assert_eq!(text_of(db.conn(), "echoed"), repaired);
 }
+
+#[test]
+fn the_dedupe_index_is_not_unique_after_opening_a_database() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("pi.sqlite");
+    let db = Database::open(&path).unwrap();
+    // The query must return a row: an empty result would pass everything below.
+    let sql: Option<String> = db
+        .conn()
+        .query_row(
+            "SELECT sql FROM sqlite_master
+              WHERE type = 'index' AND name = 'idx_memories_dedupe'",
+            [],
+            |row| row.get(0),
+        )
+        .optional()
+        .unwrap();
+    let sql = sql.expect("idx_memories_dedupe must exist after the schema converges");
+    assert!(!sql.is_empty());
+    assert!(
+        !sql.to_ascii_uppercase().contains("UNIQUE"),
+        "the dedupe index must be non-unique so a title's body may change: {sql}"
+    );
+}

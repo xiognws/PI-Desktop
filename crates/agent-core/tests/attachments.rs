@@ -10,7 +10,14 @@ use agent_core::sidecar::attachment_parts;
 use serde_json::json;
 
 fn scratch_file(name: &str, bytes: &[u8]) -> std::path::PathBuf {
-    let path = std::env::temp_dir().join(format!("agent-core-attachment-{name}"));
+    // A unique suffix per file: the parallel test threads must never race on one
+    // fixed name — on Windows a held handle makes CREATE_ALWAYS fail with
+    // "Access is denied" (os error 5) instead of sharing the file. Several tests
+    // reuse the same display name, so the pid alone is not enough: add a counter.
+    static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let seq = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let unique = std::format!("agent-core-attachment-{name}.{}-{:x}", std::process::id() as u64, seq);
+    let path = std::env::temp_dir().join(unique);
     std::fs::write(&path, bytes).expect("write the fixture");
     path
 }
