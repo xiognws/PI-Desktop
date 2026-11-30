@@ -1,0 +1,24 @@
+apps/desktop/electron/main/ipc/agent-ipc.ts
+  h_201ed4c689ac8b 2,609-612
+apps/desktop/electron/main/kernel/kernel-prompt.ts
+  h_201ed4c689ac8b 51-55
+apps/desktop/test/kernel-prompt.test.mjs
+  h_201ed4c689ac8b 150-158,178
+crates/agent-core/src/turn.rs
+  h_201ed4c689ac8b 1149-1165
+packages/shared/src/permission-mode.test.ts
+  h_201ed4c689ac8b 1-27
+packages/shared/src/types/permissions.ts
+  h_201ed4c689ac8b 11-26
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "822e470f34ff41451bd7bd9bc4a4933356551738",
+  "prompts": {},
+  "humans": {
+    "h_201ed4c689ac8b": {
+      "author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
