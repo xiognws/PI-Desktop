@@ -10,8 +10,10 @@ const { usePluginBrowseState } = await import("../src/features/plugins/browse-st
 
 // Execute the actual footer handler against the real history slice. Native
 // rendering and retained composer behavior are covered by the manual UI journey.
-const source = ts.createSourceFile("Sidebar.tsx",
-  readFileSync(new URL("../src/components/Sidebar.tsx", import.meta.url), "utf8"),
+// The Plugins footer moved from the chat sidebar to the window's status bar when
+// the surfaces split landed; the handler under test is the one that ships today.
+const source = ts.createSourceFile("StatusBar.tsx",
+  readFileSync(new URL("../src/features/shell/StatusBar.tsx", import.meta.url), "utf8"),
   ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
 const handlers = [];
 function visit(node) {

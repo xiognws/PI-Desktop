@@ -8,6 +8,12 @@ const sidebarSource = await readFile(
   new URL("../src/components/Sidebar.tsx", import.meta.url),
   "utf8",
 );
+// The plugin and scheduled destinations left the chat sidebar when the surfaces
+// split landed; they are footer buttons in the window's status bar now.
+const statusBarSource = await readFile(
+  new URL("../src/features/shell/StatusBar.tsx", import.meta.url),
+  "utf8",
+);
 const hoverSource = await readFile(
   new URL("../src/features/sessions/SessionHoverCard.tsx", import.meta.url),
   "utf8",
@@ -27,10 +33,17 @@ const shortcutSource = await readFile(
   "utf8",
 );
 test("home sidebar exposes only the supported destination entries", () => {
+  // Two homes since the surfaces split: the chat sidebar keeps the destinations
+  // that belong to the conversation surface, and the status bar footer carries the
+  // window-level pages (plugins, scheduled). A destination must live in exactly one
+  // of them, so each assertion names the file it now belongs to.
   assert.match(sidebarSource, /data-nav="home"/);
-  assert.match(sidebarSource, /data-nav="plugins"/);
+  assert.match(sidebarSource, /data-nav="artifacts"/);
+  assert.match(sidebarSource, /data-nav="tools"/);
   assert.doesNotMatch(sidebarSource, /data-nav="projects"/);
-  assert.match(sidebarSource, /data-nav="scheduled"/);
+  assert.doesNotMatch(sidebarSource, /data-nav="plugins"/);
+  assert.match(statusBarSource, /data-nav="plugins"/);
+  assert.match(statusBarSource, /data-nav="scheduled"/);
   assert.doesNotMatch(sidebarSource, /t\("nav\.scheduled"\)/);
 });
 
@@ -56,7 +69,10 @@ test("sidebar header retains non-mac branding and collapse without a search cont
   assert.doesNotMatch(header, /IconSearch/);
   assert.match(header, /<IconSidebar/);
   assert.match(header, /data-nav="toggle-sidebar"/);
-  assert.doesNotMatch(appSource, /IconChevronLeft|IconChevronRight/);
+  // No back/forward chevrons in the sidebar. Scoped to the sidebar: the AutoTest
+  // surface legitimately draws chevrons for its own step rows and its expand
+  // affordance, so a domain-wide guard would fail on an unrelated interface.
+  assert.doesNotMatch(sidebarSource, /IconChevronLeft|IconChevronRight/);
 });
 
 test("work panel collapse control is the viewport-fixed shell toggle", () => {
