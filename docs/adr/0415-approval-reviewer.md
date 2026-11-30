@@ -2,7 +2,8 @@
 
 ## Status
 
-Accepted for implementation (2026-11-30).
+Accepted (2026-11-30). The reviewer, its transport and the setting are in
+place; what is left is watching it in a live session.
 
 ## Context
 

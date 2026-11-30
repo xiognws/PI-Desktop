@@ -227,6 +227,16 @@ export function AgentBehaviorSettings({
           />
         </SettingsRow>
         <SettingsRow
+          title={t("settings.reviewApprovals")}
+          description={t("settings.reviewApprovalsDesc")}
+        >
+          <SettingsToggle
+            checked={settings.reviewApprovals === true}
+            label={t("settings.reviewApprovals")}
+            onChange={() => void saveSettings({ reviewApprovals: settings.reviewApprovals !== true })}
+          />
+        </SettingsRow>
+        <SettingsRow
           title={t("settings.scheduledTasks")}
           description={t("settings.scheduledTasksDesc")}
         >

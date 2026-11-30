@@ -1866,6 +1866,10 @@ sklm: {
     enterToSendDesc: "Kapalı: göndermek için ⌘/Ctrl+Enter.",
     infiniteProviderRetry: "Başarılı olana kadar yeniden dene",
     infiniteProviderRetryDesc: "Ağ ve geçici sağlayıcı hataları istek başarılı olana kadar yeniden denenir. Çalışmayı yine durdurabilirsiniz; açıkken API kullanımı sürebilir.",
+    // ADR 0415: the reviewer that answers the `ask` calls, off by default.
+    reviewApprovals: "Onayları bir modelle değerlendir",
+    reviewApprovalsDesc:
+      "Ajan, az sayıdaki riskli çağrıya bu oturumun modeliyle kendisi karar verir ve yalnızca gerekçelendirebildiğini çalıştırır. Kimlik bilgileri ve yıkıcı sistem komutları yine size sorulur.",
     skillReview: "Self-improvement review",
     skillReviewCaption: "After a turn that used tools, a background pass reads the session and updates the skill library and memory. It runs on this session's model unless you pin one below.",
     skillReviewEnabled: "Review after each turn",

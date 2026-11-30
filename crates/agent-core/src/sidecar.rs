@@ -448,6 +448,8 @@ pub struct Sidecar {
     schedule: crate::schedule::SharedSchedule,
     /// What a session may do without a person saying yes.
     approval: Arc<crate::approval::ApprovalCell>,
+    /// The same gate the registry holds, typed, so a turn can arm its reviewer.
+    approval_gate: Arc<crate::approval::ApprovalGate>,
     /// Outbound delivery intents: at-least-once, with backoff and a dead letter. The
     /// kernel keeps the bookkeeping; the host does the sending.
     deliveries: Mutex<crate::delivery::DeliveryQueue>,
@@ -464,8 +466,8 @@ impl Sidecar {
             crate::approval::ApprovalPolicy::default()
                 .with_workspace(std::env::current_dir().unwrap_or_default()),
         );
-        let gate: Arc<dyn PermissionGate> =
-            crate::approval::ApprovalGate::new(gate, approval.clone());
+        let approval_gate = crate::approval::ApprovalGate::new(gate, approval.clone());
+        let gate: Arc<dyn PermissionGate> = approval_gate.clone();
         Self {
             bridge: Arc::new(HostBridge::new(out.clone())),
             mode: Arc::new(std::sync::RwLock::new(crate::prompt::SessionMode::Agent)),
@@ -485,6 +487,7 @@ impl Sidecar {
             super_agents: Mutex::new(HashMap::new()),
             exec_policy,
             approval,
+            approval_gate,
             deliveries: Mutex::new(crate::delivery::DeliveryQueue::new(
                 crate::delivery::DeliveryPolicy::default(),
             )),
@@ -1365,6 +1368,10 @@ impl Sidecar {
                     )
                 })?,
         };
+        // The reviewer judges the `ask` calls this turn's rules produce, and it runs
+        // on the same provider and model the turn carries: a review is not a second
+        // credential, and it cannot reach a model the user did not enable.
+        self.arm_reviewer(request, &provider);
         // The shell this turn's `Bash` calls are labelled with: the prompt's own
         // `commandShell` when it names one, otherwise whatever `sidecar.configure`
         // declared. A label, not a permission: exec and approval policy are
@@ -3024,6 +3031,53 @@ impl Sidecar {
         }))
     }
 
+    /// Arm the turn's approval reviewer, or clear it when the payload asks for none.
+    ///
+    /// The judge is built from the provider this turn carries, so the reviewer is
+    /// cleared between turns: a session that switched the setting off must not keep
+    /// judging calls with the previous turn's model.
+    fn arm_reviewer(&self, request: &Request, provider: &Arc<dyn Provider>) {
+        if !auto_review_enabled(request) {
+            self.approval_gate.set_reviewer(None);
+            return;
+        }
+        // The payload names the model when main wants a cheaper reviewer; otherwise
+        // the reviewer runs on the model this turn already uses.
+        let model = review_model(request)
+            .or_else(|| {
+                self.config
+                    .lock()
+                    .ok()
+                    .map(|config| config.model.clone())
+                    .filter(|model| !model.is_empty())
+            })
+            .unwrap_or_default();
+        if model.is_empty() {
+            tracing::warn!(
+                target: "agent_core::reviewer",
+                "no model to review with; the ask stands"
+            );
+            self.approval_gate.set_reviewer(None);
+            return;
+        }
+        let judge: Arc<dyn crate::reviewer::Judge> = Arc::new(
+            crate::review_judge::ProviderJudge::new(provider.clone(), model.clone()),
+        );
+        let reviewer = crate::reviewer::Reviewer::new(
+            crate::reviewer::ReviewPolicy {
+                enabled: true,
+                ..crate::reviewer::ReviewPolicy::default()
+            },
+            Some(judge),
+        );
+        self.approval_gate.set_reviewer(Some(reviewer));
+        tracing::info!(
+            target: "agent_core::reviewer",
+            model = %model,
+            "approval reviewer armed for this turn"
+        );
+    }
+
     /// The supervisor of one router session, created on first use.
     fn super_agent(
         &self,
@@ -4403,6 +4457,31 @@ fn compaction_enabled_from(request: &Request) -> bool {
         .and_then(|settings| settings.get("enabled"))
         .and_then(Value::as_bool)
         .unwrap_or(true)
+}
+
+/// Whether this turn asked for an approval reviewer.
+///
+/// Off unless the payload says otherwise: a review is a provider request per
+/// `ask`, so it is something a person turns on, never something they discover.
+fn auto_review_enabled(request: &Request) -> bool {
+    request
+        .params
+        .get("autoReview")
+        .and_then(|review| review.get("enabled"))
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+}
+
+/// The model the reviewer runs on: the payload's own choice, else the session's.
+fn review_model(request: &Request) -> Option<String> {
+    request
+        .params
+        .get("autoReview")
+        .and_then(|review| review.get("model"))
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|model| !model.is_empty())
+        .map(str::to_string)
 }
 
 /// The model window facts a prompt carries. Main stamps them per turn; without

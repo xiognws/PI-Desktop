@@ -1870,6 +1870,10 @@ sklm: {
     enterToSendDesc: "Off: press ⌘/Ctrl+Enter to send.",
     infiniteProviderRetry: "Retry until success",
     infiniteProviderRetryDesc: "Keep retrying network and transient provider failures until the request succeeds. You can still stop the turn; API usage may continue while enabled.",
+    // ADR 0415: the reviewer that answers the `ask` calls, off by default.
+    reviewApprovals: "Review approvals with a model",
+    reviewApprovalsDesc:
+      "The agent decides the few risky calls itself, on this session's own model, and only runs what it can justify. Credentials and destructive system commands still ask you.",
     skillReview: "Self-improvement review",
     skillReviewCaption: "After a turn that used tools, a background pass reads the session and updates the skill library and memory. It runs on this session's model unless you pin one below.",
     skillReviewEnabled: "Review after each turn",

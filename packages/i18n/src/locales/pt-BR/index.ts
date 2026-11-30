@@ -1835,6 +1835,10 @@ export const ptBR = {
     enterToSendDesc: "Desativado: pressione ⌘/Ctrl+Enter para enviar.",
     infiniteProviderRetry: "Tentar novamente até obter sucesso",
     infiniteProviderRetryDesc: "Continua tentando indefinidamente em caso de falhas temporárias de rede ou do provedor. Ainda é possível interromper a rodada; enquanto esta opção estiver ativada, o consumo e os custos da API podem continuar.",
+    // ADR 0415: the reviewer that answers the `ask` calls, off by default.
+    reviewApprovals: "Revisar aprovações com um modelo",
+    reviewApprovalsDesc:
+      "O agente decide sozinho as poucas chamadas de risco, com o modelo desta sessão, e só executa o que consegue justificar. Credenciais e comandos destrutivos do sistema continuam perguntando.",
     skillReview: "Self-improvement review",
     skillReviewCaption: "After a turn that used tools, a background pass reads the session and updates the skill library and memory. It runs on this session's model unless you pin one below.",
     skillReviewEnabled: "Review after each turn",

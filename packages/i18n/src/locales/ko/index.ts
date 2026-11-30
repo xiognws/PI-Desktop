@@ -1866,6 +1866,10 @@ sklm: {
     enterToSendDesc: "끔: ⌘/Ctrl+Enter를 눌러 보내세요.",
     infiniteProviderRetry: "성공할 때까지 재시도",
     infiniteProviderRetryDesc: "네트워크 및 일시적인 제공자 오류가 성공할 때까지 계속 재시도됩니다. 언제든 중지할 수 있지만 API 사용량이 계속 발생할 수 있습니다.",
+    // ADR 0415: the reviewer that answers the `ask` calls, off by default.
+    reviewApprovals: "모델로 승인 검토",
+    reviewApprovalsDesc:
+      "에이전트가 이 세션의 모델로 소수의 위험한 호출을 직접 판단하고, 근거를 댈 수 있는 것만 실행합니다. 자격 증명과 파괴적인 시스템 명령은 여전히 확인합니다.",
     skillReview: "Self-improvement review",
     skillReviewCaption: "After a turn that used tools, a background pass reads the session and updates the skill library and memory. It runs on this session's model unless you pin one below.",
     skillReviewEnabled: "Review after each turn",

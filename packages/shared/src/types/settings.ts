@@ -86,6 +86,16 @@ export type AppSettings = {
   streamRules?: StreamRuleSetting[];
   /** Allow Agent mode to call TypeSafe Jev for explicit structured classifications. */
   jevEnabled?: boolean;
+  /**
+   * Let a reviewer decide the tool calls the approval rules leave at `ask`
+   * (ADR 0415).
+   *
+   * The reviewer is one bounded request — eight seconds, tens of tokens — on the
+   * session's own provider and model. Only a clear `allow` runs the call; a
+   * timeout, an error, a garbled answer, or a `hardline` call all leave the ask a
+   * person turns into a prompt. Absent means off.
+   */
+  reviewApprovals?: boolean;
   /** Prevent idle system sleep while this desktop app runs; off when absent. */
   keepAwakeWhileRunning?: boolean;
   /** Enable scheduled task UI, tools and new runs. Absent means enabled. */

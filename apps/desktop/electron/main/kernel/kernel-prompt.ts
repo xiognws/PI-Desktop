@@ -95,6 +95,11 @@ export const FORWARDED_PROMPT_PARAMS = [
   // the token thresholds in this shape are deliberately ignored there, because
   // they are derived from the model's window instead).
   "compactionSettings",
+  // The approval reviewer switch (ADR 0415). The kernel arms a judge per turn from
+  // the provider the turn already carries; the host sends this only when the user
+  // turned the setting on. Dropped, the switch would look on in Settings and change
+  // nothing in the loop.
+  "autoReview",
   // The delegation model catalog: the keys main authorized for `Task.model` and
   // the credential-bearing binding behind each. The kernel lists the keys on the
   // `Task` declaration, refuses a key outside them, and runs that delegate on the

@@ -1856,6 +1856,10 @@ sklm: {
     enterToSendDesc: "關閉後按 ⌘/Ctrl+Enter 傳送。",
     infiniteProviderRetry: "無盡重試",
     infiniteProviderRetryDesc: "網路或暫時性服務故障會持續重試直到成功。仍可隨時停止，但開啟後可能持續消耗 API 用量。",
+    // ADR 0415: the reviewer that answers the `ask` calls, off by default.
+    reviewApprovals: "用模型代審審批",
+    reviewApprovalsDesc:
+      "由 agent 用本工作階段自己的模型判斷少量有風險的操作，只放行說得清的；涉及憑證與破壞性系統命令仍然問你。",
     skillReview: "自我改進回顧",
     skillReviewCaption: "在用過工具的一輪結束後，背景會讀一遍這段對話，更新技能庫與記憶。預設使用本次對話的模型，也可以在下面指定一個。",
     skillReviewEnabled: "每輪結束後回顧",

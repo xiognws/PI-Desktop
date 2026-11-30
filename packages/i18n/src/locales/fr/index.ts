@@ -1858,6 +1858,10 @@ sklm: {
     "enterToSendDesc": "Désactivé : appuyez sur ⌘/Ctrl+Entrée pour envoyer.",
     "infiniteProviderRetry": "Réessayer jusqu’à réussite",
     "infiniteProviderRetryDesc": "Réessaie les erreurs réseau et temporaires jusqu’à la réussite. Vous pouvez toujours arrêter le tour ; la consommation d’API peut continuer.",
+    // ADR 0415: the reviewer that answers the `ask` calls, off by default.
+    "reviewApprovals": "Examiner les approbations avec un modèle",
+    "reviewApprovalsDesc":
+      "L'agent tranche lui-même les rares appels risqués, avec le modèle de cette session, et n'exécute que ce qu'il peut justifier. Les identifiants et les commandes système destructrices demandent toujours.",
     "skillReview": "Revue d’auto-amélioration",
     "skillReviewCaption": "Après un tour ayant utilisé des outils, une passe en arrière-plan relit la session et met à jour la bibliothèque de skills et la mémoire. Elle utilise le modèle de cette session sauf si vous en fixez un ci-dessous.",
     "skillReviewEnabled": "Réviser après chaque tour",

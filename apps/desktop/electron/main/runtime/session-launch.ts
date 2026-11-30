@@ -1019,6 +1019,10 @@ export function createSessionLaunchRuntime({
         ...(overrides.turnId ? { turnId: overrides.turnId } : {}),
         thinkingLevel,
         infiniteProviderRetry: settings.infiniteProviderRetry === true,
+        // Approval review (ADR 0415): the kernel judges the calls its own rules
+        // leave at `ask`, on this turn's provider and model. Sent only when the
+        // user turned it on, because the kernel arms a judge per turn.
+        ...(settings.reviewApprovals === true ? { autoReview: { enabled: true } } : {}),
         // Stream rules are the user's, like the review policy above: the
         // runtime only executes them. Validation happened at the settings write,
         // and the sidecar re-validates because the list crosses a process boundary.

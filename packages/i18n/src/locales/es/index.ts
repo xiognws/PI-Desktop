@@ -1858,6 +1858,10 @@ sklm: {
     "enterToSendDesc": "Desactivado: presione ⌘/Ctrl+Entrar para enviar.",
     "infiniteProviderRetry": "Reintentar hasta tener éxito",
     "infiniteProviderRetryDesc": "Reintenta los errores de red y temporales hasta que la solicitud tenga éxito. Puedes detener el turno; el uso de la API puede continuar.",
+    // ADR 0415: the reviewer that answers the `ask` calls, off by default.
+    "reviewApprovals": "Revisar aprobaciones con un modelo",
+    "reviewApprovalsDesc":
+      "El agente decide por sí mismo las pocas llamadas de riesgo, con el modelo de esta sesión, y solo ejecuta lo que puede justificar. Las credenciales y los comandos destructivos siguen preguntando.",
     "skillReview": "Revisión de automejora",
     "skillReviewCaption": "Tras un turno que usó herramientas, una pasada en segundo plano lee la sesión y actualiza la biblioteca de skills y la memoria. Usa el modelo de esta sesión salvo que fijes uno abajo.",
     "skillReviewEnabled": "Revisar tras cada turno",

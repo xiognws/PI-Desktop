@@ -521,7 +521,11 @@ pub struct ApprovalGate {
     approval: Arc<ApprovalCell>,
     /// Judgement for the calls the rules leave at `ask`. `None` keeps the gate
     /// exactly as it was: the rule verdict, and a refusal that names it.
-    reviewer: Option<Arc<crate::reviewer::Reviewer>>,
+    ///
+    /// Behind a lock because the sidecar arms it per turn: the judge is built from
+    /// the provider that turn carries, so the reviewer cannot exist before the
+    /// first prompt decides which model to use.
+    reviewer: RwLock<Option<Arc<crate::reviewer::Reviewer>>>,
 }
 
 impl ApprovalGate {
@@ -540,8 +544,25 @@ impl ApprovalGate {
         Arc::new(Self {
             inner,
             approval,
-            reviewer,
+            reviewer: RwLock::new(reviewer),
         })
+    }
+
+    /// Arm (or disarm) the reviewer for the turns that follow.
+    ///
+    /// A turn that asks for no review clears it: a session that switched the
+    /// setting off must not keep judging calls with the previous turn's model.
+    pub fn set_reviewer(&self, reviewer: Option<Arc<crate::reviewer::Reviewer>>) {
+        if let Ok(mut slot) = self.reviewer.write() {
+            *slot = reviewer;
+        }
+    }
+
+    pub fn has_reviewer(&self) -> bool {
+        self.reviewer
+            .read()
+            .map(|slot| slot.as_ref().is_some_and(|reviewer| reviewer.is_enabled()))
+            .unwrap_or(false)
     }
 }
 
@@ -582,10 +603,15 @@ impl crate::tool::PermissionGate for ApprovalGate {
                 Permission::Allow => {}
             }
             let verdict = self.approval.evaluate(tool_name, arguments);
+            let reviewer = self
+                .reviewer
+                .read()
+                .ok()
+                .and_then(|slot| slot.as_ref().cloned());
             match &verdict {
                 Verdict::Allow { .. } => Permission::Allow,
                 Verdict::Ask { level, reason } => {
-                    let Some(reviewer) = self.reviewer.as_ref() else {
+                    let Some(reviewer) = reviewer.as_ref() else {
                         return Permission::Deny(verdict.refusal().unwrap_or_default());
                     };
                     let request = crate::reviewer::ReviewRequest {

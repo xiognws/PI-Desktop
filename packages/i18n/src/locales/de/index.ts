@@ -1858,6 +1858,10 @@ sklm: {
     "enterToSendDesc": "Aus: Zum Senden ⌘/Strg+Eingabe drücken.",
     "infiniteProviderRetry": "Bis zum Erfolg wiederholen",
     "infiniteProviderRetryDesc": "Netzwerk- und vorübergehende Anbieterfehler werden bis zum Erfolg wiederholt. Du kannst den Lauf weiterhin stoppen; der API-Verbrauch kann fortlaufen.",
+    // ADR 0415: the reviewer that answers the `ask` calls, off by default.
+    "reviewApprovals": "Genehmigungen mit einem Modell prüfen",
+    "reviewApprovalsDesc":
+      "Der Agent entscheidet die wenigen riskanten Aufrufe selbst, mit dem Modell dieser Sitzung, und führt nur aus, was er begründen kann. Zugangsdaten und zerstörerische Systembefehle fragen weiterhin nach.",
     "skillReview": "Selbstverbesserungs-Review",
     "skillReviewCaption": "Nach einer Runde mit Werkzeugen liest ein Hintergrundlauf die Sitzung und aktualisiert die Skill-Bibliothek und das Gedächtnis. Er nutzt das Modell dieser Sitzung, sofern unten keines festgelegt ist.",
     "skillReviewEnabled": "Nach jeder Runde prüfen",
