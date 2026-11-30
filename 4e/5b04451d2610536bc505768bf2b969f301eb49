@@ -1,0 +1,16 @@
+apps/desktop/src/lib/session-model.test.ts
+  h_201ed4c689ac8b 1-202
+apps/desktop/src/stores/slices/session-slice.ts
+  h_201ed4c689ac8b 40,42,102-134,203,429-433,440-447,565-569,581-582,644-661,898-904
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "4e5b04451d2610536bc505768bf2b969f301eb49",
+  "prompts": {},
+  "humans": {
+    "h_201ed4c689ac8b": {
+      "author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
