@@ -1,0 +1,20 @@
+crates/agent-core/src/prompt/mod.rs
+  h_201ed4c689ac8b 239-247,398-418,480-481,570-573
+docs/spec/03-runtime/02-agent-runtime.md
+  h_201ed4c689ac8b 1676,1685-1693
+packages/agent-runtime/src/runtime.test.ts
+  h_201ed4c689ac8b 2855-2884
+packages/agent-runtime/src/runtime.ts
+  h_201ed4c689ac8b 3108-3113,3115
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "63f31c7ae234391d003c5f37e0d33b4aaa410363",
+  "prompts": {},
+  "humans": {
+    "h_201ed4c689ac8b": {
+      "author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
