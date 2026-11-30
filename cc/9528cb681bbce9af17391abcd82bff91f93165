@@ -1,0 +1,38 @@
+apps/desktop/src/components/Sidebar.tsx
+  h_201ed4c689ac8b 42,276,1124-1126,1136-1138,2118-2123,2129
+apps/desktop/src/lib/sidebar-session-status.ts
+  h_201ed4c689ac8b 6-7,20,26-34,37
+apps/desktop/src/styles/sessions.css
+  h_201ed4c689ac8b 347-348,444-445
+apps/desktop/test/session-running-bootstrap.test.mjs
+  h_201ed4c689ac8b 20,38,40,43-81
+packages/i18n/src/locales/de/index.ts
+  h_201ed4c689ac8b 481-482
+packages/i18n/src/locales/en/index.ts
+  h_201ed4c689ac8b 488-489
+packages/i18n/src/locales/es/index.ts
+  h_201ed4c689ac8b 481-482
+packages/i18n/src/locales/fr/index.ts
+  h_201ed4c689ac8b 481-482
+packages/i18n/src/locales/ko/index.ts
+  h_201ed4c689ac8b 490-491
+packages/i18n/src/locales/pt-BR/index.ts
+  h_201ed4c689ac8b 480-481
+packages/i18n/src/locales/tr/index.ts
+  h_201ed4c689ac8b 490-491
+packages/i18n/src/locales/zh-CN/index.ts
+  h_201ed4c689ac8b 483-484
+packages/i18n/src/locales/zh-TW/index.ts
+  h_201ed4c689ac8b 483-484
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "cc9528cb681bbce9af17391abcd82bff91f93165",
+  "prompts": {},
+  "humans": {
+    "h_201ed4c689ac8b": {
+      "author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
