@@ -3284,6 +3284,18 @@ sklm: {
   "toast": {
     "dismiss": "Benachrichtigung verwerfen"
   },
+  "rewind": {
+    "title": "Zu einem früheren Durchlauf zurücksetzen",
+    "hint": "Zu Beginn jedes Durchlaufs wird ein Schnappschuss erstellt, der nur für diesen Lauf gilt.",
+    "loading": "Rücksetzpunkte werden gelesen…",
+    "empty": "Noch keine Rücksetzpunkte. Einer entsteht zu Beginn jedes Durchlaufs.",
+    "messageCount": "{{total}} Nachrichten",
+    "confirm": "Zurücksetzen",
+    "working": "Wird zurückgesetzt…",
+    "done": "Zurückgesetzt; {{total}} Nachrichten verworfen",
+    "turnRunning": "Bitte den laufenden Durchlauf zuerst stoppen.",
+    "filesNote": "Das Gespräch wird wiederhergestellt. Danach bearbeitete Dateien werden nicht zurückgesetzt.",
+  },
   "contextCompaction": {
     "completed": "Konversationskontext kompaktiert",
     "retrying": "Kontext komprimiert; Wiederholen der Modellanforderung",

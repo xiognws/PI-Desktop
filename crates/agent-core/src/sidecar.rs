@@ -2997,7 +2997,7 @@ impl Sidecar {
             .checkpoints
             .lock()
             .map_err(|_| RpcError::internal("checkpoint lock poisoned"))?
-            .rewind(checkpoint_id);
+            .rewind_and_forget(checkpoint_id);
         let Some(restored) = restored else {
             return Err(RpcError::app(
                 "CHECKPOINT_NOT_FOUND",
@@ -3005,6 +3005,9 @@ impl Sidecar {
             ));
         };
         let messages = restored.len();
+        // The host cuts its durable rows after this id; a count would assume the
+        // kernel transcript and the host rows never drift apart.
+        let last_message_id = restored.messages().last().map(|message| message.id.clone());
         *session.transcript.lock().await = restored;
         tracing::debug!(
             target: "agent_core::sidecar",
@@ -3017,6 +3020,7 @@ impl Sidecar {
             "rewound": true,
             "checkpointId": checkpoint_id,
             "messages": messages,
+            "lastMessageId": last_message_id,
         }))
     }
 

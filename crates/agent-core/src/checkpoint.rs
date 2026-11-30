@@ -54,6 +54,13 @@ pub struct CheckpointView {
     pub label: String,
     pub at_ms: i64,
     pub messages: usize,
+    /// Id of the last message in the snapshot, `None` for an empty transcript.
+    ///
+    /// The host cuts its own durable rows after this id rather than after a
+    /// count: `restore` keeps the host's row ids, so the id is the one thing
+    /// that still names the same message on both sides after a restart.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_message_id: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -110,6 +117,19 @@ impl CheckpointStore {
         self.entries.iter().find(|entry| entry.id == id)
     }
 
+    /// The transcript as it was at `id`, and forget every snapshot after it.
+    ///
+    /// A rewind makes the later points describe a conversation that no longer
+    /// exists: the host has cut its rows after this one, so restoring a later
+    /// snapshot would install messages the durable record has already dropped.
+    /// Returns `None` for an unknown or evicted id, and forgets nothing then.
+    pub fn rewind_and_forget(&mut self, id: &str) -> Option<Transcript> {
+        let index = self.entries.iter().position(|entry| entry.id == id)?;
+        let transcript = Transcript::from_messages(self.entries[index].messages.clone());
+        self.entries.truncate(index + 1);
+        Some(transcript)
+    }
+
     /// The transcript as it was at `id`, ready to install.
     ///
     /// `None` means the checkpoint is unknown *or* evicted; both are "you cannot
@@ -127,6 +147,7 @@ impl CheckpointStore {
                 label: entry.label.clone(),
                 at_ms: entry.at_ms,
                 messages: entry.messages.len(),
+                last_message_id: entry.messages.last().map(|message| message.id.clone()),
             })
             .collect()
     }
@@ -180,6 +201,28 @@ mod tests {
     }
 
     #[test]
+    fn a_rewind_forgets_the_points_it_made_impossible() {
+        let mut store = CheckpointStore::new(8);
+        let first = store.capture("turn start", &transcript("first"));
+        store.capture("turn start", &transcript("second"));
+        store.capture("turn start", &transcript("third"));
+
+        let restored = store.rewind_and_forget(&first).unwrap();
+        assert_eq!(restored.messages()[0].text(), "first");
+        assert_eq!(store.len(), 1, "the later points describe a gone future");
+        assert!(store.get("ckpt-2").is_none());
+        assert!(store.rewind(&first).is_some(), "the target itself stays");
+    }
+
+    #[test]
+    fn an_unknown_rewind_forgets_nothing() {
+        let mut store = CheckpointStore::new(8);
+        store.capture("turn start", &transcript("only"));
+        assert!(store.rewind_and_forget("ckpt-999").is_none());
+        assert_eq!(store.len(), 1);
+    }
+
+    #[test]
     fn an_evicted_or_unknown_checkpoint_cannot_be_rewound() {
         let mut store = CheckpointStore::new(2);
         let oldest = store.capture("a", &transcript("a"));
@@ -188,6 +231,29 @@ mod tests {
         assert!(store.rewind(&oldest).is_none(), "evicted");
         assert!(store.rewind("ckpt-999").is_none());
         assert_eq!(store.len(), 2);
+    }
+
+    #[test]
+    fn a_view_names_the_message_a_rewind_cuts_after() {
+        let mut store = CheckpointStore::new(8);
+        let snapshot = transcript("a");
+        let cut_after = snapshot.messages().last().unwrap().id.clone();
+        store.capture("turn start", &snapshot);
+        let list = store.list();
+        assert_eq!(
+            list[0].last_message_id.as_deref(),
+            Some(cut_after.as_str()),
+            "the host cuts after the id its own row carries"
+        );
+    }
+
+    #[test]
+    fn an_empty_snapshot_names_no_message() {
+        let mut store = CheckpointStore::new(8);
+        store.capture("turn start", &Transcript::from_messages(Vec::new()));
+        let list = store.list();
+        assert_eq!(list[0].messages, 0);
+        assert!(list[0].last_message_id.is_none());
     }
 
     #[test]

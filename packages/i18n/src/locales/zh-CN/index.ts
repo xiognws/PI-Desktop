@@ -3288,6 +3288,18 @@ sklm: {
   toast: {
     dismiss: "关闭通知",
   },
+  rewind: {
+    title: "回退到更早的回合",
+    hint: "每个回合开始时拍一次快照，仅在本次运行内保留。",
+    loading: "正在读取回退点…",
+    empty: "还没有回退点：每个回合开始时才会记录一个。",
+    messageCount: "{{total}} 条消息",
+    confirm: "回退",
+    working: "正在回退…",
+    done: "已回退，丢弃 {{total}} 条消息",
+    turnRunning: "请先停止正在进行的回合再回退。",
+    filesNote: "对话已恢复；该点之后编辑过的文件不会一起还原。",
+  },
   contextCompaction: {
     completed: "对话上下文已压缩",
     retrying: "上下文已压缩，正在重试模型请求",

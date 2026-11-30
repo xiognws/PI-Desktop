@@ -66,6 +66,7 @@ export function createInteractionSlice({
   | "dropAskDraft"
   | "resolvePlan"
   | "showToast"
+  | "setRewindDialogOpen"
   | "dismissToast"
   | "noteHostLinkStarting"
   | "noteHostLinkReady"
@@ -359,6 +360,9 @@ export function createInteractionSlice({
         ];
         return { toasts: next.slice(-TOAST_STACK_LIMIT) };
       });
+    },
+    setRewindDialogOpen: (open) => {
+      if (get().rewindDialogOpen !== open) set({ rewindDialogOpen: open });
     },
     noteHostLinkStarting: () => {
       if (!get().hostLinkStarting) set({ hostLinkStarting: true });

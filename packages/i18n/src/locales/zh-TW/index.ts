@@ -3286,6 +3286,18 @@ sklm: {
   toast: {
     dismiss: "關閉通知",
   },
+  rewind: {
+    title: "回復到較早的回合",
+    hint: "每個回合開始時會拍一次快照，僅在本次執行期間保留。",
+    loading: "正在讀取回復點…",
+    empty: "尚無回復點：每個回合開始時才會記錄一個。",
+    messageCount: "{{total}} 則訊息",
+    confirm: "回復",
+    working: "正在回復…",
+    done: "已回復，捨棄 {{total}} 則訊息",
+    turnRunning: "請先停止進行中的回合再回復。",
+    filesNote: "對話已還原；該點之後編輯過的檔案不會一起還原。",
+  },
   contextCompaction: {
     completed: "對話上下文已壓縮",
     retrying: "上下文已壓縮，正在重試模型請求",

@@ -3320,6 +3320,18 @@ importConfirm: "İçe aktarılan uzantılar ajan sürecinde, ajanın kendi araç
   toast: {
     dismiss: "Bildirimi kapat",
   },
+  rewind: {
+    title: "Daha eski bir tura geri dön",
+    hint: "Her turun başında bir anlık görüntü alınır ve yalnızca bu çalıştırma boyunca saklanır.",
+    loading: "Geri dönüş noktaları okunuyor…",
+    empty: "Henüz geri dönüş noktası yok. Her turun başında bir tane kaydedilir.",
+    messageCount: "{{total}} mesaj",
+    confirm: "Geri dön",
+    working: "Geri dönülüyor…",
+    done: "Geri dönüldü; {{total}} mesaj atıldı",
+    turnRunning: "Geri dönmeden önce çalışan turu durdurun.",
+    filesNote: "Konuşma geri yüklenir. Bu noktadan sonra düzenlenen dosyalar geri alınmaz.",
+  },
   contextCompaction: {
     completed: "Sohbet bağlamı sıkıştırıldı",
     retrying: "Bağlam sıkıştırıldı; model isteği yeniden deneniyor",

@@ -194,6 +194,9 @@ export type AppState = {
   openProjects: ProjectWorkspace[];
   openProjectPaths: string[];
   createProjectDialogOpen: boolean;
+  /** The rewind picker for the active session (ADR 0414). */
+  rewindDialogOpen: boolean;
+  setRewindDialogOpen: (open: boolean) => void;
   activeProjectPath?: string;
   projectMeta: Record<string, ProjectMeta>;
   /** Kept as a flat map for lightweight consumers (Sidebar). */

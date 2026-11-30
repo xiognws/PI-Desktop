@@ -1,5 +1,5 @@
 import { expandMcpInvocation } from "../composer-mcp";
-import { IPC, ErrorCodes, compactionRecordId, composeMentionPrompt, findSkillMentions, isGlobalPermissionMode, isRpcTimeoutError, type AgentEventEnvelope, type AgentPromptRequest, type AgentSteerRequest, type UiMessage, type AgentQueuePushRequest, type AgentStopRequest, type AgentStopSubagentsRequest, type AskToolResolution, type GlobalPermissionMode, type MessageUsage, type PendingInteractiveRequests, type PlanExecutionFinishStatus, type PlanResolutionResult, type PlanResolveRequest, type VoiceOrigin } from "@pi-workspace/shared";
+import { IPC, ErrorCodes, compactionRecordId, composeMentionPrompt, findSkillMentions, isGlobalPermissionMode, isRpcTimeoutError, type AgentEventEnvelope, type AgentPromptRequest, type AgentSteerRequest, type UiMessage, type AgentQueuePushRequest, type AgentStopRequest, type AgentStopSubagentsRequest, type SessionCheckpoint, type AgentRewindRequest, type AskToolResolution, type GlobalPermissionMode, type MessageUsage, type PendingInteractiveRequests, type PlanExecutionFinishStatus, type PlanResolutionResult, type PlanResolveRequest, type VoiceOrigin } from "@pi-workspace/shared";
 import type { FinishTurn } from "../runtime/plans";
 import { modeContinuationOrigin, type ModeRunCoordinator, type PreparedModeTurn } from "../runtime/mode-runs";
 import { expandSlashInvocation, visionFromModelConfig, type ComposerTemplate } from "@pi-workspace/agent-runtime";
@@ -16,6 +16,7 @@ import type { PersistenceOutbox } from "../persistence-outbox";
 import type { ComposerCommandService } from "./composer-ipc";
 import type { IpcRegistrar } from "./types";
 import { hostUnavailable } from "./host-unavailable";
+import { rewindCut } from "../rewind-cut";
 
 export type AgentIpcDependencies = {
   registrar: IpcRegistrar;
@@ -705,6 +706,100 @@ export function registerAgentIpc({
       data: { providerId: launch.providerId, modelId: launch.modelId },
     });
     return result;
+  });
+
+  handle(IPC.invoke.agentCheckpoints, async (req: { sessionId: string }) => {
+    if (!host || !sidecar) throw new Error("backend unavailable");
+    // A session the kernel has never run a turn for in this process has no
+    // snapshot: the read creates nothing durable and answers with an empty
+    // list, which is the honest answer until the first turn captures one.
+    const detail = await host.call<{ session?: any }>("session.get", {
+      id: req.sessionId,
+      messageLimit: 1,
+    });
+    if (!detail.session) {
+      throw Object.assign(new Error("Session not found"), {
+        errorCode: ErrorCodes.NOT_FOUND,
+      });
+    }
+    const settings = await host.call<any>("settings.get");
+    const launch = await resolveAgentRuntimeLaunch(req.sessionId, detail.session, settings);
+    const result = await sidecar.call<{ checkpoints?: SessionCheckpoint[] }>(
+      "agent.checkpoints",
+      launch.sidecarParams,
+    );
+    return { checkpoints: result?.checkpoints ?? [] };
+  });
+
+  handle(IPC.invoke.agentRewind, async (req: AgentRewindRequest) => {
+    rejectNativeAgentOperation(req.sessionId);
+    if (!host || !sidecar) throw new Error("backend unavailable");
+    if (activeTurns.has(req.sessionId)) {
+      throw Object.assign(new Error("A running turn cannot be rewound"), {
+        errorCode: ErrorCodes.AGENT_BUSY,
+      });
+    }
+    const releaseSessionOperation = await acquireSessionOperation(req.sessionId);
+    try {
+      const detail = await host.call<{ session?: any }>("session.get", {
+        id: req.sessionId,
+      });
+      if (!detail.session) {
+        throw Object.assign(new Error("Session not found"), {
+          errorCode: ErrorCodes.NOT_FOUND,
+        });
+      }
+      const rows: Array<{ id?: string }> = Array.isArray(detail.session.messages)
+        ? detail.session.messages
+        : [];
+      const settings = await host.call<any>("settings.get");
+      const launch = await resolveAgentRuntimeLaunch(req.sessionId, detail.session, settings);
+      const listed = await sidecar.call<{ checkpoints?: SessionCheckpoint[] }>(
+        "agent.checkpoints",
+        launch.sidecarParams,
+      );
+      const checkpoint = (listed?.checkpoints ?? []).find(
+        (entry) => entry.id === req.checkpointId,
+      );
+      if (!checkpoint) {
+        throw Object.assign(new Error("No such rewind point in this session"), {
+          errorCode: ErrorCodes.NOT_FOUND,
+        });
+      }
+      const cut = rewindCut(rows, checkpoint.lastMessageId);
+      if ("error" in cut) {
+        throw Object.assign(
+          new Error("The rewind point's last message is no longer in this session"),
+          { errorCode: ErrorCodes.NOT_FOUND },
+        );
+      }
+      const { keep, discarded } = cut;
+      // Host rows are the record: cut them first, then make the kernel forget the
+      // transcript it holds so the next prompt restores the cut prefix. This is
+      // the same pair the regenerate path uses, and it keeps one source of truth.
+      await persistenceOutbox.flush(() => host);
+      await host.call("session.truncateFrom", {
+        sessionId: req.sessionId,
+        truncateBefore: keep,
+      });
+      sidecar.clearProjectInstructionRoot(req.sessionId);
+      sidecar.clearVendorAuthBindings(req.sessionId);
+      await sidecar
+        .call("agent.disposeSession", { sessionId: req.sessionId })
+        .catch(() => undefined);
+      logger.app("session", "info", "session rewound to a checkpoint", {
+        sessionId: req.sessionId,
+        data: { checkpointId: req.checkpointId, kept: keep, discarded },
+      });
+      return {
+        rewound: true,
+        checkpointId: req.checkpointId,
+        keptMessages: keep,
+        discardedMessages: discarded,
+      };
+    } finally {
+      releaseSessionOperation();
+    }
   });
 
   handle(IPC.invoke.agentAbort, async (req: { sessionId: string; turnId?: string }) => {

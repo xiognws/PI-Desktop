@@ -52,6 +52,8 @@ event: pi-desktop/<domain>/event/<name>
 - `pi-desktop/agent/prompt`
 - `pi-desktop/agent/steer`
 - `pi-desktop/agent/abort`
+- `pi-desktop/agent/checkpoints`
+- `pi-desktop/agent/rewind`
 - `pi-desktop/agent/event/message`
 - `pi-desktop/agent/askTool/resolve`
 - `pi-desktop/session/list`
@@ -285,6 +287,35 @@ type AgentCompactResponse = { accepted: boolean };
 记录，若发现新检查点已落盘就报告成功，因为无论 Electron 是否收到回复，sidecar 都会
 通过 host-core 持久化。sidecar 自己给出的判定（例如 `CONTEXT_COMPACTION_FAILED`）
 绝不会用这种方式被改写。
+
+### 5.4a 回退（协议 v10）
+
+```ts
+type AgentCheckpointsRequest = { sessionId: string };
+type SessionCheckpoint = {
+  id: string;
+  label: string;
+  atMs: number;
+  messages: number;
+  lastMessageId?: string;
+};
+type AgentRewindRequest = { sessionId: string; checkpointId: string };
+type AgentRewindResponse = {
+  rewound: boolean;
+  checkpointId: string;
+  keptMessages: number;
+  discardedMessages: number;
+};
+```
+
+`pi-desktop/agent/checkpoints` 列出内核在每个回合开始时拍下的回退点。这些点只存在于
+内核进程内，因此重启后列表为空；选择器会直说这一点，而不是承诺它没有的历史。
+
+`pi-desktop/agent/rewind` 是宿主所有权下的裁剪（ADR 0414）。回退点给出它最后一条消息的
+id，宿主用 `session.truncateFrom` 把持久记录裁到该 id 之后，并丢弃内核侧会话，使下一次
+提示从被裁过的前缀重新恢复——这正是重新生成路径已在用的组合，保证只有一个真相来源。
+正在跑的回合返回 `AGENT_BUSY`；最后一行已不存在的回退点返回 `NOT_FOUND`，而不是在别处
+乱切。文件不会还原：回退恢复的是对话，撤销代码仍走 `review` 的回滚。
 
 ### 5.5 Plan 和 Goal 检查点批准
 

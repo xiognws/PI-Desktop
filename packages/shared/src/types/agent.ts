@@ -369,3 +369,43 @@ export type AgentStopSubagentsRequest = {
 export type AgentStopSubagentsResponse = {
   pending: string[];
 };
+
+/**
+ * One rewind point the kernel keeps for a session (ADR 0414).
+ *
+ * The kernel captures one at the start of every turn and keeps it in memory
+ * only, so the list is worth exactly as long as this process lives. The picker
+ * says that instead of promising history it does not have.
+ */
+export type SessionCheckpoint = {
+  id: string;
+  label: string;
+  atMs: number;
+  /** Messages the snapshot held: the prefix a rewind keeps. */
+  messages: number;
+  /**
+   * Id of the last message in the snapshot, absent for an empty transcript.
+   *
+   * The host cuts its own durable rows after this id rather than after a count:
+   * `restore` keeps host row ids, so the id is what still names the same
+   * message on both sides after a restart.
+   */
+  lastMessageId?: string;
+};
+
+export type AgentCheckpointsResponse = {
+  checkpoints: SessionCheckpoint[];
+};
+
+export type AgentRewindRequest = {
+  sessionId: string;
+  checkpointId: string;
+};
+
+export type AgentRewindResponse = {
+  rewound: boolean;
+  checkpointId: string;
+  /** Durable rows kept and discarded, so the caller can say what happened. */
+  keptMessages: number;
+  discardedMessages: number;
+};

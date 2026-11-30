@@ -393,6 +393,39 @@ landed, because the sidecar persists through host-core whether or not Electron
 received the reply. A verdict the sidecar itself reported (for example
 `CONTEXT_COMPACTION_FAILED`) is never reconciled this way.
 
+### 5.4a Rewind (protocol v10)
+
+```ts
+type AgentCheckpointsRequest = { sessionId: string };
+type SessionCheckpoint = {
+  id: string;
+  label: string;
+  atMs: number;
+  messages: number;
+  lastMessageId?: string;
+};
+type AgentRewindRequest = { sessionId: string; checkpointId: string };
+type AgentRewindResponse = {
+  rewound: boolean;
+  checkpointId: string;
+  keptMessages: number;
+  discardedMessages: number;
+};
+```
+
+`pi-desktop/agent/checkpoints` lists the points the kernel captured at the start
+of each turn. They live in the kernel process only, so the list is empty after a
+restart, and the picker says so instead of promising history it does not have.
+
+`pi-desktop/agent/rewind` is a host-owned truncation (ADR 0414). The checkpoint
+names the id of its last message, the host cuts its durable rows after that id
+through `session.truncateFrom`, and the kernel session is disposed so the next
+prompt restores the cut prefix — the pair the regenerate path already uses, which
+keeps one source of truth. A running turn answers `AGENT_BUSY`; a point whose
+last row is gone answers `NOT_FOUND` rather than cutting somewhere else. Files
+are not restored: a rewind restores the conversation, and `review` rollback
+stays the way to revert code.
+
 ### 5.5 Plan and Goal checkpoint approval
 
 Contract approval is separate from a tool permission. Plan and Goal share this

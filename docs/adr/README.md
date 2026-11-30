@@ -451,3 +451,4 @@ Each ADR includes:
 | 0411 | [The AutoTest platform service is a Rust binary, not a Python process](0411-autotest-service-in-rust.md) | Accepted |
 | 0412 | [A session keeps a ledger of what it finished](0412-session-ledger.md) | Accepted (related 0062, 0405) |
 | 0413 | [The AutoTest engine becomes an executor, and host-core owns its data](0413-autotest-engine-as-executor.md) | Accepted (related 0411) |
+| 0414 | [Rewind is a host-owned truncation, not a kernel state swap](0414-rewind-is-a-host-owned-truncation.md) | Accepted (related 0412) |

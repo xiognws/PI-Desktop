@@ -3321,6 +3321,18 @@ importConfirm: "가져온 확장은 에이전트 프로세스 안에서 에이�
   toast: {
     dismiss: "알림 닫기",
   },
+  rewind: {
+    title: "이전 턴으로 되돌리기",
+    hint: "각 턴 시작 시 스냅샷을 하나 만들며, 이번 실행 동안만 유지됩니다.",
+    loading: "되돌릴 지점을 읽는 중…",
+    empty: "아직 되돌릴 지점이 없습니다. 각 턴이 시작될 때 하나가 기록됩니다.",
+    messageCount: "메시지 {{total}}개",
+    confirm: "되돌리기",
+    working: "되돌리는 중…",
+    done: "되돌렸습니다. 메시지 {{total}}개를 버렸습니다",
+    turnRunning: "되돌리기 전에 실행 중인 턴을 먼저 중지하세요.",
+    filesNote: "대화는 복원됩니다. 그 지점 이후에 편집한 파일은 되돌리지 않습니다.",
+  },
   contextCompaction: {
     completed: "대화 컨텍스트가 압축됨",
     retrying: "컨텍스트가 압축되어 모델 요청을 다시 시도합니다",

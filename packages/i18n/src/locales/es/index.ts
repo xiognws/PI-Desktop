@@ -3284,6 +3284,18 @@ sklm: {
   "toast": {
     "dismiss": "Descartar notificación"
   },
+  "rewind": {
+    "title": "Volver a un turno anterior",
+    "hint": "Se toma una instantánea al inicio de cada turno, solo durante esta ejecución.",
+    "loading": "Leyendo puntos de retorno…",
+    "empty": "Aún no hay puntos de retorno. Se crea uno al inicio de cada turno.",
+    "messageCount": "{{total}} mensajes",
+    "confirm": "Volver",
+    "working": "Volviendo…",
+    "done": "Vuelto atrás; se descartaron {{total}} mensajes",
+    "turnRunning": "Detén el turno en curso antes de volver atrás.",
+    "filesNote": "Se restaura la conversación. Los archivos editados después de ese punto no se revierten.",
+  },
   "contextCompaction": {
     "completed": "Contexto de conversación compactado",
     "retrying": "Contexto compactado; al volver a intentar la solicitud del modelo",

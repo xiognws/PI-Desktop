@@ -3284,6 +3284,18 @@ sklm: {
   "toast": {
     "dismiss": "Ignorer la notification"
   },
+  "rewind": {
+    "title": "Revenir à un tour précédent",
+    "hint": "Un instantané est pris au début de chaque tour et conservé uniquement pour cette exécution.",
+    "loading": "Lecture des points de retour…",
+    "empty": "Aucun point de retour pour l'instant. Un est créé au début de chaque tour.",
+    "messageCount": "{{total}} messages",
+    "confirm": "Revenir",
+    "working": "Retour en cours…",
+    "done": "Retour effectué ; {{total}} messages abandonnés",
+    "turnRunning": "Arrêtez le tour en cours avant de revenir en arrière.",
+    "filesNote": "La conversation est restaurée. Les fichiers modifiés après ce point ne sont pas rétablis.",
+  },
   "contextCompaction": {
     "completed": "Contexte de la conversation compacté",
     "retrying": "Contexte compacté ; nouvelle tentative de demande de modèle",

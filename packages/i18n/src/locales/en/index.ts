@@ -3330,6 +3330,18 @@ importConfirm: "Imported extensions run inside the agent process with the same a
   toast: {
     dismiss: "Dismiss notification",
   },
+  rewind: {
+    title: "Rewind to an earlier turn",
+    hint: "Snapshot at the start of each turn, kept for this run only.",
+    loading: "Reading rewind points…",
+    empty: "No rewind points yet. One is captured at the start of every turn.",
+    messageCount: "{{total}} messages",
+    confirm: "Rewind",
+    working: "Rewinding…",
+    done: "Rewound; {{total}} messages discarded",
+    turnRunning: "Stop the running turn before rewinding.",
+    filesNote: "The conversation is restored. Files edited after that point are not reverted.",
+  },
   contextCompaction: {
     completed: "Conversation context compacted",
     retrying: "Context compacted; retrying the model request",

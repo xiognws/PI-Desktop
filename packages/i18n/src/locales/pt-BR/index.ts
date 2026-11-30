@@ -3260,6 +3260,18 @@ export const ptBR = {
   toast: {
     dismiss: "Dispensar notificação"
   },
+  rewind: {
+    title: "Voltar a um turno anterior",
+    hint: "Um instantâneo é tirado no início de cada turno e mantido apenas nesta execução.",
+    loading: "Lendo pontos de retorno…",
+    empty: "Ainda não há pontos de retorno. Um é criado no início de cada turno.",
+    messageCount: "{{total}} mensagens",
+    confirm: "Voltar",
+    working: "Voltando…",
+    done: "Voltou; {{total}} mensagens descartadas",
+    turnRunning: "Pare o turno em execução antes de voltar.",
+    filesNote: "A conversa é restaurada. Arquivos editados depois desse ponto não são revertidos.",
+  },
   contextCompaction: {
     completed: "Contexto de conversa compactado",
     retrying: "Contexto compactado; repetindo a solicitação ao modelo",

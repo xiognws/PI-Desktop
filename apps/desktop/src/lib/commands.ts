@@ -18,6 +18,9 @@ export async function runPaletteCommand(commandId: string): Promise<void> {
     case "builtin.agent.compact":
       await store.compactContext();
       break;
+    case "builtin.session.rewind":
+      store.setRewindDialogOpen(true);
+      break;
     case "builtin.session.fast":
       await toggleSessionFastMode();
       break;

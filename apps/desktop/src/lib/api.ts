@@ -17,6 +17,9 @@ import type {
   AgentEventEnvelope,
   AgentCompactRequest,
   AgentCompactResponse,
+  AgentCheckpointsResponse,
+  AgentRewindRequest,
+  AgentRewindResponse,
   AgentPromptRequest,
   AgentSteerRequest,
   UiMessage,
@@ -1416,6 +1419,11 @@ export const api = {
     invoke<AgentPromptResponse>(IPC.invoke.agentPrompt, req),
   compact: (req: AgentCompactRequest) =>
     invoke<AgentCompactResponse>(IPC.invoke.agentCompact, req),
+  /** Rewind points this run captured for one session. */
+  checkpoints: (req: { sessionId: string }) =>
+    invoke<AgentCheckpointsResponse>(IPC.invoke.agentCheckpoints, req),
+  rewind: (req: AgentRewindRequest) =>
+    invoke<AgentRewindResponse>(IPC.invoke.agentRewind, req),
   abort: (sessionId: string) =>
     invoke(IPC.invoke.agentAbort, { sessionId }),
   stopSubagents: (req: AgentStopSubagentsRequest) =>
