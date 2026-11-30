@@ -501,7 +501,6 @@ async fn every_agent_prompt_recalls_memory_and_the_opt_out_is_honoured() {
         .expect("the turn finishes without memory");
 
     // An explicit opt-out is honoured: some hosts keep memory off entirely.
-    let before = lines.notifications("host.proxy").len();
     call(
         &sidecar,
         3,
@@ -518,10 +517,17 @@ async fn every_agent_prompt_recalls_memory_and_the_opt_out_is_honoured() {
         .wait_for_event("agent_end", Duration::from_secs(15))
         .await
         .expect("the second turn finishes");
+    // Counting every host call cannot express this: a turn always appends to the ledger,
+    // so the totals differ whether or not memory was recalled, and whether the second
+    // turn's ledger write lands before or after the read is a race. Count the recalls.
+    let recalls = lines
+        .notifications("host.proxy")
+        .iter()
+        .filter(|call| call.get("method").and_then(Value::as_str) == Some("memory.recall"))
+        .count();
     assert_eq!(
-        lines.notifications("host.proxy").len(),
-        before,
-        "no recall when the host opts out"
+        recalls, 1,
+        "the first turn recalls memory and the opt-out turn must not"
     );
 }
 
