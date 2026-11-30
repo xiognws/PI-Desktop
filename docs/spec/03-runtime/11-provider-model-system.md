@@ -601,6 +601,17 @@ endpoint the application owns.
    and carries the reason — not as a crash.
 5. Stop happens during shutdown, before host RPC closes, so no gateway outlives
    the application.
+6. A gateway that exits on its own is started again. It is a child process, so
+   it can disappear without anybody asking — a crash, an out-of-memory kill, the
+   bridge giving up on the desktop sign-in — and the row it backs stays selected
+   in existing sessions. Leaving it dead means every request on that provider
+   answers `ECONNREFUSED` until the user restarts the application, which is
+   precisely what the supervisor exists to prevent. The supervisor watches the
+   process exit and restarts it after 1 s, 5 s, 20 s and then once a minute,
+   rewriting the row from the port that actually answered. A gateway that stays
+   up for a minute resets that ladder; a gateway the user switched off is left
+   down, and the exit of a handle that a refresh or a shutdown already replaced
+   never restarts anything.
 
 The row registration is an idempotent upsert performed on every boot: create the
 row when it is absent, update the fields the application owns when it is

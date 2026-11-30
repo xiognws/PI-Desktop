@@ -35,7 +35,31 @@ export type ResolvedProviderSettings = { enabled: boolean; port: number };
 
 export type HostCaller = <T>(method: string, params?: Record<string, unknown>) => Promise<T>;
 
-export type GatewayHandle = { stop(): Promise<void> };
+export type GatewayHandle = {
+  stop(): Promise<void>;
+  /**
+   * Report that the gateway process ended on its own.
+   *
+   * A gateway is a child process: it can exit without anybody asking it to
+   * (crash, out-of-memory kill, the bridge giving up on the desktop sign-in).
+   * The supervisor cannot see that from the handle it holds, so the starter
+   * wires this hook to the process exit.
+   */
+  onExit?(handler: () => void): void;
+};
+
+/**
+ * Delays between automatic restarts of a gateway that exited on its own.
+ *
+ * The last value repeats: a gateway that keeps dying is retried once a minute
+ * rather than abandoned, because the row it backs stays selected in the user's
+ * sessions — giving up would leave every request on that provider failing until
+ * the app restarts.
+ */
+export const GATEWAY_RESTART_DELAYS_MS = [1_000, 5_000, 20_000, 60_000] as const;
+
+/** A gateway that stays up this long has recovered; its crash count resets. */
+const GATEWAY_STABLE_MS = 60_000;
 
 export type StartGatewayInput = {
   provider: InAppProvider;
@@ -235,6 +259,13 @@ export class InAppProviders {
   private readonly enabledById = new Map<string, boolean>();
   private readonly modelCounts = new Map<string, number>();
   private readonly failureReasons = new Map<string, string>();
+  /** Crash count per provider, so the restart delay can grow and then hold. */
+  private readonly restartAttempts = new Map<string, number>();
+  /** Pending restart, keyed by provider, so a crash storm schedules one timer. */
+  private readonly restartTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  /** When the current gateway became ready; a long-lived one resets its count. */
+  private readonly startedAt = new Map<string, number>();
+  private readonly now: () => number;
   private readonly credits: CreditsCache;
 
   constructor(deps: InAppProvidersDeps) {
@@ -248,6 +279,7 @@ export class InAppProviders {
     this.healthTimeoutMs = deps.healthTimeoutMs ?? 10_000;
     this.healthPollMs = deps.healthPollMs ?? 200;
     this.coldStartSettleMs = deps.coldStartSettleMs ?? 1_500;
+    this.now = deps.now ?? (() => Date.now());
     this.sleep =
       deps.sleep ?? ((ms) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
     this.credits = new CreditsCache(
@@ -370,12 +402,15 @@ export class InAppProviders {
    * so its loopback port is free for the refreshed one.
    */
   private reset(): void {
+    this.cancelRestarts();
     const handles = [...this.handles.values()];
     this.handles.clear();
     this.ports.clear();
     this.rowIds.clear();
     this.failureReasons.clear();
     this.modelCounts.clear();
+    this.restartAttempts.clear();
+    this.startedAt.clear();
     for (const handle of handles) {
       void handle.stop().catch((error: unknown) => {
         this.log("warn", "[in-app] gateway stop during refresh failed", {
@@ -388,6 +423,9 @@ export class InAppProviders {
 
   /** Stop every gateway this supervisor owns. Never throws. */
   async stop(): Promise<void> {
+    this.cancelRestarts();
+    this.restartAttempts.clear();
+    this.startedAt.clear();
     const handles = [...this.handles.values()];
     this.handles.clear();
     this.ports.clear();
@@ -521,6 +559,7 @@ export class InAppProviders {
     const { handle, port } = started;
     this.handles.set(provider.id, handle);
     this.ports.set(provider.id, port);
+    this.watch(provider, handle);
     if (!(await this.waitForHealth(provider, port))) {
       this.failureReasons.set(provider.id, `no healthy gateway on port ${port}`);
       this.log("warn", `[in-app] ${provider.id}: gateway did not become healthy`, {
@@ -541,6 +580,7 @@ export class InAppProviders {
     this.rowIds.set(provider.id, rowId);
     this.modelCounts.set(provider.id, models.length);
     this.failureReasons.delete(provider.id);
+    this.noteReady(provider.id);
     this.log("info", `[in-app] ${provider.id}: ready`, {
       port,
       providerId: rowId,
@@ -591,15 +631,100 @@ export class InAppProviders {
   }
 
   private async forget(providerId: string): Promise<void> {
+    this.cancelRestart(providerId);
     const handle = this.handles.get(providerId);
     this.handles.delete(providerId);
     this.ports.delete(providerId);
+    this.startedAt.delete(providerId);
     if (!handle) return;
     try {
       await handle.stop();
     } catch {
       // The port is already the state we wanted.
     }
+  }
+
+  /**
+   * Keep a gateway alive for as long as it is switched on.
+   *
+   * The exit hook is the only place that notices a gateway died: its row stays
+   * selected in existing sessions, so without this the provider keeps answering
+   * `ECONNREFUSED` — every request on it fails with a transport error until the
+   * user restarts the app, which is exactly what the supervisor exists to avoid.
+   *
+   * A handle that is no longer the current one was stopped on purpose (switched
+   * off, refreshed, shutting down), so its exit must not resurrect it.
+   */
+  private watch(provider: InAppProvider, handle: GatewayHandle): void {
+    handle.onExit?.(() => {
+      if (this.handles.get(provider.id) !== handle) return;
+      this.handles.delete(provider.id);
+      this.ports.delete(provider.id);
+      this.startedAt.delete(provider.id);
+      this.failureReasons.set(provider.id, "the gateway exited; restarting it");
+      this.scheduleRestart(provider);
+    });
+  }
+
+  /** Record a ready gateway, and treat a long-lived one as recovered. */
+  private noteReady(providerId: string): void {
+    const startedAt = this.now();
+    const previous = this.startedAt.get(providerId);
+    if (previous === undefined || startedAt - previous >= GATEWAY_STABLE_MS) {
+      this.restartAttempts.delete(providerId);
+    }
+    this.startedAt.set(providerId, startedAt);
+  }
+
+  /** Arm one restart timer, with the delay the crash count has reached. */
+  private scheduleRestart(provider: InAppProvider): void {
+    if (this.restartTimers.has(provider.id)) return;
+    const attempts = this.restartAttempts.get(provider.id) ?? 0;
+    const delay =
+      GATEWAY_RESTART_DELAYS_MS[Math.min(attempts, GATEWAY_RESTART_DELAYS_MS.length - 1)];
+    this.restartAttempts.set(provider.id, attempts + 1);
+    this.log(attempts === 0 ? "warn" : "error", `[in-app] ${provider.id}: gateway exited`, {
+      attempt: attempts + 1,
+      delayMs: delay,
+    });
+    const timer = setTimeout(() => {
+      this.restartTimers.delete(provider.id);
+      void this.restart(provider);
+    }, delay);
+    // A pending restart must never be the reason the app stays alive.
+    timer.unref?.();
+    this.restartTimers.set(provider.id, timer);
+  }
+
+  /** Try to bring a crashed gateway back, and keep trying if it stays down. */
+  private async restart(provider: InAppProvider): Promise<void> {
+    let restored = false;
+    try {
+      restored = await this.startOne(provider, { refresh: true });
+    } catch (error) {
+      this.failureReasons.set(provider.id, describeError(error));
+      this.log("error", `[in-app] ${provider.id}: restart failed`, {
+        error: describeError(error),
+      });
+    }
+    // `enabled === false` means the user switched it off while the timer was
+    // pending: that is the one case where giving up is the correct answer.
+    if (!restored && this.enabledById.get(provider.id) !== false) {
+      this.scheduleRestart(provider);
+    }
+  }
+
+  private cancelRestart(providerId: string): void {
+    const timer = this.restartTimers.get(providerId);
+    if (!timer) return;
+    clearTimeout(timer);
+    this.restartTimers.delete(providerId);
+  }
+
+  /** Drop every pending restart, for shutdown and for a full refresh. */
+  private cancelRestarts(): void {
+    for (const timer of this.restartTimers.values()) clearTimeout(timer);
+    this.restartTimers.clear();
   }
 
   private async waitForHealth(provider: InAppProvider, port: number): Promise<boolean> {

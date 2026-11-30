@@ -11,7 +11,7 @@ import { readFileSync } from "node:fs";
 
 import test from "node:test";
 
-const { InAppProviders, resolveProviderSettings } = await import(
+const { InAppProviders, resolveProviderSettings, GATEWAY_RESTART_DELAYS_MS } = await import(
   "../electron/main/providers/in-app-providers.ts"
 );
 const { CreditsCache, readCredits } = await import("../electron/main/providers/credits.ts");
@@ -31,6 +31,7 @@ const API_KEY = "k".repeat(48);
 function harness({ settings = {}, healthy = true, rows = [], models = ["m-1", "m-2"] } = {}) {
   const calls = [];
   const spawned = [];
+  const handles = [];
   const providerRows = [...rows];
   const fetchCalls = [];
   const host = async (method, params) => {
@@ -76,7 +77,10 @@ function harness({ settings = {}, healthy = true, rows = [], models = ["m-1", "m
     callHost: host,
     startGateway: async ({ port }) => {
       spawned.push(port);
-      return { stop: async () => {} };
+      const exits = [];
+      const handle = { port, exits, stops: 0, stop: async () => { handle.stops += 1; } };
+      handles.push(handle);
+      return { stop: handle.stop, onExit: (handler) => exits.push(handler) };
     },
     readSettings: async () => settings,
     readApiKey: async () => API_KEY,
@@ -89,7 +93,7 @@ function harness({ settings = {}, healthy = true, rows = [], models = ["m-1", "m
     coldStartSettleMs: 0,
     sleep: async () => {},
   });
-  return { supervisor, calls, spawned, providerRows, fetchCalls };
+  return { supervisor, calls, spawned, providerRows, fetchCalls, handles };
 }
 
 test("a disabled provider starts nothing and writes nothing", async () => {
@@ -708,4 +712,58 @@ test("a balance is polled only while an in-app model is in use", () => {
   // A gateway that has not registered its row yet has no balance to poll.
   assert.equal(shouldPollCredits(surfaces, undefined), false);
   assert.equal(shouldPollCredits([], "row-1"), false);
+});
+
+/** Long enough for the first restart delay, and only that one. */
+const FIRST_RESTART_WAIT_MS = GATEWAY_RESTART_DELAYS_MS[0] + 400;
+
+test("a gateway that dies on its own is restarted, and the row repointed at it", async () => {
+  // The field failure this exists for: the gateway process goes away, the row
+  // keeps its port, and every request on that provider answers ECONNREFUSED
+  // until the user restarts the app by hand.
+  const { supervisor, calls, spawned, handles } = harness();
+  await supervisor.start();
+  assert.equal(spawned.length, 1);
+
+  for (const handler of handles[0].exits) handler();
+  assert.equal(supervisor.status()[0].running, false);
+
+  await new Promise((resolve) => setTimeout(resolve, FIRST_RESTART_WAIT_MS));
+
+  assert.equal(spawned.length, 2, "a dead gateway must be started again");
+  assert.equal(supervisor.status()[0].running, true);
+  const rowWrites = calls.filter(
+    (call) => call.method === "providers.create" || call.method === "providers.update",
+  ).length;
+  assert.equal(rowWrites, 2, "the row is rewritten from the port that answered");
+});
+
+test("switching the gateway off cancels the restart its crash armed", async () => {
+  const { supervisor, spawned, handles } = harness();
+  await supervisor.start();
+
+  for (const handler of handles[0].exits) handler();
+  await supervisor.setEnabled("workbuddy", false);
+  await new Promise((resolve) => setTimeout(resolve, FIRST_RESTART_WAIT_MS));
+
+  assert.equal(spawned.length, 1, "a gateway the user switched off stays down");
+  assert.equal(supervisor.status()[0].running, false);
+});
+
+test("an intentional stop does not resurrect the gateway", async () => {
+  const { supervisor, spawned, handles } = harness();
+  await supervisor.start();
+
+  await supervisor.stop();
+  for (const handler of handles[0].exits) handler();
+  await new Promise((resolve) => setTimeout(resolve, FIRST_RESTART_WAIT_MS));
+
+  assert.equal(spawned.length, 1);
+  assert.equal(supervisor.status()[0].running, false);
+});
+
+test("the restart ladder backs off, then holds instead of giving up", () => {
+  // A gateway that keeps dying is still retried: giving up would leave every
+  // session on that provider failing until the app restarts.
+  assert.deepEqual([...GATEWAY_RESTART_DELAYS_MS], [1_000, 5_000, 20_000, 60_000]);
 });

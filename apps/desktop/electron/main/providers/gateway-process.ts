@@ -136,6 +136,14 @@ export function createGatewayStarter(options: {
     const child =
       (await spawnUtilityProcess(options.entry, input.provider, options.log)) ??
       spawnForkedChild(options.entry, options.log);
+    // Record the process exit before the handshake, so a gateway that dies right
+    // after `ready` is still reported to whoever arms a restart on it.
+    let exitCode: number | null | undefined;
+    const exitHandlers: Array<() => void> = [];
+    child.onExit((code) => {
+      exitCode = code;
+      for (const handler of exitHandlers.splice(0)) handler();
+    });
     await new Promise<void>((resolve, reject) => {
       const timer = setTimeout(() => {
         child.kill();
@@ -169,6 +177,14 @@ export function createGatewayStarter(options: {
         } catch {
           // Already exited.
         }
+      },
+      onExit: (handler) => {
+        // An exit that already happened cannot be observed by a later listener.
+        if (exitCode !== undefined) {
+          handler();
+          return;
+        }
+        exitHandlers.push(handler);
       },
     };
   };
