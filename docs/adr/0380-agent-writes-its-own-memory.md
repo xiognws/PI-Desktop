@@ -1,7 +1,10 @@
 # ADR 0380: The agent writes its own memory as a flat entry list
 
-- Status: Accepted
+- Status: Superseded by [ADR 0393](0393-structured-memory-is-the-store.md)
 - Date: 2026-11-04
+- Superseded: 2026-11-11 by ADR 0393 — the flat `memory_entries` list this ADR
+  adopts was retired in schema v31; the structured `memories` table was already
+  present and remains the single store.
 - Amends: the "later stages" table in `docs/spec/03-runtime/21-memory-store.md`
   (it keeps the scored store, its decay and its retention rules)
 - Related: [ADR 0371](0371-memory-store.md), [ADR 0234](0234-project-owned-memory-context.md),

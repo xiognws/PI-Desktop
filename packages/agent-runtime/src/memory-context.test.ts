@@ -110,6 +110,39 @@ describe("memoryContextPrefix", () => {
     const [input] = recall.mock.calls[0] as unknown as [RecallInput];
     expect(input.query.length).toBe(2000);
   });
+
+  // Rust keeps the prompt's opening and its tail; the TS path used to keep only
+  // the head, so a pasted document recalled from a different slice per runtime.
+  it("queries the head and the tail of a long prompt, as the Rust path does", async () => {
+    const { host, recall } = hostWithRecall(async () => ({ memories: [] }));
+    const prompt = `${"H".repeat(3000)}QUESTION${"T".repeat(3000)}`;
+    await memoryContextPrefix(host, prompt, {});
+    const [input] = recall.mock.calls[0] as unknown as [RecallInput];
+    expect(input.query.length).toBe(2000);
+    expect(input.query.startsWith("H".repeat(200))).toBe(true);
+    expect(input.query.endsWith("T".repeat(100))).toBe(true);
+    expect(input.query).toContain("\n…\n");
+  });
+
+  // One long note must not evict the hits behind it; Rust clips at 900.
+  it("clips a single long memory instead of dropping the hits behind it", async () => {
+    const prefix = await memoryContextPrefix(
+      hostReturning([
+        hit({ id: "m0", title: "long note", body: "x".repeat(2500) }),
+        hit({ id: "m1", title: "short note", body: "keep me" }),
+      ]),
+      "note",
+      {},
+    );
+    expect(prefix).toBeDefined();
+    expect(prefix!).toContain("long note");
+    expect(prefix!).toContain("short note");
+    expect(prefix!).toContain(" …");
+    const longLine = prefix!
+      .split("\n")
+      .find((line) => line.includes("long note"))!;
+    expect(longLine.length).toBeLessThanOrEqual(900);
+  });
 });
 
 describe("structured recall (ADR 0393)", () => {
