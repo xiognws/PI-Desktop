@@ -1146,6 +1146,23 @@ impl TurnEngine {
             },
         );
 
+        // One line per turn that ran on the cheap half with a hand-over available.
+        // Without it "the brake never fired" and "the brake was never armed" read the
+        // same from the outside, which is how a 758-step turn looked like a working
+        // safety net.
+        if let Some(target) = self.escalation.as_ref() {
+            tracing::info!(
+                target: "agent_core::turn",
+                steps = steps_taken,
+                after_steps = target.after_steps,
+                total_tool_errors,
+                after_total_tool_errors = target.after_total_tool_errors,
+                consecutive_tool_errors,
+                escalated,
+                "smart-mode cheap turn finished"
+            );
+        }
+
         Ok(TurnOutcome {
             message_ids: added_ids,
             tool_calls,

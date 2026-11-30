@@ -147,6 +147,15 @@ test("the model's vision capability reaches the kernel", () => {
   assert.equal(silent.params.supportsVision, undefined);
 });
 
+test("the session's resolved permission mode reaches the kernel", () => {
+  // `inherit` must arrive resolved: the kernel reads the mode to decide whether the model
+  // may stop and ask, and the literal word "inherit" is an unknown mode to it. Five of
+  // today's seven sessions ran on inherit, so this is the common case, not an edge one.
+  const auto = adaptKernelPrompt({ ...LAUNCH, permissionMode: "auto" });
+  assert.equal(auto.params.permissionMode, "auto");
+  assert.equal(auto.unsupported.includes("permissionMode"), false);
+});
+
 test("every forwarded key is one the kernel actually reads", () => {
   // Pinned deliberately: adding a field to the launch path means adding it here
   // and giving the kernel a reader, in the same change.
@@ -166,6 +175,7 @@ test("every forwarded key is one the kernel actually reads", () => {
       "mode",
       "modeTurn",
       "modelId",
+      "permissionMode",
       "pluginSkills",
       "projectInstructions",
       "projectPath",

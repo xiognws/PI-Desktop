@@ -48,6 +48,11 @@ export const FORWARDED_PROMPT_PARAMS = [
   // turn makes. Dropped, a Plan session ran as Agent with the write tools still
   // declared.
   "mode",
+  // What the session may do without being asked. The kernel does not gate tools with it
+  // (host-core owns that); it decides whether the model may stop and ask, so a session
+  // set to full automatic carries no ask tool and says so in its prompt. Dropped, that
+  // setting existed only in the UI.
+  "permissionMode",
   "modelId",
   "systemPrompt",
   "tools",
