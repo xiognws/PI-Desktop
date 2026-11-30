@@ -603,7 +603,7 @@ bring the transcript back under it. The prompt being sent is counted against tha
 budget, but it is never part of the history a checkpoint rewrites: a prompt that is
 itself over the trigger compacts the history behind it and is then sent as written,
 because a summary must not become the only copy of what the user just typed. Thresholds, ageing and every related budget are recorded
-with their measured justification in [ADR 0409](../adr/0409-token-budget-defaults.md);
+with their measured justification in [ADR 0409](../../adr/0409-token-budget-defaults.md);
 they apply to single-model sessions as well as smart mode. There is no background
 pre-computation.
 

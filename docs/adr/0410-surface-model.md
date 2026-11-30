@@ -3,7 +3,7 @@
 - **Status:** Accepted
 - **Date:** 2026-11-26
 - **Related:** 0402 (Rust agent kernel), 0407 (bundled plugins stay plugins), spec
-  [04-ux/01-ui-ia](../../spec/04-ux/01-ui-ia.md)
+  [04-ux/01-ui-ia](../spec/04-ux/01-ui-ia.md)
 
 ## Context
 
