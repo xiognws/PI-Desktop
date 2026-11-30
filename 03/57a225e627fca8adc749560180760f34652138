@@ -1,0 +1,44 @@
+apps/desktop/electron/main/ipc/memory-ipc.ts
+  h_201ed4c689ac8b 123-124
+apps/desktop/electron/main/ipc/workspace-ipc.ts
+  h_201ed4c689ac8b 222
+apps/desktop/src/lib/api.ts
+  h_201ed4c689ac8b 830,1260
+crates/agent-core/src/memory.rs
+  h_201ed4c689ac8b 30,391-400,564-571,1054-1091
+crates/agent-core/src/redaction.rs
+  h_201ed4c689ac8b 53-76,203-235
+crates/agent-core/tests/attachments.rs
+  h_201ed4c689ac8b 13-20
+crates/agent-core/tests/delegation_resume.rs
+  h_201ed4c689ac8b 17,292,321
+crates/host-core/src/db/migrations.rs
+  h_201ed4c689ac8b 822-839
+crates/host-core/src/db/migrations_test.rs
+  h_201ed4c689ac8b 128-151
+crates/host-core/src/db/schema.rs
+  h_201ed4c689ac8b 69
+crates/host-core/src/memory.rs
+  h_201ed4c689ac8b 411-419,422-428,432-433,439-488,490-491,493-494,501-503,507-526,1115-1130
+crates/host-core/src/memory/tests.rs
+  h_201ed4c689ac8b 284-334
+crates/host-core/src/memory/tidy.rs
+  h_201ed4c689ac8b 3,9-14,40-41,51,63-64,95-98,145-207,383-593
+crates/host-core/src/rpc/memory_rpc.rs
+  h_201ed4c689ac8b 320-322,326-331
+docs/spec/03-runtime/21-memory-store.md
+  h_201ed4c689ac8b 57
+docs/zh-CN/spec/03-runtime/21-memory-store.md
+  h_201ed4c689ac8b 55
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "0357a225e627fca8adc749560180760f34652138",
+  "prompts": {},
+  "humans": {
+    "h_201ed4c689ac8b": {
+      "author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
