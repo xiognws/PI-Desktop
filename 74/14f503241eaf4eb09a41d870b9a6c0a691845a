@@ -1,0 +1,30 @@
+packages/i18n/src/locales/de/index.ts
+  h_201ed4c689ac8b 336-398,1531-1532
+packages/i18n/src/locales/en/index.ts
+  h_201ed4c689ac8b 343-405,1541-1542
+packages/i18n/src/locales/es/index.ts
+  h_201ed4c689ac8b 336-398,1531-1532
+packages/i18n/src/locales/fr/index.ts
+  h_201ed4c689ac8b 336-398,1531-1532
+packages/i18n/src/locales/ko/index.ts
+  h_201ed4c689ac8b 345-407,1537-1538
+packages/i18n/src/locales/pt-BR/index.ts
+  h_201ed4c689ac8b 335-397,1515-1516
+packages/i18n/src/locales/tr/index.ts
+  h_201ed4c689ac8b 345-407,1537-1538
+packages/i18n/src/locales/zh-CN/index.ts
+  h_201ed4c689ac8b 338-400,1528-1529
+packages/i18n/src/locales/zh-TW/index.ts
+  h_201ed4c689ac8b 338-400,1528-1529
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "7414f503241eaf4eb09a41d870b9a6c0a691845a",
+  "prompts": {},
+  "humans": {
+    "h_201ed4c689ac8b": {
+      "author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
