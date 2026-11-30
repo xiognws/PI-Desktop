@@ -49,9 +49,9 @@
 
 | 编号 | 能力 | 对手在哪 | 我们的现状 | 改动面 | 建议 |
 | --- | --- | --- | --- | --- | --- |
-| G1 | Rewind / checkpoint 入口 | Claude 四动作回滚、Gemini 三选一、Cursor 文件快照、OpenCode 快照加 redo、Codex revert | 内核有 `agent.checkpoints` 与 `agent.rewind`（`crates/agent-core/src/sidecar.rs:616-617`），但 `packages/host-runtime`、`apps/desktop/electron`、渲染层零引用；文件级回滚已有（`crates/host-core/src/review/file_actions.rs`） | 白名单加 IPC 加共享类型加时间轴 UI，复用现有评审组件；约 3 至 5 天 | 先做 |
+| G1 | Rewind / checkpoint 入口 | Claude 四动作回滚、Gemini 三选一、Cursor 文件快照、OpenCode 快照加 redo、Codex revert | 已交付：`/rewind` 列出内核的回合起点快照，宿主用 `session.truncateFrom` 裁持久记录（ADR 0414）。快照只在内核进程内，重启后列表为空 | - | 已完成 |
 | G2 | 操作系统级沙箱 | Codex 三档沙箱与 Windows 三种实现、Cursor sandbox.json、Copilot 本地沙箱；Claude 在原生 Windows 上没有 | 只有 Job Object 进程树收束（`crates/host-core/src/tools/mod.rs:109-129`），无文件与网络边界 | 新增执行侧沙箱层，跨平台三实现；约 10 至 20 天，需 ADR | G3 之后 |
-| G3 | 审批代审层 | Claude auto mode 分类器、Codex auto_review、Cursor auto-review、Copilot assisted permissions | `ApprovalPolicy` 只有问或不问（含 `unattended()`），没有危险度判断（`crates/agent-core/src/approval.rs`） | 一次小模型或规则判断加风险分级，与权限模式解耦；约 5 至 8 天 | 第二个做 |
+| G3 | 审批代审层 | Claude auto mode 分类器、Codex auto_review、Cursor auto-review、Copilot assisted permissions | 规则层原本就有两处（`agent-core/src/approval.rs` 的危险级、`host-core/src/permissions.rs` 的风险分类）；判断层现已落在 `ApprovalGate`，且只能收窄 ask（ADR 0415）。尚无 provider 判官，默认仍关闭 | 判官加设置开关：约 3 天 | 进行中，下一刀 / in progress |
 | G4 | 命名权限档 | Codex 命名 profile 加继承、路径 glob、域名规则；Cursor 团队级沙箱策略 | 有审批策略与三种模式，但不可命名、不可继承、不能按路径或域名表达拒绝 | 配置 schema 加求值器加设置页；约 4 至 6 天 | 与 G3 同批设计 |
 | G5 | 生命周期钩子 | Claude 二十余事件乘五种处理器、Codex 十四个事件含模型请求前后并按内容哈希信任、Cursor 兼容前者 | 只有编译进内核的 `ToolHook` 策略链（`crates/agent-core/src/hooks.rs`），全仓检索 `PreToolUse`、`PostToolUse`、`SessionStart` 零命中 | 事件面加外部处理器加配置加哈希信任加权限；约 8 至 12 天，需 ADR | 暂缓 |
 | G6 | 侧问与 recap | Claude 的 /btw 与 /recap、Codex 的 /side、Factory 的 /btw | 检索 `sideQuestion` 与 `promptSuggestion` 零命中 | 绕过转录的旁路回合加回合摘要复用；约 2 至 3 天 | 便宜，做 |
