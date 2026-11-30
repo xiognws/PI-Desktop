@@ -1,0 +1,22 @@
+apps/desktop/src/lib/render-diagnostics.ts
+  h_201ed4c689ac8b 7-8,21-22
+apps/desktop/src/stores/runtime/session-runtime.ts
+  h_201ed4c689ac8b 92-98,396-425,479-500
+apps/desktop/test/session-switch-performance.test.mjs
+  h_201ed4c689ac8b 222-268
+apps/desktop/src/components/Sidebar.tsx
+  h_201ed4c689ac8b 287-289,1208
+apps/desktop/src/stores/slices/session-slice.ts
+  h_201ed4c689ac8b 444-445
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "102750a74cd06ccac1d65be799da48f7f7389f81",
+  "prompts": {},
+  "humans": {
+    "h_201ed4c689ac8b": {
+      "author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
