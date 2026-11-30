@@ -1,0 +1,56 @@
+apps/desktop/electron/main/builtin-commands.ts
+  h_201ed4c689ac8b 15-16
+apps/desktop/electron/main/ipc/agent-ipc.ts
+  h_201ed4c689ac8b 2,742-767
+apps/desktop/src/components/SideQuestionPanel.tsx
+  h_201ed4c689ac8b 1-182
+apps/desktop/src/features/app/AppShell.tsx
+  h_201ed4c689ac8b 6,205
+apps/desktop/src/lib/api.ts
+  h_201ed4c689ac8b 23-24,1429-1431
+apps/desktop/src/lib/commands.ts
+  h_201ed4c689ac8b 24-29
+apps/desktop/src/stores/app-state.ts
+  h_201ed4c689ac8b 200-205,340-341
+apps/desktop/src/stores/slices/initial-state.ts
+  h_201ed4c689ac8b 52
+apps/desktop/src/stores/slices/interaction-slice.ts
+  h_201ed4c689ac8b 70,368-370
+apps/desktop/src/styles/globals.css
+  h_201ed4c689ac8b 43
+apps/desktop/src/styles/side-question.css
+  h_201ed4c689ac8b 1-77
+apps/desktop/test/builtin-commands.test.mjs
+  h_201ed4c689ac8b 17-18,26-36,55
+apps/desktop/test/side-question-wiring.test.mjs
+  h_201ed4c689ac8b 1-86
+crates/agent-core/src/lib.rs
+  h_201ed4c689ac8b 67
+crates/agent-core/src/side_question.rs
+  h_201ed4c689ac8b 1-210
+crates/agent-core/src/sidecar.rs
+  h_201ed4c689ac8b 458-472,635,1156-1162,2996-3065,5982-6011
+docs/adr/0416-side-questions-do-not-join-the-conversation.md
+  h_201ed4c689ac8b 1-67
+docs/adr/README.md
+  h_201ed4c689ac8b 456
+docs/spec/04-ux/04-builtin-commands.md
+  h_201ed4c689ac8b 5,18,27-28,37,78,97-98
+docs/zh-CN/spec/04-ux/04-builtin-commands.md
+  h_201ed4c689ac8b 7,19,26-27,36,68,84-85
+packages/shared/src/protocol.ts
+  h_201ed4c689ac8b 129
+packages/shared/src/types/agent.ts
+  h_201ed4c689ac8b 405-419
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "b071c44e32bb027766fecef1d311eea089b1b118",
+  "prompts": {},
+  "humans": {
+    "h_201ed4c689ac8b": {
+      "author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
