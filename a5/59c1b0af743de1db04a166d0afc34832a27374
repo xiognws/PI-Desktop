@@ -1,0 +1,20 @@
+apps/desktop/electron/main/bootstrap/startup.ts
+  h_201ed4c689ac8b 388-393
+apps/desktop/electron/main/providers/in-app-providers.ts
+  h_201ed4c689ac8b 374,377-380,569,573,579-580,707-709,712-715
+apps/desktop/test/in-app-providers.test.mjs
+  h_201ed4c689ac8b 765-785
+docs/spec/03-runtime/11-provider-model-system.md
+  h_201ed4c689ac8b 614-618
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "a559c1b0af743de1db04a166d0afc34832a27374",
+  "prompts": {},
+  "humans": {
+    "h_201ed4c689ac8b": {
+      "author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
