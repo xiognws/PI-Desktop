@@ -1,6 +1,8 @@
-# 0413 — The AutoTest engine becomes an executor, and host-core owns its data
+# ADR 0413 — The AutoTest engine becomes an executor, and host-core owns its data
 
-Status: accepted (2026-11-30)
+## Status
+
+Accepted (2026-11-30).
 
 ## Context
 

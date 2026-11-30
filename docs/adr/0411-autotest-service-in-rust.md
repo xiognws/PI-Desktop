@@ -1,6 +1,8 @@
-# 0411 — The AutoTest platform service is a Rust binary, not a Python process
+# ADR 0411 — The AutoTest platform service is a Rust binary, not a Python process
 
-Status: accepted (2026-11-27)
+## Status
+
+Accepted (2026-11-27).
 
 ## Context
 
