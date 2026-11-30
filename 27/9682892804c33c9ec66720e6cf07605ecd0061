@@ -1,0 +1,14 @@
+apps/desktop/test/kernel-prompt.test.mjs
+  h_201ed4c689ac8b 120-134
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "279682892804c33c9ec66720e6cf07605ecd0061",
+  "prompts": {},
+  "humans": {
+    "h_201ed4c689ac8b": {
+      "author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
