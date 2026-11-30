@@ -456,3 +456,4 @@ Each ADR includes:
 | 0416 | [A side question is answered from the conversation, not inside it](0416-side-questions-do-not-join-the-conversation.md) | Accepted |
 | 0417 | [A local 64M small model serves the narrow judgements, and a LoRA adapter trains while it runs](0417-local-small-model-minimind-for-judgements.md) | Proposed (related 0012, 0415) |
 | 0418 | [An output style is a prompt append, not a new prompt section](0418-output-styles-are-a-prompt-append.md) | Accepted |
+| 0419 | [Cost is priced by the kernel from the catalog, in micro-dollars](0419-cost-is-priced-from-the-catalog-in-micro-dollars.md) | Accepted |

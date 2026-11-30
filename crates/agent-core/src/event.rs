@@ -49,6 +49,10 @@ pub enum AgentEvent {
     TurnStart,
     Usage {
         usage: Usage,
+        /// What the request cost, when the model has a price. Micro-dollars; the
+        /// host converts to dollars at the boundary (ADR 0419).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cost: Option<crate::pricing::UsageCost>,
     },
     TurnEnd,
     MessageStart {

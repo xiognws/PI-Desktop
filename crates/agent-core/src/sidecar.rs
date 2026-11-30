@@ -1904,6 +1904,9 @@ impl Sidecar {
         let ledger_bridge = self.bridge.clone();
         let ledger_session_id = session_id.clone();
         let ledger_turn_id = turn_id.clone();
+        // The spawned task outlives `&request`, so the price is resolved here and
+        // moved in: `ModelPrice` is `Copy` and owned.
+        let turn_price = turn_price_from(request);
         tokio::spawn(async move {
             let mut transcript = task_session.transcript.lock().await;
             let outcome = engine
@@ -1931,6 +1934,7 @@ impl Sidecar {
                         thinking,
                         infinite_provider_retry,
                         delegate_mechanical,
+                        price: turn_price,
                     },
                     cancel,
                 )
@@ -2116,6 +2120,8 @@ impl Sidecar {
                 request.str_param("cacheRetention"),
                 std::env::var("PI_CACHE_RETENTION").ok().as_deref(),
             ),
+            // A summary request is billed like any other, so it is priced too.
+            price: turn_price_from(request),
         };
 
         let mut transcript: tokio::sync::MutexGuard<'_, Transcript> =
@@ -4548,6 +4554,21 @@ fn compaction_enabled_from(request: &Request) -> bool {
         .unwrap_or(true)
 }
 
+/// The model's price from the launch payload, when the catalog has one.
+///
+/// Main stamps `provider.modelConfig` on every prompt, and the catalog's `cost`
+/// inside it is the same number the Node runtime bills with. A payload without a
+/// price leaves the turn unpriced, which the panel shows as "cost unavailable"
+/// rather than `$0.00` (ADR 0419).
+fn turn_price_from(request: &Request) -> Option<crate::pricing::ModelPrice> {
+    let cost = request
+        .params
+        .get("provider")?
+        .get("modelConfig")?
+        .get("cost")?;
+    crate::pricing::ModelPrice::from_model_config(cost)
+}
+
 /// Whether this turn asked for an approval reviewer.
 ///
 /// Off unless the payload says otherwise: a review is a provider request per
@@ -5078,6 +5099,7 @@ async fn skill_review_pass(input: SkillReviewInput) {
         // A review pass reads a transcript and writes one skill: it is the
         // worker of its own turn, not an orchestrator.
         delegate_mechanical: false,
+        price: None,
     };
     let review_session_id = format!("{session_id}#skill-review");
     let review_turn_id = format!("{turn_id}#skill-review");
@@ -5252,6 +5274,7 @@ impl crate::delegate::DelegateRunner for SidecarDelegateRunner {
                 // A delegate is the worker: it runs the tools the orchestrator
                 // refused to run itself.
                 delegate_mechanical: false,
+                price: None,
             };
             let outcome = engine
                 .run_turn(
@@ -6403,6 +6426,7 @@ mod prompt_parameter_tests {
             mode: Arc::new(std::sync::RwLock::new(crate::prompt::SessionMode::Agent)),
             infinite_provider_retry: false,
             cache: crate::provider::CacheRetention::resolve(None, None),
+            price: None,
         };
         let request = delegate_request(None);
         let parent_turn = request.parent_turn_id.clone();

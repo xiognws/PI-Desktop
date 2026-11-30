@@ -54,6 +54,7 @@ pub mod memory_context;
 pub mod message;
 pub mod plan;
 pub mod prompt;
+pub mod pricing;
 pub mod provider;
 pub mod redaction;
 pub mod restore;

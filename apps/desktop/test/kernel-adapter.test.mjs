@@ -335,3 +335,37 @@ test("accepts camelCase timings from a host-shaped message", () => {
   assert.equal(message.responseDurationMs, 300);
   assert.equal(message.providerWaitMs, 100);
 });
+
+test("carries a priced request's cost in dollars, not micro-dollars", () => {
+  // The kernel prices in integer micro-dollars; every reader of MessageUsageCost
+  // speaks dollars, so the conversion happens exactly here (ADR 0419).
+  const envelope = {
+    sessionId: "s-1",
+    event: {
+      type: "usage",
+      usage: { inputTokens: 1_000, outputTokens: 500 },
+      cost: { input: 3_000_000, output: 15_000_000, cacheRead: 600_000, cacheWrite: 0, total: 18_600_000 },
+    },
+  };
+  const adapted = adaptKernelEvent(envelope);
+  assert.equal(adapted.event.type, "usage");
+  assert.deepEqual(adapted.event.usage.cost, {
+    input: 3, output: 15, cacheRead: 0.6, cacheWrite: 0, total: 18.6,
+  });
+  assert.equal(adapted.event.usage.costStatus, "reported");
+});
+
+test("an unpriced request has no cost, which is not the same as costing nothing", () => {
+  const adapted = adaptKernelEvent({
+    sessionId: "s-1",
+    event: { type: "usage", usage: { inputTokens: 10, outputTokens: 5 } },
+  });
+  assert.equal("cost" in adapted.event.usage, false);
+  assert.equal("costStatus" in adapted.event.usage, false);
+  // A free model reports zeros and keeps them.
+  const free = adaptKernelUsage(
+    { inputTokens: 10, outputTokens: 5 },
+    { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+  );
+  assert.deepEqual(free.cost, { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 });
+});

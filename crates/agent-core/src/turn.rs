@@ -86,6 +86,9 @@ pub struct TurnConfig {
     pub truncated_retries: u32,
     /// Whether the main-line request asks the provider to cache its prefix.
     pub cache: CacheRetention,
+    /// The model's price, when the catalog has one. `None` reports tokens and no
+    /// money — the honest answer for a model nobody priced.
+    pub price: Option<crate::pricing::ModelPrice>,
 }
 
 impl TurnConfig {
@@ -101,6 +104,7 @@ impl TurnConfig {
             infinite_provider_retry: false,
             truncated_retries: crate::retry::TRUNCATED_MAX_RETRIES,
             cache: CacheRetention::default(),
+            price: None,
         }
     }
 }
@@ -462,6 +466,9 @@ impl TurnEngine {
             .map(|message| message.id.clone());
 
         let mut total_usage = Usage::default();
+        // The turn's price, when the catalog has one: every step's usage is priced
+        // with the same table and folded here (ADR 0419).
+        let mut total_cost: Option<crate::pricing::UsageCost> = None;
         let mut tool_calls = 0usize;
         let mut added_ids: Vec<String> = Vec::new();
         let mut stop_reason: Option<StopReason> = None;
@@ -927,11 +934,19 @@ impl TurnEngine {
                 break;
             }
 
+            let step_cost = config.price.map(|price| price.cost_of(&assembled.usage));
+            if let Some(cost) = step_cost {
+                match total_cost.as_mut() {
+                    Some(total) => total.merge(&cost),
+                    None => total_cost = Some(cost),
+                }
+            }
             self.emit(
                 session_id,
                 turn_id,
                 AgentEvent::Usage {
                     usage: assembled.usage,
+                    cost: step_cost,
                 },
             );
 
@@ -1132,7 +1147,10 @@ impl TurnEngine {
         self.emit(
             session_id,
             turn_id,
-            AgentEvent::Usage { usage: total_usage },
+            AgentEvent::Usage {
+                usage: total_usage,
+                cost: total_cost,
+            },
         );
         self.emit(session_id, turn_id, AgentEvent::TurnEnd);
         if let Some(extensions) = &self.extensions {

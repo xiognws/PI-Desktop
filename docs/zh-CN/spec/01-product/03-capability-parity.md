@@ -61,7 +61,7 @@
 | G10 | 跨会话消息 | Claude 跨会话消息与会话团队、Factory 多人会话 | 检索 `crossSession` 与 `agent team` 零命中；`SessionTask` 与 RACP 已能跨会话派活，但缺任意两会话互发一条消息的原语 | 宿主消息表加投递加界面入口；约 5 至 8 天 | 中期 |
 | G11 | 脚本编排 | Claude 的动态工作流（模型写脚本编排大量子代理）、Copilot 的动态工作流 | 有 `Task`、委派链与内核 super-agent（router、worker、trigger、watchdog），但没有把编排逻辑写进脚本的形态 | 复用 super-agent 或新增运行器；约 10 天以上，需先定形态 | 先设计 |
 | G12 | MCP 深度 | Claude 的资源与 MCP 应用界面加工具检索、Codex 的工具级审批与延迟启动 | 工具与 `resources/list` 单点已有（`mcp-control.ts:1191`），缺 prompts、sampling、elicitation 与工具级审批粒度 | 协议面加权限粒度；约 5 至 7 天 | 中期 |
-| G13 | 成本价目 | Claude 与 Codex 的用量含金额、状态栏显示成本 | 用量台账完整（`turns.usage_json`），但 `models` 表没有价目列，面板只能显示 token | 价目表加目录同步加面板一行；约 3 至 4 天 | 便宜，企业必问 |
+| G13 | 成本价目 | Claude 与 Codex 的用量含金额、状态栏显示成本 | 有价目的模型已交付：内核从 `provider.modelConfig` 的目录价按请求计价，金额持久化在 `usage_json`（ADR 0419）。不建价目表、不做目录同步任务。委派工作者的回合目前只报 token | 剩余：按账号的费率覆盖与委派回合计价，各约 1 天 | 已交付 / 便宜 |
 | G14 | 页面批注 | Cursor 的设计模式、Amp 的 Portals 批注 | 有浏览器面板与 `BrowserPreview` 打开本地页面，缺元素拾取与批注转消息 | 面板注入选区与拾取，转成带上下文的消息；约 4 至 6 天 | 界面类任务收益大 |
 | G15 | 调试模式 | Cursor 的调试模式（假设、插桩、复现、读日志、定点修、清插桩） | 无专门模式，但编辑、命令、后台任务与日志都有 | 提示词模式加插桩清理守卫；约 3 至 5 天 | 中期 |
 | G16 | 任务清单依赖 | Claude 的 Task 系列带依赖、Copilot 用共享待办协调、Factory 的里程碑与验收标准 | `crates/host-core/src/todos.rs:49` 的条目只有内容、状态与优先级，无 id、无依赖、无验收标准 | 迁移加工具面加界面；约 3 至 5 天 | 是 G10 与 G11 的地基 |

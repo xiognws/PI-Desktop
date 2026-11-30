@@ -25,6 +25,7 @@ import type {
   AgentStatus,
   ContextCompactionReason,
   MessageUsage,
+  MessageUsageCost,
   PlanArtifact,
   PlanExecutionState,
   PlanProposal,
@@ -70,8 +71,13 @@ function statusForStopReason(
  * The kernel reports the four provider counters; the app's `MessageUsage` also
  * carries `totalTokens`, which the usage ring and cost rollups read directly.
  * Reasoning tokens are billed inside output tokens, so they are not added.
+ *
+ * `cost` rides on the usage *event*, not on the message: the kernel prices a
+ * request, not a transcript row. It arrives in integer micro-dollars and leaves
+ * here in dollars, because every reader of `MessageUsageCost` — the inspector,
+ * the session rollup, the account panel — speaks dollars (ADR 0419).
  */
-export function adaptKernelUsage(raw: unknown): MessageUsage | null {
+export function adaptKernelUsage(raw: unknown, cost?: unknown): MessageUsage | null {
   if (!isWire(raw)) return null;
   const inputTokens = count(raw.inputTokens) ?? 0;
   const outputTokens = count(raw.outputTokens) ?? 0;
@@ -79,6 +85,7 @@ export function adaptKernelUsage(raw: unknown): MessageUsage | null {
   const cacheWriteTokens = count(raw.cacheWriteTokens);
   const reasoningTokens = count(raw.reasoningTokens);
   const reportedTotal = count(raw.totalTokens);
+  const priced = adaptKernelCost(cost);
   return {
     inputTokens,
     outputTokens,
@@ -86,6 +93,37 @@ export function adaptKernelUsage(raw: unknown): MessageUsage | null {
     ...(cacheWriteTokens === undefined ? {} : { cacheWriteTokens }),
     ...(reasoningTokens === undefined ? {} : { reasoningTokens }),
     totalTokens: reportedTotal ?? inputTokens + outputTokens,
+    ...(priced === undefined ? {} : { cost: priced, costStatus: "reported" as const }),
+  };
+}
+
+const MICRO_UNITS_PER_USD = 1_000_000;
+
+/**
+ * Micro-dollars to dollars, all five components.
+ *
+ * A cost object with no usable number becomes `undefined` rather than `$0.00`:
+ * an unpriced model and a free request are different facts, and the panel says
+ * "unavailable" for the first and "$0.00" for the second.
+ */
+export function adaptKernelCost(raw: unknown): MessageUsageCost | undefined {
+  if (!isWire(raw)) return undefined;
+  const micro = (key: string): number | undefined => count(raw[key]);
+  const input = micro("input");
+  const output = micro("output");
+  const cacheRead = micro("cacheRead");
+  const cacheWrite = micro("cacheWrite");
+  const total = micro("total");
+  if ([input, output, cacheRead, cacheWrite, total].every((value) => value === undefined)) {
+    return undefined;
+  }
+  const toUsd = (value: number | undefined): number => (value ?? 0) / MICRO_UNITS_PER_USD;
+  return {
+    input: toUsd(input),
+    output: toUsd(output),
+    cacheRead: toUsd(cacheRead),
+    cacheWrite: toUsd(cacheWrite),
+    total: toUsd(total),
   };
 }
 
@@ -275,7 +313,7 @@ function adaptEvent(raw: unknown, envelope: { sessionId: string }): AgentEvent |
         ...(raw.isError === true ? { isError: true } : {}),
       };
     case "usage": {
-      const usage = adaptKernelUsage(raw.usage);
+      const usage = adaptKernelUsage(raw.usage, raw.cost);
       return usage ? { type: "usage", usage } : null;
     }
     case "error": {

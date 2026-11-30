@@ -1825,6 +1825,18 @@ nothing else: no style grants a tool, relaxes approval, or alters the output
 protocol. The setting is per installation; absent means `default`, and an unknown
 value resolves to `default`.
 
+### 7.0.3 What a request cost
+
+A priced request reports its cost next to its tokens. The kernel reads the model's
+catalog price from the launch payload and prices each request at the moment it
+happens, so the amount is durable in `usage_json` and a later catalog change does
+not rewrite it (ADR 0419). Amounts are integer micro-dollars on the wire and
+dollars in the app; reasoning tokens are already inside output tokens.
+
+A model without a catalog price reports **no** cost, which is not the same as
+`$0.00`: the inspector says unavailable. A delegated worker's turns report tokens
+only — its spend is accounted once, when the `Task` result settles.
+
 ### 7.1 Active tool context and on-demand loading (D185, ADR 0048)
 
 The sidecar builds one complete tool registry. By default, each provider request
