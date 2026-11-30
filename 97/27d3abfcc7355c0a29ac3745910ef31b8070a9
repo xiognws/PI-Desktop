@@ -1,0 +1,14 @@
+crates/agent-core/tests/sidecar_rpc.rs
+  h_201ed4c689ac8b 520-527,529-530
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "9727d3abfcc7355c0a29ac3745910ef31b8070a9",
+  "prompts": {},
+  "humans": {
+    "h_201ed4c689ac8b": {
+      "author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
