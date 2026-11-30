@@ -1,0 +1,52 @@
+apps/desktop/electron/main/runtime/session-launch.ts
+  h_201ed4c689ac8b 29-33,675-681
+apps/desktop/src/features/settings/pages/AgentBehaviorSettings.tsx
+  h_201ed4c689ac8b 10,55-72
+apps/desktop/test/output-style-wiring.test.mjs
+  h_201ed4c689ac8b 1-65
+docs/adr/0418-output-styles-are-a-prompt-append.md
+  h_201ed4c689ac8b 1-59
+docs/adr/README.md
+  h_201ed4c689ac8b 457-458
+docs/spec/03-runtime/02-agent-runtime.md
+  h_201ed4c689ac8b 1818-1827
+docs/zh-CN/spec/03-runtime/02-agent-runtime.md
+  h_201ed4c689ac8b 1054-1061
+packages/i18n/src/locales/de/index.ts
+  h_201ed4c689ac8b 1972-1976
+packages/i18n/src/locales/en/index.ts
+  h_201ed4c689ac8b 1987-1991
+packages/i18n/src/locales/es/index.ts
+  h_201ed4c689ac8b 1972-1976
+packages/i18n/src/locales/fr/index.ts
+  h_201ed4c689ac8b 1972-1976
+packages/i18n/src/locales/ko/index.ts
+  h_201ed4c689ac8b 1983-1987
+packages/i18n/src/locales/pt-BR/index.ts
+  h_201ed4c689ac8b 1951-1955
+packages/i18n/src/locales/tr/index.ts
+  h_201ed4c689ac8b 1983-1987
+packages/i18n/src/locales/zh-CN/index.ts
+  h_201ed4c689ac8b 1973-1977
+packages/i18n/src/locales/zh-TW/index.ts
+  h_201ed4c689ac8b 1973-1977
+packages/shared/src/index.ts
+  h_201ed4c689ac8b 61
+packages/shared/src/output-styles.test.ts
+  h_201ed4c689ac8b 1-50
+packages/shared/src/output-styles.ts
+  h_201ed4c689ac8b 1-77
+packages/shared/src/types/settings.ts
+  h_201ed4c689ac8b 89-97
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "6b70506c61bfd69fd8b8754bbc2cb65d5458b7ef",
+  "prompts": {},
+  "humans": {
+    "h_201ed4c689ac8b": {
+      "author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
