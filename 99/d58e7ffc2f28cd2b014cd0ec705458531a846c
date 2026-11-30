@@ -1,0 +1,18 @@
+docs/adr/0411-autotest-service-in-rust.md
+  h_201ed4c689ac8b 1,3-5
+docs/adr/0413-autotest-engine-as-executor.md
+  h_201ed4c689ac8b 1,3-5
+docs/zh-CN/spec/08-meta/decisions-log.md
+  h_201ed4c689ac8b 355
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "99d58e7ffc2f28cd2b014cd0ec705458531a846c",
+  "prompts": {},
+  "humans": {
+    "h_201ed4c689ac8b": {
+      "author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
