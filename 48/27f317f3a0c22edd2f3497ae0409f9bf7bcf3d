@@ -1,0 +1,20 @@
+docs/adr/0380-agent-writes-its-own-memory.md
+  h_201ed4c689ac8b 3,5-7
+docs/project/memory-recall-quality-plan.md
+  h_201ed4c689ac8b 1-151
+packages/agent-runtime/src/memory-context.test.ts
+  h_201ed4c689ac8b 113-145
+packages/agent-runtime/src/memory-context.ts
+  h_201ed4c689ac8b 20-32,76-95,107,135-140
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "4827f317f3a0c22edd2f3497ae0409f9bf7bcf3d",
+  "prompts": {},
+  "humans": {
+    "h_201ed4c689ac8b": {
+      "author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
