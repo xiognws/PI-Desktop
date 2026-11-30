@@ -1,0 +1,24 @@
+apps/desktop/electron/main/ipc/agent-ipc.ts
+  h_201ed4c689ac8b 351-354
+apps/desktop/electron/main/runtime/session-launch.ts
+  h_201ed4c689ac8b 32,41,385-425,440-441,472-480
+apps/desktop/electron/main/runtime/smart-routing.ts
+  h_201ed4c689ac8b 7,57-65,273-274
+apps/desktop/test/smart-routing-sticky.test.mjs
+  h_201ed4c689ac8b 142-179
+packages/shared/src/smart-mode.test.ts
+  h_201ed4c689ac8b 151-186
+packages/shared/src/smart-mode.ts
+  h_201ed4c689ac8b 77-80,322-329,347-354,379-393,439-460
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "5d8b55bf94f8ff9b5515c01096049332f05e6a8a",
+  "prompts": {},
+  "humans": {
+    "h_201ed4c689ac8b": {
+      "author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
