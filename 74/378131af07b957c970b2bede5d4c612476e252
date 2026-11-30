@@ -1,0 +1,20 @@
+apps/desktop/electron/main/kernel/kernel-prompt.ts
+  h_201ed4c689ac8b 68-72
+apps/desktop/test/kernel-prompt.test.mjs
+  h_201ed4c689ac8b 104-105,108-119,190
+packages/agent-runtime/src/runtime.test.ts
+  h_201ed4c689ac8b 2835-2839,2881-2889
+packages/agent-runtime/src/runtime.ts
+  h_201ed4c689ac8b 3113-3126,3128
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "74378131af07b957c970b2bede5d4c612476e252",
+  "prompts": {},
+  "humans": {
+    "h_201ed4c689ac8b": {
+      "author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
