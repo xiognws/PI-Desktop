@@ -19,6 +19,9 @@ const appState = read("../src/stores/app-state.ts");
 const sidebar = read("../src/components/Sidebar.tsx");
 const searchDialog = read("../src/components/SearchDialog.tsx");
 const appShell = read("../src/features/app/AppShell.tsx");
+// Pages that belong to the chat interface moved out of the window shell when the
+// surfaces split landed; the route lives with the surface that owns it.
+const chatSurface = read("../src/features/surfaces/chat/ChatSurfaceShell.tsx");
 const runtimeSource = read("../src/features/app/useAppShellRuntime.tsx");
 const api = read("../src/lib/api.ts");
 const protocol = read("../../../packages/shared/src/protocol.ts");
@@ -35,8 +38,8 @@ test("tools is an app-shell page next to artifacts", () => {
   assert.match(appState, /\| "tools"/);
   // Capability packages share this page (D699); there is no second route.
   assert.doesNotMatch(appState, /\| "capabilities"/);
-  assert.match(appShell, /pages\/ToolsPage/);
-  assert.match(appShell, /page === "tools" \? \([\s\S]{0,90}<ToolsPage \/>/);
+  assert.match(chatSurface, /pages\/ToolsPage/);
+  assert.match(chatSurface, /page === "tools" \? \([\s\S]{0,90}<ToolsPage \/>/);
   // A full page has to hide the work panel and refuse to open it, or the route
   // renders like a chat surface with the composer still attached.
   assert.match(runtimeSource, /page === "artifacts" \|\|\s*page === "tools"/);

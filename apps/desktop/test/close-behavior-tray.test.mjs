@@ -71,7 +71,10 @@ test("a stored quit preference still quits while the tray is resident", () => {
   const handler = shutdownSource.slice(
     shutdownSource.indexOf('app.on("window-all-closed"'),
   );
-  const body = handler.slice(0, handler.indexOf("});") + 3);
+  // Slice to this handler's own closing brace, not the first `});` — the body
+  // starts with a `logger.app(..., { ... });` call whose closing would otherwise
+  // end the slice before the guard under test.
+  const body = handler.slice(0, handler.indexOf("\n  });"));
   assert.doesNotMatch(body, /!tray/);
   assert.match(body, /state\.closeBehavior === "tray" && state\.tray/);
   assert.match(body, /app\.quit\(\)/);

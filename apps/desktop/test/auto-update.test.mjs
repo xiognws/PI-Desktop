@@ -51,6 +51,11 @@ const [
   read("../../../packages/shared/src/changelog-en.ts"),
 ]);
 
+// The update notice is window chrome: it is rendered by the shell, not by the chat
+// surface, since the surfaces split moved each page's main pane into its own shell.
+const shellSource = await read("../src/features/app/AppShell.tsx");
+const chatSurfaceSource = await read("../src/features/surfaces/chat/ChatSurfaceShell.tsx");
+
 test("update IPC channels are declared and whitelisted for the preload bridge", () => {
   for (const channel of [
     "updatesGetState",
@@ -205,10 +210,17 @@ test("renderer exposes the updates API, banner and settings row", () => {
   assert.match(releaseNotesDialogSource, /aria-modal="true"/);
   assert.match(releaseNotesDialogSource, /data-release-version/);
   assert.match(releaseNotesDialogSource, /event\.key === "Escape"/);
+  // Window chrome, rendered once: a notice placed inside a surface would be
+  // duplicated (or dropped) by a surface switch, which is what the split moved.
   assert.match(
-    appSource,
-    /<section[^>]*className="main-pane"[\s\S]*?<UpdateBanner \/>/,
-    "chat update notice is anchored inside the main pane",
+    shellSource,
+    /<UpdateBanner \/>/,
+    "the update notice is rendered once, by the window shell",
+  );
+  assert.doesNotMatch(
+    chatSurfaceSource,
+    /<UpdateBanner/,
+    "a notice inside a surface would duplicate once per interface",
   );
   assert.match(
     stylesSource,
