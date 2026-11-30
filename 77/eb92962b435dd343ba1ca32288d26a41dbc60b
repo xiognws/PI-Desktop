@@ -1,0 +1,16 @@
+docs/spec/01-product/03-capability-parity.md
+  h_201ed4c689ac8b 58
+docs/zh-CN/spec/01-product/03-capability-parity.md
+  h_201ed4c689ac8b 58
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "77eb92962b435dd343ba1ca32288d26a41dbc60b",
+  "prompts": {},
+  "humans": {
+    "h_201ed4c689ac8b": {
+      "author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
