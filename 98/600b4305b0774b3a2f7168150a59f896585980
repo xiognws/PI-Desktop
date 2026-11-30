@@ -1,0 +1,38 @@
+apps/desktop/electron/main/kernel/kernel-adapter.ts
+  h_201ed4c689ac8b 28,74-78,80,88,96-126,316
+apps/desktop/test/kernel-adapter.test.mjs
+  h_201ed4c689ac8b 338-371
+crates/agent-core/src/event.rs
+  h_201ed4c689ac8b 52-55
+crates/agent-core/src/lib.rs
+  h_201ed4c689ac8b 57
+crates/agent-core/src/pricing.rs
+  h_201ed4c689ac8b 1-205
+crates/agent-core/src/sidecar.rs
+  h_201ed4c689ac8b 1907-1909,1937,2123-2124,4557-4571,5102,5277,6429
+crates/agent-core/src/turn.rs
+  h_201ed4c689ac8b 89-91,107,469-471,937-943,949,1150-1153
+docs/adr/0419-cost-is-priced-from-the-catalog-in-micro-dollars.md
+  h_201ed4c689ac8b 1-76
+docs/adr/README.md
+  h_201ed4c689ac8b 459
+docs/spec/01-product/03-capability-parity.md
+  h_201ed4c689ac8b 64
+docs/spec/03-runtime/02-agent-runtime.md
+  h_201ed4c689ac8b 1828-1839
+docs/zh-CN/spec/01-product/03-capability-parity.md
+  h_201ed4c689ac8b 64
+docs/zh-CN/spec/03-runtime/02-agent-runtime.md
+  h_201ed4c689ac8b 1062-1067
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "98600b4305b0774b3a2f7168150a59f896585980",
+  "prompts": {},
+  "humans": {
+    "h_201ed4c689ac8b": {
+      "author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
