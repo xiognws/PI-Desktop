@@ -1,0 +1,22 @@
+crates/agent-core/src/approval.rs
+  h_201ed4c689ac8b 522-524,532-544,554-587,889-971
+crates/agent-core/src/lib.rs
+  h_201ed4c689ac8b 60
+crates/agent-core/src/reviewer.rs
+  h_201ed4c689ac8b 1-357
+docs/adr/0415-approval-reviewer.md
+  h_201ed4c689ac8b 1-90
+docs/adr/README.md
+  h_201ed4c689ac8b 455
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "80d2c605bcf14e494d613f706c7fe41a899a1533",
+  "prompts": {},
+  "humans": {
+    "h_201ed4c689ac8b": {
+      "author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
