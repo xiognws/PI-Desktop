@@ -8,3 +8,4 @@
 | [00-概述.md](/zh-CN/spec/01-product/00-overview) | 产品概述 |
 | [01-product-scope.md](/zh-CN/spec/01-product/01-product-scope) | In/out 范围 |
 | [02-非目标.md](/zh-CN/spec/01-product/02-non-goals) | 明确的非目标 |
+| [03-capability-parity.md](/zh-CN/spec/01-product/03-capability-parity) | 与顶级编码 agent 的带日期差异账与缺口台账 |

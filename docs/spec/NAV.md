@@ -11,6 +11,7 @@
 - [00-overview.md](01-product/00-overview.md)
 - [01-product-scope.md](01-product/01-product-scope.md)
 - [02-non-goals.md](01-product/02-non-goals.md)
+- [03-capability-parity.md](01-product/03-capability-parity.md)
 
 ## 2. Architecture
 - [README.md](02-architecture/README.md)

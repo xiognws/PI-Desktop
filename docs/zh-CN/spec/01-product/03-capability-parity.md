@@ -1,0 +1,95 @@
+# 03. 智能体能力对齐
+
+> **翻译说明：** 本页是与 [英文源规格](/spec/01-product/03-capability-parity) 一一对应的机器辅助翻译。代码、协议字段和标识符保持原文；如翻译与英文源事实有歧义，以英文版本为准。
+
+
+> 调研时点：2026-11-30。参照版本：Claude Code v2.1.332、Codex 0.174、
+> Cursor、GitHub Copilot CLI、Gemini CLI、OpenCode、Amp、Factory Droid，
+> 均为当日官方文档。
+
+## 1. 本页是什么
+
+- 一份带日期的差异账，不是路线图。一条能力只有在实现落地、或产品决定
+  拒绝它之后，才会离开本页。
+- 「我们的现状」一列由在本仓库检索得出。只有当实现能从用户入口到达时才算
+  `present`；链路只有一部分（通常是内核有、后续层缺）算 `partial`；
+  检索零命中也算 `missing`。
+- 代价是改动面估算，不是排期承诺。
+- 以实际行为为准：实现与本页矛盾时，实现优先，并在同一次改动里修正本页。
+
+## 2. 我们的现状
+
+| 层 | 本仓已确认 | 入口 |
+| --- | --- | --- |
+| 回合循环、Plan/Goal 模式、飞行中 steer、asktool 提问、压缩与 /compact、会话分叉、内核 checkpoint 快照 | 回合循环、Plan/Goal 模式、飞行中 steer、asktool 提问、压缩与 /compact、会话分叉、内核 checkpoint 快照 | `crates/agent-core/src/{turn,plan,ask,compaction,checkpoint}.rs` |
+| 读写编辑、bash、grep/glob、联网搜索与抓取、LSP 符号、AST 搜索与改码、Office 读写、浏览器执行与预览、图片生成、任务与定时任务工具 | 读写编辑、bash、grep/glob、联网搜索与抓取、LSP 符号、AST 搜索与改码、Office 读写、浏览器执行与预览、图片生成、任务与定时任务工具 | `crates/agent-core/src/builtin_tools.rs` |
+| 自适应压缩、记忆库与召回注入、技能库与回合后自动回顾、token 台账 | 自适应压缩、记忆库与召回注入、技能库与回合后自动回顾、token 台账 | `crates/host-core/src/{memory_entries,user_skills}.rs`, `packages/agent-runtime/src/memory-agent-tool.ts` |
+| 权限模式、审批策略（含无人值守）、内核内部工具钩子链、只读模式 | 权限模式、审批策略（含无人值守）、内核内部工具钩子链、只读模式 | `crates/agent-core/src/{approval,hooks}.rs` |
+| 插件运行时与市场、插件贡献的 agent 命令、技能、MCP 工具与资源列举 | 插件运行时与市场、插件贡献的 agent 命令、技能、MCP 工具与资源列举 | `apps/desktop/electron/main/{plugin-runtime,mcp-control}.ts` |
+| 同会话并发工人、经 SessionTask 的跨会话工人、RACP 远程宿主、后台任务、通知收件箱 | 同会话并发工人、经 SessionTask 的跨会话工人、RACP 远程宿主、后台任务、通知收件箱 | `packages/agent-runtime/src/subagent.ts`, `apps/desktop/resources/plugins/pi.session-orchestrator`, `packages/racp` |
+| 内联 GenUI 可视化、逐 hunk 变更评审与回滚、用量面板、九种语言 | 内联 GenUI 可视化、逐 hunk 变更评审与回滚、用量面板、九种语言 | `crates/host-core/src/visualizations.rs`, `apps/desktop/src/components/ReviewChangeCard.tsx` |
+| 主副模型智能路由、按会话绑定模型、思考档位、provider 模板 | 主副模型智能路由、按会话绑定模型、思考档位、provider 模板 | `packages/shared/src/smart-mode.ts`, `crates/agent-core/src/sidecar.rs` |
+
+## 3. 对照矩阵
+
+| 维度 | 行业基线 | 我们 |
+| --- | --- | --- |
+| Plan 模式、持久 Goal、飞行中 steer、自动压缩、checkpoint 回滚、分叉、会话内定时 | Plan 模式、持久 Goal、飞行中 steer、自动压缩、checkpoint 回滚、分叉、会话内定时 | 对齐（回滚入口见 G1） |
+| shell、精确编辑、检索、LSP、联网、提问卡、任务清单、后台监视 | shell、精确编辑、检索、LSP、联网、提问卡、任务清单、后台监视 | 对齐（清单无依赖图见 G16） |
+| 约定文件分层、自记忆、渐进披露、缓存复用与保温 | 约定文件分层、自记忆、渐进披露、缓存复用与保温 | 对齐（缺缓存保温，价值有限） |
+| 多档模式、路径与域名粒度规则、OS 级沙箱、AI 代审层 | 多档模式、路径与域名粒度规则、OS 级沙箱、AI 代审层 | 部分（G2、G3、G4） |
+| 生命周期 hooks、开放技能标准、插件市场、MCP 深度 | 生命周期 hooks、开放技能标准、插件市场、MCP 深度 | 部分（G5、G12） |
+| 子代理、跨会话消息、agent teams、脚本编排、并行 worktree | 子代理、跨会话消息、agent teams、脚本编排、并行 worktree | 部分（G10、G11） |
+| 侧问、recap、output styles、可编程状态栏、页面批注 | 侧问、recap、output styles、可编程状态栏、页面批注 | 部分（G6、G7、G14） |
+| 无头执行与事件流、结构化输出、SDK、成本价目、审计导出 | 无头执行与事件流、结构化输出、SDK、成本价目、审计导出 | 部分（G9、G13、G17） |
+
+## 4. 缺口台账
+
+编号稳定：后续改动只引用 `G5` 这样的编号，不引用章节标题。
+
+| 编号 | 能力 | 对手在哪 | 我们的现状 | 改动面 | 建议 |
+| --- | --- | --- | --- | --- | --- |
+| G1 | Rewind / checkpoint 入口 | Claude 四动作回滚、Gemini 三选一、Cursor 文件快照、OpenCode 快照加 redo、Codex revert | 内核有 `agent.checkpoints` 与 `agent.rewind`（`crates/agent-core/src/sidecar.rs:616-617`），但 `packages/host-runtime`、`apps/desktop/electron`、渲染层零引用；文件级回滚已有（`crates/host-core/src/review/file_actions.rs`） | 白名单加 IPC 加共享类型加时间轴 UI，复用现有评审组件；约 3 至 5 天 | 先做 |
+| G2 | 操作系统级沙箱 | Codex 三档沙箱与 Windows 三种实现、Cursor sandbox.json、Copilot 本地沙箱；Claude 在原生 Windows 上没有 | 只有 Job Object 进程树收束（`crates/host-core/src/tools/mod.rs:109-129`），无文件与网络边界 | 新增执行侧沙箱层，跨平台三实现；约 10 至 20 天，需 ADR | G3 之后 |
+| G3 | 审批代审层 | Claude auto mode 分类器、Codex auto_review、Cursor auto-review、Copilot assisted permissions | `ApprovalPolicy` 只有问或不问（含 `unattended()`），没有危险度判断（`crates/agent-core/src/approval.rs`） | 一次小模型或规则判断加风险分级，与权限模式解耦；约 5 至 8 天 | 第二个做 |
+| G4 | 命名权限档 | Codex 命名 profile 加继承、路径 glob、域名规则；Cursor 团队级沙箱策略 | 有审批策略与三种模式，但不可命名、不可继承、不能按路径或域名表达拒绝 | 配置 schema 加求值器加设置页；约 4 至 6 天 | 与 G3 同批设计 |
+| G5 | 生命周期钩子 | Claude 二十余事件乘五种处理器、Codex 十四个事件含模型请求前后并按内容哈希信任、Cursor 兼容前者 | 只有编译进内核的 `ToolHook` 策略链（`crates/agent-core/src/hooks.rs`），全仓检索 `PreToolUse`、`PostToolUse`、`SessionStart` 零命中 | 事件面加外部处理器加配置加哈希信任加权限；约 8 至 12 天，需 ADR | 暂缓 |
+| G6 | 侧问与 recap | Claude 的 /btw 与 /recap、Codex 的 /side、Factory 的 /btw | 检索 `sideQuestion` 与 `promptSuggestion` 零命中 | 绕过转录的旁路回合加回合摘要复用；约 2 至 3 天 | 便宜，做 |
+| G7 | 输出风格 | Claude 内置四种加自定义加插件分发 | 有自定义系统提示（`custom-system-prompt.ts`），检索 `outputStyle` 零命中，缺命名与可切换这一层 | 在自定义系统提示上加命名、选择器与插件贡献；约 2 至 3 天 | 便宜，做 |
+| G8 | 笔记本编辑 | Claude 原生支持 ipynb 单元编辑 | 只在 `crates/agent-core/src/exec_policy.rs:239` 的工具名映射里出现过 | 单元级编辑加输出渲染；约 3 至 5 天 | 按用户需求 |
+| G9 | 结构化输出 | Codex 的 exec 输出 schema、Claude SDK 的结构化输出 | 无头内核加 NDJSON 事件流与宿主 RPC 已经完整，缺用 schema 约束最终输出 | provider 侧 schema 透传加校验加重试；约 2 至 4 天 | 集成客户会要 |
+| G10 | 跨会话消息 | Claude 跨会话消息与会话团队、Factory 多人会话 | 检索 `crossSession` 与 `agent team` 零命中；`SessionTask` 与 RACP 已能跨会话派活，但缺任意两会话互发一条消息的原语 | 宿主消息表加投递加界面入口；约 5 至 8 天 | 中期 |
+| G11 | 脚本编排 | Claude 的动态工作流（模型写脚本编排大量子代理）、Copilot 的动态工作流 | 有 `Task`、委派链与内核 super-agent（router、worker、trigger、watchdog），但没有把编排逻辑写进脚本的形态 | 复用 super-agent 或新增运行器；约 10 天以上，需先定形态 | 先设计 |
+| G12 | MCP 深度 | Claude 的资源与 MCP 应用界面加工具检索、Codex 的工具级审批与延迟启动 | 工具与 `resources/list` 单点已有（`mcp-control.ts:1191`），缺 prompts、sampling、elicitation 与工具级审批粒度 | 协议面加权限粒度；约 5 至 7 天 | 中期 |
+| G13 | 成本价目 | Claude 与 Codex 的用量含金额、状态栏显示成本 | 用量台账完整（`turns.usage_json`），但 `models` 表没有价目列，面板只能显示 token | 价目表加目录同步加面板一行；约 3 至 4 天 | 便宜，企业必问 |
+| G14 | 页面批注 | Cursor 的设计模式、Amp 的 Portals 批注 | 有浏览器面板与 `BrowserPreview` 打开本地页面，缺元素拾取与批注转消息 | 面板注入选区与拾取，转成带上下文的消息；约 4 至 6 天 | 界面类任务收益大 |
+| G15 | 调试模式 | Cursor 的调试模式（假设、插桩、复现、读日志、定点修、清插桩） | 无专门模式，但编辑、命令、后台任务与日志都有 | 提示词模式加插桩清理守卫；约 3 至 5 天 | 中期 |
+| G16 | 任务清单依赖 | Claude 的 Task 系列带依赖、Copilot 用共享待办协调、Factory 的里程碑与验收标准 | `crates/host-core/src/todos.rs:49` 的条目只有内容、状态与优先级，无 id、无依赖、无验收标准 | 迁移加工具面加界面；约 3 至 5 天 | 是 G10 与 G11 的地基 |
+| G17 | 审计导出 | Codex 的工具决策事件与合规接口、Claude 的 OTel | 检索 `opentelemetry`、`otel`、`sentry` 零命中，只有内部分类日志 | 事件映射加导出器；约 5 至 8 天 | 看企业客户 |
+| G18 | 编辑后格式化 | OpenCode 在写改补丁后自动跑项目格式化器 | 工具路径上检索 `formatter`、`gofmt`、`prettier` 零命中 | 编辑后钩子加项目探测；约 2 天 | 便宜，做 |
+
+## 5. 建议顺序
+
+1. G1 — 内核成本已付，只差链路与界面，风险最低。
+2. G3 — 直接消掉全自动仍担心与半自动仍频繁被问的两头痛点，比沙箱便宜一个数量级。
+3. G6、G7 — 纯粹的小改动，体验差异明显。
+4. G13 — 企业采购的硬指标：答不出花了多少钱会被扣分。
+5. G2、G5 — 都要 ADR 并重做执行与事件面，等前四项落地后再启动。
+
+## 6. 本页需要拍板的事
+
+1. 批准上表优先级顺序，或指出要前移的编号。
+2. G2 与 G5 是否现在各写一条 ADR（两者都改安全边界与执行面）。
+3. G17 是否有企业客户在等，决定做或不做。
+4. G11 是复用内核 super-agent 还是新增运行器，影响后续 G10 与 G16 的形状。
+
+## 7. 已由产品决定不做
+
+- 语音输入与本地转写：已移除，产品决定不恢复。
+- 云账号、多设备同步、移动端、多用户 auth、计费：见
+  [02-non-goals.md](02-non-goals.md) 的第 2、6、7、8 条。
+- 完整 IDE：agent 自己发起的只读符号查询在范围内，由用户驱动的编辑器面
+  不在（第 3 条）。
+- 桌面自动化与屏幕捕获（第 9 条），2026-11-17 已移除。
+- 云端托管 agent 出 PR：与本地优先冲突；既定答案是 RACP 远程宿主。
+

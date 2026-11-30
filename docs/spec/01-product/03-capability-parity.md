@@ -1,0 +1,97 @@
+# 03. Agent Capability Parity
+
+> Research snapshot: 2026-11-30. Reference builds: Claude Code v2.1.332,
+> Codex 0.174, Cursor, GitHub Copilot CLI, Gemini CLI, OpenCode, Amp and
+> Factory Droid, read from their official documentation on that date.
+
+## 1. What this page is
+
+- A dated diff, not a roadmap. An entry leaves this page only when the
+  capability is implemented, or when the product decision is to refuse it.
+- The `Our state` column is verified by searching this repository. A row is
+  `present` only when an implementation is reachable from a user entry point,
+  `partial` when part of the chain exists — usually the kernel — and a later
+  layer is missing, `missing` when a search returns nothing.
+- Cost is a change-surface estimate, not a schedule commitment.
+- Behaviour that ships, rather than intent, is authoritative: when an
+  implementation contradicts this page, the implementation wins and the page
+  is corrected in the same change.
+
+## 2. Where we stand
+
+| Layer | Confirmed in this tree | Entry point |
+| --- | --- | --- |
+| Session loop | turn loop, plan/goal modes, mid-turn steering, asktool questions, compaction and `/compact`, session fork, kernel checkpoint snapshots | `crates/agent-core/src/{turn,plan,ask,compaction,checkpoint}.rs` |
+| Tools | read/write/edit, bash, grep/glob, web search and fetch, LSP symbols, AST search and edit, Office read/write, browser exec and preview, image generation, task and scheduled-task tools | `crates/agent-core/src/builtin_tools.rs` |
+| Context and memory | compaction with calibration, memory store and recall injection, skill library with after-turn review, token ledger | `crates/host-core/src/{memory_entries,user_skills}.rs`, `packages/agent-runtime/src/memory-agent-tool.ts` |
+| Permissions | permission modes, approval policies including unattended, internal tool-hook chain, read-only mode | `crates/agent-core/src/{approval,hooks}.rs` |
+| Extension | plugin runtime and market, plugin-contributed agent commands, skills, MCP tools and resource listing | `apps/desktop/electron/main/{plugin-runtime,mcp-control}.ts` |
+| Collaboration | concurrent in-session workers, cross-session workers through `SessionTask`, RACP remote host, background tasks, notification inbox | `packages/agent-runtime/src/subagent.ts`, `apps/desktop/resources/plugins/pi.session-orchestrator`, `packages/racp` |
+| Interface | inline GenUI visualizations, per-hunk change review with rollback, usage panel, nine locales | `crates/host-core/src/visualizations.rs`, `apps/desktop/src/components/ReviewChangeCard.tsx` |
+| Model layer | smart main/sub routing, per-session model binding, reasoning levels, provider templates | `packages/shared/src/smart-mode.ts`, `crates/agent-core/src/sidecar.rs` |
+
+## 3. Parity matrix
+
+| Dimension | Industry baseline | Our state |
+| --- | --- | --- |
+| 会话循环 / Session loop | Plan mode, persistent goal, in-flight steer, auto-compaction, checkpoint rewind, fork, in-session scheduling | aligned |
+| 工具 / Tools | shell, exact edits, search, LSP, web, question cards, task list, background watching | aligned |
+| 上下文与记忆 / Context and memory | layered instruction files, self-memory, progressive disclosure, cache reuse and warming | aligned |
+| 权限与安全 / Permissions and safety | multiple modes, path and domain rules, OS-level sandbox, AI approval reviewer | partial |
+| 扩展 / Extension | lifecycle hooks, open skill standard, plugin market, MCP depth | partial |
+| 多智能体 / Multi-agent | subagents, cross-session messages, agent teams, scripted orchestration, parallel worktrees | partial |
+| 界面与交互 / Interface | side question, recap, output styles, programmable status line, page annotation | partial |
+| 工程化 / Engineering | headless execution and event stream, structured output, SDK, cost pricing, audit export | partial |
+
+## 4. Gap register
+
+Ids are stable: a later change refers to `G5`, never to a section title.
+
+| Id | Capability | Where competitors have it | Our state | Change surface | Recommendation |
+| --- | --- | --- | --- | --- | --- |
+| G1 | Rewind and checkpoint entry point | Claude four-way rewind, Gemini three-way, Cursor file snapshots, OpenCode snapshots with redo, Codex revert | kernel exposes `agent.checkpoints` and `agent.rewind` (sidecar.rs:616-617) with no reference in host-runtime, Electron main or the renderer; file-level rollback already exists in `review/file_actions.rs` | proxy allowlist, IPC, shared types, timeline UI reusing the review components; 3 to 5 days | do first |
+| G2 | OS-level sandbox | Codex three sandbox modes with three Windows implementations, Cursor sandbox.json, Copilot local sandbox; Claude has none on native Windows | only Job Object process-tree containment (`tools/mod.rs:109-129`); no file or network boundary | new execution-side sandbox layer with three platform implementations; 10 to 20 days, needs an ADR | after G3 |
+| G3 | AI approval reviewer | Claude auto-mode classifier, Codex auto_review, Cursor auto-review, Copilot assisted permissions | `ApprovalPolicy` is ask-or-not only, including `unattended()`; no risk grading (`agent-core/src/approval.rs`) | one small-model or rule-based judgement plus risk tiers, decoupled from the permission mode; 5 to 8 days | do second |
+| G4 | Named permission profiles | Codex named profiles with inheritance, path globs and domain rules; Cursor team-level sandbox policy | approval policies and three modes exist, but rules cannot be named, inherited, or expressed per path or domain | config schema, evaluator and settings page; 4 to 6 days | design with G3 |
+| G5 | Lifecycle hooks | Claude twenty-plus events by five handler kinds, Codex fourteen events including model-request boundaries with hash-based trust, Cursor compatible with the former | only a compiled-in `ToolHook` policy chain (`agent-core/src/hooks.rs`); searching `PreToolUse`, `PostToolUse`, `SessionStart` returns nothing | event surface, external handlers, configuration, hash trust and permissions; 8 to 12 days, needs an ADR | defer |
+| G6 | Side question and recap | Claude `/btw` and `/recap`, Codex `/side`, Factory `/btw` | searching `sideQuestion` and `promptSuggestion` returns nothing | a side turn that skips the transcript plus reuse of the compaction summary; 2 to 3 days | cheap, do |
+| G7 | Output styles | Claude ships four built-in styles with custom and plugin-distributed ones | custom system prompts exist (`custom-system-prompt.ts`); searching `outputStyle` returns nothing, so there is no naming or switching layer | naming, a selector and a plugin contribution on top of custom prompts; 2 to 3 days | cheap, do |
+| G8 | Notebook editing | Claude edits ipynb cells natively | the name appears only in the tool-name mapping at `exec_policy.rs:239` | cell-level editing plus output rendering; 3 to 5 days | on demand |
+| G9 | Structured output | Codex `exec --output-schema`, structured output in the Claude SDK | the headless kernel, NDJSON event stream and host RPC are complete; constraining the final answer by schema is missing | provider schema passthrough, validation and retry; 2 to 4 days | CI integrations will ask |
+| G10 | Cross-session messages | Claude cross-session messaging and agent teams, Factory multiplayer sessions | searching `crossSession` and `agent team` returns nothing; `SessionTask` and RACP already dispatch across sessions but there is no primitive for two arbitrary sessions to exchange a message | host message table, delivery and a UI entry; 5 to 8 days | medium term |
+| G11 | Scripted orchestration | Claude dynamic workflows scripted by the model over many subagents; Copilot dynamic workflows | `Task`, the delegation chain and the kernel super-agent exist, but orchestration logic cannot be written as a script | reuse the super-agent or add a runner; 10 days or more, shape must be decided first | design first |
+| G12 | MCP depth | Claude resources, MCP app surfaces and tool search; Codex per-tool approval and lazy startup | tools and a single `resources/list` call exist (`mcp-control.ts:1191`); prompts, sampling, elicitation and per-tool approval are missing | protocol surface plus permission granularity; 5 to 7 days | medium term |
+| G13 | Cost pricing | Claude and Codex usage views include cost; status lines show it | the usage ledger is complete (`turns.usage_json`) but the `models` table has no price column, so panels show tokens only | price table, catalog sync and one panel row; 3 to 4 days | cheap, enterprises ask |
+| G14 | Page annotation | Cursor design mode, Amp Portals comments | the browser panel and `BrowserPreview` open a local page; element picking and annotation-to-message are missing | inject selection and picking into the panel, then turn it into a message with context; 4 to 6 days | high value for UI work |
+| G15 | Debug mode | Cursor debug mode: hypotheses, instrumentation, reproduction, logs, targeted fix, cleanup | no dedicated mode, though edits, commands, background tasks and logs all exist | a prompt mode plus an instrumentation-cleanup guard; 3 to 5 days | medium term |
+| G16 | Task list dependencies | Claude TaskCreate/Update/List/Get with dependencies, Copilot shared todos for coordination, Factory milestones with acceptance criteria | items at `todos.rs:49` carry content, status and priority only; no id, dependency or acceptance criterion | migration, tool surface and dock UI; 3 to 5 days | foundation for G10 and G11 |
+| G17 | Audit export | Codex tool-decision events and its compliance API, Claude OTel | searching for telemetry exporters returns nothing; only internal categorised logs exist | event mapping plus an exporter; 5 to 8 days | depends on enterprise demand |
+| G18 | Auto-format after edit | OpenCode runs the project formatter after write, edit and patch | searching `formatter`, `gofmt` and `prettier` on the tool path returns nothing | a post-edit hook plus project detection; 2 days | cheap, do |
+
+## 5. Recommended order
+
+1. G1 — the kernel cost is already paid; only wiring and UI remain.
+2. G3 — removes both halves of the approval pain at a tenth of the sandbox cost.
+3. G6, G7 — small changes with a visible difference.
+4. G13 — an enterprise expectation: being unable to state cost loses points.
+5. G2, G5 — both need ADRs and rework execution and event surfaces; start after the first four land.
+
+## 6. Decisions this page asks for
+
+1. Approve the priority order above, or name the ids that must move earlier.
+2. Whether G2 and G5 each get an ADR now — both change security boundaries and the execution surface.
+3. Whether an enterprise customer is waiting on G17, which decides do or refuse.
+4. Whether G11 reuses the kernel super-agent or adds a runner, which shapes G10 and G16 afterwards.
+
+## 7. Refused by product decision
+
+- Voice input and local transcription: removed, and the product decision
+  is not to restore it.
+- Cloud accounts, multi-device sync, mobile clients, multi-user auth and
+  billing: see [02-non-goals.md](02-non-goals.md) items 2, 6, 7 and 8.
+- A full IDE: read-only symbol queries the agent performs itself are in
+  scope, an editor surface driven by the user is not (item 3).
+- Desktop automation and screen capture (item 9), removed on 2026-11-17.
+- A hosted cloud agent that opens pull requests: this conflicts with the
+  local-first stance; the RACP remote host is the intended answer.
+

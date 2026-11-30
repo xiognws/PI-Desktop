@@ -16,6 +16,13 @@
 
 ## Still open
 
+### Agent capability parity
+1. The priority order and the four decisions recorded in
+   [03-capability-parity.md](../01-product/03-capability-parity.md) §6 are
+   unapproved; the gap register there is the only list of what is missing.
+2. Whether G2 (OS sandbox) and G5 (lifecycle hooks) are worth an ADR each in
+   this cycle, since both change security boundaries and the execution surface.
+
 ### Release / distribution (post-first-release)
 1. When to make the release feed public or replace it with an authenticated
    endpoint without shipping a client credential
