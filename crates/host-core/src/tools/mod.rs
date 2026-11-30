@@ -3711,6 +3711,10 @@ pub fn builtin_tool_defs() -> Value {
             "description": "Replace the current session's task checklist in display order, so the user can follow multi-step work. \
                  Send `{ todos: [...] }`; every call replaces the whole list (at most 50 items) and an empty array clears it. \
                  At most one item may be `in_progress` — later ones become `pending`; content is trimmed, must be non-empty, and is truncated at 500 characters. \
+                 Give an item an `id` when another item's `dependsOn` must name it; without one it is named `t1`, `t2`, … by position. \
+                 Dependencies must point at items in the same submission, must not form a cycle, and an item cannot be `completed` while a dependency is unfinished. \
+                 `acceptance` is the sentence that says when the item is actually done. \
+                 The result names which items are ready and which are waiting. \
                  The owner session and turn come from the transport, so any other argument is rejected.",
             "risk": "low",
             "parameters": {
@@ -3724,9 +3728,23 @@ pub fn builtin_tool_defs() -> Value {
                         "items": {
                             "type": "object",
                             "properties": {
+                                "id": {
+                                    "type": "string",
+                                    "description": "Stable name for this item, 1-32 of letters, digits, `-`, `_`, `.`. Defaults to `t1`, `t2`, ... by position; required in practice for anything another item depends on"
+                                },
                                 "content": { "type": "string", "minLength": 1 },
                                 "status": { "type": "string", "enum": ["pending", "in_progress", "completed", "cancelled"] },
-                                "priority": { "type": "string", "enum": ["high", "medium", "low"], "description": "Defaults to medium" }
+                                "priority": { "type": "string", "enum": ["high", "medium", "low"], "description": "Defaults to medium" },
+                                "dependsOn": {
+                                    "type": "array",
+                                    "maxItems": 8,
+                                    "items": { "type": "string" },
+                                    "description": "Ids of items in this same list that must be completed before this one starts or completes"
+                                },
+                                "acceptance": {
+                                    "type": "string",
+                                    "description": "When this item is done: the check that proves it, in one sentence (truncated at 300 characters)"
+                                }
                             },
                             "required": ["content", "status"]
                         }

@@ -25,6 +25,16 @@ pub const STATUS_IN_PROGRESS: &str = "in_progress";
 pub const STATUS_COMPLETED: &str = "completed";
 pub const STATUS_CANCELLED: &str = "cancelled";
 
+/// Longest accepted item id. Ids are names a dependency points at, so they stay
+/// short enough to read in a refusal message and on one line of a dock row.
+pub const MAX_TODO_ID_CHARS: usize = 32;
+/// Most dependencies one item may declare. A checklist is a plan, not a DAG
+/// viewer; a fan-in wider than this is a sign the item should be split.
+pub const MAX_TODO_DEPENDS_ON: usize = 8;
+/// Longest accepted acceptance criterion, in Unicode scalar values. Truncated
+/// like `content` rather than refused, for the same reason.
+pub const MAX_TODO_ACCEPTANCE_CHARS: usize = 300;
+
 pub const PRIORITY_HIGH: &str = "high";
 pub const PRIORITY_MEDIUM: &str = "medium";
 pub const PRIORITY_LOW: &str = "low";
@@ -47,9 +57,36 @@ const TODOS_ARG: &str = "todos";
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct TodoItem {
+    /// How a dependency names this item. Always present on a stored row; derived
+    /// from the position when the submission omitted it (ADR 0420).
+    #[serde(default)]
+    pub id: String,
     pub content: String,
     pub status: String,
     pub priority: String,
+    /// Ids of items in this same list that must be `completed` first.
+    #[serde(default)]
+    pub depends_on: Vec<String>,
+    /// What "done" means for this item, when the model wrote it down.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub acceptance: Option<String>,
+}
+
+impl TodoItem {
+    /// Whether this item is still waiting on something it depends on.
+    pub fn is_blocked_by(&self, items: &[TodoItem]) -> Vec<String> {
+        self.depends_on
+            .iter()
+            .filter(|id| {
+                items
+                    .iter()
+                    .find(|candidate| &candidate.id == *id)
+                    .map(|candidate| candidate.status != STATUS_COMPLETED)
+                    .unwrap_or(false)
+            })
+            .cloned()
+            .collect()
+    }
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -144,6 +181,7 @@ pub fn normalize_input(value: &Value) -> Result<NormalizedTodos> {
         }
         items.push(item);
     }
+    validate_graph(&items)?;
 
     let mut warnings = Vec::new();
     if truncated > 0 {
@@ -223,14 +261,193 @@ fn normalize_item(value: &Value, index: usize) -> Result<(TodoItem, bool)> {
         }
     };
 
+    let id = match object.get("id") {
+        None | Some(Value::Null) => derived_id(index),
+        Some(Value::String(raw)) => {
+            let raw = raw.trim();
+            if raw.is_empty() {
+                return Err(anyhow!("todos[{index}].id must not be empty"));
+            }
+            if raw.chars().count() > MAX_TODO_ID_CHARS {
+                return Err(anyhow!(
+                    "todos[{index}].id must be at most {MAX_TODO_ID_CHARS} characters"
+                ));
+            }
+            if !raw
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+            {
+                return Err(anyhow!(
+                    "todos[{index}].id may only contain letters, digits, `-`, `_` and `.`"
+                ));
+            }
+            raw.to_string()
+        }
+        Some(_) => return Err(anyhow!("todos[{index}].id must be a string")),
+    };
+
+    let depends_on = match object.get("dependsOn") {
+        None | Some(Value::Null) => Vec::new(),
+        Some(Value::Array(values)) => {
+            if values.len() > MAX_TODO_DEPENDS_ON {
+                return Err(anyhow!(
+                    "todos[{index}].dependsOn accepts at most {MAX_TODO_DEPENDS_ON} ids, got {}",
+                    values.len()
+                ));
+            }
+            let mut ids = Vec::with_capacity(values.len());
+            for value in values {
+                let Some(raw) = value.as_str() else {
+                    return Err(anyhow!(
+                        "todos[{index}].dependsOn must be an array of strings"
+                    ));
+                };
+                let raw = raw.trim();
+                if raw.is_empty() {
+                    return Err(anyhow!(
+                        "todos[{index}].dependsOn must not contain an empty id"
+                    ));
+                }
+                if !ids.iter().any(|seen: &String| seen == raw) {
+                    ids.push(raw.to_string());
+                }
+            }
+            ids
+        }
+        Some(_) => {
+            return Err(anyhow!(
+                "todos[{index}].dependsOn must be an array of strings"
+            ))
+        }
+    };
+
+    let (acceptance, acceptance_truncated) = match object.get("acceptance") {
+        None | Some(Value::Null) => (None, false),
+        Some(Value::String(raw)) => {
+            let raw = raw.trim();
+            if raw.is_empty() {
+                (None, false)
+            } else if raw.contains('\0') {
+                return Err(anyhow!(
+                    "todos[{index}].acceptance must not contain NUL characters"
+                ));
+            } else if raw.chars().count() > MAX_TODO_ACCEPTANCE_CHARS {
+                let clipped: String = raw.chars().take(MAX_TODO_ACCEPTANCE_CHARS).collect();
+                (Some(clipped), true)
+            } else {
+                (Some(raw.to_string()), false)
+            }
+        }
+        Some(_) => return Err(anyhow!("todos[{index}].acceptance must be a string")),
+    };
+
     Ok((
         TodoItem {
+            id,
             content,
             status: status.to_string(),
             priority: priority.to_string(),
+            depends_on,
+            acceptance,
         },
-        truncated,
+        truncated || acceptance_truncated,
     ))
+}
+
+/// The id a submission gets when it does not name one: `t1`, `t2`, … in display
+/// order. Deliberately the same rule the v37→v38 migration backfills with, so an
+/// upgraded checklist and a freshly written one are named alike.
+pub fn derived_id(index: usize) -> String {
+    format!("t{}", index + 1)
+}
+
+/// Everything that has to hold across items: unique ids, dependencies that exist,
+/// no self-reference, no cycle, and no completion that contradicts the graph.
+///
+/// Each refusal names the offending items, because the model is the one who can
+/// fix it and "invalid graph" tells it nothing.
+fn validate_graph(items: &[TodoItem]) -> Result<()> {
+    for (index, item) in items.iter().enumerate() {
+        if let Some(duplicate) = items
+            .iter()
+            .enumerate()
+            .find(|(other, candidate)| *other != index && candidate.id == item.id)
+        {
+            return Err(anyhow!(
+                "todos[{index}].id `{}` is already used by todos[{}]; ids must be unique",
+                item.id,
+                duplicate.0
+            ));
+        }
+    }
+
+    for (index, item) in items.iter().enumerate() {
+        for dependency in &item.depends_on {
+            if dependency == &item.id {
+                return Err(anyhow!(
+                    "todos[{index}] (`{}`) cannot depend on itself",
+                    item.id
+                ));
+            }
+            if !items.iter().any(|candidate| &candidate.id == dependency) {
+                return Err(anyhow!(
+                    "todos[{index}].dependsOn names `{dependency}`, which is not in this list"
+                ));
+            }
+        }
+    }
+
+    for (index, item) in items.iter().enumerate() {
+        if item.status != STATUS_COMPLETED {
+            continue;
+        }
+        let blocked = item.is_blocked_by(items);
+        if !blocked.is_empty() {
+            return Err(anyhow!(
+                "todos[{index}] (`{}`) is `completed` but its dependency {blocked} is not; \
+                 finish or cancel the dependency first",
+                item.id,
+                blocked = blocked
+                    .iter()
+                    .map(|id| format!("`{id}`"))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ));
+        }
+    }
+
+    // Depth-first cycle hunt. The checklist is at most 50 items, so the plain
+    // recursive walk needs no visited-set bookkeeping beyond the current path.
+    fn walk(items: &[TodoItem], id: &str, path: &mut Vec<String>) -> Option<Vec<String>> {
+        if path.iter().any(|seen| seen == id) {
+            return Some(path.clone());
+        }
+        path.push(id.to_string());
+        let item = items.iter().find(|candidate| candidate.id == id)?;
+        for dependency in &item.depends_on {
+            if let Some(cycle) = walk(items, dependency, path) {
+                return Some(cycle);
+            }
+        }
+        path.pop();
+        None
+    }
+    for item in items {
+        let mut path = Vec::new();
+        if let Some(mut cycle) = walk(items, &item.id, &mut path) {
+            cycle.push(item.id.clone());
+            return Err(anyhow!(
+                "todos depend on each other in a cycle: {}",
+                cycle
+                    .iter()
+                    .map(|id| format!("`{id}`"))
+                    .collect::<Vec<_>>()
+                    .join(" -> ")
+            ));
+        }
+    }
+
+    Ok(())
 }
 
 /// Read the committed snapshot for a live session. `None` covers both an
@@ -259,15 +476,22 @@ fn read_tx(tx: &Transaction<'_>, session_id: &str) -> Result<Option<TodoSnapshot
         return Ok(None);
     };
     let mut stmt = tx.prepare(
-        "SELECT content, status, priority FROM session_todo
-          WHERE session_id = ?1 ORDER BY position ASC",
+        "SELECT item_id, content, status, priority, depends_on, acceptance
+           FROM session_todo WHERE session_id = ?1 ORDER BY position ASC",
     )?;
     let todos = stmt
         .query_map(params![session_id], |row| {
+            let id: String = row.get(0)?;
+            let depends_on: String = row.get(4)?;
             Ok(TodoItem {
-                content: row.get(0)?,
-                status: row.get(1)?,
-                priority: row.get(2)?,
+                // A row written before v38 has no id; it is named the way the
+                // migration backfills, so readers never see an empty name.
+                id: if id.is_empty() { String::new() } else { id },
+                content: row.get(1)?,
+                status: row.get(2)?,
+                priority: row.get(3)?,
+                depends_on: serde_json::from_str(&depends_on).unwrap_or_default(),
+                acceptance: row.get(5)?,
             })
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -357,14 +581,18 @@ fn replace_tx(
     for (position, item) in normalized.items.iter().enumerate() {
         tx.execute(
             "INSERT INTO session_todo
-               (session_id, position, content, status, priority, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+               (session_id, position, item_id, content, status, priority,
+                depends_on, acceptance, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
             params![
                 session_id,
                 position as i64,
+                item.id,
                 item.content,
                 item.status,
                 item.priority,
+                serde_json::to_string(&item.depends_on).unwrap_or_else(|_| "[]".to_string()),
+                item.acceptance,
                 now
             ],
         )?;
@@ -397,6 +625,137 @@ mod tests {
 
     fn normalized(value: Value) -> NormalizedTodos {
         normalize_input(&value).unwrap()
+    }
+
+    // --- the dependency graph (ADR 0420) ------------------------------------
+
+    #[test]
+    fn an_item_without_an_id_is_named_by_its_position() {
+        let todos = normalized(json!({"todos": [
+            {"content": "read", "status": "completed"},
+            {"content": "write", "status": "pending"}
+        ]}));
+        assert_eq!(todos.items[0].id, "t1");
+        assert_eq!(todos.items[1].id, "t2");
+        assert!(todos.items[0].depends_on.is_empty());
+        assert_eq!(todos.items[0].acceptance, None);
+    }
+
+    #[test]
+    fn a_named_dependency_is_kept_and_a_blocked_item_knows_it() {
+        let todos = normalized(json!({"todos": [
+            {"id": "spec", "content": "read the spec", "status": "in_progress"},
+            {"id": "parser", "content": "write the parser", "status": "pending", "dependsOn": ["spec"]}
+        ]}));
+        assert_eq!(todos.items[1].depends_on, vec!["spec".to_string()]);
+        assert_eq!(
+            todos.items[1].is_blocked_by(&todos.items),
+            vec!["spec".to_string()]
+        );
+        assert!(todos.items[0].is_blocked_by(&todos.items).is_empty());
+    }
+
+    #[test]
+    fn a_completed_item_whose_dependency_is_unfinished_is_refused() {
+        let error = normalize_input(&json!({"todos": [
+            {"id": "a", "content": "first", "status": "in_progress"},
+            {"id": "b", "content": "second", "status": "completed", "dependsOn": ["a"]}
+        ]}))
+        .expect_err("a checkmark that contradicts the graph is refused");
+        let message = error.to_string();
+        assert!(message.contains("`b`"), "{message}");
+        assert!(message.contains("`a`"), "{message}");
+    }
+
+    #[test]
+    fn a_dependency_on_an_unknown_id_is_refused() {
+        let error = normalize_input(&json!({"todos": [
+            {"id": "a", "content": "first", "status": "pending", "dependsOn": ["ghost"]}
+        ]}))
+        .expect_err("unknown dependency");
+        assert!(error.to_string().contains("ghost"), "{error}");
+    }
+
+    #[test]
+    fn a_cycle_is_refused_and_names_the_loop() {
+        let error = normalize_input(&json!({"todos": [
+            {"id": "a", "content": "first", "status": "pending", "dependsOn": ["b"]},
+            {"id": "b", "content": "second", "status": "pending", "dependsOn": ["a"]}
+        ]}))
+        .expect_err("cycle");
+        let message = error.to_string();
+        assert!(message.contains("cycle"), "{message}");
+        assert!(
+            message.contains("`a`") && message.contains("`b`"),
+            "{message}"
+        );
+    }
+
+    #[test]
+    fn an_item_cannot_depend_on_itself() {
+        let error = normalize_input(&json!({"todos": [
+            {"id": "a", "content": "first", "status": "pending", "dependsOn": ["a"]}
+        ]}))
+        .expect_err("self dependency");
+        assert!(error.to_string().contains("itself"), "{error}");
+    }
+
+    #[test]
+    fn duplicate_ids_are_refused() {
+        let error = normalize_input(&json!({"todos": [
+            {"id": "a", "content": "first", "status": "pending"},
+            {"id": "a", "content": "second", "status": "pending"}
+        ]}))
+        .expect_err("duplicate ids");
+        assert!(error.to_string().contains("unique"), "{error}");
+    }
+
+    #[test]
+    fn an_id_outside_the_allowed_alphabet_is_refused() {
+        let error = normalize_input(&json!({"todos": [
+            {"id": "has space", "content": "first", "status": "pending"}
+        ]}))
+        .expect_err("bad id");
+        assert!(error.to_string().contains("letters, digits"), "{error}");
+    }
+
+    #[test]
+    fn long_acceptance_is_truncated_with_a_warning() {
+        let long = "x".repeat(MAX_TODO_ACCEPTANCE_CHARS + 20);
+        let todos = normalized(json!({"todos": [
+            {"content": "first", "status": "pending", "acceptance": long}
+        ]}));
+        let acceptance = todos.items[0].acceptance.clone().expect("kept");
+        assert_eq!(acceptance.chars().count(), MAX_TODO_ACCEPTANCE_CHARS);
+        assert!(
+            todos.warnings.iter().any(|w| w.contains("truncated")),
+            "{:?}",
+            todos.warnings
+        );
+    }
+
+    #[test]
+    fn the_graph_survives_a_write_and_a_read() {
+        let db = db();
+        let session_id = session(&db);
+        let turn_id = sessions::begin_turn(&db, &session_id, None, None).expect("begin a turn");
+        let todos = normalized(json!({"todos": [
+            {"id": "spec", "content": "read the spec", "status": "completed",
+             "acceptance": "the parser plan is written down"},
+            {"id": "parser", "content": "write the parser", "status": "pending",
+             "dependsOn": ["spec"]}
+        ]}));
+        let written = replace_for_turn(&db, &session_id, Some(&turn_id), &todos).expect("write");
+        assert_eq!(written.todos[1].depends_on, vec!["spec".to_string()]);
+
+        let read = get(&db, &session_id).expect("read").expect("snapshot");
+        assert_eq!(read.todos.len(), 2);
+        assert_eq!(read.todos[0].id, "spec");
+        assert_eq!(
+            read.todos[0].acceptance.as_deref(),
+            Some("the parser plan is written down")
+        );
+        assert_eq!(read.todos[1].depends_on, vec!["spec".to_string()]);
     }
 
     fn write(db: &Database, session_id: &str, value: Value) -> TodoSnapshot {

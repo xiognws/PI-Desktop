@@ -64,7 +64,7 @@
 | G13 | 成本价目 | Claude 与 Codex 的用量含金额、状态栏显示成本 | 有价目的模型已交付：内核从 `provider.modelConfig` 的目录价按请求计价，金额持久化在 `usage_json`（ADR 0419）。不建价目表、不做目录同步任务。委派工作者的回合目前只报 token | 剩余：按账号的费率覆盖与委派回合计价，各约 1 天 | 已交付 / 便宜 |
 | G14 | 页面批注 | Cursor 的设计模式、Amp 的 Portals 批注 | 有浏览器面板与 `BrowserPreview` 打开本地页面，缺元素拾取与批注转消息 | 面板注入选区与拾取，转成带上下文的消息；约 4 至 6 天 | 界面类任务收益大 |
 | G15 | 调试模式 | Cursor 的调试模式（假设、插桩、复现、读日志、定点修、清插桩） | 无专门模式，但编辑、命令、后台任务与日志都有 | 提示词模式加插桩清理守卫；约 3 至 5 天 | 中期 |
-| G16 | 任务清单依赖 | Claude 的 Task 系列带依赖、Copilot 用共享待办协调、Factory 的里程碑与验收标准 | `crates/host-core/src/todos.rs:49` 的条目只有内容、状态与优先级，无 id、无依赖、无验收标准 | 迁移加工具面加界面；约 3 至 5 天 | 是 G10 与 G11 的地基 |
+| G16 | 任务清单依赖图 | Claude 的 TaskCreate/Update/List/Get 带依赖、Copilot 共享 todo 协作、Factory 带验收标准的里程碑 | 模型侧已交付：条目带 `id`、`dependsOn`、`acceptance`，图会被校验（未知 id、自依赖、成环、依赖未完成却标完成一律拒绝），工具结果会报告哪些 ready、哪些 blocked（ADR 0420）。schema v38，纯增量 | 剩余：停靠面板显示依赖状态，约 2 天 | 已交付 / G10、G11 的基础 |
 | G17 | 审计导出 | Codex 的工具决策事件与合规接口、Claude 的 OTel | 检索 `opentelemetry`、`otel`、`sentry` 零命中，只有内部分类日志 | 事件映射加导出器；约 5 至 8 天 | 看企业客户 |
 | G18 | 编辑后格式化 | OpenCode 在写改补丁后自动跑项目格式化器 | 工具路径上检索 `formatter`、`gofmt`、`prettier` 零命中 | 编辑后钩子加项目探测；约 2 天 | 便宜，做 |
 

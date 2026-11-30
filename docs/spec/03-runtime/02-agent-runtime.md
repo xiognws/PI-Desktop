@@ -1880,6 +1880,16 @@ A model without a catalog price reports **no** cost, which is not the same as
 `$0.00`: the inspector says unavailable. A delegated worker's turns report tokens
 only — its spend is accounted once, when the `Task` result settles.
 
+### 7.0.4 The checklist is a graph
+
+A `TodoWrite` item may carry an `id`, a `dependsOn` list of ids and an `acceptance`
+sentence; an item without an id is named `t1`, `t2`, … by position (ADR 0420).
+Dependencies must name items in the same submission, must not form a cycle, and an
+item cannot be `completed` while a dependency is unfinished — that refusal exists so
+a completed count never contradicts the work behind it. `in_progress` while blocked
+is allowed. The write result reports how many items are `ready` and how many are
+`blocked`, and names the first startable one.
+
 ### 7.1 Active tool context and on-demand loading (D185, ADR 0048)
 
 The sidecar builds one complete tool registry. By default, each provider request

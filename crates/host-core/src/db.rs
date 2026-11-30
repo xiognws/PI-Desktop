@@ -30,6 +30,7 @@ mod session_fast_mode_migration;
 mod session_ledger_migration;
 mod session_smart_mode_migration;
 mod session_title_source_migration;
+mod todo_graph_migration;
 mod tool_image_storage_migration;
 mod worktree_migration;
 pub(crate) use memory_entries_retire_migration::migrate_v32_to_v33;

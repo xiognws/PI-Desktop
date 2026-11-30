@@ -211,6 +211,32 @@ fn success(
             short_single_line(&current.content, CURRENT_CONTENT_PREVIEW_CHARS)
         ));
     }
+    // The graph is only worth writing down if the next turn can read it back:
+    // name what is ready, and say how many are waiting on something.
+    let ready: Vec<&crate::todos::TodoItem> = snapshot
+        .todos
+        .iter()
+        .filter(|item| item.status == todos::STATUS_PENDING)
+        .filter(|item| item.depends_on.is_empty() || item.is_blocked_by(&snapshot.todos).is_empty())
+        .collect();
+    let blocked = snapshot
+        .todos
+        .iter()
+        .filter(|item| item.status == todos::STATUS_PENDING)
+        .filter(|item| !item.is_blocked_by(&snapshot.todos).is_empty())
+        .count();
+    if let Some(next) = ready.first() {
+        text.push_str(&format!(
+            "; ready: {}",
+            short_single_line(&next.content, CURRENT_CONTENT_PREVIEW_CHARS)
+        ));
+        if ready.len() > 1 {
+            text.push_str(&format!(" (+{} more startable)", ready.len() - 1));
+        }
+    }
+    if blocked > 0 {
+        text.push_str(&format!("; {blocked} waiting on dependencies"));
+    }
     for warning in warnings {
         text.push_str(&format!(" [{warning}]"));
     }
@@ -227,6 +253,8 @@ fn success(
                 "total": summary.total,
                 "inProgress": summary.in_progress,
                 "cancelled": summary.cancelled,
+                "ready": ready.len(),
+                "blocked": blocked,
             },
             "warnings": warnings,
         }),
@@ -409,7 +437,17 @@ mod tests {
         assert_eq!(result["content"]["revision"], json!(1));
         assert_eq!(
             result["content"]["summary"],
-            json!({"completed": 1, "total": 2, "inProgress": 1, "cancelled": 1})
+            // `ready` and `blocked` describe the dependency graph (ADR 0420): the
+            // list here has no dependencies, so nothing is startable and nothing
+            // is waiting — the second item is already in progress.
+            json!({
+                "completed": 1,
+                "total": 2,
+                "inProgress": 1,
+                "cancelled": 1,
+                "ready": 0,
+                "blocked": 0
+            })
         );
         assert_eq!(result["content"]["warnings"], json!([]));
         let text = result["content"]["text"].as_str().unwrap();
@@ -445,7 +483,14 @@ mod tests {
         assert_eq!(replaced["content"]["revision"], json!(2));
         assert_eq!(
             replaced["content"]["summary"],
-            json!({"completed": 1, "total": 1, "inProgress": 0, "cancelled": 0})
+            json!({
+                "completed": 1,
+                "total": 1,
+                "inProgress": 0,
+                "cancelled": 0,
+                "ready": 0,
+                "blocked": 0
+            })
         );
         assert_eq!(harness.events().len(), 1);
     }

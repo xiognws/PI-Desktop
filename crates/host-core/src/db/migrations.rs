@@ -819,6 +819,10 @@ pub(crate) fn converge_current_shape(conn: &Connection) -> Result<()> {
     // v35's shape: the session ledger. Additive, so re-asserting it on a current
     // database creates an empty table and rewrites nothing.
     super::ensure_session_ledger_table(&tx)?;
+    // The checklist's shape: item identity, dependencies and the acceptance
+    // criterion (ADR 0420). Additive, and the backfill is a no-op once every row
+    // has a name, so re-asserting it on a current database rewrites nothing.
+    super::todo_graph_migration::ensure_todo_graph_columns(&tx)?;
     // The dedupe index. `CREATE INDEX IF NOT EXISTS` in the base schema cannot
     // replace a pre-existing UNIQUE index on upgraded databases, so upgraded
     // and fresh databases would otherwise diverge. Dropping and recreating it

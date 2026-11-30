@@ -8,6 +8,14 @@ macro_rules! session_todo_ddl {
 CREATE TABLE IF NOT EXISTS session_todo (
   session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
   position   INTEGER NOT NULL CHECK (position >= 0 AND position < 50),
+  -- The name a dependency points at (`t1`, `t2`, … when the model omits one).
+  item_id    TEXT NOT NULL DEFAULT '' CHECK (
+               length(item_id) <= 32 AND instr(item_id, char(0)) = 0
+             ),
+  -- JSON array of ids in this same list that must complete first (ADR 0420).
+  depends_on TEXT NOT NULL DEFAULT '[]' CHECK (length(depends_on) <= 512),
+  -- What "done" means for this item, when the model wrote it down.
+  acceptance TEXT CHECK (acceptance IS NULL OR length(acceptance) <= 300),
   content    TEXT NOT NULL CHECK (
                length(content) > 0 AND length(content) <= 500
                AND instr(content, char(0)) = 0
@@ -19,6 +27,8 @@ CREATE TABLE IF NOT EXISTS session_todo (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_session_todo_active
   ON session_todo(session_id) WHERE status = 'in_progress';
+CREATE UNIQUE INDEX IF NOT EXISTS idx_session_todo_item_id
+  ON session_todo(session_id, item_id) WHERE item_id <> '';
 "#
     };
 }
