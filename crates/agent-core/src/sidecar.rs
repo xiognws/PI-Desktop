@@ -1778,11 +1778,11 @@ impl Sidecar {
         // back once. `verifyBeforeDone: false` is the escape hatch, and a session
         // whose "done" is a person's call is exactly who needs it.
         .with_completion(
-            if request
-                .params
-                .get("verifyBeforeDone")
-                .and_then(Value::as_bool)
-                == Some(false)
+            if request.params.get("verifyBeforeDone").and_then(Value::as_bool) == Some(false)
+                // A planning turn's job is to stop and negotiate. Sending it back
+                // for "you announced a step instead of taking it" would push it to
+                // execute the very plan the user has not approved yet.
+                || matches!(mode, crate::prompt::SessionMode::Plan)
             {
                 crate::verify::CompletionPolicy::off()
             } else {

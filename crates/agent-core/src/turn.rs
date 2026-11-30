@@ -42,7 +42,9 @@ use crate::provider::{
 };
 use crate::session::Transcript;
 use crate::tool::{ToolContext, ToolRegistry};
-use crate::verify::{CompletionPolicy, CompletionTracker, GateVerdict, VERIFICATION_NUDGE};
+use crate::verify::{
+    CompletionPolicy, CompletionTracker, GateVerdict, NARRATION_NUDGE, VERIFICATION_NUDGE,
+};
 
 #[derive(Debug, Clone)]
 pub struct TurnConfig {
@@ -916,23 +918,48 @@ impl TurnEngine {
                 // check since is sent back once. The gate fires at most once, so a
                 // model that still refuses ends the turn instead of looping.
                 if let Some((policy, tracker)) = completion.as_mut() {
-                    if let GateVerdict::Nudge { reason } = tracker.verdict(policy) {
-                        tracker.mark_nudged();
-                        tracing::debug!(
-                            target: "agent_core::turn",
-                            %reason,
-                            "sending the turn back for verification"
-                        );
-                        // Delivered to the model, not persisted: this is the harness
-                        // talking ("you changed files and have not run a check"), and
-                        // every persisted user row is drawn as a bubble the user is
-                        // assumed to have typed — which is how this sentence ended up
-                        // in the middle of someone's conversation. It stays in the
-                        // transcript for the rest of the turn, which is all the next
-                        // step reads, and it is not part of the history a resumed
-                        // session restores.
-                        transcript.push(Message::user_text(VERIFICATION_NUDGE));
-                        continue;
+                    // Two corrections, one seam. Verification asks whether "done" is
+                    // proven; narration asks whether the model finished at all — a
+                    // turn that ends on "let me run the tests:" with no call after it
+                    // leaves the session idle, which reads to the user as a message
+                    // that went nowhere.
+                    let announcement = assembled.message.text();
+                    let verdict = match tracker.verdict(policy) {
+                        GateVerdict::Nudge { reason } => GateVerdict::Nudge { reason },
+                        _ => tracker.narration_verdict(&announcement, policy),
+                    };
+                    match verdict {
+                        GateVerdict::Nudge { reason } => {
+                            tracker.mark_nudged();
+                            tracing::debug!(
+                                target: "agent_core::turn",
+                                %reason,
+                                "sending the turn back for verification"
+                            );
+                            // Delivered to the model, not persisted: this is the harness
+                            // talking ("you changed files and have not run a check"), and
+                            // every persisted user row is drawn as a bubble the user is
+                            // assumed to have typed — which is how this sentence ended up
+                            // in the middle of someone's conversation. It stays in the
+                            // transcript for the rest of the turn, which is all the next
+                            // step reads, and it is not part of the history a resumed
+                            // session restores.
+                            transcript.push(Message::user_text(VERIFICATION_NUDGE));
+                            continue;
+                        }
+                        GateVerdict::Narration { reason } => {
+                            tracing::debug!(
+                                target: "agent_core::turn",
+                                %reason,
+                                "sending the turn back to do what it announced"
+                            );
+                            // Same rule as the verification nudge: harness speech,
+                            // visible for the rest of this turn, never persisted as a
+                            // user row.
+                            transcript.push(Message::user_text(NARRATION_NUDGE));
+                            continue;
+                        }
+                        GateVerdict::Allow => {}
                     }
                 }
                 if let Some(extensions) = &self.extensions {

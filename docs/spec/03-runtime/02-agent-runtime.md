@@ -493,6 +493,49 @@ final report from being misclassified as progress.
 
 See E2E-146a.
 
+### 5e.3. An announcement is not a finish
+
+A turn can also stop normally without having done what it *said it was about to
+do*: the last assistant message reads "Let me read the failing test:" or
+"要不要我下一步把它重写一遍？" and no tool call follows. Nothing failed, no
+budget was reached, and the loop's exit condition — the model made no tool call
+— is satisfied, so the session sits idle until the user types again. Field
+reports read as "I sent a message and the session did not continue": 43 turns in
+two hours, five of them ending on a request for permission and one after 703
+tool calls on "Let me wait for it to finish:".
+
+Before accepting the stop, the kernel now reads the tail of the turn's last
+assistant message and recognises two shapes:
+
+- an announcement — the last content line opens on a lead-in ("Let me …",
+  "我先…", "接下来…") or trails off on a colon or an ellipsis, which a finished
+  answer does not do;
+- a request to be allowed to continue — "要不要我…", "需要我…", "Shall I…".
+
+The turn is reopened with `NARRATION_NUDGE`, which tells the model to take the
+step in this turn. Like `VERIFICATION_NUDGE` and the run-budget warning this is
+harness speech: it stays in the turn's transcript for the next step and is never
+persisted or published, so it cannot be drawn as a bubble the user is assumed to
+have typed.
+
+The bounds are deliberate:
+
+- two corrections per turn — a long turn announces several steps in a row, and a
+  model that ignores the rule must not spend the turn being corrected;
+- the section headings a finished answer legitimately ends on ("Summary:",
+  "结论：") are not announcements;
+- Plan mode is exempt: a planning turn's job is to stop and hand the proposal
+  over, and sending it back would push it to execute a plan the user has not
+  approved. §5e.1 keeps its own, narrower progress recovery for approved
+  Plan/Goal execution;
+- `verifyBeforeDone: false` turns the correction off along with the rest of the
+  completion gate.
+
+Covered by `agent_practices::a_turn_that_announces_its_next_step_is_sent_back_to_take_it`,
+`agent_practices::a_turn_that_asks_to_be_allowed_to_continue_is_sent_back_too`,
+`plan_flow::a_plan_turn_that_ends_on_an_announcement_is_not_sent_back_to_execute`,
+and the `verify` unit cases.
+
 ### 5e.2. Turn verification (observational)
 
 A turn can stop normally and still not have done what it claimed: a tool batch

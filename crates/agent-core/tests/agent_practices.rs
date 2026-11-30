@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 use agent_core::budget::RunBudget;
 use agent_core::provider::scripted::ScriptedProvider;
 use agent_core::tool_use::RepeatPolicy;
-use agent_core::verify::{CompletionPolicy, VERIFICATION_NUDGE};
+use agent_core::verify::{CompletionPolicy, NARRATION_NUDGE, VERIFICATION_NUDGE};
 use agent_core::{
     AgentEvent, AllowAll, CancelToken, EventSink, Provider, RecordingSink, Result, Role,
     StopReason, StreamEvent, Tool, ToolCall, ToolContext, ToolRegistry, ToolSpec, TurnConfig,
@@ -247,6 +247,77 @@ async fn an_edit_without_a_check_is_sent_back_once() {
         .messages()
         .iter()
         .any(|message| message.text().contains("cargo test passed")));
+}
+
+#[tokio::test]
+async fn a_turn_that_announces_its_next_step_is_sent_back_to_take_it() {
+    // The field failure: the model writes "Let me look at the failing test:" — a
+    // real sentence, a real step, and no tool call after it. The turn ends there
+    // and the session sits idle until the user asks again.
+    let provider = Arc::new(ScriptedProvider::new(vec![
+        tool_call("call_1", "Read", "{\"path\":\"src/main.rs\"}"),
+        answer("Let me read the failing test:"),
+        tool_call("call_2", "Read", "{\"path\":\"src/lib.rs\"}"),
+        answer("done — both files read, the panic is in lib.rs"),
+    ]));
+    let calls = Arc::new(AtomicUsize::new(0));
+    let sink = Arc::new(RecordingSink::new());
+    let engine = TurnEngine::new(
+        provider as Arc<dyn Provider>,
+        registry(vec![counting("Read", &calls)]),
+        sink.clone() as Arc<dyn EventSink>,
+    )
+    .with_completion(CompletionPolicy::default());
+    let mut transcript = agent_core::session::Transcript::new();
+    let outcome = run(engine, &mut transcript).await.unwrap();
+
+    assert_eq!(outcome.steps, 4, "the announcement reopened the turn once");
+    assert_eq!(
+        calls.load(Ordering::SeqCst),
+        2,
+        "the step the model announced actually ran"
+    );
+    let nudge = transcript
+        .messages()
+        .iter()
+        .find(|message| message.text() == NARRATION_NUDGE)
+        .expect("the narration nudge reached the model");
+    assert!(nudge.text().contains("instead of doing it"));
+    // Harness speech: never published as a row the user is assumed to have typed.
+    assert!(
+        !sink.events().iter().any(|event| matches!(
+            event,
+            AgentEvent::MessageStart { message } | AgentEvent::MessageEnd { message }
+                if message.text() == NARRATION_NUDGE
+        )),
+        "the narration nudge is model-only"
+    );
+    assert!(transcript
+        .messages()
+        .iter()
+        .any(|message| message.text().contains("the panic is in lib.rs")));
+}
+
+#[tokio::test]
+async fn a_turn_that_asks_to_be_allowed_to_continue_is_sent_back_too() {
+    let provider = Arc::new(ScriptedProvider::new(vec![
+        answer("\u{9700}\u{8981}\u{6211}\u{7ee7}\u{7eed}\u{8bfb}\u{4e0b}\u{53bb}\u{5417}\u{ff1f}"),
+        tool_call("call_2", "Read", "{\"path\":\"docs/adr/0412-session-ledger.md\"}"),
+        answer("\u{8bfb}\u{5b8c}\u{4e86}\u{ff1a}\u{53f0}\u{8d26}\u{6bcf}\u{4f1a}\u{8bdd}\u{4fdd}\u{7559} 500 \u{6761}"),
+    ]));
+    let calls = Arc::new(AtomicUsize::new(0));
+    let sink = Arc::new(RecordingSink::new());
+    let engine = TurnEngine::new(
+        provider as Arc<dyn Provider>,
+        registry(vec![counting("Read", &calls)]),
+        sink as Arc<dyn EventSink>,
+    )
+    .with_completion(CompletionPolicy::default());
+    let mut transcript = agent_core::session::Transcript::new();
+    let outcome = run(engine, &mut transcript).await.unwrap();
+
+    assert_eq!(outcome.steps, 3);
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
 }
 
 #[tokio::test]

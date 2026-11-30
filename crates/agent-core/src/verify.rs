@@ -33,6 +33,167 @@ Run the project's verification command (tests, build, lint — whichever proves 
 then either fix what it reports or say plainly that it fails and why. \
 If no check exists for this change, say so in one line and finish.";
 
+/// What the model is told when it ends a turn announcing work it did not start.
+pub const NARRATION_NUDGE: &str = "\
+You ended the turn describing what you were about to do instead of doing it, and nothing is running now. \
+Take that step in this turn: call the tool you just described and continue the work. \
+Do not finish a turn with a plan, an announcement of your next step, or a request for permission you already have. \
+Keep working until the work is actually done, then say what you finished and what you checked.";
+
+/// How many times one turn may be sent back for announcing work it did not do.
+///
+/// Two, not one: a long turn announces several steps in a row ("let me read the
+/// file", then "let me run the tests"). Zero lets the first narration end the
+/// turn, which is the failure this gate exists for; unbounded lets a model that
+/// ignores the rule spend the turn being corrected.
+pub const NARRATION_NUDGE_LIMIT: usize = 2;
+
+/// Why a finished turn is being sent back.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PendingWork {
+    /// The tail announces the next step: "Let me look at…", "我先读…", "…重写配置：".
+    Announcement,
+    /// The tail asks whether to go on: "要不要我…？", "Shall I…?".
+    Permission,
+}
+
+impl PendingWork {
+    fn reason(self) -> &'static str {
+        match self {
+            Self::Announcement => "the turn ended announcing a step it did not take",
+            Self::Permission => {
+                "the turn ended asking permission to continue instead of continuing"
+            }
+        }
+    }
+}
+
+/// Phrases a turn opens on when it is announcing the step it is about to take.
+const ANNOUNCE_LEADS: [&str; 25] = [
+    "\u{5148}\u{6211}",
+    "\u{5148}\u{8bfb}",
+    "\u{518d}\u{8bfb}",
+    "let me ",
+    "let's ",
+    "i'll ",
+    "i will ",
+    "i'm going to ",
+    "i am going to ",
+    "now let me ",
+    "next, i ",
+    "next i ",
+    "then i ",
+    "我先",
+    "我来",
+    "让我",
+    "接下来",
+    "下一步",
+    "然后我",
+    "现在先",
+    "继续读",
+    "先自",
+    "我先看",
+    "我去",
+    "再看一下",
+];
+
+/// Section headings a finished answer may end on, which a colon alone would flag.
+const HOLD_HEADINGS: [&str; 10] = [
+    "summary",
+    "tldr",
+    "tl;dr",
+    "changes",
+    "files changed",
+    "next steps",
+    "\u{7ed3}\u{8bba}",
+    "\u{5c0f}\u{7ed3}",
+    "\u{603b}\u{7ed3}",
+    "\u{6458}\u{8981}",
+];
+
+/// Phrases that ask to be allowed to continue, which is a turn that stopped short.
+const PERMISSION_MARKERS: [&str; 8] = [
+    "要不要我",
+    "需要我",
+    "want me to ",
+    "do you want me to",
+    "would you like me to",
+    "shall i ",
+    "should i ",
+    "要我继续",
+];
+
+/// The last line of the answer that carries text, without markdown lead-ins.
+fn last_content_line(text: &str) -> Option<&str> {
+    text.lines()
+        .rev()
+        .map(str::trim)
+        .map(trim_markdown_lead)
+        .find(|line| !line.is_empty() && !line.starts_with("```"))
+}
+
+fn trim_markdown_lead(line: &str) -> &str {
+    let mut out = line.trim();
+    loop {
+        let stripped = out
+            .strip_prefix('>')
+            .or_else(|| out.strip_prefix('-'))
+            .or_else(|| out.strip_prefix('*'))
+            .or_else(|| out.strip_prefix('#'))
+            .or_else(|| out.strip_prefix('"'))
+            .or_else(|| out.strip_prefix('\''));
+        match stripped {
+            Some(rest) if rest.trim_start() != out => out = rest.trim_start(),
+            _ => return out,
+        }
+    }
+}
+
+/// Whether a finished turn announced work instead of doing it.
+///
+/// Deliberately narrow. A trailing colon or ellipsis is the strongest signal: a
+/// finished answer does not end on "here is what I am about to do:", and the
+/// field reports are full of turns that do exactly that and then stop. The lead
+/// phrases cover the same move spelled out ("Let me look at the failing test.",
+/// "先我自己读关键文件。").
+pub fn pending_work(text: &str) -> Option<PendingWork> {
+    let text = text.trim();
+    if text.is_empty() {
+        return None;
+    }
+    let lowered = text.to_lowercase();
+    if PERMISSION_MARKERS
+        .iter()
+        .any(|marker| lowered.contains(marker))
+    {
+        return Some(PendingWork::Permission);
+    }
+    let line = last_content_line(text)?;
+    if line.chars().count() > 240 {
+        return None;
+    }
+    let line_lower = line.to_lowercase();
+    // A colon is also how a finished answer introduces its own sections
+    // ("Summary:", "结论："), and those end a turn correctly.
+    let heading = line
+        .trim_end_matches(|c| c == ':' || c == '\u{ff1a}' || c == ' ')
+        .to_lowercase();
+    if HOLD_HEADINGS.iter().any(|word| heading == *word) {
+        return None;
+    }
+    let opens_on_lead = ANNOUNCE_LEADS
+        .iter()
+        .any(|lead| line_lower.starts_with(lead));
+    let trails_off = line.ends_with(':')
+        || line.ends_with('\u{ff1a}')
+        || line.ends_with('\u{2026}')
+        || line.ends_with("...");
+    if opens_on_lead || trails_off {
+        return Some(PendingWork::Announcement);
+    }
+    None
+}
+
 #[derive(Debug, Clone)]
 pub struct CompletionPolicy {
     pub enabled: bool,
@@ -75,6 +236,10 @@ pub enum GateVerdict {
     Nudge {
         reason: String,
     },
+    /// Send the model back with [`NARRATION_NUDGE`]: it announced, it did not act.
+    Narration {
+        reason: String,
+    },
 }
 
 impl GateVerdict {
@@ -90,6 +255,7 @@ pub struct CompletionTracker {
     checks_since_last_mutation: usize,
     total_checks: usize,
     nudged: bool,
+    narration_nudges: usize,
 }
 
 impl CompletionTracker {
@@ -135,6 +301,29 @@ impl CompletionTracker {
 
     pub fn mark_nudged(&mut self) {
         self.nudged = true;
+    }
+
+    /// Whether a turn that is ending on `text` may end, or must first do what it
+    /// announced.
+    ///
+    /// Separate from [`Self::verdict`]: that one asks whether "done" is proven,
+    /// this one asks whether the model is finished at all. Both live on the same
+    /// tracker because both are per-turn corrections, and both are off when the
+    /// policy is off — a session whose "done" is a person's call does not want the
+    /// harness telling the model to keep going.
+    pub fn narration_verdict(&mut self, text: &str, policy: &CompletionPolicy) -> GateVerdict {
+        if !policy.enabled || self.narration_nudges >= NARRATION_NUDGE_LIMIT {
+            return GateVerdict::Allow;
+        }
+        match pending_work(text) {
+            Some(kind) => {
+                self.narration_nudges += 1;
+                GateVerdict::Narration {
+                    reason: kind.reason().to_string(),
+                }
+            }
+            None => GateVerdict::Allow,
+        }
     }
 
     /// Whether the turn may finish.
@@ -252,6 +441,77 @@ mod tests {
         assert_eq!(tracker.mutations(), 0);
     }
 
+    #[test]
+    fn a_turn_that_ends_on_a_lead_in_is_announcing_work() {
+        assert_eq!(
+            pending_work("Checking the log first.\n\nLet me read the failing test:"),
+            Some(PendingWork::Announcement)
+        );
+        assert_eq!(
+            pending_work("The suffix is shared.\n\n先我自己读关键文件。"),
+            Some(PendingWork::Announcement)
+        );
+        // A colon is the same move without the lead phrase.
+        assert_eq!(
+            pending_work("`Set-Content` wrote the JSON wrong\u{2026} rewriting it clean:"),
+            Some(PendingWork::Announcement)
+        );
+    }
+
+    #[test]
+    fn a_turn_that_asks_permission_is_also_announcing_work() {
+        assert_eq!(
+            pending_work("\u{8981}\u{4e0d}\u{8981}\u{6211}\u{4e0b}\u{4e00}\u{6b65}\u{628a}\u{5b83}\u{91cd}\u{5199}\u{4e00}\u{904d}\u{ff1f}"),
+            Some(PendingWork::Permission)
+        );
+        assert_eq!(
+            pending_work("The fix is a one-liner. Shall I apply it now?"),
+            Some(PendingWork::Permission)
+        );
+    }
+
+    #[test]
+    fn a_finished_answer_is_not_an_announcement() {
+        assert_eq!(
+            pending_work("Done \u{2014} 3 files changed, cargo test is green."),
+            None
+        );
+        assert_eq!(pending_work("Summary:"), None);
+        assert_eq!(pending_work("Next steps:"), None);
+        assert_eq!(
+            pending_work(
+                "I changed restore.rs so the checkpoint is read from storage, and the \
+                 restore tests pass (10 passed). The only remaining item is the ledger."
+            ),
+            None
+        );
+        assert_eq!(pending_work(""), None);
+    }
+
+    #[test]
+    fn the_narration_budget_ends_after_two_corrections() {
+        let policy = CompletionPolicy::default();
+        let mut tracker = CompletionTracker::new();
+        let announcement = "Let me run the tests:";
+        assert!(matches!(
+            tracker.narration_verdict(announcement, &policy),
+            GateVerdict::Narration { .. }
+        ));
+        assert!(matches!(
+            tracker.narration_verdict(announcement, &policy),
+            GateVerdict::Narration { .. }
+        ));
+        assert_eq!(
+            tracker.narration_verdict(announcement, &policy),
+            GateVerdict::Allow
+        );
+        // A switched-off policy never nags: "done" is the user's call there.
+        let mut off = CompletionTracker::new();
+        assert_eq!(
+            off.narration_verdict(announcement, &CompletionPolicy::off()),
+            GateVerdict::Allow
+        );
+    }
     #[test]
     fn the_policy_can_be_switched_off() {
         let policy = CompletionPolicy::off();

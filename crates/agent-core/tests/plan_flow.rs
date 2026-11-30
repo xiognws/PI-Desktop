@@ -271,6 +271,51 @@ async fn a_plan_turn_can_submit_its_plan_and_the_host_opens_the_approval() {
 }
 
 #[tokio::test]
+async fn a_plan_turn_that_ends_on_an_announcement_is_not_sent_back_to_execute() {
+    // A plan turn is supposed to stop and hand the proposal over. The narration
+    // correction that reopens a normal turn would push this one into running the
+    // plan the user has not approved, so planning turns are exempt.
+    let (sidecar, lines) = sidecar();
+    answer_host(&sidecar, &lines, pending_proposal());
+
+    let response = call(
+        &sidecar,
+        1,
+        "agent.prompt",
+        json!({
+            "sessionId": "s-plan",
+            "turnId": "t-plan",
+            "content": "plan this change",
+            "mode": "plan",
+            "provider": json!({ "kind": "scripted", "script": [
+                {"text": "\u{8981}\u{4e0d}\u{8981}\u{6211}\u{73b0}\u{5728}\u{5c31}\u{5f00}\u{59cb}\u{6267}\u{884c}\u{ff1f}"},
+                {"text": "second answer that must never be requested"}
+            ]})
+        }),
+    )
+    .await;
+    assert!(response.get("error").is_none(), "got: {response}");
+
+    lines
+        .wait_for_event("agent_end", Duration::from_secs(10))
+        .await
+        .expect("the plan turn ends");
+
+    // Shape-independent: if the turn had been sent back, the scripted provider
+    // would have been asked for its second answer, and that text would appear on
+    // the wire. It must not.
+    let wire = serde_json::to_string(&lines.notifications("agent.event")).unwrap_or_default();
+    assert!(
+        !wire.contains("second answer that must never be requested"),
+        "the plan turn was reopened instead of ending on its own answer"
+    );
+    assert!(
+        !wire.contains("instead of doing it"),
+        "no narration correction may reach a plan turn"
+    );
+}
+
+#[tokio::test]
 async fn an_approved_plan_runs_as_one_agent_turn_with_the_snapshot_injected() {
     let (sidecar, lines) = sidecar();
     answer_host(&sidecar, &lines, pending_proposal());
