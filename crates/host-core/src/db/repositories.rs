@@ -331,6 +331,10 @@ impl Database {
         // and nothing reads the retired shape afterwards.
         if migrated_version == 32 {
             super::migrate_v32_to_v33(&conn, path)?;
+            // Every later step is gated on the version this one just wrote: without
+            // the refresh a database that starts below 32 stops at 33 while the
+            // code above already assumes 35 (the six migration tests caught it).
+            migrated_version = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
         }
         // Smart mode: the session's model pair and routing policy (ADR smart
         // mode). Additive — a session without a snapshot keeps one model.
