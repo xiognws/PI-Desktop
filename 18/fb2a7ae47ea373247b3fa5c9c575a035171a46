@@ -1,0 +1,16 @@
+docs/adr/0410-surface-model.md
+  h_201ed4c689ac8b 6
+docs/spec/03-runtime/02-agent-runtime.md
+  h_201ed4c689ac8b 606
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "18fb2a7ae47ea373247b3fa5c9c575a035171a46",
+  "prompts": {},
+  "humans": {
+    "h_201ed4c689ac8b": {
+      "author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
