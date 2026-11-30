@@ -37,7 +37,9 @@ import {
 import { api } from "../../lib/api";
 import { dropAskDraft } from "../../lib/pending-asks";
 import { isRemoteSession, safeSessionSummary, sessionAllows } from "../../lib/remote-session-safety";
+import { beginRenderDiagnostic } from "../../lib/render-diagnostics";
 import { createRefreshCoordinator } from "../../lib/refresh-coordinator";
+import { getSessionMessageSnapshot } from "../../lib/session-transcript-updates";
 import { openRemoteProjectSession, remoteProjectForSession } from "../../lib/remote-project-session";
 import {
   applyOptimisticSessionConfiguration,
@@ -96,6 +98,39 @@ export type SessionSliceDependencies = StoreAccess & {
     draftConfiguration?: DraftSessionConfiguration | null;
   }) => Promise<string | null>;
 };
+
+function sessionHistoryWindowEquals(
+  current: SessionHistoryWindow | undefined,
+  next: SessionHistoryWindow,
+): boolean {
+  return (
+    current !== undefined &&
+    current.messageStart === next.messageStart &&
+    current.hasMoreBefore === next.hasMoreBefore &&
+    current.contentLimited === next.contentLimited
+  );
+}
+
+/**
+ * Whether two message lists are the same transcript, read through the same
+ * snapshot registry the live path uses. Row identity survives only when every
+ * row came back untouched — a rewritten row or a dropped tail fails the check
+ * and the caller has to commit.
+ */
+function sameSessionMessageSnapshot(
+  left: UiMessage[],
+  right: UiMessage[],
+): boolean {
+  if (left === right) return true;
+  if (left.length !== right.length) return false;
+  const leftIds = getSessionMessageSnapshot(left).positions;
+  const rightIds = getSessionMessageSnapshot(right).positions;
+  if (leftIds.size !== rightIds.size) return false;
+  for (const [id, index] of leftIds) {
+    if (rightIds.get(id) !== index) return false;
+  }
+  return true;
+}
 
 function reconcilePendingQueue<T extends { requestId: string }>(
   current: T[],
@@ -165,6 +200,7 @@ export function createSessionSlice({
   | "restorePendingPlan"
   | "refreshPlanCheckpoints"
   | "prefetchSession"
+  | "cancelSessionPrefetch"
   | "selectSession"
   | "newSession"
   | "forkSession"
@@ -390,17 +426,25 @@ export function createSessionSlice({
     },
 
     prefetchSession: async (id) => {
-      if (!id || runtime.sessionTranscriptCache.has(id)) return;
-      await runtime.loadSessionDetail(id, {
-        messageLimit: 100,
-        contentLimit: 64 * 1024,
-      });
+      await runtime.prefetchSessionWindow(id);
+    },
+
+    cancelSessionPrefetch: () => {
+      runtime.cancelSessionPrefetches();
     },
 
     selectSession: async (id, opts) => {
       const intent = opts?.navigationIntent ?? runtime.beginNavigationIntent();
       const selection = runtime.beginSessionSelection(id, intent);
       const stateAtStart = get();
+      // Which phase a switch on a large session actually spends its time in: a
+      // warm pane should reach `pane-ready` before the read is issued at all,
+      // and the durable phase should end `settled` instead of re-rendering.
+      // Samples stay in-process, content-free, and dev/test-only.
+      const switchPhase = beginRenderDiagnostic("session-switch", "session-switch", {
+        messageCount: stateAtStart.messages.length,
+        prefetched: runtime.sessionTranscriptCache.has(id),
+      });
       const runningAtSelection = stateAtStart.runningSessions[id] === true;
       if (runningAtSelection) runtime.liveSessionTranscripts.add(id);
       if (stateAtStart.activeSessionId) {
@@ -518,6 +562,11 @@ export function createSessionSlice({
         }
 
         const cachedMessages = runtime.sessionTranscriptCache.get(id);
+        // Which array the pane is already showing for this session, captured at
+        // the moment the cached panel is committed. `selectedMessages` below is
+        // rebuilt from the durable rows, so the identity only survives when the
+        // helper that builds it sees no rewrite.
+        let precommittedMessages: UiMessage[] | undefined;
         if (cachedMessages && runtime.navigationIntentIsCurrent(intent)) {
           runtime.cacheSessionTranscript(
             id,
@@ -529,6 +578,8 @@ export function createSessionSlice({
             true,
             runtime.sessionHistoryCache.get(id),
           );
+          precommittedMessages = cachedMessages;
+          switchPhase({ reason: "pane-ready" });
         }
 
         detail ??= await detailPromise;
@@ -590,7 +641,24 @@ export function createSessionSlice({
           }
           runtime.cacheSessionTranscript(id, selectedMessages, historyWindow);
         }
-        commitSelection(selectedMessages, false, historyWindow);
+        // The cached panel was already committed above. Re-committing the same
+        // array would make the whole transcript re-render and re-anchor its
+        // scroll position for no new information, which is the cost a switch to
+        // a large session pays most often: the durable read normally answers
+        // with exactly the messages the cache already holds. Only a row the
+        // client rewrote in place (see session-transcript-updates) counts as
+        // changed, because its `updatedAt` carries a server timestamp the
+        // cached row never had.
+        const settled =
+          precommittedMessages !== undefined &&
+          get().activeSessionId === id &&
+          sessionHistoryWindowEquals(get().sessionHistory[id], historyWindow) &&
+          sameSessionMessageSnapshot(precommittedMessages, selectedMessages);
+        if (!settled) commitSelection(selectedMessages, false, historyWindow);
+        switchPhase({
+          reason: settled ? "settled" : "durable-commit",
+          messageCount: selectedMessages.length,
+        });
         if (
           currentState.runningSessions[id] !== true &&
           durableCoversLiveSessionMessages(detail.session?.messages ?? [], liveMessages)
@@ -827,6 +895,13 @@ export function createSessionSlice({
       }
       if (!sessionAllows(get().sessions.find((session) => session.id === sessionId), "canConfigureModel")) return;
       if (get().pendingPlans[sessionId]?.status === "pending") return;
+      if (config?.providerId !== undefined || config?.modelId !== undefined) {
+        const current = get().sessions.find((session) => session.id === sessionId);
+        get().rememberModel({
+          providerId: config.providerId ?? current?.providerId ?? undefined,
+          modelId: config.modelId ?? current?.modelId ?? undefined,
+        });
+      }
       if (
         get().runningSessions[sessionId] ||
         runtime.sessionConfigurationFlushes.has(sessionId)
