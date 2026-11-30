@@ -58,6 +58,7 @@ export * from "./rpc-limits.js";
 export * from "./ndjson.js";
 export * from "./subagent-definition.js";
 export * from "./smart-mode.js";
+export * from "./output-styles.js";
 export * from "./mode-definition.js";
 export * from "./mode-definition-parse.js";
 export * from "./subagent-presets.js";

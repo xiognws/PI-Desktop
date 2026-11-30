@@ -1815,6 +1815,16 @@ longer exist, and the sidecar's tool description must stay byte-identical in
 substance to host-core's `builtin_tool_defs()` entry, because a model taught one
 grammar and validated against another fails every call.
 
+### 7.0.2 Output styles
+
+A session may run with an output style — `default`, `concise` or `explanatory` —
+chosen in Settings → Agent. The style is one paragraph appended to the resolved
+`customSystemPrompt.append`, after the user's own `APPEND_SYSTEM.md`, so a written
+instruction still outranks a picker (ADR 0418). It changes how an answer reads and
+nothing else: no style grants a tool, relaxes approval, or alters the output
+protocol. The setting is per installation; absent means `default`, and an unknown
+value resolves to `default`.
+
 ### 7.1 Active tool context and on-demand loading (D185, ADR 0048)
 
 The sidecar builds one complete tool registry. By default, each provider request

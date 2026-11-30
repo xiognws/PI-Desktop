@@ -26,6 +26,11 @@ import {
   type Mode,
   type ModelBinding,
   normalizeMode,
+  OUTPUT_STYLE_IDS,
+  type OutputStyleId,
+  outputStyleInstruction,
+  resolveOutputStyle,
+  withOutputStyle,
   type Risk,
   type SessionThinkingLevel,
   ErrorCodes as SharedErrorCodes,
@@ -667,7 +672,13 @@ export function createSessionLaunchRuntime({
     }
     // pi-compatible SYSTEM.md / APPEND_SYSTEM.md (issue #542): resolved once
     // per launch; a change retires the runtime through the reuse match.
-    const customSystemPrompt = await loadCustomSystemPrompt(localInstructionRoot);
+    // The output style is one more paragraph in the custom prompt the kernel
+    // already accepts (ADR 0418): no new prompt section, and the user's own
+    // APPEND_SYSTEM.md still reads first.
+    const customSystemPrompt = withOutputStyle(
+      await loadCustomSystemPrompt(localInstructionRoot),
+      resolveOutputStyle(settings.outputStyle),
+    );
     // Memory reaches this session through per-turn recall in the user message,
     // never as a launch-time snapshot: one store (ADR 0393), and a block that
     // changes every turn has no business in the cached prompt prefix (ADR 0337).

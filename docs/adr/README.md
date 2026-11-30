@@ -454,3 +454,5 @@ Each ADR includes:
 | 0414 | [Rewind is a host-owned truncation, not a kernel state swap](0414-rewind-is-a-host-owned-truncation.md) | Accepted (related 0412) |
 | 0415 | [The approval gate may consult a reviewer, and a reviewer may only narrow an ask](0415-approval-reviewer.md) | Accepted (related 0409, 0414) |
 | 0416 | [A side question is answered from the conversation, not inside it](0416-side-questions-do-not-join-the-conversation.md) | Accepted |
+| 0417 | [A local 64M small model serves the narrow judgements, and a LoRA adapter trains while it runs](0417-local-small-model-minimind-for-judgements.md) | Proposed (related 0012, 0415) |
+| 0418 | [An output style is a prompt append, not a new prompt section](0418-output-styles-are-a-prompt-append.md) | Accepted |

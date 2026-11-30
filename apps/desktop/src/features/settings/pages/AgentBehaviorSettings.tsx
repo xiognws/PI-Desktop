@@ -7,7 +7,7 @@
  * presentation and composer input, which are now the Conversation
  * destination.
  */
-import type { AppSettings, GlobalPermissionMode } from "@pi-workspace/shared";
+import type { AppSettings, GlobalPermissionMode, OutputStyleId } from "@pi-workspace/shared";
 import { useTranslation } from "react-i18next";
 import { Input, SegmentedControl, SettingsToggle } from "../../../components/ui";
 import { SettingsMenuSelect } from "../../../components/settings/SettingsMenuSelect";
@@ -52,6 +52,24 @@ export function AgentBehaviorSettings({
           />
         </SettingsRow>
         <GoalBudgetSettingsRow settings={settings} saveSettings={saveSettings} />
+        <SettingsRow
+          title={t("settings.outputStyle")}
+          description={t("settings.outputStyleDesc")}
+        >
+          <SettingsMenuSelect
+            className="settings-output-style-select"
+            label={t("settings.outputStyle")}
+            value={settings.outputStyle ?? "default"}
+            onChange={(style) =>
+              void saveSettings({ outputStyle: style as OutputStyleId })
+            }
+            options={[
+              { id: "default", label: t("settings.outputStyleDefault") },
+              { id: "concise", label: t("settings.outputStyleConcise") },
+              { id: "explanatory", label: t("settings.outputStyleExplanatory") },
+            ]}
+          />
+        </SettingsRow>
         <SettingsRow
           title={t("settings.permissionMode")}
           description={t("settings.permissionModeDesc")}

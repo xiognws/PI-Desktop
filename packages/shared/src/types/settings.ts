@@ -87,6 +87,15 @@ export type AppSettings = {
   /** Allow Agent mode to call TypeSafe Jev for explicit structured classifications. */
   jevEnabled?: boolean;
   /**
+   * How the agent writes (ADR 0418): `default`, `concise` or `explanatory`.
+   *
+   * A style is one paragraph appended to the composed system prompt, next to the
+   * user's own `APPEND_SYSTEM.md`. It changes how an answer reads and nothing
+   * else — no style grants a tool, relaxes approval, or touches the output
+   * protocol. Absent means `default`.
+   */
+  outputStyle?: import("../output-styles.js").OutputStyleId;
+  /**
    * Let a reviewer decide the tool calls the approval rules leave at `ask`
    * (ADR 0415).
    *
