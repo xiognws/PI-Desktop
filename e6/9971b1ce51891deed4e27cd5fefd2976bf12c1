@@ -1,0 +1,136 @@
+apps/desktop/electron/main/extension-session-host.ts
+  h_201ed4c689ac8b 33,209
+apps/desktop/electron/main/index.ts
+  h_201ed4c689ac8b 114,302,310,315,339
+apps/desktop/electron/main/ipc/agent-import-ipc.ts
+  h_201ed4c689ac8b 28,265,287
+apps/desktop/electron/main/ipc/agent-ipc.ts
+  h_201ed4c689ac8b 18,219,834,889,898
+apps/desktop/electron/main/ipc/app-ipc.ts
+  h_201ed4c689ac8b 16,70,76,82,136
+apps/desktop/electron/main/ipc/artifacts-ipc.ts
+  h_201ed4c689ac8b 13,39
+apps/desktop/electron/main/ipc/background-tasks-ipc.ts
+  h_201ed4c689ac8b 4,34
+apps/desktop/electron/main/ipc/config-sync-ipc.ts
+  h_201ed4c689ac8b 4,20,26
+apps/desktop/electron/main/ipc/host-unavailable.ts
+  h_201ed4c689ac8b 1-28
+apps/desktop/electron/main/ipc/market-ipc.ts
+  h_201ed4c689ac8b 8,38,43,51,62,78,86,101,112,118,124
+apps/desktop/electron/main/ipc/mcp-ipc.ts
+  h_201ed4c689ac8b 7,58,76,94,106,117,133,146,170,201
+apps/desktop/electron/main/ipc/memory-ipc.ts
+  h_201ed4c689ac8b 13,148
+apps/desktop/electron/main/ipc/notification-ipc.ts
+  h_201ed4c689ac8b 8,98,105,114,125
+apps/desktop/electron/main/ipc/plugin-ipc.ts
+  h_201ed4c689ac8b 25,102,119,152,310,325,339,368,391,415,444,476,490,501,512,524,537,547
+apps/desktop/electron/main/ipc/plugin-launcher-ipc.ts
+  h_201ed4c689ac8b 32,196
+apps/desktop/electron/main/ipc/provider-ipc.ts
+  h_201ed4c689ac8b 26,112,174,183,200,213,220,352,730,737,741
+apps/desktop/electron/main/ipc/register.ts
+  h_201ed4c689ac8b 59,485,652
+apps/desktop/electron/main/ipc/scheduled-ipc.ts
+  h_201ed4c689ac8b 5,30,46,58,62,68,72,76
+apps/desktop/electron/main/ipc/session-ipc.ts
+  h_201ed4c689ac8b 38,226,232,236,245,270,317,371,409,430,435,461,488,497,503,570,589,608,633,649,658,675,698,705,739,785,832
+apps/desktop/electron/main/ipc/settings-ipc.ts
+  h_201ed4c689ac8b 10,65,75
+apps/desktop/electron/main/ipc/skills-ipc.ts
+  h_201ed4c689ac8b 18,154,164,185,212,249,284,303,318,335,355,403,414,423,434,444,458,472,485,521,530,539,544,553,568,578,591
+apps/desktop/electron/main/ipc/tool-packages-ipc.ts
+  h_201ed4c689ac8b 14,40,46
+apps/desktop/electron/main/ipc/widgets-ipc.ts
+  h_201ed4c689ac8b 25,88,123,142,152,162,177
+apps/desktop/electron/main/ipc/workspace-ipc.ts
+  h_201ed4c689ac8b 66,184,213,237,253,257,269,308,362,376,384,398,407,415,447,513,522,533,557,570,604,658,698,714,721,727,733,746,754,843
+apps/desktop/electron/main/ipc/worktree-ipc.ts
+  h_201ed4c689ac8b 13,44
+apps/desktop/electron/main/plan-ui-probe.ts
+  h_201ed4c689ac8b 12,197
+apps/desktop/electron/main/plugin-theme-services.ts
+  h_201ed4c689ac8b 4,29
+apps/desktop/electron/main/providers/ipc.ts
+  h_201ed4c689ac8b 15,63,72
+apps/desktop/electron/main/remote/workspace-file-scope.ts
+  h_201ed4c689ac8b 3,34
+apps/desktop/electron/main/runtime/curator-runner.ts
+  h_201ed4c689ac8b 57,574,584
+apps/desktop/electron/main/runtime/mode-runs.ts
+  h_201ed4c689ac8b 25,92
+apps/desktop/electron/main/runtime/provider-catalog.ts
+  h_201ed4c689ac8b 22,366
+apps/desktop/electron/main/runtime/session-launch.ts
+  h_201ed4c689ac8b 54,299,325,403
+apps/desktop/electron/main/runtime/sidecar.ts
+  h_201ed4c689ac8b 44,868
+apps/desktop/electron/main/services/plugin-services.ts
+  h_201ed4c689ac8b 65,163,196,404,457,571
+apps/desktop/src/features/app/AppShell.tsx
+  h_201ed4c689ac8b 15,47-50,113-119
+apps/desktop/src/features/app/useAppShellRuntime.tsx
+  h_201ed4c689ac8b 804-806
+apps/desktop/src/lib/host-ready-retry.ts
+  h_201ed4c689ac8b 4-8
+apps/desktop/src/stores/app-state.ts
+  h_201ed4c689ac8b 273-282
+apps/desktop/src/stores/runtime/session-coordination.ts
+  h_201ed4c689ac8b 35,96
+apps/desktop/src/stores/runtime/transcript-action.ts
+  h_201ed4c689ac8b 3,22
+apps/desktop/src/stores/runtime/transcript-reading-runtime.ts
+  h_201ed4c689ac8b 17,95-100,132,168,209
+apps/desktop/src/stores/slices/initial-state.ts
+  h_201ed4c689ac8b 99
+apps/desktop/src/stores/slices/interaction-slice.ts
+  h_201ed4c689ac8b 7,70-71,331-339,363-368
+apps/desktop/test/bounded-history-mutations.test.mjs
+  h_201ed4c689ac8b 77
+apps/desktop/test/browser-preview-tool.test.mjs
+  h_201ed4c689ac8b 51
+apps/desktop/test/host-unavailable.test.mjs
+  h_201ed4c689ac8b 1-136
+apps/desktop/test/market-review-ipc.test.mjs
+  h_201ed4c689ac8b 31-33,169
+apps/desktop/test/notification-ipc-dismissal.test.mjs
+  h_201ed4c689ac8b 59-61
+apps/desktop/test/provider-lookup-model-handler.test.mjs
+  h_201ed4c689ac8b 76
+apps/desktop/test/session-collaboration-ipc.test.mjs
+  h_201ed4c689ac8b 38
+apps/desktop/test/session-list-runtime.test.mjs
+  h_201ed4c689ac8b 19
+packages/host-runtime/src/agent-sidecar.ts
+  h_201ed4c689ac8b 355,644
+packages/i18n/src/locales/de/index.ts
+  h_201ed4c689ac8b 3201
+packages/i18n/src/locales/en/index.ts
+  h_201ed4c689ac8b 3247
+packages/i18n/src/locales/es/index.ts
+  h_201ed4c689ac8b 3201
+packages/i18n/src/locales/fr/index.ts
+  h_201ed4c689ac8b 3201
+packages/i18n/src/locales/ko/index.ts
+  h_201ed4c689ac8b 3238
+packages/i18n/src/locales/pt-BR/index.ts
+  h_201ed4c689ac8b 3171
+packages/i18n/src/locales/tr/index.ts
+  h_201ed4c689ac8b 3237
+packages/i18n/src/locales/zh-CN/index.ts
+  h_201ed4c689ac8b 3205
+packages/i18n/src/locales/zh-TW/index.ts
+  h_201ed4c689ac8b 3203
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "e69971b1ce51891deed4e27cd5fefd2976bf12c1",
+  "prompts": {},
+  "humans": {
+    "h_201ed4c689ac8b": {
+      "author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
