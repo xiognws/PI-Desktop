@@ -1164,7 +1164,7 @@ the current window width:
 | Token | Value |
 |---|---|
 | Rail width | ~275px (`--ds-settings-nav-width`, shared by the rail and the top band inset) |
-| Rail surface | Shared sidebar material; light opaque fallback `#f3f3f3`, native glass on macOS |
+| Rail surface | Shared sidebar material; light opaque fallback `#f6f7f8`, native glass on macOS |
 | Top band | content pane only, inset by the rail width; rail keeps its own surface |
 | Active nav pill | 7px/10px pad, `--radius-md`, accent mixed ~12% into the rail's active tone; the row's glyph takes `--ds-accent` |
 | Rail cluster heading | smallest legible step (`--text-xs-plus`), semibold, `--tracking-wide`, uppercase |
@@ -1174,5 +1174,5 @@ the current window width:
 | Card caption | `--text-sm-plus`, `--ds-text-secondary`, one line under the card heading |
 | Content width | Full available pane width after rail and gutters |
 | Card radius | ~14px elevated stroke |
-| Toggle | **32×20** thumb 16, neutral accent on (not green) |
+| Toggle | **32×20** thumb 16, green accent track on (D703) |
 | Open-target pill | leading VS Code glyph |

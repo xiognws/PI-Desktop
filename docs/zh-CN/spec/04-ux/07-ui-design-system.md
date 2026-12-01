@@ -10,9 +10,9 @@
 3. 将所有设计决策映射到 **Tailwind CSS 标记**，以便规范 → 实现明确
 4.启用**未来类似shadcn的原始提取**，无需重新指定基础
 
-## 视觉基线（与 Codex 一致）
+## 视觉基线（与 Qoder 一致）
 
-桌面外壳的目标是与本地 Codex 桌面客户端 (ChatGPT.app electro-dark) 进行 1:1 视觉匹配：木炭表面 (`#181818`)、中性灰度（不是蓝石板）、~275px 侧边栏、46px 工具栏节奏和浮动药丸编辑器。语义标记名称保持稳定；值遵循 Codex 灰色系统，带有**中性灰色强调**（无蓝色品牌强调）。
+桌面外壳参照 Qoder 桌面配色（D703）：炭黑表面（页面 `#141619`、输入框 `#1d2024`、导航轨 `#070809`）、冷调灰阶（不是蓝石板）、~275px 侧边栏、46px 工具栏节奏和浮动药丸编辑器。语义标记名称保持稳定；强调色是 Qoder 亮绿（深色 `#4ade80`、浅色 `#15803d`），主要按钮继续使用「强调色 + `--ds-bg-primary` 墨色」的组合，因此深色墨落在绿色背景上。
 
 ## 2. 非目标
 
@@ -146,43 +146,43 @@ Pi-Workspace 的行为类似于桌面应用程序 shell，因此意外拖动
 
 | 代币 | 十六进制 | Tailwind 映射 | 用途 |
 |---|---|---|---|
-| `--color-bg-primary` | `#181818` | 法典 `gray-900` | 主表面 |
-| `--color-bg-sidebar`/下 | `#000000`（深色）/`#f3f3f3`（浅色） | 法典 `surface-under` / grey-75 | 侧栏导轨 |
+| `--color-bg-primary` | `#141619` | Qoder 炭黑页面 | 主表面 |
+| `--color-bg-sidebar`/下 | `#070809`（深色）/`#f6f7f8`（浅色） | Qoder 导轨 / 浅灰-75 | 侧栏导轨 |
 | `--ds-bg-sidebar-image` | `none`（可选 `<image>`） | — | 仅用于侧栏 `background-image`（渐变/图片）。`--ds-bg-sidebar` 保持颜色，供 glass tint、边框与 `color-mix` 使用 |
-| `--color-bg-secondary` | `#212121` | 法典 `gray-800` | 高架表面，输入框 |
-| `--color-bg-tertiary` | `#282828` | 法典 `gray-750` | 悬停/不透明升高 |
-| `--color-bg-inset` | `#0d0d0d` | 法典 `gray-1000` | 代码块，最深的插入 |
-| `--color-text-primary` | `#FFFFFF` | 法典 `gray-0` | 正文 |
-| `--color-text-secondary` | `rgba(255,255,255,0.70)` | 法典二级 | 标签，二级 |
-| `--color-text-muted` | `#5d5d5d` | 法典 `gray-500` | 已禁用，提示 |
-| `--color-border-default` | `rgba(255,255,255,0.08)` | 法典边框 | 默认边框 |
-| `--color-border-subtle` | `rgba(255,255,255,0.05)` | 法典边框微妙 | 微妙的分隔符 |
-| `--color-accent` | `#FFFFFF`（深色）/`#1a1c1f`（浅色） | 反转灰色墨水 | 主要口音，CTA |
-| `--color-accent-hover` | `#EDEDED`（深色）/`#303030`（浅色） | 灰色-100 / 灰色-700 | 重音悬停 |
-| `--color-accent-soft` | `#AFAFAF`（深色）/`#5d5d5d`（浅色） | 灰色-300 / 灰色-500 | 软口音、链接 |
-| `--color-success` | `#22C55E` | `text-green-500` | 成功，运行完成 |
-| `--color-warning` | `#F59E0B` | `text-amber-500` | 警告、小心 |
-| `--color-error` | `#EF4444` | `text-red-500` | 错误，被拒绝 |
-| `--color-info` | `#6366F1` | `text-indigo-500` | 信息性 |
+| `--color-bg-secondary` | `#1d2024` | Qoder `gray-800` | 高架表面，输入框 |
+| `--color-bg-tertiary` | `#26292e` | Qoder `gray-750` | 悬停/不透明升高 |
+| `--color-bg-inset` | `#0a0c0e` | Qoder `gray-1000` | 代码块，最深的插入 |
+| `--color-text-primary` | `#FFFFFF` | `gray-0` | 正文 |
+| `--color-text-secondary` | `rgba(255,255,255,0.70)` | 二级透明步进 | 标签，二级 |
+| `--color-text-muted` | `rgba(255,255,255,0.52)` | 弱化透明步进 | 已禁用，提示 |
+| `--color-border-default` | `rgba(255,255,255,0.08)` | 边框步进 | 默认边框 |
+| `--color-border-subtle` | `rgba(255,255,255,0.05)` | 微边框步进 | 微妙的分隔符 |
+| `--color-accent` | `#4ade80` | Qoder 绿 | 主要强调，CTA |
+| `--color-accent-hover` | `#6ee7a0` | green-300 | 重音悬停 |
+| `--color-accent-soft` | `#35c46e` | 中间绿 | 轮廓、按下态 |
+| `--color-success` | `#40c977` | green-400 系列 | 成功，运行完成 |
+| `--color-warning` | `#ff8549` | orange-400 系列 | 警告、小心 |
+| `--color-error` | `#ff6764` | red-400 系列 | 错误，被拒绝 |
+| `--color-info` | `#9aa0a6` | gray-300 | 信息性 |
 
-### 4. 3 灯光主题（Codex electro-light）
+### 4.3 浅色主题（Qoder 浅色）
 
-仅中性灰度 - 无蓝石板表面。 Chrome 组件必须使用语义 `--ds-*` 标记，以便浅色墨水在 `#f3f3f3` / `#ffffff` 上保持深色。
+冷调灰表面，加深一档的绿色强调 —— 无蓝石板表面。Chrome 组件必须使用语义 `--ds-*` 标记，以便浅色墨水在 `#f6f7f8` / `#ffffff` 上保持深色。
 
 | 代币 | 十六进制/值 | 用途 |
 |---|---|---|
 | `--color-bg-primary` | `#ffffff` | 主表面 |
-| `--color-bg-secondary` / 侧边栏 | `#f3f3f3`（灰色-75） | 侧边栏表面 |
-| `--color-bg-tertiary` | `#f3f3f3` | 嵌套/悬停底座 |
-| `--color-bg-inset` | `#ededed`（灰色-100） | 代码块，插图 |
-| `--color-text-primary` | `#1a1c1f` | 机身+品牌 |
-| `--color-text-secondary` | `color-mix(#1a1c1f 70%, transparent)` | 导航项目、筹码、话题标题 |
-| `--color-text-muted` | `#5d5d5d`（灰色-500） | 部分标签 |
-| `--color-text-faint` | `#afafaf`（灰色-300） | 占位符 |
-| `--color-border-default` | `color-mix(#1a1c1f 8%, transparent)` | 默认边框 |
-| `--color-border-subtle` | `color-mix(#1a1c1f 5%, transparent)` | 侧边栏边缘/分隔线 |
-| `--color-accent` | `#1a1c1f` | 主要强调、CTA、页脚徽章（中性墨水） |
-| `--color-success`/警告/错误 | 绿色-500 / 橙色-500 / 红色-500 | 状态 |
+| `--color-bg-secondary` / 侧边栏 | `#f6f7f8` | 侧边栏表面 |
+| `--color-bg-tertiary` | `#f3f4f6` | 嵌套/悬停底座 |
+| `--color-bg-inset` | `#eaedef` | 代码块，插图 |
+| `--color-text-primary` | `#1f2328` | 机身+品牌 |
+| `--color-text-secondary` | `color-mix(#1f2328 74%, transparent)` | 导航项目、筹码、话题标题 |
+| `--color-text-muted` | `#6a7077` | 部分标签 |
+| `--color-text-faint` | `#a9aeb5` | 占位符 |
+| `--color-border-default` | `color-mix(#1f2328 8%, transparent)` | 默认边框 |
+| `--color-border-subtle` | `color-mix(#1f2328 5%, transparent)` | 侧边栏边缘/分隔线 |
+| `--color-accent` | `#15803d` | 主要强调、CTA（较深绿，配白色墨） |
+| `--color-success`/警告/错误 | 绿色-600 / 橙色-600 / 红色-600 | 状态 |
 
 **不变：**切勿在 `data-theme="light"` 下使用原始 `gray-0` (`#fff`) 绘制镀铬文本。使用 `--ds-text-primary` / `--ds-text-secondary`。
 
@@ -195,9 +195,9 @@ Pi-Workspace 的行为类似于桌面应用程序 shell，因此意外拖动
 
 光表面抛光（D148）：
 
-- 停靠工作面板使用安静的插页纸 (`#fafafa`)，带有白色标题带和标题中的组合创建触发器，因此工具栏保留在内容上，不再有任何分隔线（D297 移除了剩余的边缘线）。
+- 停靠工作面板使用安静的插页纸 (`#fbfcfc`)，带有白色标题带和标题中的组合创建触发器，因此工具栏保留在内容上，不再有任何分隔线（D297 移除了剩余的边缘线）。
 - 共享表单字段、浏览器 URL、设置段轨道和快捷键键帽使用 `--ds-tile` 填充、无描边（D297）；焦点通过强调色环提升至白色。未绑定快捷键显示本地化文字而不是空键帽，录制和恢复控件仍可通过键盘聚焦。
-- 设置切换使近乎黑色的旋钮保持在轨道上，并强制白色旋钮处于浅色模式。
+- 设置开关在两种主题下都是绿色开启轨道配白色旋钮。
   Off/on 轨道和旋钮颜色来自 `--ds-switch-*` 主题标记；一个
 每个主题 `:root[data-theme="…"] .settings-toggle` 背景覆盖
   out-指定 `.settings-toggle.on` 并将开启状态搁置在关闭填充上。
@@ -256,40 +256,40 @@ Pi-Workspace 的行为类似于桌面应用程序 shell，因此意外拖动
 /* === Design System Token Bridge (spec reference, not runtime file) === */
 /* Dark theme (default) */
 :root[data-theme="dark"] {
-  --color-bg-primary:       #181818;
-  --color-bg-secondary:     #212121;
-  --color-bg-tertiary:      #282828;
-  --color-bg-inset:         #0d0d0d;
+  --color-bg-primary:       #141619;
+  --color-bg-secondary:     #1d2024;
+  --color-bg-tertiary:      #26292e;
+  --color-bg-inset:         #0a0c0e;
   --color-text-primary:     #FFFFFF;
   --color-text-secondary:   rgba(255,255,255,0.70);
-  --color-text-muted:       #5d5d5d;
-  --color-border-default:   #282828;
-  --color-border-subtle:    #212121;
-  --color-accent:           #FFFFFF;
-  --color-accent-hover:     #EDEDED;
-  --color-success:          #22C55E;
-  --color-warning:          #F59E0B;
-  --color-error:            #EF4444;
-  --color-info:             #6366F1;
+  --color-text-muted:       rgba(255,255,255,0.52);
+  --color-border-default:   rgba(255,255,255,0.08);
+  --color-border-subtle:    rgba(255,255,255,0.05);
+  --color-accent:           #4ade80;
+  --color-accent-hover:     #6ee7a0;
+  --color-success:          #40c977;
+  --color-warning:          #ff8549;
+  --color-error:            #ff6764;
+  --color-info:             #9aa0a6;
 }
 
 /* Light theme */
 :root[data-theme="light"] {
   --color-bg-primary:       #FFFFFF;
-  --color-bg-secondary:     #FFFFFF;
-  --color-bg-tertiary:      #F1F5F9;
-  --color-bg-inset:         #F1F5F9;
-  --color-text-primary:     #181818;
-  --color-text-secondary:   #475569;
-  --color-text-muted:       #94A3B8;
-  --color-border-default:   #E2E8F0;
-  --color-border-subtle:    #F1F5F9;
-  --color-accent:           #1a1c1f;
-  --color-accent-hover:     #303030;
-  --color-success:          #16A34A;
-  --color-warning:          #D97706;
-  --color-error:            #DC2626;
-  --color-info:             #4F46E5;
+  --color-bg-secondary:     #f6f7f8;
+  --color-bg-tertiary:      #f3f4f6;
+  --color-bg-inset:         #eaedef;
+  --color-text-primary:     #1f2328;
+  --color-text-secondary:   color-mix(in oklab, #1f2328 74%, transparent);
+  --color-text-muted:       #6a7077;
+  --color-border-default:   color-mix(in oklab, #1f2328 8%, transparent);
+  --color-border-subtle:    color-mix(in oklab, #1f2328 5%, transparent);
+  --color-accent:           #15803d;
+  --color-accent-hover:     #16934a;
+  --color-success:          #00a240;
+  --color-warning:          #e25507;
+  --color-error:            #e02e2a;
+  --color-info:             #6a7077;
 }
 
 /* Tailwind v4 theme extension (in tailwind config) */
@@ -429,9 +429,9 @@ UI 字体栈可从设置 → 基础 → 外观中由用户覆盖（ADR 0083）�
 | `--radius-sm` | 10像素 | 标准按钮、输入、菜单项、工具行、kbd |
 | `--radius-md` | 12像素 | 菜单和紧凑卡 |
 | `--radius-md-plus` | 14像素 | 卡片和代码块 |
-| `--radius-lg` | 16像素 | 面板和设置卡 |
+| `--radius-lg` | 16像素 | 面板、设置卡和输入框 |
 | `--radius-lg-plus` | 18像素 | 大面板和对话框 |
-| `--radius-xl` | 20像素 | 消息气泡和输入框 |
+| `--radius-xl` | 20像素 | 消息气泡 |
 | `--radius-2xl` | 24像素 | 输入框相邻的突出表面 |
 | `--radius-full` | 9999像素 | 药丸、徽章、滚动拇指 |
 | `--radius-round` | 50% | 圆形按钮、头像、圆点 |
@@ -504,9 +504,9 @@ Windows/Linux 页框和任何右边缘详细信息表从其下方开始
 微妙的边框和对话框阴影；它们永远不会是半透明的而不是可读的
 内容。
 
-输入框海拔（Codex `elevation-prominent`）：
+输入框海拔：
 
-- 软：`0 3px 7.5px rgba(0,0,0,0.039)` + `0 0 20px rgba(0,0,0,0.051)`（Codex `#0000000a` / `#0000000d`，两个主题）
+- 软：深色 `0 4px 10px rgba(0,0,0,0.18)` + `0 0 24px rgba(0,0,0,0.22)`；浅色 `0 4px 10px rgba(0,0,0,0.05)` + `0 0 24px rgba(0,0,0,0.05)`（D703）
 - 无描边（D297）：输入框只靠阴影抬起；`--ds-elevation-stroke` 仅保留给浮层使用
 
 阴影标记值（仅限浅色主题）：
@@ -528,15 +528,15 @@ shadow-lg:  0 8px 24px rgba(0,0,0,0.12)
 | 色块 | `--ds-tile`（文字色 3.5% 混合）；悬停 `--ds-tile-hover`（6%）；加深 `--ds-tile-deep`（8%） | 面板、列表行、卡片、表单字段、芯片、代码块、空状态 |
 | 抬起 | `--ds-raised` + `--ds-raised-shadow` | 分段控件的当前项、展开的详情块、录制键帽 |
 | 停靠列 | `--ds-bg-dock`（列本身）、`--ds-bg-dock-raised`（其标题栏与查看器条目栏） | 工作面板列及其内部条目栏。两者都是标记而非字面量，插件主题可以覆盖（D419） |
-| 主侧栏 / 设置导航 | `--ds-bg-sidebar`（不透明回退：浅色 `#f3f3f3`、深色 `#000000`）、`--ds-bg-sidebar-image` 和共享 macOS tint/sheen | 两处导航使用同一 `sidebar-surface` 材质，内容区保持不透明 |
-| 设置搜索 | `--ds-settings-field-bg`（浅色 `#ffffff`、深色 `#212121`） | 导航轨搜索框 |
-| 设置选中项 | `--ds-settings-nav-active`（浅色为 12% `#1a1c1f` 混合白底；深色为 10% `--gray-0` 混合透明底） | 选中导航胶囊 |
-| 内嵌搜索 | `--ds-field-inset-bg`、`--ds-field-inset-focus-bg`（浅色 `#f3f3f3` / 白色；深色为 5% / 7% 主文本色混合透明底） | 插件搜索和 Agent 能力搜索，包含焦点状态 |
+| 主侧栏 / 设置导航 | `--ds-bg-sidebar`（不透明回退：浅色 `#f6f7f8`、深色 `#070809`）、`--ds-bg-sidebar-image` 和共享 macOS tint/sheen | 两处导航使用同一 `sidebar-surface` 材质，内容区保持不透明 |
+| 设置搜索 | `--ds-settings-field-bg`（浅色 `#ffffff`、深色 `#1d2024`） | 导航轨搜索框 |
+| 设置选中项 | `--ds-settings-nav-active`（浅色为 12% `#1f2328` 混合白底；深色为 10% `--gray-0` 混合透明底） | 选中导航胶囊 |
+| 内嵌搜索 | `--ds-field-inset-bg`、`--ds-field-inset-focus-bg`（浅色 `#f3f4f6` / 白色；深色为 5% / 7% 主文本色混合透明底） | 插件搜索和 Agent 能力搜索，包含焦点状态 |
 | 正文键帽 / 思考代码 | `--ds-prose-kbd-fg`（浅色 `#303030`、深色 `--ds-text-secondary`）、`--ds-thinking-code-bg`（浅色 `#f0f0f0`、深色 4.5% 文字色混合） | 键帽墨色与思考区代码芯片 |
-| 代码卡外壳 | `--ds-code-head-bg`、`--ds-code-hover-bg`（浅色在代码底板上混合 3.5% / 6% `#1a1c1f`；深色 4% / 8% 白色） | `.code-block` 的标题带与悬停填充。Shiki 语法底板与其墨色刻意不设为标记 —— 见下 |
+| 代码卡外壳 | `--ds-code-head-bg`、`--ds-code-hover-bg`（浅色在代码底板上混合 3.5% / 6% `#1f2328`；深色 4% / 8% 白色） | `.code-block` 的标题带与悬停填充。Shiki 语法底板与其墨色刻意不设为标记 —— 见下 |
 | Mermaid 画布 | `--ds-mermaid-canvas`（浅色 `#ffffff`、深色 94% `--ds-bg-primary` + 6% 文字色混合） | `.mermaid-block` 内的图表主体 |
-| 遮罩 / 面纱 | `--ds-scrim`（深色约 45% 黑、浅色约 28% `#1a1c1f`，D148）、`--ds-modal-veil`（深色 78% `--ds-bg-primary`、浅色约 32% `#1a1c1f`） | 对话框遮罩与插件权限蒙层 |
-| 工具输出 | `--ds-tool-row-bg`（浅色 2% `#1a1c1f`、深色 `--ds-tile`） | 会话记录中的工具结果与错误输出块 |
+| 遮罩 / 面纱 | `--ds-scrim`（深色约 45% 黑、浅色约 28% `#1f2328`，D148）、`--ds-modal-veil`（深色 78% `--ds-bg-primary`、浅色约 32% `#1f2328`） | 对话框遮罩与插件权限蒙层 |
+| 工具输出 | `--ds-tool-row-bg`（浅色 2% `#1f2328`、深色 `--ds-tile`） | 会话记录中的工具结果与错误输出块 |
 | 禁用发送芯片 | `--ds-send-disabled-bg`、`--ds-send-disabled-fg`（浅色 `#8e8e90` / `#ffffff`；深色 18% 文字色混合 / 70% `--gray-900`） | 输入框的禁用发送按钮 |
 | 输入占位符 | `--ds-placeholder-ink`（浅色 `#4a4c4f`、深色 42% 白） | 两种输入框状态的输入与占位墨色 |
 
@@ -551,7 +551,7 @@ macOS 的共享 tint 从该颜色派生，其他平台使用不透明背景；�
 覆盖填充色。组件的主题专属规则可以保留既有阴影或布局差异，但不得用字面量
 覆盖原本读取变量的填充色。
 
-正文与会话记录的墨色统一走 `--ds-text-primary`：原先硬编码 `#1a1c1f` 的浅色覆写
+正文与会话记录的墨色统一走 `--ds-text-primary`：原先硬编码 `#1f2328` 的浅色覆写
 改为混合该标记，整套浅色墨阶随主题移动（5/6 级标题 62%、列表标记 40%、引用墨色
 72%、链接下划线 30% 与悬停 80%、内联代码芯片 6% 与满强度墨色、思考正文 58% 及其
 代码 68%）。
@@ -708,7 +708,7 @@ D419。主题专属取值应写在 `styles/tokens.css` 的标记块里，两套�
 对话框、搜索聚光灯和模态背景使用共享输入关键帧：
 
 稀松布：`overlay-in`（不透明度，`--motion-duration-normal` / `--motion-ease-out`）
-- 深色主题稀松布保持约 45% 的黑色；浅色主题使用 ~28% `#1a1c1f` 所以白色
+- 深色主题稀松布保持约 45% 的黑色；浅色主题使用 ~28% `#1f2328` 所以白色
   对话并不隐藏在厚重的面纱之下（D148）
 - 居中表面：`surface-in`（淡入淡出 + 8px 上升 + 轻微缩放）
 - 顶部锚定表面（搜索）：`surface-in-top`
@@ -801,20 +801,20 @@ Toast enter/exit 保留现有移除合同（`animationend` 于
 - 主输入框是滚动器的底部保留兄弟。线程模式
   保持其绝对底部码头并保留其测量高度，无需
   全幅褪色头纱
-- Composer 半径使用 Codex `radius-3xl-base` (**20px** / `1.25rem`)
+- Composer 半径使用 `--radius-lg` 档位（**16px** / `1rem`，D703）
 - 空屋输入框的高度是内容驱动的：一行草稿呈现
   紧凑的外壳，随着吃水而增长，穿过七个可见的行，然后
   当文本区域在内部滚动时保持外壳稳定
 - 轻型侧边栏没有独立的新任务行；范围会话创建
   控件仅保留图标并使用语义悬停清洗
-- 空英雄标题使用`var(--ds-text-primary)`（轻覆盖`#1a1c1f`）；
+- 空英雄标题使用`var(--ds-text-primary)`（轻覆盖`#1f2328`）；
   切勿对共享英雄样式的浅色墨水进行硬编码
 - 空置房屋品牌保持安静：100 像素的八帧吉祥物 GIF 是唯一的
   动画英雄标记。浅色和深色主题各使用一套资源。它循环一段短挥手
   并在首帧稍作停留，因此输入框仍然是主要的任务表面。指针悬停
   不改变节奏；减少运动时显示对应静止首帧。
-- 夜间家庭输入框板样式**仅限黑暗范围**（高架主
-  `#212121f5` + 标准标高-突出）
+- 夜间家庭输入框板样式**仅限黑暗范围**（升高表面
+  `color-mix(gray-800 96%, transparent)` + D703 柔和阴影）
 - 空草稿行保持 **一条可见线/28 像素光学最小值**，因此
   占位符仍然可见；它会自动增长到七条视线并且
   从第八行开始内部滚动
@@ -827,8 +827,8 @@ Toast enter/exit 保留现有移除合同（`animationend` 于
   发际线描边加上内敛的`--elevation-prominent`阴影提供
   分离；记录保留测量的码头高度而不是
   绘制全宽渐变面纱。
-- 深色高架外壳读取为高架-初级 (`#212121f5` / grey-800 96%)
-  在 `#181818` 上具有标准标高突出
+- 深色升高外壳读取为升高表面 (`color-mix(gray-800 96%, transparent)`)
+  在 `#141619` 上具有 D703 柔和阴影
 - 入门卡在工作站宽度上使用两列网格，并折叠到
   低于 620 像素的一列。每张卡片都使用微妙的边框、小图标板、
   本地化的 title/description 和安静的箭头可供性； hover/focus
@@ -1253,7 +1253,7 @@ must remain outside optional disclosures.
 
 ### 不要
 
-- 不要在组件 JSX 中硬编码 `#181818` 或任何十六进制值 — 使用令牌
+- 不要在组件 JSX 中硬编码 `#141619` 或任何十六进制值 — 使用令牌
 - 不要使用表情符号作为图标替代品（🚀、✅、❌是文本，不是 UI 图标）
 - 不要添加装饰性渐变、玻璃态射或霓虹灯效果
 - 不要在定义的图层之外使用 `z-index` 值
@@ -1284,12 +1284,12 @@ must remain outside optional disclosures.
 14. 扩展侧边栏会话标题、project/group 标题和空状态副本
     使用 13px 紧凑令牌而不更改 28–32px 行距
 
-## 深色浮动表面（Codex 奇偶校验）
+## 深色浮动表面（Qoder 对齐）
 
-- 主表面：`#181818` (`gray-900`)
-侧边栏/表面下方：`#000000`
-- 浮动输入框板：Codex 升高主线 (`#212121f5` / `color-mix(gray-800 96%, transparent)`) 和标准升高突出线 (`0 0 0 .5px` 笔画 + `0 3px 7.5px #0000000a` + `0 0 20px #0000000d`)；没有更重的夜间专用电梯
-- 轻型工作空间芯片胶囊：升高的灰色 `#f4f4f4`（不是纯白底白字）
+- 主表面：`#141619`（炭黑页面）
+- 侧边栏/表面下方：`#070809`
+- 浮动输入框板：升高表面 (`color-mix(gray-800 96%, transparent)`) 和 D703 柔和阴影 (`0 4px 10px rgba(0,0,0,0.18)` + `0 0 24px rgba(0,0,0,0.22)`)；没有更重的夜间专用升降
+- 轻型工作空间芯片胶囊：升高的灰色 `#f4f5f6`（不是纯白底白字）
 - 组合工作区芯片：在主板上升高半透明板，而不是平坦的主灰色
 - 舞台管理器（仅 macOS）：主机在折叠时重新声明最小边界（永久看门狗）。该看门狗不在 Windows/Linux 上运行，因此没有任何平台会自行重新调整自己窗口的层级（D447）
 

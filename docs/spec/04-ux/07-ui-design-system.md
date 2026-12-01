@@ -7,9 +7,9 @@
 3. Map all design decisions to **Tailwind CSS tokens** so that spec → implementation is unambiguous
 4. Enable **future shadcn-like primitive extraction** without re-specifying foundations
 
-## Visual baseline (Codex-aligned)
+## Visual baseline (Qoder-aligned)
 
-The desktop shell targets a 1:1 visual match with the local Codex desktop client (ChatGPT.app electron-dark): charcoal surfaces (`#181818`), neutral gray scale (not blue-slate), ~275px sidebar, 46px toolbar rhythm, and a floating pill composer. Semantic token names remain stable; values follow the Codex gray system with a **neutral gray accent** (no blue brand accent).
+The desktop shell follows Qoder's desktop palette (D703): charcoal surfaces (page `#141619`, composer `#1d2024`, rail `#070809`), a cool gray scale (not blue-slate), ~275px sidebar, 46px toolbar rhythm, and a floating pill composer. Semantic token names remain stable; the accent is Qoder's bright green (`#4ade80` in dark, `#15803d` in light), and primary buttons keep the accent-on-`bg-primary` pairing so dark ink lands on the green.
 
 ## 2. Non-goals
 
@@ -60,14 +60,14 @@ selection is suppressed for chrome by default. The selection contract is:
   an equivalent explicit `user-select: text` rule).
 - The Electron renderer sets both `user-select` and `-webkit-user-select`;
   selection rules must not remove focus-visible rings or window drag regions.
-- Copyable selection paint uses the monochrome accent contract via
+- Copyable selection paint uses the shared selection contract via
   `::selection` (`color-mix` of `--ds-text-primary` at ~18% over the surface,
   text remains `--ds-text-primary`). Browser-default blue highlights are not
   allowed on shell surfaces.
 - `caret-color` and `accent-color` resolve to `--ds-text-primary` /
   `--ds-accent` so native carets and form accents stay on-theme.
 - Focus-visible rings use `color-mix(in oklab, var(--ds-accent) 80%, transparent)`
-  (no white wash that drifts off the neutral ramp).
+  (no white wash that drifts off the accent ramp).
 
 ### 3.3 Locale-aware chrome labels
 
@@ -175,43 +175,43 @@ All color references in components use **semantic token names**, never raw hex v
 
 | Token | Hex | Tailwind mapping | Usage |
 |---|---|---|---|
-| `--color-bg-primary` | `#181818` | Codex `gray-900` | Main surface |
-| `--color-bg-sidebar` / under | `#000000` (dark) / `#f3f3f3` (light) | Codex `surface-under` / gray-75 | Sidebar rail |
+| `--color-bg-primary` | `#141619` | Qoder charcoal page | Main surface |
+| `--color-bg-sidebar` / under | `#070809` (dark) / `#f6f7f8` (light) | Qoder rail / light gray-75 | Sidebar rail |
 | `--ds-bg-sidebar-image` | `none` (optional `<image>`) | — | Sidebar `background-image` only (gradients / pictures). `--ds-bg-sidebar` stays a color for glass tint, borders, and `color-mix` |
-| `--color-bg-secondary` | `#212121` | Codex `gray-800` | Elevated surfaces, composer |
-| `--color-bg-tertiary` | `#282828` | Codex `gray-750` | Hover / opaque elevated |
-| `--color-bg-inset` | `#0d0d0d` | Codex `gray-1000` | Code blocks, deepest inset |
-| `--color-text-primary` | `#FFFFFF` | Codex `gray-0` | Body text |
-| `--color-text-secondary` | `rgba(255,255,255,0.70)` | Codex secondary | Labels, secondary |
-| `--color-text-muted` | `#5d5d5d` | Codex `gray-500` | Disabled, hints |
-| `--color-border-default` | `rgba(255,255,255,0.08)` | Codex border | Default borders |
-| `--color-border-subtle` | `rgba(255,255,255,0.05)` | Codex border subtle | Subtle separators |
-| `--color-accent` | `#FFFFFF` (dark) / `#1a1c1f` (light) | inverted gray ink | Primary accent, CTA |
-| `--color-accent-hover` | `#EDEDED` (dark) / `#303030` (light) | gray-100 / gray-700 | Accent hover |
-| `--color-accent-soft` | `#AFAFAF` (dark) / `#5d5d5d` (light) | gray-300 / gray-500 | Soft accent, links |
-| `--color-success` | `#22C55E` | `text-green-500` | Success, run complete |
-| `--color-warning` | `#F59E0B` | `text-amber-500` | Warning, caution |
-| `--color-error` | `#EF4444` | `text-red-500` | Error, denied |
-| `--color-info` | `#6366F1` | `text-indigo-500` | Informational |
+| `--color-bg-secondary` | `#1d2024` | Qoder `gray-800` | Elevated surfaces, composer |
+| `--color-bg-tertiary` | `#26292e` | Qoder `gray-750` | Hover / opaque elevated |
+| `--color-bg-inset` | `#0a0c0e` | Qoder `gray-1000` | Code blocks, deepest inset |
+| `--color-text-primary` | `#FFFFFF` | `gray-0` | Body text |
+| `--color-text-secondary` | `rgba(255,255,255,0.70)` | secondary alpha | Labels, secondary |
+| `--color-text-muted` | `rgba(255,255,255,0.52)` | muted alpha | Disabled, hints |
+| `--color-border-default` | `rgba(255,255,255,0.08)` | border alpha | Default borders |
+| `--color-border-subtle` | `rgba(255,255,255,0.05)` | border subtle | Subtle separators |
+| `--color-accent` | `#4ade80` | Qoder green | Primary accent, CTA |
+| `--color-accent-hover` | `#6ee7a0` | green-300 | Accent hover |
+| `--color-accent-soft` | `#35c46e` | mid green | Outlines, pressed states |
+| `--color-success` | `#40c977` | green-400 family | Success, run complete |
+| `--color-warning` | `#ff8549` | orange-400 family | Warning, caution |
+| `--color-error` | `#ff6764` | red-400 family | Error, denied |
+| `--color-info` | `#9aa0a6` | gray-300 | Informational |
 
-### 4.3 Light theme (Codex electron-light)
+### 4.3 Light theme (Qoder light)
 
-Neutral gray scale only — no blue-slate surfaces. Chrome components must consume semantic `--ds-*` tokens so light ink stays dark on `#f3f3f3` / `#ffffff`.
+Cool gray surfaces with the deeper green accent step — no blue-slate surfaces. Chrome components must consume semantic `--ds-*` tokens so light ink stays dark on `#f6f7f8` / `#ffffff`.
 
 | Token | Hex / value | Usage |
 |---|---|---|
 | `--color-bg-primary` | `#ffffff` | Main surface |
-| `--color-bg-secondary` / sidebar | `#f3f3f3` (gray-75) | Sidebar surface |
-| `--color-bg-tertiary` | `#f3f3f3` | Nested / hover base |
-| `--color-bg-inset` | `#ededed` (gray-100) | Code blocks, inset |
-| `--color-text-primary` | `#1a1c1f` | Body + brand |
-| `--color-text-secondary` | `color-mix(#1a1c1f 70%, transparent)` | Nav items, chips, thread titles |
-| `--color-text-muted` | `#5d5d5d` (gray-500) | Section labels |
-| `--color-text-faint` | `#afafaf` (gray-300) | Placeholder |
-| `--color-border-default` | `color-mix(#1a1c1f 8%, transparent)` | Default borders |
-| `--color-border-subtle` | `color-mix(#1a1c1f 5%, transparent)` | Sidebar edge / dividers |
-| `--color-accent` | `#1a1c1f` | Primary accent, CTA, footer badge (neutral ink) |
-| `--color-success` / warning / error | green-500 / orange-500 / red-500 | Status |
+| `--color-bg-secondary` / sidebar | `#f6f7f8` | Sidebar surface |
+| `--color-bg-tertiary` | `#f3f4f6` | Nested / hover base |
+| `--color-bg-inset` | `#eaedef` | Code blocks, inset |
+| `--color-text-primary` | `#1f2328` | Body + brand |
+| `--color-text-secondary` | `color-mix(#1f2328 74%, transparent)` | Nav items, chips, thread titles |
+| `--color-text-muted` | `#6a7077` | Section labels |
+| `--color-text-faint` | `#a9aeb5` | Placeholder |
+| `--color-border-default` | `color-mix(#1f2328 8%, transparent)` | Default borders |
+| `--color-border-subtle` | `color-mix(#1f2328 5%, transparent)` | Sidebar edge / dividers |
+| `--color-accent` | `#15803d` | Primary accent, CTA (deeper green; pairs with white ink) |
+| `--color-success` / warning / error | green-600 / orange-600 / red-600 | Status |
 
 **Invariant:** never paint chrome text with raw `gray-0` (`#fff`) under `data-theme="light"`. Use `--ds-text-primary` / `--ds-text-secondary`.
 
@@ -223,10 +223,10 @@ opacity-only changes, so actions remain legible in dark and light themes.
 
 Light-surface polish (D148):
 
-- Docked work panel uses quiet inset paper (`#fafafa`) with a white header band and a combined create trigger in the header so the tool column stays on content without any divider (D297 removed the remaining edge rules).
+- Docked work panel uses quiet inset paper (`#fbfcfc`) with a white header band and a combined create trigger in the header so the tool column stays on content without any divider (D297 removed the remaining edge rules).
 - The work-panel header spends one control gap (`--ds-work-panel-control-gap`, 4px) on the whole row: the tab strip to the action group, `+` to maximize, and — through the tokenized 44px safe lane the panel header reserves for the viewport-fixed panel toggle — the action group to that toggle. The three buttons read as one group with no divider between the maximize control and the collapse toggle. Because maximize sits between them, the `+` trigger still keeps more than 24px of visual separation from the toggle hit target on supported window sizes. All three are the shared chrome icon control — 28px square on a transparent seat, hover wash on pointer, dimmed when disabled — so `+`, maximize, and the collapse toggle stay quiet icons instead of filled or raised squares. The toggle's `aria-pressed` state changes glyph and ink only.
 - Shared form fields, browser URL, settings segment tracks, and shortcut keycaps use `--ds-tile` fills with no stroke (D297); focus lifts to white with an accent-tinted ring. An Unbound shortcut uses a localized text state instead of an empty keycap and keeps its recorder and restore controls keyboard-focusable.
-- Settings toggles keep a near-black on-track and force a white knob in light mode.
+- Settings toggles keep the green on-track and a white knob in both themes.
   Off/on track and knob colours come from the `--ds-switch-*` theme tokens; a
   per-theme `:root[data-theme="…"] .settings-toggle` background override
   out-specifies `.settings-toggle.on` and strands the on-state on the off fill.
@@ -253,7 +253,7 @@ token rather than introducing a decorative palette:
 
 | State | Semantic color | Shape / motion | Meaning |
 |---|---|---|---|
-| Selected | neutral accent | static outlined ring | current conversation |
+| Selected | accent green | static outlined ring | current conversation |
 | In progress | warning orange | filled dot; two breathing cycles, then steady | agent is producing or executing |
 | Completed | success green | check mark | latest unread task turn completed |
 | Failed | error red | circled alert mark | latest unread task turn failed |
@@ -294,40 +294,40 @@ The following CSS custom properties stub is the canonical bridge between spec to
 /* === Design System Token Bridge (spec reference, not runtime file) === */
 /* Dark theme (default) */
 :root[data-theme="dark"] {
-  --color-bg-primary:       #181818;
-  --color-bg-secondary:     #212121;
-  --color-bg-tertiary:      #282828;
-  --color-bg-inset:         #0d0d0d;
+  --color-bg-primary:       #141619;
+  --color-bg-secondary:     #1d2024;
+  --color-bg-tertiary:      #26292e;
+  --color-bg-inset:         #0a0c0e;
   --color-text-primary:     #FFFFFF;
   --color-text-secondary:   rgba(255,255,255,0.70);
-  --color-text-muted:       #5d5d5d;
-  --color-border-default:   #282828;
-  --color-border-subtle:    #212121;
-  --color-accent:           #FFFFFF;
-  --color-accent-hover:     #EDEDED;
-  --color-success:          #22C55E;
-  --color-warning:          #F59E0B;
-  --color-error:            #EF4444;
-  --color-info:             #6366F1;
+  --color-text-muted:       rgba(255,255,255,0.52);
+  --color-border-default:   rgba(255,255,255,0.08);
+  --color-border-subtle:    rgba(255,255,255,0.05);
+  --color-accent:           #4ade80;
+  --color-accent-hover:     #6ee7a0;
+  --color-success:          #40c977;
+  --color-warning:          #ff8549;
+  --color-error:            #ff6764;
+  --color-info:             #9aa0a6;
 }
 
 /* Light theme */
 :root[data-theme="light"] {
   --color-bg-primary:       #FFFFFF;
-  --color-bg-secondary:     #FFFFFF;
-  --color-bg-tertiary:      #F1F5F9;
-  --color-bg-inset:         #F1F5F9;
-  --color-text-primary:     #181818;
-  --color-text-secondary:   #475569;
-  --color-text-muted:       #94A3B8;
-  --color-border-default:   #E2E8F0;
-  --color-border-subtle:    #F1F5F9;
-  --color-accent:           #1a1c1f;
-  --color-accent-hover:     #303030;
-  --color-success:          #16A34A;
-  --color-warning:          #D97706;
-  --color-error:            #DC2626;
-  --color-info:             #4F46E5;
+  --color-bg-secondary:     #f6f7f8;
+  --color-bg-tertiary:      #f3f4f6;
+  --color-bg-inset:         #eaedef;
+  --color-text-primary:     #1f2328;
+  --color-text-secondary:   color-mix(in oklab, #1f2328 74%, transparent);
+  --color-text-muted:       #6a7077;
+  --color-border-default:   color-mix(in oklab, #1f2328 8%, transparent);
+  --color-border-subtle:    color-mix(in oklab, #1f2328 5%, transparent);
+  --color-accent:           #15803d;
+  --color-accent-hover:     #16934a;
+  --color-success:          #00a240;
+  --color-warning:          #e25507;
+  --color-error:            #e02e2a;
+  --color-info:             #6a7077;
 }
 
 /* Tailwind v4 theme extension (in tailwind config) */
@@ -472,9 +472,9 @@ of a desktop coding tool:
 | `--radius-sm` | 10px | Standard buttons, inputs, menu items, tool rows, kbd |
 | `--radius-md` | 12px | Menus and compact cards |
 | `--radius-md-plus` | 14px | Cards and code blocks |
-| `--radius-lg` | 16px | Panels and settings cards |
+| `--radius-lg` | 16px | Panels, settings cards, and the composer |
 | `--radius-lg-plus` | 18px | Large panels and dialogs |
-| `--radius-xl` | 20px | Message bubbles and the composer |
+| `--radius-xl` | 20px | Message bubbles |
 | `--radius-2xl` | 24px | Composer-adjacent prominent surfaces |
 | `--radius-full` | 9999px | Pills, badges, scroll thumbs |
 | `--radius-round` | 50% | Circular buttons, avatars, dots |
@@ -569,9 +569,9 @@ new page or selects another tab.
 Native `<select>` popups remain OS-owned and are outside this renderer
 contract.
 
-Composer elevation (Codex `elevation-prominent`):
+Composer elevation:
 
-- soft: `0 3px 7.5px rgba(0,0,0,0.039)` + `0 0 20px rgba(0,0,0,0.051)` (Codex `#0000000a` / `#0000000d`, both themes)
+- soft: dark `0 4px 10px rgba(0,0,0,0.18)` + `0 0 24px rgba(0,0,0,0.22)`; light `0 4px 10px rgba(0,0,0,0.05)` + `0 0 24px rgba(0,0,0,0.05)` (D703)
 - no stroke (D297): the composer lifts by shadow alone; `--ds-elevation-stroke` remains a token for floating layers only
 
 Shadow token values (light theme only):
@@ -902,7 +902,7 @@ model):
 - The home composer is a bottom-reserved sibling of the scroller. Thread mode
   keeps its absolute bottom dock and reserves its measured height without a
   full-width fade veil
-- Composer radius uses Codex `radius-3xl-base` (**20px** / `1.25rem`)
+- Composer radius uses the `--radius-lg` step (**16px** / `1rem`, D703)
 - Empty-home composer height is content-driven: a one-line draft renders the
   compact shell, grows with the draft through seven visible rows, and then
   keeps the shell stable while the textarea scrolls internally
@@ -1306,7 +1306,7 @@ Implementation: `components/ui.tsx → SettingsToggle`.
 | CSS class | `.settings-toggle` / `.settings-toggle.on` |
 | Role | `role="switch"` with `aria-checked` |
 | Variants | default, `busy` (`.is-busy`, `aria-busy`, disabled) |
-| Background | neutral accent when on (not green); theme-specific override in `theme-overrides.css` |
+| Background | accent green when on (D703); theme-specific override in `theme-overrides.css` |
 
 Every boolean on/off control in Settings and editor sheets **must** use
 `SettingsToggle`. Inline `<button role="switch">` with manual class
@@ -1490,12 +1490,12 @@ adjacent form inputs; dense surfaces may override that metric locally.
 14. Expanded sidebar session titles, project/group titles, and empty-state copy
     use the 13px compact token without changing the 28–32px row pitch
 
-## Dark floating surfaces (Codex parity)
+## Dark floating surfaces (Qoder parity)
 
-- Main surface: `#181818` (`gray-900`)
-- Sidebar / surface-under: `#000000`
-- Floating composer plate: Codex elevated-primary (`#212121f5` / `color-mix(gray-800 96%, transparent)`) with standard elevation-prominent (`0 0 0 .5px` stroke + `0 3px 7.5px #0000000a` + `0 0 20px #0000000d`); no heavier night-only lift
-- Light workspace chips capsule: elevated gray `#f4f4f4` (not pure white-on-white)
+- Main surface: `#141619` (charcoal page)
+- Sidebar / surface-under: `#070809`
+- Floating composer plate: elevated (`color-mix(gray-800 96%, transparent)`) with the D703 soft lift (`0 4px 10px rgba(0,0,0,0.18)` + `0 0 24px rgba(0,0,0,0.22)`); no heavier night-only lift
+- Light workspace chips capsule: elevated gray `#f4f5f6` (not pure white-on-white)
 - Combined workspace chips: elevated translucent plate over main, not flat main gray
 - Stage Manager (macOS only): host re-asserts min bounds while collapsed (permanent watchdog). The watchdog and temporary recovery pin are macOS-only; Windows/Linux bounds recovery stays at the normal window layer so switching to another app never leaves Pi-Workspace above it (D447).
 

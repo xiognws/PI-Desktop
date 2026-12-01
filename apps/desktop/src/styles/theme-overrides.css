@@ -389,7 +389,7 @@
 }
 
 .statusbar-dot-live {
-  background: var(--ds-accent, #4c8dff);
+  background: var(--ds-accent, #4ade80);
   animation: statusbar-pulse 1.6s ease-in-out infinite;
 }
 

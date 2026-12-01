@@ -5769,8 +5769,8 @@ must keep splitting are covered by `markdown-blocks.test.mjs`.
   session ring, plugin market primary CTAs. 2) Open an assistant answer with
   links and a blockquote. 3) Switch theme and re-check.
 - **Expected**: No blue brand accent remains. Interactive accent, markdown
-  links/rules, and plugin primary actions resolve through the neutral gray
-  accent tokens (`white/gray` dark, dark-ink light). The plugins
+  links/rules, and plugin primary actions resolve through the Qoder green
+  accent tokens (bright green dark, deeper green light). The plugins
   installed/market UI (tabs, search, cards, permission modal, and primary /
   secondary buttons) uses only `--ds-*` tokens with no blue-slate fallbacks in
   either theme; button surfaces and ink remain visible in dark mode. Semantic
@@ -11236,12 +11236,13 @@ This test plan spec is accepted when:
 
 ## UI shell visual scenarios
 
-### US-UI-01 Codex-aligned shell chrome
+### US-UI-01 Qoder-aligned shell chrome
 - Open the desktop app on macOS dark theme.
-- Expect charcoal main surface (`#181818`), left sidebar with current-project
+- Expect charcoal main surface (`#141619`), left sidebar with current-project
   and Temporary session groups, and a floating bottom composer
   with mode/model controls and no workspace rail.
-- Expect no blue-slate marketing chrome; primary send control is a circular inverted button.
+- Expect no blue-slate marketing chrome; primary send control is a circular
+  green accent button.
 
 ### US-UI-02 Empty thread hero
 - Open or create a thread with zero messages.

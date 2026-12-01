@@ -9,7 +9,7 @@ const recentSource = await readFile(
   "utf8",
 );
 
-test("design accent tokens are neutral gray, not blue", () => {
+test("the design accent is the Qoder green family, not blue or neutral ink", () => {
   assert.doesNotMatch(stylesSource, /--blue-\d+/);
   assert.doesNotMatch(stylesSource, /#0285ff/i);
   assert.doesNotMatch(stylesSource, /#339cff/i);
@@ -18,27 +18,27 @@ test("design accent tokens are neutral gray, not blue", () => {
 
   assert.match(
     stylesSource,
-    /--ds-accent:\s*var\(--gray-0\)/,
+    /--ds-accent:\s*var\(--accent-400\)/,
   );
   assert.match(
     stylesSource,
-    /--ds-accent-hover:\s*var\(--gray-100\)/,
+    /--ds-accent-hover:\s*var\(--accent-300\)/,
   );
   assert.match(
     stylesSource,
-    /--ds-accent-soft:\s*var\(--gray-300\)/,
+    /--ds-accent-soft:\s*#35c46e/,
   );
   assert.match(
     stylesSource,
-    /:root\[data-theme="light"\][\s\S]*?--ds-accent:\s*#1a1c1f/,
+    /:root\[data-theme="light"\][\s\S]*?--ds-accent:\s*#15803d/,
   );
   assert.match(
     stylesSource,
-    /:root\[data-theme="light"\][\s\S]*?--ds-accent-hover:\s*#303030/,
+    /:root\[data-theme="light"\][\s\S]*?--ds-accent-hover:\s*#16934a/,
   );
   assert.match(
     stylesSource,
-    /:root\[data-theme="light"\][\s\S]*?--ds-accent-soft:\s*#5d5d5d/,
+    /:root\[data-theme="light"\][\s\S]*?--ds-accent-soft:\s*#16a34a/,
   );
 });
 

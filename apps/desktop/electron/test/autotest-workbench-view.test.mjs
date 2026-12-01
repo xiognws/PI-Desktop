@@ -205,7 +205,7 @@ test("the host palette reaches the page once, and the theme flips on every show"
   view.show(url, RECT);
   return Promise.resolve().then(() => {
     assert.equal(css.length, 1, "the palette is injected once per page");
-    assert.match(css[0], /--surface: #212121/);
+    assert.match(css[0], /--surface: #1d2024/);
     assert.ok(
       scripts.some((code) => code.includes('classList.toggle("dark", true)')),
       "the page is switched into dark mode",

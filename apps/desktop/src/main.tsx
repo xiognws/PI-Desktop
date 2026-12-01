@@ -53,7 +53,7 @@ function showRendererError(error: unknown): void {
   // Build with DOM nodes rather than markup so error text is never interpreted.
   const panel = document.createElement("div");
   panel.style.cssText =
-    "padding:24px;font:14px/1.4 -apple-system,BlinkMacSystemFont,Segoe UI,sans-serif;background:#181818;color:#fff;height:100%";
+    "padding:24px;font:14px/1.4 -apple-system,BlinkMacSystemFont,Segoe UI,sans-serif;background:#141619;color:#fff;height:100%";
   const heading = document.createElement("h1");
   heading.style.cssText = "margin:0 0 8px;font-size:16px";
   heading.textContent = i18n.t("app.uiCrashed", {

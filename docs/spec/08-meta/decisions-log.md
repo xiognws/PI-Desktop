@@ -8745,3 +8745,25 @@ stdio NDJSON JSON-RPC transport the Node sidecar already used. See ADR 0403.
   (the new `turnProcessStartsOpen` case) and
   `node --test apps/desktop/test/transcript-folding-settings.test.mjs` (the switch
   is not layout-gated and `TurnProcess` reads it).
+## 2026-12-01 — The accent turns Qoder green and surfaces turn charcoal (D703)
+
+- The shell had been pinned to Codex's neutral system, so every primary action
+  (send, primary dialog button, copied chip) read as plain white ink on a gray
+  plate, and nothing on screen identified Pi-Workspace as its own product. The
+  product direction is Qoder's: charcoal page with a bright green accent.
+- Both themes move through `apps/desktop/src/styles/tokens.css` alone. Semantic
+  token names did not change, so components, contributed themes, and the
+  `@theme` Tailwind bridge keep working; only values moved. Dark: page
+  `#141619`, rail `#070809`, panels `#1d2024`, accent `#4ade80`. Light: paper
+  white pane, cool gray rails, accent `#15803d`.
+- The light accent is a deeper green step on purpose. Primary buttons pair
+  `--ds-accent` with `--ds-bg-primary` as their ink, and the same token is
+  reused as a link/label foreground on white; `#15803d` keeps both readable
+  (≈5:1 on white) where the bright dark-theme green would not.
+- Switch on-state is now the green track with a white knob in both themes,
+  matching the accent family instead of the old near-black track.
+- Radius and shadow micro-adjustments: the composer drops from 20px to 16px
+  (`--radius-lg`) and its soft lift is retuned per theme, because the Qoder
+  plate reads tighter than the Codex pill.
+- Verification: `pnpm --filter @pi-workspace/desktop lint` (token lint plus the
+  style-token guard) and a manual pass over both themes of the shell.

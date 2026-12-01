@@ -7,33 +7,35 @@
 */
 
 /*
-  Visual system aligned to local Codex desktop (ChatGPT.app / electron-dark).
-  Palette sourced from Codex CSS tokens: gray-0..1000, surface #181818.
-  Accent is neutral gray-scale (not blue) so chrome, markdown, and plugins stay monochrome.
+  Visual system aligned to Qoder's desktop palette (D703): charcoal surfaces
+  around a bright green accent instead of the former Codex neutral gray accent.
+  The gray-* ramp keeps its names but reads cool charcoal; semantic tokens and
+  the type/radius scales are unchanged, so components follow the retheme through
+  tokens alone.
 */
 
 :root,
 :root[data-theme="dark"] {
   color-scheme: dark;
   --gray-0: #ffffff;
-  --gray-50: #f9f9f9;
-  --gray-75: #f3f3f3;
-  --gray-100: #ededed;
-  --gray-300: #afafaf;
-  --gray-500: #5d5d5d;
-  --gray-550: #4f4f4f;
-  --gray-600: #414141;
-  --gray-700: #303030;
-  --gray-750: #282828;
-  --gray-800: #212121;
-  --gray-900: #181818;
-  --gray-1000: #0d0d0d;
-  /* Neutral accent ramp (replaces legacy blue-* accent). */
-  --accent-50: #f3f3f3;
-  --accent-100: #ededed;
-  --accent-300: #afafaf;
-  --accent-400: #ffffff;
-  --accent-900: #303030;
+  --gray-50: #f4f5f6;
+  --gray-75: #e9eaec;
+  --gray-100: #d9dbdf;
+  --gray-300: #9aa0a6;
+  --gray-500: #676c73;
+  --gray-550: #565b62;
+  --gray-600: #464b52;
+  --gray-700: #31363c;
+  --gray-750: #26292e;
+  --gray-800: #1d2024;
+  --gray-900: #141619;
+  --gray-1000: #0a0c0e;
+  /* Qoder green accent ramp. */
+  --accent-50: #e9fbf1;
+  --accent-100: #c8f5da;
+  --accent-300: #6ee7a0;
+  --accent-400: #4ade80;
+  --accent-900: #0c2a18;
 
   --ds-bg-primary: var(--gray-900);
   --ds-settings-rail-bg: var(--ds-bg-under);
@@ -48,7 +50,7 @@
   --ds-bg-secondary: var(--gray-800);
   --ds-bg-tertiary: var(--gray-750);
   --ds-bg-inset: var(--gray-1000);
-  --ds-bg-under: #000000;
+  --ds-bg-under: #070809;
   /*
    * The dock column and its raised header/chrome strips carry their own tokens
    * so a contributed theme can move them: before D419 the light values were
@@ -77,7 +79,7 @@
   /*
     One white-alpha ramp for the whole secondary/muted/faint tier. gray-500 and
     gray-600 used to sit here, but those are ink values for a pale surface: on
-    the #181818 plate they land at 2.7:1 and 1.7:1, so mono ids, row meta, tool
+    the dark page plate they land under 3:1, so mono ids, row meta, tool
     chips, and inactive scope segments were effectively unreadable. Alpha rather
     than a flat hex keeps each step consistent over hover and elevated fills too.
   */
@@ -100,26 +102,26 @@
   --ds-tile-deep: color-mix(in oklab, var(--gray-0) 8%, transparent);
   --ds-raised: var(--gray-750);
   --ds-raised-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
-  --ds-accent: var(--gray-0);
-  --ds-accent-hover: var(--gray-100);
-  --ds-accent-soft: var(--gray-300);
-  /* Focus rings / resize affordances. Tied to the accent so themes stay monochrome. */
+  --ds-accent: var(--accent-400);
+  --ds-accent-hover: var(--accent-300);
+  --ds-accent-soft: #35c46e;
+  /* Focus rings / resize affordances follow the accent. */
   --ds-focus: var(--ds-accent);
   /* Settings fields and shared inset searches keep their built-in tones. */
-  --ds-settings-field-bg: #212121;
+  --ds-settings-field-bg: var(--gray-800);
   --ds-settings-nav-active: color-mix(in oklab, var(--gray-0) 10%, transparent);
   --ds-field-inset-bg: color-mix(in oklab, var(--ds-text-primary) 5%, transparent);
   --ds-field-inset-focus-bg: color-mix(in oklab, var(--ds-text-primary) 7%, transparent);
   /*
     Switch track/knob. Off keeps a dim fill plus a hairline ring so the empty
-    slot still reads as a control; on inverts to the solid accent, so the knob
-    flips polarity with the track instead of only sliding.
+    slot still reads as a control; on is the solid green track with a white
+    knob, the Qoder polarity.
   */
   --ds-switch-track-off: color-mix(in oklab, var(--gray-0) 10%, transparent);
   --ds-switch-track-off-hover: color-mix(in oklab, var(--gray-0) 18%, transparent);
   --ds-switch-ring-off: color-mix(in oklab, var(--gray-0) 22%, transparent);
   --ds-switch-knob-off: var(--gray-300);
-  --ds-switch-knob-on: var(--gray-900);
+  --ds-switch-knob-on: var(--gray-0);
   /*
     Prose ink, code-card chrome, scrims, and transcript fills tokenized in
     issue #341. Every default is the literal (or literal mix) the sheet painted
@@ -157,12 +159,12 @@
   --ds-diff-del-ink: color-mix(in srgb, var(--ds-error) 62%, #ffffff);
   --ds-info: var(--gray-300);
   --ds-purple: #c27aff;
-  --ds-shadow-dialog: 0 16px 48px rgba(0, 0, 0, 0.55);
+  --ds-shadow-dialog: 0 14px 40px rgba(0, 0, 0, 0.5);
   --ds-shadow-model-menu: var(--ds-shadow-dialog);
   /* Codex --elevation-prominent (same stroke+lift in dark and light) */
   --ds-elevation-stroke: 0 0 0 0.5px color-mix(in oklab, var(--gray-0) 12%, transparent);
   /* D297: the composer lifts by shadow alone; the hairline stroke is gone. */
-  --ds-shadow-composer: 0 3px 7.5px #0000000a, 0 0 20px #0000000d;
+  --ds-shadow-composer: 0 4px 10px rgba(0, 0, 0, 0.18), 0 0 24px rgba(0, 0, 0, 0.22);
   --ds-bg-elevated-primary: color-mix(in oklab, var(--gray-800) 96%, transparent);
   --ds-sidebar-width: clamp(240px, 275px, min(520px, calc(100vw - 320px)));
   /* Settings rail border-box width, including its 1px right border. The
@@ -217,8 +219,8 @@
      lights. The platform policy that turns the two values above into this
      reserve lives with the consumers in chrome.css. */
   --ds-window-lead-inset: 0px;
-  --ds-composer-radius: var(--radius-xl);
-  --ds-composer-radius-lg: var(--radius-xl);
+  --ds-composer-radius: var(--radius-lg);
+  --ds-composer-radius-lg: var(--radius-lg-plus);
 
   /* Motion tokens (design-system §8) */
   --motion-duration-fast: 150ms;
@@ -239,64 +241,68 @@
 
 :root[data-theme="light"] {
   color-scheme: light;
-  /* Codex electron-light */
+  /* Qoder light: paper-white pane, faintly cool gray rails. */
   --ds-bg-primary: #ffffff;
-  --ds-settings-rail-bg: #f3f3f3;
-  --ds-bg-sidebar: var(--ds-settings-rail-bg, #f3f3f3);
-  --ds-bg-secondary: #f9f9f9;
-  --ds-bg-tertiary: #f3f3f3;
-  --ds-bg-inset: #ededed;
-  --ds-bg-under: #f9f9f9;
+  --ds-settings-rail-bg: #f6f7f8;
+  --ds-bg-sidebar: var(--ds-settings-rail-bg, #f6f7f8);
+  --ds-bg-secondary: #fafbfb;
+  --ds-bg-tertiary: #f3f4f6;
+  --ds-bg-inset: #eaedef;
+  --ds-bg-under: #f6f7f8;
   /* Dock column reads as quiet inset paper on the white chat pane (D419). */
-  --ds-bg-dock: #fafafa;
+  --ds-bg-dock: #fbfcfc;
   --ds-bg-dock-raised: #ffffff;
   --ds-bg-elevated: color-mix(in oklab, #ffffff 70%, transparent);
   --ds-bg-elevated-opaque: #ffffff;
-  --ds-bg-hover: color-mix(in oklab, #1a1c1f 5%, transparent);
-  --ds-bg-active: color-mix(in oklab, #1a1c1f 8%, transparent);
+  --ds-bg-hover: color-mix(in oklab, #1f2328 5%, transparent);
+  --ds-bg-active: color-mix(in oklab, #1f2328 8%, transparent);
   --ds-bg-composer: #ffffff;
   --ds-sidebar-glass-tint: color-mix(in oklab, var(--ds-bg-sidebar) 55%, transparent);
   --ds-sidebar-glass-sheen-top: color-mix(in oklab, #ffffff 45%, transparent);
   --ds-sidebar-glass-sheen-bottom: color-mix(in oklab, #ffffff 30%, transparent);
-  --ds-bg-chip: color-mix(in oklab, #1a1c1f 4%, transparent);
-  --ds-text-primary: #1a1c1f;
-  --ds-text-secondary: color-mix(in oklab, #1a1c1f 74%, transparent);
-  --ds-text-muted: #5d5d5d;
-  --ds-text-faint: #afafaf;
-  --ds-border-default: color-mix(in oklab, #1a1c1f 8%, transparent);
-  --ds-border-subtle: color-mix(in oklab, #1a1c1f 5%, transparent);
-  --ds-border-strong: color-mix(in oklab, #1a1c1f 12%, transparent);
-  --ds-tile: color-mix(in oklab, #1a1c1f 3.5%, transparent);
-  --ds-tile-hover: color-mix(in oklab, #1a1c1f 6%, transparent);
-  --ds-tile-deep: color-mix(in oklab, #1a1c1f 8%, transparent);
+  --ds-bg-chip: color-mix(in oklab, #1f2328 4%, transparent);
+  --ds-text-primary: #1f2328;
+  --ds-text-secondary: color-mix(in oklab, #1f2328 74%, transparent);
+  --ds-text-muted: #6a7077;
+  --ds-text-faint: #a9aeb5;
+  --ds-border-default: color-mix(in oklab, #1f2328 8%, transparent);
+  --ds-border-subtle: color-mix(in oklab, #1f2328 5%, transparent);
+  --ds-border-strong: color-mix(in oklab, #1f2328 12%, transparent);
+  --ds-tile: color-mix(in oklab, #1f2328 3.5%, transparent);
+  --ds-tile-hover: color-mix(in oklab, #1f2328 6%, transparent);
+  --ds-tile-deep: color-mix(in oklab, #1f2328 8%, transparent);
   --ds-raised: #ffffff;
   --ds-raised-shadow: 0 1px 2px rgba(0, 0, 0, 0.1), 0 0 0 0.5px rgba(0, 0, 0, 0.04);
-  /* Light theme accent inverts: dark ink on pale surfaces. */
-  --ds-accent: #1a1c1f;
-  --ds-accent-hover: #303030;
-  --ds-accent-soft: #5d5d5d;
+  /*
+    Light accent is a deeper green step: it is paired with
+    `--ds-bg-primary` as the button ink (white), so it must clear 4.5:1 on the
+    white pane for links and labels that reuse it as a foreground.
+  */
+  --ds-accent: #15803d;
+  --ds-accent-hover: #16934a;
+  --ds-accent-soft: #16a34a;
   --ds-focus: var(--ds-accent);
   --ds-settings-field-bg: #ffffff;
-  --ds-settings-nav-active: color-mix(in oklab, #1a1c1f 12%, #ffffff);
-  --ds-field-inset-bg: #f3f3f3;
+  --ds-settings-nav-active: color-mix(in oklab, #1f2328 12%, #ffffff);
+  --ds-field-inset-bg: #f3f4f6;
   /* Issue #341: the light values these fills used to hardcode in overrides. */
   --ds-prose-kbd-fg: #303030;
   --ds-thinking-code-bg: #f0f0f0;
   --ds-mermaid-canvas: #ffffff;
-  --ds-code-head-bg: color-mix(in oklab, #1a1c1f 3.5%, transparent);
-  --ds-code-hover-bg: color-mix(in oklab, #1a1c1f 6%, transparent);
+  --ds-code-head-bg: color-mix(in oklab, #1f2328 3.5%, transparent);
+  --ds-code-hover-bg: color-mix(in oklab, #1f2328 6%, transparent);
   /* D148: light drops the scrim to ~28% ink so white dialogs stay readable. */
-  --ds-scrim: color-mix(in oklab, #1a1c1f 28%, transparent);
-  --ds-modal-veil: color-mix(in oklab, #1a1c1f 32%, transparent);
-  --ds-tool-row-bg: color-mix(in oklab, #1a1c1f 2%, transparent);
-  --ds-send-disabled-bg: #8e8e90; /* gold disabled send chip */
+  --ds-scrim: color-mix(in oklab, #1f2328 28%, transparent);
+  --ds-modal-veil: color-mix(in oklab, #1f2328 32%, transparent);
+  --ds-tool-row-bg: color-mix(in oklab, #1f2328 2%, transparent);
+  --ds-send-disabled-bg: #8e8e90; /* disabled send chip */
   --ds-send-disabled-fg: #ffffff;
   --ds-placeholder-ink: #4a4c4f;
   --ds-field-inset-focus-bg: #ffffff;
-  /* Off knob stays white on the pale track; on knob keeps white on near-black. */
-  --ds-switch-track-off: color-mix(in oklab, #1a1c1f 10%, transparent);
-  --ds-switch-track-off-hover: color-mix(in oklab, #1a1c1f 18%, transparent);
-  --ds-switch-ring-off: color-mix(in oklab, #1a1c1f 20%, transparent);
+  /* Off knob stays white on the pale track; on knob keeps white on green. */
+  --ds-switch-track-off: color-mix(in oklab, #1f2328 10%, transparent);
+  --ds-switch-track-off-hover: color-mix(in oklab, #1f2328 18%, transparent);
+  --ds-switch-ring-off: color-mix(in oklab, #1f2328 20%, transparent);
   --ds-switch-knob-off: #ffffff;
   --ds-switch-knob-on: #ffffff;
   --ds-success: #00a240;
@@ -310,17 +316,16 @@
   --ds-diff-del-bg: color-mix(in srgb, var(--ds-error) 14%, transparent);
   --ds-diff-del-rail: var(--ds-error);
   --ds-diff-del-ink: color-mix(in srgb, var(--ds-error) 70%, #000000);
-  --ds-info: #5d5d5d;
+  --ds-info: #6a7077;
   --ds-purple: #7c3aed;
   --ds-shadow-dialog: 0 16px 48px rgba(0, 0, 0, 0.12);
   /* Preserve the opaque light model menu's existing stroke and lift. */
   --ds-shadow-model-menu:
-    0 0 0 0.5px color-mix(in oklab, #1a1c1f 10%, transparent),
+    0 0 0 0.5px color-mix(in oklab, #1f2328 10%, transparent),
     0 8px 32px rgba(0, 0, 0, 0.1),
     0 2px 8px rgba(0, 0, 0, 0.06);
-  --ds-elevation-stroke: 0 0 0 0.5px color-mix(in oklab, #1a1c1f 12%, transparent);
-  /* Codex elevation-prominent exact (same dark/light formula). */
-  --ds-shadow-composer: 0 3px 7.5px #0000000a, 0 0 20px #0000000d;
+  --ds-elevation-stroke: 0 0 0 0.5px color-mix(in oklab, #1f2328 12%, transparent);
+  --ds-shadow-composer: 0 4px 10px rgba(0, 0, 0, 0.05), 0 0 24px rgba(0, 0, 0, 0.05);
   --ds-bg-elevated-primary: color-mix(in oklab, #ffffff 70%, transparent);
 }
 

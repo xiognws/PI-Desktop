@@ -14,9 +14,12 @@
  *   test must stay red in both interfaces;
  * - the page's layout and components. Overriding variables cannot break markup.
  *
- * The injected values mirror `apps/desktop/src/styles/tokens.css` (neutral gray
- * ramp, white as the accent). They are duplicated rather than read from the
- * renderer because this page lives in another process — and
+ * The injected values mirror `apps/desktop/src/styles/tokens.css` (charcoal gray
+ * ramp, white as the accent). The accent fills stay neutral rather than the
+ * shell's green: the page's own buttons are written as `text-white` on
+ * `bg-accent-solid`, so a green fill would need a second ink retheme inside the
+ * Vue app. They are duplicated rather than read from the renderer because this
+ * page lives in another process — and
  * `apps/desktop/test/autotest-surface-theme.test.mjs` fails if the variable names
  * it sets ever stop existing on the other side.
  */
@@ -30,16 +33,16 @@ export function isWorkbenchTheme(value: unknown): value is WorkbenchTheme {
 /**
  * Dark palette, scoped to the workbench's own `dark` class.
  *
- * Elevation follows the shell: the page sits on `--surface-2` (#181818, the
- * window's primary background) and cards/headers on `--surface` (#212121, the
+ * Elevation follows the shell: the page sits on `--surface-2` (#141619, the
+ * window's primary background) and cards/headers on `--surface` (#1d2024, the
  * raised background). Text and hairlines use the same white-alpha steps the
  * tokens define, so a card edge here reads exactly like a card edge in chat.
  */
 const DARK_PALETTE = `
-  --surface: #212121;
-  --surface-2: #181818;
-  --surface-3: #282828;
-  --surface-4: #303030;
+  --surface: #1d2024;
+  --surface-2: #141619;
+  --surface-3: #26292e;
+  --surface-4: #31363c;
   --fg: #ffffff;
   --fg-2: rgba(255, 255, 255, 0.8);
   --fg-3: rgba(255, 255, 255, 0.7);
@@ -49,8 +52,8 @@ const DARK_PALETTE = `
   --line-soft: rgba(255, 255, 255, 0.05);
   --line-strong: rgba(255, 255, 255, 0.14);
   --accent: #ffffff;
-  --accent-solid: #303030;
-  --accent-soft: #282828;
+  --accent-solid: #31363c;
+  --accent-soft: #26292e;
   --accent-line: rgba(255, 255, 255, 0.14);
 `;
 
@@ -58,15 +61,15 @@ const DARK_PALETTE = `
  * Light palette, scoped the same way.
  *
  * The workbench's own light theme is already white-on-neutral, so this only
- * neutralises the hue: the same gray ramp the shell uses in light mode, so a
- * light window and its AutoTest surface do not differ by a blue cast.
+ * aligns it with the shell's cool-gray steps in light mode, so a light window
+ * and its AutoTest surface do not differ by a cast.
  */
 const LIGHT_PALETTE = `
   --surface: #ffffff;
-  --surface-2: #f5f5f5;
-  --surface-3: #ededed;
-  --surface-4: #e2e2e2;
-  --fg: #141414;
+  --surface-2: #f6f7f8;
+  --surface-3: #f3f4f6;
+  --surface-4: #eaedef;
+  --fg: #1f2328;
   --fg-2: rgba(0, 0, 0, 0.78);
   --fg-3: rgba(0, 0, 0, 0.66);
   --muted: rgba(0, 0, 0, 0.52);
@@ -74,9 +77,9 @@ const LIGHT_PALETTE = `
   --line: rgba(0, 0, 0, 0.1);
   --line-soft: rgba(0, 0, 0, 0.06);
   --line-strong: rgba(0, 0, 0, 0.16);
-  --accent: #141414;
-  --accent-solid: #242424;
-  --accent-soft: #ededed;
+  --accent: #1f2328;
+  --accent-solid: #1f2328;
+  --accent-soft: #f3f4f6;
   --accent-line: rgba(0, 0, 0, 0.16);
 `;
 

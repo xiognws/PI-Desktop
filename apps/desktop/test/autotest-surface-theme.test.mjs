@@ -56,23 +56,25 @@ test("every variable the shell overrides is one the page declares", () => {
   }
 });
 
-test("the palette is the shell's own neutral ramp, not a second design", () => {
-  assert.match(shellTokens, /--gray-900: #181818;/);
-  assert.match(shellTokens, /--gray-800: #212121;/);
-  assert.match(shellTokens, /--gray-750: #282828;/);
-  assert.match(shellTokens, /--gray-700: #303030;/);
+test("the palette is the shell's own charcoal ramp, not a second design", () => {
+  assert.match(shellTokens, /--gray-900: #141619;/);
+  assert.match(shellTokens, /--gray-800: #1d2024;/);
+  assert.match(shellTokens, /--gray-750: #26292e;/);
+  assert.match(shellTokens, /--gray-700: #31363c;/);
   // The page's own background is `bg-surface-2`, so that is the window's primary
   // background; cards and the header sit one step up.
-  assert.match(WORKBENCH_THEME_CSS, /--surface: #212121;/);
-  assert.match(WORKBENCH_THEME_CSS, /--surface-2: #181818;/);
-  assert.match(WORKBENCH_THEME_CSS, /--surface-3: #282828;/);
-  assert.match(WORKBENCH_THEME_CSS, /--surface-4: #303030;/);
+  assert.match(WORKBENCH_THEME_CSS, /--surface: #1d2024;/);
+  assert.match(WORKBENCH_THEME_CSS, /--surface-2: #141619;/);
+  assert.match(WORKBENCH_THEME_CSS, /--surface-3: #26292e;/);
+  assert.match(WORKBENCH_THEME_CSS, /--surface-4: #31363c;/);
   // Text and hairlines use the tokens' white-alpha steps.
   assert.match(WORKBENCH_THEME_CSS, /--fg: #ffffff;/);
   assert.match(WORKBENCH_THEME_CSS, /--line: rgba\(255, 255, 255, 0\.08\);/);
   assert.match(WORKBENCH_THEME_CSS, /--line-strong: rgba\(255, 255, 255, 0\.14\);/);
-  // Accent is the shell's neutral one; a blue button would be the only blue left.
-  assert.match(WORKBENCH_THEME_CSS, /--accent-solid: #303030;/);
+  // The solid accent stays a neutral step (not the shell's green): the page's
+  // own buttons are `text-white` on it, which a green fill would need a second
+  // ink retheme inside the Vue app to support.
+  assert.match(WORKBENCH_THEME_CSS, /--accent-solid: #31363c;/);
   // Status colours are deliberately left alone: a failing test stays red.
   for (const status of ["--danger", "--success", "--warn"]) {
     assert.doesNotMatch(

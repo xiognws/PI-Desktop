@@ -31,8 +31,8 @@ test("fixed radii follow the Apple-inspired desktop ladder", () => {
 
   assert.match(tokens, /--radius-full:\s*9999px;/);
   assert.match(tokens, /--radius-round:\s*50%;/);
-  assert.match(tokens, /--ds-composer-radius:\s*var\(--radius-xl\);/);
-  assert.match(tokens, /--ds-composer-radius-lg:\s*var\(--radius-xl\);/);
+  assert.match(tokens, /--ds-composer-radius:\s*var\(--radius-lg\);/);
+  assert.match(tokens, /--ds-composer-radius-lg:\s*var\(--radius-lg-plus\);/);
 });
 
 test("shared compact controls are rounded rectangles while badges stay pills", () => {
