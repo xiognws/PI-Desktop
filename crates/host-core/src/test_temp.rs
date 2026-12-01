@@ -51,7 +51,9 @@ pub fn store_dir(tag: &str) -> StoreDir {
         while std::fs::create_dir(&candidate).is_err() {
             index += 1;
             candidate = root.join(format!("{tag}-{index}"));
-            if index > 64 {
+            // Well past the test count, but bounded so a genuinely unwritable
+            // root fails loudly instead of spinning.
+            if index > 4096 {
                 panic!("could not create a unique test store directory for {tag}");
             }
         }
