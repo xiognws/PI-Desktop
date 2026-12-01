@@ -65,6 +65,10 @@ pub struct ModeArtifact {
     pub template: Option<String>,
     #[serde(default)]
     pub required_headings: Vec<String>,
+    /// Headings whose section must also hold text (ADR 0424). Always a subset of
+    /// `required_headings`; an older snapshot without the field requires none.
+    #[serde(default)]
+    pub non_empty_headings: Vec<String>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -222,6 +226,12 @@ fn check(definition: &ModeDefinition, mode: &str) -> Result<()> {
             || artifact.required_headings.iter().any(|heading| {
                 heading.trim().is_empty() || heading.chars().count() > MAX_HEADING_CHARS
             })
+            // A section cannot be required to hold text when the document is not
+            // required to have the section at all.
+            || artifact
+                .non_empty_headings
+                .iter()
+                .any(|heading| !artifact.required_headings.contains(heading))
         {
             return Err(invalid(format!(
                 "artifact `{}` has invalid requiredHeadings",

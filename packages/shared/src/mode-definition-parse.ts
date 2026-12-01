@@ -27,7 +27,7 @@ const MODE_KEYS = new Set(["name", "label", "description", "permission", "artifa
 const STAGED_ONLY_KEYS = ["artifacts", "budget", "returnTo"] as const;
 const STAGE_KEYS = new Set(["prompt", "permission", "loop", "on", "exit", "next"]);
 const ON_KEYS = new Set(["enter", "compaction"]);
-const ARTIFACT_KEYS = new Set(["path", "template", "requiredHeadings"]);
+const ARTIFACT_KEYS = new Set(["path", "template", "requiredHeadings", "nonEmptyHeadings"]);
 const BUDGET_KEYS = new Set(["maxTurns", "maxTokens"]);
 const GATE_ACTIONS = ["require", "run", "ask"] as const;
 const ON_FAIL_KEYS = new Set(["retries", "goto"]);
@@ -155,7 +155,35 @@ function readArtifacts(value: unknown, templates: Readonly<Record<string, string
         });
       }
     }
-    artifacts.push({ id, path, ...(template !== undefined ? { template } : {}), requiredHeadings: headings });
+    const nonEmpty: string[] = [];
+    if (raw.nonEmptyHeadings !== undefined) {
+      if (!Array.isArray(raw.nonEmptyHeadings)) {
+        ctx.errors.push(`${at}.nonEmptyHeadings: expected a list`);
+      } else {
+        raw.nonEmptyHeadings.forEach((heading, index) => {
+          const text = readString(heading, `${at}.nonEmptyHeadings[${index}]`, ctx, {
+            required: true,
+            maxChars: MODE_LIMITS.headingChars,
+          });
+          if (!text) return;
+          const name = text.replace(/^#+\s*/, "");
+          // A section cannot be required to hold text if the document is not
+          // required to have the section at all.
+          if (!headings.includes(name)) {
+            ctx.errors.push(`${at}.nonEmptyHeadings[${index}]: "${name}" is not in requiredHeadings`);
+            return;
+          }
+          if (!nonEmpty.includes(name)) nonEmpty.push(name);
+        });
+      }
+    }
+    artifacts.push({
+      id,
+      path,
+      ...(template !== undefined ? { template } : {}),
+      requiredHeadings: headings,
+      ...(nonEmpty.length ? { nonEmptyHeadings: nonEmpty } : {}),
+    });
   }
   return artifacts;
 }

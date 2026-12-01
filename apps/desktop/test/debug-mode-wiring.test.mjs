@@ -54,6 +54,9 @@ test("the cleanup artifact has to account for what was instrumented", () => {
     doc,
     /requiredHeadings: \[Instrumentation added, Instrumentation removed, Verification\]/,
   );
+  // Present headings were not enough: a run could write the heading and nothing
+  // under it. These two sections must hold text for the gate to pass.
+  assert.match(doc, /nonEmptyHeadings: \[Instrumentation removed, Verification\]/);
 });
 
 test("the prompts say what the stages enforce", () => {

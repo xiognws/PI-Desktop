@@ -46,6 +46,11 @@ export type ModeArtifact = {
   /** Template content resolved at load time, copied on first stage enter. */
   template?: string;
   requiredHeadings: string[];
+  /**
+   * Headings whose section must also hold text: a heading with nothing under it
+   * is not evidence (ADR 0424). Always a subset of `requiredHeadings`.
+   */
+  nonEmptyHeadings?: string[];
 };
 
 export type ModeInject =
@@ -169,4 +174,37 @@ export function missingModeHeadings(markdown: string, required: readonly string[
     if (heading) present.add(heading[1].trim().toLowerCase());
   }
   return required.filter((heading) => !present.has(heading.trim().toLowerCase()));
+}
+
+/**
+ * Headings that are present but hold no text, in declaration order.
+ *
+ * `requiredHeadings` proves the document has the right shape; this proves the
+ * sections that carry evidence are not blank. A heading followed by another
+ * heading, or by the end of the document, counts as empty.
+ */
+export function emptyModeHeadings(markdown: string, required: readonly string[]): string[] {
+  const wanted = new Map(required.map((heading) => [heading.trim().toLowerCase(), heading]));
+  const bodies = new Map<string, string[]>();
+  let current: string | null = null;
+  let fenced = false;
+  for (const line of markdown.split(/\r?\n/)) {
+    if (/^\s*(```|~~~)/.test(line)) fenced = !fenced;
+    if (!fenced) {
+      const heading = /^\s{0,3}#{1,6}\s+(.*?)\s*#*\s*$/.exec(line);
+      if (heading) {
+        const key = heading[1].trim().toLowerCase();
+        current = wanted.has(key) ? key : null;
+        if (current) bodies.set(current, []);
+        continue;
+      }
+    }
+    if (current) bodies.get(current)?.push(line);
+  }
+  return required.filter((heading) => {
+    const key = heading.trim().toLowerCase();
+    const body = bodies.get(key);
+    if (!body) return false; // absent, not empty: the heading check owns that
+    return body.join("").trim() === "";
+  });
 }

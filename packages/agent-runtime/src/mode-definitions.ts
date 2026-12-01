@@ -122,6 +122,9 @@ artifacts:
   cleanup:
     path: ".pi/debug/{{run.id}}-cleanup.md"
     requiredHeadings: [Instrumentation added, Instrumentation removed, Verification]
+    # The guard: those two sections have to say something. A heading with nothing
+    # under it is not evidence that anything was removed or verified.
+    nonEmptyHeadings: [Instrumentation removed, Verification]
 stages:
   investigate:
     permission: agent

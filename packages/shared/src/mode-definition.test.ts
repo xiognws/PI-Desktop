@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   MODE_LIMITS,
+  emptyModeHeadings,
   isModeId,
   missingModeHeadings,
   modeArtifactPaths,
@@ -188,5 +189,51 @@ describe("mode helpers", () => {
   it("finds missing headings outside code fences", () => {
     const markdown = "# Goal\ntext\n```\n## Evidence\n```\n## acceptance criteria ##\n";
     expect(missingModeHeadings(markdown, ["Goal", "Acceptance criteria", "Evidence"])).toEqual(["Evidence"]);
+  });
+  it("separates a heading from a heading with text under it", () => {
+    // ADR 0424: a cleanup record that lists nothing removed must not pass the
+    // gate, so "the heading exists" and "the section says something" are two
+    // different questions.
+    const markdown = [
+      "# Instrumentation added",
+      "- src/main.rs PI_DEBUG",
+      "",
+      "# Instrumentation removed",
+      "",
+      "# Verification",
+      "ran the reproduction again, passed",
+    ].join("\n");
+    expect(emptyModeHeadings(markdown, ["Instrumentation removed", "Verification"])).toEqual([
+      "Instrumentation removed",
+    ]);
+    // A section holding only a code block is content, not an empty section.
+    expect(emptyModeHeadings("# Verification\n```\n$ cargo test\nok\n```\n", ["Verification"])).toEqual([]);
+    // Absent is the heading check's business, not this one's.
+    expect(emptyModeHeadings("# Other\ntext", ["Verification"])).toEqual([]);
+  });
+
+  it("refuses a nonEmptyHeading that is not a required heading", () => {
+    const orphan = {
+      ...feature,
+      artifacts: {
+        spec: { ...feature.artifacts.spec, nonEmptyHeadings: ["Evidence"] },
+      },
+    };
+    expect(errors(orphan).join("\n")).toContain("is not in requiredHeadings");
+  });
+
+  it("carries nonEmptyHeadings into the parsed artifact", () => {
+    const declared = {
+      ...feature,
+      artifacts: {
+        spec: {
+          ...feature.artifacts.spec,
+          requiredHeadings: ["Goal", "Acceptance criteria", "Evidence"],
+          nonEmptyHeadings: ["Evidence"],
+        },
+      },
+    };
+    const result = parse(declared, "Body.", { "templates/spec.md": "" });
+    expect(result.ok && result.definition.artifacts[0].nonEmptyHeadings).toEqual(["Evidence"]);
   });
 });

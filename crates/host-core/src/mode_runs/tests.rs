@@ -623,6 +623,104 @@ fn custom_mode_ids_survive_normalization_and_reads() {
 }
 
 #[test]
+fn a_required_section_with_nothing_under_it_fails_the_gate() {
+    // ADR 0424: the cleanup guard must not pass on a heading alone. A run that
+    // says "# Instrumentation removed" and then moves on has removed nothing.
+    let fx = fixture();
+    artifacts::write(
+        &fx.workspace,
+        ".pi/debug/cleanup.md",
+        "# Instrumentation added
+- src/main.rs PI_DEBUG
+
+# Instrumentation removed
+
+# Verification
+ran it
+",
+    )
+    .unwrap();
+    let required = vec![
+        "Instrumentation added".to_string(),
+        "Instrumentation removed".to_string(),
+        "Verification".to_string(),
+    ];
+    let non_empty = vec!["Instrumentation removed".to_string(), "Verification".to_string()];
+
+    let outcome = artifacts::check_required_with(
+        &fx.workspace,
+        "cleanup",
+        ".pi/debug/cleanup.md",
+        &required,
+        &non_empty,
+    )
+    .unwrap();
+    let message = outcome.unwrap_err();
+    assert!(
+        message.contains("empty sections: Instrumentation removed"),
+        "{message}"
+    );
+
+    // Once the section says something, the same gate passes.
+    artifacts::write(
+        &fx.workspace,
+        ".pi/debug/cleanup.md",
+        "# Instrumentation added
+- src/main.rs PI_DEBUG
+
+# Instrumentation removed
+- removed the print, `git diff` clean
+
+# Verification
+ran it
+",
+    )
+    .unwrap();
+    assert_eq!(
+        artifacts::check_required_with(
+            &fx.workspace,
+            "cleanup",
+            ".pi/debug/cleanup.md",
+            &required,
+            &non_empty,
+        )
+        .unwrap(),
+        Ok(())
+    );
+}
+
+#[test]
+fn empty_headings_ignores_absent_and_fenced_sections() {
+    // Absent is the heading check's business, not this one's; a `#` inside a fence
+    // is not a heading; and a section holding only a code block is content, not an
+    // empty section.
+    let markdown = "# A
+
+```
+# not a heading
+```
+
+# B
+body
+";
+    let required = vec!["A".to_string(), "B".to_string(), "C".to_string()];
+    assert_eq!(
+        artifacts::empty_headings(markdown, &required),
+        Vec::<String>::new()
+    );
+
+    let blank = "# A
+
+# B
+body
+";
+    assert_eq!(
+        artifacts::empty_headings(blank, &required),
+        vec!["A".to_string()]
+    );
+}
+
+#[test]
 fn artifacts_cannot_escape_the_workspace() {
     let fx = fixture();
     let outside = fx.workspace.parent().unwrap().join("outside");

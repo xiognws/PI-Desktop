@@ -40,9 +40,11 @@ The artifacts are what make the order real rather than advisory:
    does not fill that section honestly.
 3. **A cleanup record that has to account for every temporary change.**
    `Instrumentation added` and `Instrumentation removed` are separate headings, so
-   the run cannot finish by saying nothing was instrumented — and a point listed as
-   added but not removed fails the prompt's own instruction and leaves the run
-   visibly unfinished.
+   the run cannot finish by saying nothing was instrumented. Both `Instrumentation
+   removed` and `Verification` also declare `nonEmptyHeadings`: the gate refuses a
+   section that holds no text, because a heading with nothing under it is a shape,
+   not evidence. That check lives in host-core, which owns gate decisions, and is
+   mirrored in `packages/shared` so the renderer and the parsers agree.
 
 Permission stays `agent`: debugging needs the shell, the editor and the browser.
 Only the order of work changes, plus a system prompt that states it.
@@ -56,10 +58,14 @@ default).
 - No architecture change: this is a mode document, so it also serves as a worked
   example of the staged-mode engine for anyone writing their own mode.
 - The cleanup guard is **artifact-enforced, not scan-enforced**: the run cannot
-  complete without recording what was removed, but the host does not grep the tree
-  for leftover debug prints. A content scan would need a portable definition of
-  "instrumentation" across the agent's own shell, and a wrong scan either blocks
-  legitimate code or passes silently. Recorded as not done rather than claimed.
+  complete without a cleanup record whose evidence sections hold text, but the host
+  does not grep the tree for leftover debug prints. A content scan would need a
+  portable definition of "instrumentation" across the agent's own shell, and a
+  wrong scan either blocks legitimate code or passes silently. Recorded as not done
+  rather than claimed.
+- `nonEmptyHeadings` is an optional field, so every existing mode document and
+  every persisted snapshot keeps working unchanged; only a document that declares
+  it gets the stricter gate.
 - Debug runs leave three Markdown files under `.pi/debug/`, one per stage; they are
   the run's memory across a compaction and its evidence afterwards.
 - The mode is not a contract mode: it does not need approval to execute, and it is

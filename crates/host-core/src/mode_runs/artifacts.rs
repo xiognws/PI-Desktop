@@ -179,20 +179,81 @@ pub fn check_required(
     relative: &str,
     required: &[String],
 ) -> Result<std::result::Result<(), String>> {
+    check_required_with(workspace, artifact_id, relative, required, &[])
+}
+
+/// As [`check_required`], plus sections that must hold text (ADR 0424). A heading
+/// with nothing under it proves the document has the right shape and nothing else,
+/// which is exactly what a cleanup record must not be.
+pub fn check_required_with(
+    workspace: &Path,
+    artifact_id: &str,
+    relative: &str,
+    required: &[String],
+    non_empty: &[String],
+) -> Result<std::result::Result<(), String>> {
     let Some(markdown) = read(workspace, relative)? else {
         return Ok(Err(format!(
             "artifact `{artifact_id}` is missing: write {relative}"
         )));
     };
     let missing = missing_headings(&markdown, required);
-    if missing.is_empty() {
-        Ok(Ok(()))
-    } else {
-        Ok(Err(format!(
+    if !missing.is_empty() {
+        return Ok(Err(format!(
             "artifact `{artifact_id}` ({relative}) is missing headings: {}",
             missing.join(", ")
-        )))
+        )));
     }
+    let empty = empty_headings(&markdown, non_empty);
+    if !empty.is_empty() {
+        return Ok(Err(format!(
+            "artifact `{artifact_id}` ({relative}) has empty sections: {}",
+            empty.join(", ")
+        )));
+    }
+    Ok(Ok(()))
+}
+
+/// Headings that are present but hold no text, in declaration order. Mirrors
+/// `emptyModeHeadings` in `packages/shared/src/mode-definition.ts`.
+pub fn empty_headings(markdown: &str, required: &[String]) -> Vec<String> {
+    let wanted: std::collections::HashSet<String> =
+        required.iter().map(|heading| heading.trim().to_lowercase()).collect();
+    // Heading -> collected body, in document order; a second occurrence restarts it.
+    let mut bodies: std::collections::HashMap<String, String> = std::collections::HashMap::new();
+    let mut current: Option<String> = None;
+    let mut fenced = false;
+    for line in markdown.lines() {
+        let trimmed = line.trim_start();
+        if trimmed.starts_with("```") || trimmed.starts_with("~~~") {
+            fenced = !fenced;
+        }
+        if !fenced {
+            if let Some(text) = heading_text(line) {
+                let key = text.trim().to_lowercase();
+                current = wanted.contains(&key).then_some(key.clone());
+                if current.is_some() {
+                    bodies.insert(key, String::new());
+                }
+                continue;
+            }
+        }
+        if let Some(key) = &current {
+            bodies.entry(key.clone()).or_default().push_str(line);
+        }
+    }
+    required
+        .iter()
+        .filter(|heading| {
+            let key = heading.trim().to_lowercase();
+            match bodies.get(&key) {
+                // Absent, not empty: the heading check owns that case.
+                None => false,
+                Some(body) => body.trim().is_empty(),
+            }
+        })
+        .cloned()
+        .collect()
 }
 
 /// Copy declared templates into place for artifacts that do not exist yet.
