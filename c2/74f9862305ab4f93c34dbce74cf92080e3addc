@@ -1,0 +1,16 @@
+apps/desktop/src/lib/render-diagnostics.ts
+  h_201ed4c689ac8b 37-62,64-76,135-136,141,145-146
+apps/desktop/test/render-diagnostics.test.mjs
+  h_201ed4c689ac8b 2-3,7-13,17-22,28-29,33-99
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "c274f9862305ab4f93c34dbce74cf92080e3addc",
+  "prompts": {},
+  "humans": {
+    "h_201ed4c689ac8b": {
+      "author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
