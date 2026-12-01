@@ -293,15 +293,43 @@ export function SessionHoverCard({
         </div>
       ) : null}
       {summary?.recentExchanges.length ? (
-        <div className="sidebar-session-hover-card-section">
+        <div className="sidebar-session-hover-card-section" data-exchange-count={summary.recentExchanges.length}>
           <span className="sidebar-session-hover-card-section-label">{t("sessionCollaboration.recentMessages")}</span>
+          {/* The whole bounded thread the host sends, not a sample of it: which way
+              a message went, whether it is still running, and when, is the part
+              that makes this readable as a conversation rather than a status. */}
           <ol className="sidebar-session-hover-card-exchanges">
-            {summary.recentExchanges.slice(0, 2).map((exchange) => (
-              <li key={exchange.messageId}>
-                <span className="sidebar-session-hover-card-peer">
-                  {t(exchange.direction === "incoming" ? "sessionCollaboration.receivedFrom" : "sessionCollaboration.sentTo", {
-                    name: exchange.peer.title || exchange.peer.sessionId,
-                  })}
+            {summary.recentExchanges.map((exchange) => (
+              <li key={exchange.messageId} data-direction={exchange.direction} data-status={exchange.status}>
+                <span className="sidebar-session-hover-card-exchange-head">
+                  <span className="sidebar-session-hover-card-direction" aria-hidden>
+                    {exchange.direction === "incoming" ? "←" : "→"}
+                  </span>
+                  {sessionReferenceAvailable(exchange.peer) ? (
+                    <button
+                      type="button"
+                      className="sidebar-session-hover-card-peer sidebar-session-hover-card-peer-link"
+                      data-session-link={exchange.peer.sessionId}
+                      title={exchange.peer.sessionId}
+                      aria-label={referenceOpenLabel(exchange.peer)}
+                      onClick={() => openSessionReference(exchange.peer)}
+                    >
+                      {t(exchange.direction === "incoming" ? "sessionCollaboration.receivedFrom" : "sessionCollaboration.sentTo", {
+                        name: exchange.peer.title || exchange.peer.sessionId,
+                      })}
+                    </button>
+                  ) : (
+                    <span className="sidebar-session-hover-card-peer" data-session-link-unavailable="true">
+                      {t(exchange.direction === "incoming" ? "sessionCollaboration.receivedFrom" : "sessionCollaboration.sentTo", {
+                        name: exchange.peer.title || exchange.peer.sessionId,
+                      })}
+                    </span>
+                  )}
+                  <span className="sidebar-session-hover-card-exchange-meta">
+                    {t(collaborationStatusKey(exchange.status))}
+                    <span aria-hidden> · </span>
+                    {timestamp(exchange.createdAt)}
+                  </span>
                 </span>
                 <span className="sidebar-session-hover-card-preview">{sessionPreview(exchange.preview, 180)}</span>
               </li>

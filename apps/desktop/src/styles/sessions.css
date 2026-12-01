@@ -1130,6 +1130,52 @@
   gap: 2px;
 }
 
+/* One exchange: direction, who, state and when on the first line, the text under
+   it. A failed exchange is marked so a stuck hand-off is visible without opening
+   the other session. */
+.sidebar-session-hover-card-exchange-head {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+
+.sidebar-session-hover-card-direction {
+  flex: none;
+  color: var(--ds-text-secondary);
+}
+
+.sidebar-session-hover-card-peer-link {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  text-decoration: underline;
+  text-decoration-color: var(--ds-border-default);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sidebar-session-hover-card-peer-link:hover {
+  text-decoration-color: currentColor;
+}
+
+.sidebar-session-hover-card-exchange-meta {
+  flex: none;
+  margin-left: auto;
+  color: var(--ds-text-secondary);
+  font-size: 11px;
+}
+
+.sidebar-session-hover-card-exchanges li[data-status="failed"] .sidebar-session-hover-card-exchange-meta {
+  color: var(--ds-danger-text, #d64545);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .sidebar-session-hover-card {
     animation: none;
