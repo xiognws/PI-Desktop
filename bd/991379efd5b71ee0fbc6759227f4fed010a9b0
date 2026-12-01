@@ -1,0 +1,52 @@
+apps/desktop/electron/main/browser-host.ts
+  h_201ed4c689ac8b 4,101-105,108-112,571-600
+apps/desktop/electron/main/browser-picker.ts
+  h_201ed4c689ac8b 25,27-32,238
+apps/desktop/electron/main/browser-view.ts
+  h_201ed4c689ac8b 10,148-149,329-376
+apps/desktop/electron/main/builtin-commands.ts
+  h_201ed4c689ac8b 22
+apps/desktop/electron/main/ipc/workspace-ipc.ts
+  h_201ed4c689ac8b 774-790
+apps/desktop/electron/main/services/plugin-services.ts
+  h_201ed4c689ac8b 727-729
+apps/desktop/src/features/app/useAppShellRuntime.tsx
+  h_201ed4c689ac8b 23,800-805
+apps/desktop/src/lib/api.ts
+  h_201ed4c689ac8b 2018-2036
+apps/desktop/src/lib/commands.ts
+  h_201ed4c689ac8b 33-37
+apps/desktop/test/browser-pick-wiring.test.mjs
+  h_201ed4c689ac8b 1-79
+apps/desktop/test/builtin-commands.test.mjs
+  h_201ed4c689ac8b 24,37,57
+docs/adr/0423-a-picked-element-is-context-not-a-screenshot.md
+  h_201ed4c689ac8b 1-67
+docs/adr/README.md
+  h_201ed4c689ac8b 463
+docs/spec/01-product/03-capability-parity.md
+  h_201ed4c689ac8b 65
+docs/spec/04-ux/04-builtin-commands.md
+  h_201ed4c689ac8b 5,18,37,78,104
+docs/zh-CN/spec/01-product/03-capability-parity.md
+  h_201ed4c689ac8b 65
+docs/zh-CN/spec/04-ux/04-builtin-commands.md
+  h_201ed4c689ac8b 7,19,36,68,91
+packages/shared/src/browser-annotation.ts
+  h_201ed4c689ac8b 1-88
+packages/shared/src/index.ts
+  h_201ed4c689ac8b 96
+packages/shared/src/protocol.ts
+  h_201ed4c689ac8b 532-537,630-631
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "bd991379efd5b71ee0fbc6759227f4fed010a9b0",
+  "prompts": {},
+  "humans": {
+    "h_201ed4c689ac8b": {
+      "author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
