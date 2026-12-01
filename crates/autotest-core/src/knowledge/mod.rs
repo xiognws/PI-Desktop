@@ -21,6 +21,8 @@ pub mod recipe_extract;
 pub mod recipe_ingest;
 pub mod recipe_pack;
 pub mod routes;
+pub mod script_validate;
+pub mod script_validate_lex;
 pub mod search_index;
 pub mod segment;
 pub mod sha256;
@@ -36,6 +38,9 @@ mod recipe_extract_tests;
 
 #[cfg(test)]
 mod recipe_tests;
+
+#[cfg(test)]
+mod script_validate_tests;
 
 /// Mount under `/api/projects/{project_id}/knowledge`.
 pub fn routes() -> Router<Arc<AppState>> {

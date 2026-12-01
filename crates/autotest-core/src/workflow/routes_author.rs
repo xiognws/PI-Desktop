@@ -15,6 +15,7 @@ use serde_json::{json, Map, Value};
 
 use crate::config;
 use crate::error::{ApiError, ApiResult};
+use crate::knowledge::{recipe, script_validate};
 use crate::script_state;
 use crate::state::AppState;
 
@@ -210,6 +211,8 @@ pub async fn script_author(
     let overwrite = field_bool(&body, "overwrite", false);
     let mut created: Vec<Value> = Vec::new();
     let mut preserved: Vec<String> = Vec::new();
+    // What actually ended up on disk, per script — the text the validator reads.
+    let mut on_disk: Vec<(String, String)> = Vec::new();
     for item in &authored_scripts {
         let name = item.get("name").and_then(Value::as_str).unwrap_or("");
         let filepath = scripts_dir.join(name);
@@ -217,19 +220,21 @@ pub async fn script_author(
         // skeleton: re-generating cases would throw away days of hand-filling, and
         // "regenerate" is one click in the pipeline.
         let mut keep_file = false;
+        let mut existing_text = String::new();
         if !overwrite && filepath.is_file() {
-            let current =
-                script_state::classify(&script_state::read_script_text(&filepath.to_string_lossy()));
-            keep_file = current.state == "asserted";
+            existing_text = script_state::read_script_text(&filepath.to_string_lossy());
+            keep_file = script_state::classify(&existing_text).state == "asserted";
         }
         if keep_file {
             // The file stays, but the association is refreshed: case ids change
             // when cases are re-designed and a stale case_id makes a good script an
             // orphan.
             preserved.push(name.to_string());
+            on_disk.push((name.to_string(), existing_text));
         } else {
             let content = item.get("content").and_then(Value::as_str).unwrap_or("");
             std::fs::write(&filepath, content)?;
+            on_disk.push((name.to_string(), content.to_string()));
         }
         let title = item
             .get("case_ref")
@@ -292,6 +297,53 @@ pub async fn script_author(
                 .unwrap_or(Value::Null),
             "preserved": keep_file,
         }));
+    }
+
+    // Unit 4 of the knowledge design: the scripts are on disk, so code — not a
+    // model — now checks whether they copied the contract. Fail-soft and
+    // non-blocking: an unrunnable script helps nobody, and a validator that stops
+    // the step would be turned off the first time it was wrong.
+    let mut validation = script_validate::ValidationReport::default();
+    for (name, text) in &on_disk {
+        match script_validate::validate_script(&conn, &project_id, text) {
+            Ok(report) => validation.absorb(name, report),
+            Err(error) => tracing::warn!(
+                project_id = %project_id,
+                run_id = %run_id,
+                script = %name,
+                detail = %error.detail,
+                "script validation unavailable; the script was still written"
+            ),
+        }
+    }
+    if !validation.is_clean() {
+        tracing::warn!(
+            project_id = %project_id,
+            run_id = %run_id,
+            violations = validation.violations.len(),
+            checked = validation.checked,
+            kinds = ?validation.kind_counts(),
+            "generated scripts disagree with the contract; written anyway"
+        );
+    }
+    let validation_repair = if validation.is_clean() {
+        String::new()
+    } else {
+        match recipe::list_contract(&conn, &project_id, &recipe::ContractFilter::default()) {
+            Ok(entries) => script_validate::render_repair(&validation, &entries),
+            Err(error) => {
+                tracing::warn!(
+                    project_id = %project_id,
+                    detail = %error.detail,
+                    "repair prompt unavailable; violations are in the step payload"
+                );
+                String::new()
+            }
+        }
+    };
+    let mut validation_payload = validation.payload();
+    if let Value::Object(map) = &mut validation_payload {
+        map.insert("repair".to_string(), json!(validation_repair));
     }
 
     let vacuity_report = if field_bool(&body, "check_vacuity", true) && !assertions.is_empty() {
@@ -378,6 +430,7 @@ pub async fn script_author(
                 .unwrap_or(Value::Null),
             "consistency": script_judgement,
             "vacuity": vacuity_report,
+            "validation": validation_payload,
         })),
     )?;
     store::touch_run(&conn, &run_id, Some("authored"), None)?;
