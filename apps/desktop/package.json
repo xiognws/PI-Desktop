@@ -188,6 +188,14 @@
       {
         "from": "../../services/autotest/.deps",
         "to": "autotest/.deps"
+      },
+      {
+        "from": "resources/llama",
+        "to": "llama"
+      },
+      {
+        "from": "resources/models",
+        "to": "models"
       }
     ],
     "mac": {

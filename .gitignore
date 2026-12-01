@@ -174,3 +174,7 @@ __pycache__/
 # The plugin host writes a CommonJS marker package.json into every plugin
 # folder it loads, not just the prompt-enhancement one above.
 /apps/desktop/resources/plugins/*/package.json
+
+# ADR 0417: local inference runtime and weights, fetched at build time.
+apps/desktop/resources/llama/
+apps/desktop/resources/models/

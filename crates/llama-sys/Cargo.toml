@@ -1,0 +1,18 @@
+[package]
+name = "llama-sys"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Minimal FFI surface for a bundled llama.cpp runtime (ADR 0417)"
+
+[lib]
+name = "llama_sys"
+path = "src/lib.rs"
+
+[dependencies]
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61.2", features = [
+    "Win32_Foundation",
+    "Win32_System_LibraryLoader",
+] }

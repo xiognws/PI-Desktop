@@ -1,4 +1,4 @@
-[package]
+﻿[package]
 name = "agent-core"
 version = "0.22.0"
 edition = "2021"
@@ -15,6 +15,7 @@ name = "nubo-proto"
 path = "src/main.rs"
 
 [dependencies]
+llama-sys = { path = "../llama-sys" }
 native-text = { path = "../native-text" }
 base64 = "0.22"
 regex = "1"
