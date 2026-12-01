@@ -100,6 +100,13 @@ Windows 可执行文件和原生窗口图标中使用 `build/icon.ico`。渲染�
 | `packages/shared/src/protocol.ts` 的 `APP_VERSION` | 版本号一致 |
 | `README.md`、`README.zh-CN.md` | 状态章节声明当前 `<major>.<minor>.x` 版本线；工具链、命令与路线图描述仍然成立 |
 
+自管理版本的包：`@pi-workspace/python-runtime` 与
+`@pi-workspace/autotest-framework` 不在产品 version-surface 门禁范围内，
+`scripts/release.mjs` 也从不改写它们的 version。前者以版本名指代固定的
+CPython 树与固定 wheel 集（版本记录在其 bundle 的 `MANIFEST.json` 中并参与
+完整性校验）；后者按自己的发布节奏发版（两者的 manifest 均如此声明）。
+二者的产物一致性由各自的 bundle/verify 工具链保证，而非由本门禁保证。
+
 阻塞步骤：
 
 1. 打标签**之前**刷新 `apps/desktop/resources/models.dev/api.json`。

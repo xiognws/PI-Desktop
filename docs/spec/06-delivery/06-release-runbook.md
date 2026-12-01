@@ -127,6 +127,14 @@ Surfaces in scope:
 | `packages/shared/src/protocol.ts` `APP_VERSION` | Same version |
 | `README.md`, `README.zh-CN.md` | Status section states the current `<major>.<minor>.x` release line; toolchain, command, and roadmap claims still true |
 
+Self-versioned packages: `@pi-workspace/python-runtime` and
+`@pi-workspace/autotest-framework` are outside the product version-surface
+gate and are never rewritten by `scripts/release.mjs`. The first names a
+CPython tree with a pinned wheel set whose version is recorded in its bundle
+`MANIFEST.json` and integrity checks; the second ships on its own release
+schedule (both say so in their manifests). Artifact consistency for both is
+guaranteed by their own bundle/verify tooling, not by this gate.
+
 Blocking steps:
 
 1. Refresh `apps/desktop/resources/models.dev/api.json` **before** tagging:

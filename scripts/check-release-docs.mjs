@@ -19,6 +19,12 @@
  *      (`<major>.<minor>.x`) in their status section.
  * For a prerelease preview, pass the stable version being previewed so the
  * changelog/README checks run against that catalog rather than x.y.z-beta.*.
+ *
+ * Some workspace packages version themselves instead of following the
+ * product: `@pi-workspace/python-runtime` and `@pi-workspace/autotest-framework`.
+ * They are skipped by an explicit name list (never by the `private` flag,
+ * which also matches `apps/desktop`, `docs`, and the root) because their
+ * artifacts carry their own manifests and integrity checks.
  */
 import {
   readdirSync,
@@ -58,12 +64,24 @@ if (requested && !isPrereleasePreview && currentVersion !== requested) {
   fail("package.json", `version is ${currentVersion}, expected ${requested}`);
 }
 
+// Packages that version themselves, not with the product. Their artifacts
+// carry their own manifest and integrity checks, so the product release
+// surface says nothing about them. scripts/release.mjs applies the same
+// list; keep the two in sync.
+const VERSION_INDEPENDENT_PACKAGES = new Set([
+  "@pi-workspace/python-runtime",
+  "@pi-workspace/autotest-framework",
+]);
+
 // 1. Version surfaces.
 const packageFiles = ["package.json", "docs/package.json"];
 for (const group of ["apps", "packages"]) {
   for (const dir of readdirSync(path.join(root, group), { withFileTypes: true })) {
     const relPath = path.join(group, dir.name, "package.json");
-    if (dir.isDirectory() && existsSync(path.join(root, relPath))) packageFiles.push(relPath);
+    if (!dir.isDirectory() || !existsSync(path.join(root, relPath))) continue;
+    const packageName = JSON.parse(read(relPath)).name;
+    if (VERSION_INDEPENDENT_PACKAGES.has(packageName)) continue;
+    packageFiles.push(relPath);
   }
 }
 for (const relPath of packageFiles) {
