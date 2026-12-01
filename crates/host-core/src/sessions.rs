@@ -6,6 +6,7 @@ use uuid::Uuid;
 
 use crate::db::{ms_to_ts, now_ms, ts_to_ms, Database};
 use crate::notifications::{self, Notification};
+use crate::session_file_occupancy;
 use std::collections::HashMap;
 
 use crate::transcripts::{self, CompactionRecord, MessageRecord, RevisionRecord};
@@ -4333,6 +4334,17 @@ pub fn end_turn_settling(
         None
     };
     tx.commit()?;
+    // Phase 2 (session-file-occupancy-design.md): the turn is over, so the
+    // session's file leases must not linger. `release_session` clears every
+    // row for this session; a live session simply re-claims on its next
+    // file tool call. Best-effort — occupancy is observational, never
+    // load-bearing for turn settlement.
+    if let Some(session_id) = &session_id {
+        if let Err(error) = session_file_occupancy::release_session(db, session_id) {
+            tracing::debug!(turn_id = %turn_id, session_id = %session_id, error = %error,
+                "occupancy release_session failed (ignored)");
+        }
+    }
     // Settle the in-flight checkpoint (D299, D327). A caller that knows the
     // reply can never finish (sidecar gone) asks for recovery. A completed or
     // error turn drops the checkpoint only once its final row is indexed —

@@ -244,6 +244,14 @@ export function SessionHoverCard({
           </ol>
         </div>
       ) : null}
+      {summary?.claimedFiles.length ? (
+        <div className="sidebar-session-hover-card-section">
+          <span className="sidebar-session-hover-card-section-label">{t("sessionCollaboration.editing")}</span>
+          {summary.claimedFiles.map((path) => (
+            <span key={path} className="sidebar-session-hover-card-session-link-title" title={path}>{path}</span>
+          ))}
+        </div>
+      ) : null}
       {result && (result.error || result.text) ? (
         <div className="sidebar-session-hover-card-section" data-result-status={result.status}>
           <span className="sidebar-session-hover-card-section-label">

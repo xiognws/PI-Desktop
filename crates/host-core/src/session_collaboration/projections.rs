@@ -260,6 +260,14 @@ pub(super) fn summary(db: &Database, id: &str) -> Result<Value> {
     if let Some(result) = value.get_mut("result").and_then(Value::as_object_mut) {
         result.retain(|_, value| !value.is_null());
     }
+    // Phase 2 (session-file-occupancy-design.md): files this session currently
+    // has on. `list_for_session` already filters to live (unexpired) leases;
+    // the display path is surfaced, never the (dev, ino) identity.
+    let claimed_files: Vec<String> =
+        crate::session_file_occupancy::list_for_session(db, id, now_ms())
+            .map(|rows| rows.into_iter().map(|row| row.display_path).collect())
+            .unwrap_or_default();
+    value["claimedFiles"] = json!(claimed_files);
     Ok(value)
 }
 

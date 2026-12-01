@@ -69,6 +69,10 @@ export type SessionCollaborationSummary = {
     preview: string;
     createdAt: string;
   }>;
+  /** Display paths of files this session currently has on (editing/reading),
+   *  from the host file-occupancy registry. Unexpired leases only; the (dev,
+   *  ino) identity is never surfaced. Empty when the session holds none. */
+  claimedFiles: string[];
 };
 
 export type SessionCollaborationListItem = {
