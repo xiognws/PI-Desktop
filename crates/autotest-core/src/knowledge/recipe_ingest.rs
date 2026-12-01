@@ -78,25 +78,126 @@ pub const TASK_TAG_RULES: &[(&str, &[&str])] = &[
     ),
 ];
 
+/// One tag as a catalogue entry: the machine name, what a person reads, and the
+/// one sentence that says when a task lands here.
+///
+/// The tag list itself is derived from [`TASK_TAG_RULES`] so the two cannot
+/// drift; this table only supplies the prose. `keywords` is carried along so a
+/// UI can explain *why* a script was filed here without re-reading the rules.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TaskTag {
+    pub tag: &'static str,
+    pub label: &'static str,
+    pub applies_when: &'static str,
+    pub keywords: &'static [&'static str],
+}
+
+/// Display name and applicability, one row per rule plus the fallback.
+///
+/// The order is documentation only — precedence comes from [`TASK_TAG_RULES`],
+/// which is checked top-down and stops at the first hit.
+pub const TASK_TAG_LABELS: &[(&str, &str, &str)] = &[
+    (
+        "fault-injection",
+        "故障注入",
+        "用例主动制造异常（断线、越界值、错误应答）并检查被测件是否按文档降级。",
+    ),
+    (
+        "calibration-write",
+        "标定写入",
+        "用例会改变被测件状态（写 DID、刷写、下载标定），运行前需要备份、运行后需要恢复。",
+    ),
+    (
+        "can-periodic",
+        "周期报文",
+        "用例关心周期发送与超时判定（cyclic CAN），不是一问一答的诊断请求。",
+    ),
+    (
+        "diag-read",
+        "诊断读取",
+        "用例只读取被测件已有的数据（DID、故障码、VIN），不改变状态。",
+    ),
+    (
+        "other",
+        "其他",
+        "以上都不像；仍按通用 pytest 规则生成，但契约与范例只能靠通用排序挑选。",
+    ),
+];
+
 /// The tag a script nobody could classify gets.
 pub const DEFAULT_TASK_TAG: &str = "other";
 
-/// Every tag this build can produce, in catalogue order plus the fallback.
-pub fn task_tags() -> Vec<&'static str> {
-    let mut tags: Vec<&'static str> = TASK_TAG_RULES.iter().map(|(tag, _)| *tag).collect();
-    tags.push(DEFAULT_TASK_TAG);
+fn label_for(tag: &'static str) -> (&'static str, &'static str) {
+    TASK_TAG_LABELS
+        .iter()
+        .find(|(name, _, _)| *name == tag)
+        .map(|(_, label, applies_when)| (*label, *applies_when))
+        // A rule without prose still has to be listed: the catalogue is what the
+        // UI enumerates, and silently dropping a tag would hide a whole bucket.
+        .unwrap_or((tag, "尚未补充适用范围说明。"))
+}
+
+/// Every tag this build can produce, in precedence order, with its display name
+/// and one-line applicability. `other` is always last, which is also the order
+/// [`classify`] checks them in.
+pub fn task_tags() -> Vec<TaskTag> {
+    let mut tags: Vec<TaskTag> = TASK_TAG_RULES
+        .iter()
+        .map(|(tag, keywords)| {
+            let (label, applies_when) = label_for(tag);
+            TaskTag {
+                tag,
+                label,
+                applies_when,
+                keywords,
+            }
+        })
+        .collect();
+    let (label, applies_when) = label_for(DEFAULT_TASK_TAG);
+    tags.push(TaskTag {
+        tag: DEFAULT_TASK_TAG,
+        label,
+        applies_when,
+        keywords: &[],
+    });
     tags
 }
 
-/// Classify a script (title and body together) into a tag.
-pub fn classify_task_tag(text: &str) -> &'static str {
-    let haystack = text.to_lowercase();
+/// A tag the catalogue knows, or `other`.
+///
+/// A caller can hand the assembly any string (a UI field, a stored run). An
+/// unknown tag would query exemplars under a name nothing is ever filed under
+/// and produce an empty-looking recipe, so it is folded into the fallback once,
+/// here, rather than at every read.
+pub fn canonical_tag(raw: &str) -> &'static str {
+    let wanted = raw.trim();
+    TASK_TAG_RULES
+        .iter()
+        .map(|(tag, _)| *tag)
+        .chain(std::iter::once(DEFAULT_TASK_TAG))
+        .find(|tag| *tag == wanted)
+        .unwrap_or(DEFAULT_TASK_TAG)
+}
+
+/// Classify a script or a prompt into a tag.
+///
+/// First rule whose keyword appears wins; `other` catches the rest. This is the
+/// whole "task shape" retrieval entry of the design (§3) — no model, no HTTP,
+/// and the same text always lands in the same bucket.
+pub fn classify(prompt_or_script_text: &str) -> &'static str {
+    let haystack = prompt_or_script_text.to_lowercase();
     for (tag, keywords) in TASK_TAG_RULES {
         if keywords.iter().any(|keyword| haystack.contains(keyword)) {
             return tag;
         }
     }
     DEFAULT_TASK_TAG
+}
+
+/// The pre-catalogue name, kept because the harvest path and the existing tests
+/// call it. It is the same function; both names cannot disagree.
+pub fn classify_task_tag(text: &str) -> &'static str {
+    classify(text)
 }
 
 /// What one document rebuild did.

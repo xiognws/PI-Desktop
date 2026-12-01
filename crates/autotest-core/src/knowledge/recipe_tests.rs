@@ -12,7 +12,10 @@ use super::recipe::{
     ContractKind,
 };
 use super::recipe_extract::{DocChunk, ParamDraft};
-use super::recipe_ingest::{classify_task_tag, harvest_exemplars, rebuild_document};
+use super::recipe_ingest::{
+    canonical_tag, classify, classify_task_tag, harvest_exemplars, rebuild_document, task_tags,
+    DEFAULT_TASK_TAG, TASK_TAG_LABELS, TASK_TAG_RULES,
+};
 use super::recipe_pack::assemble_recipe;
 use super::store;
 
@@ -440,4 +443,74 @@ fn task_tags_follow_the_catalogue() {
     assert_eq!(classify_task_tag("标定写入流程"), "calibration-write");
     assert_eq!(classify_task_tag("故障注入测试"), "fault-injection");
     assert_eq!(classify_task_tag("connects to the harness"), "other");
+}
+
+#[test]
+fn classify_hits_every_tag_and_falls_back_to_other() {
+    // Every rule is reachable from its own first keyword, so no bucket is a
+    // write-only table entry.
+    for (tag, keywords) in TASK_TAG_RULES {
+        let first = keywords.first().copied().unwrap_or("");
+        assert_eq!(
+            classify(&format!("用例：{first}")),
+            *tag,
+            "keyword {first:?} must reach {tag}"
+        );
+    }
+
+    // First hit wins, in precedence order: a prompt naming two shapes is filed
+    // under the narrower one, which is what the rule order exists for.
+    assert_eq!(classify("故障注入 + 周期发送"), "fault-injection");
+    assert_eq!(classify("标定写入后再周期发送"), "calibration-write");
+    assert_eq!(classify("诊断读取里偶尔注入故障"), "fault-injection");
+
+    // Matching is case-insensitive, and the fallback catches everything else —
+    // including nothing at all.
+    assert_eq!(classify("READ_DID 0x22"), "diag-read");
+    assert_eq!(classify(""), DEFAULT_TASK_TAG);
+    assert_eq!(classify("connects to the harness"), DEFAULT_TASK_TAG);
+    // The pre-catalogue name is the same function, not a second implementation.
+    assert_eq!(classify("读取"), classify_task_tag("读取"));
+}
+
+#[test]
+fn task_tags_lists_every_tag_with_a_chinese_label_and_a_condition() {
+    let tags = task_tags();
+    let expected: Vec<&str> = TASK_TAG_RULES
+        .iter()
+        .map(|(tag, _)| *tag)
+        .chain(std::iter::once(DEFAULT_TASK_TAG))
+        .collect();
+    assert_eq!(
+        tags.iter().map(|tag| tag.tag).collect::<Vec<_>>(),
+        expected,
+        "the catalogue is the rules plus the fallback, in precedence order"
+    );
+    assert_eq!(tags.last().map(|tag| tag.tag), Some(DEFAULT_TASK_TAG));
+
+    for tag in &tags {
+        assert!(
+            !tag.label.trim().is_empty() && tag.label != tag.tag,
+            "{} needs a display name a person reads",
+            tag.tag
+        );
+        assert!(
+            tag.applies_when.chars().count() >= 10,
+            "{} needs a one-line applicability, not a placeholder",
+            tag.tag
+        );
+    }
+    // The prose table has no orphans: a row for a tag that no longer exists is
+    // dead documentation that will never be shown.
+    for (name, label, applies_when) in TASK_TAG_LABELS {
+        assert!(expected.contains(name), "stale catalogue row {name}");
+        assert!(!label.is_empty() && !applies_when.is_empty());
+    }
+
+    // A caller's unknown string is folded into the fallback instead of inventing
+    // a bucket no exemplar can ever be filed under.
+    assert_eq!(canonical_tag("diag-read"), "diag-read");
+    assert_eq!(canonical_tag("  diag-read "), "diag-read");
+    assert_eq!(canonical_tag(""), DEFAULT_TASK_TAG);
+    assert_eq!(canonical_tag("whatever"), DEFAULT_TASK_TAG);
 }

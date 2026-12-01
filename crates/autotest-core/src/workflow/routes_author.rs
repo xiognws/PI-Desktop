@@ -22,7 +22,8 @@ use super::routes::{
     field_bool, field_text, last_payload_or_empty, require_run, run_envelope, Ctx,
 };
 use super::{
-    assertion_gen, consistency, dut_contract, prompts, scripts as script_service, store, vacuity,
+    assertion_gen, author_prompt, consistency, dut_contract, prompts, scripts as script_service,
+    store, vacuity,
 };
 
 /// The interpreter used for the vacuity probe and for container documents.
@@ -62,6 +63,32 @@ pub async fn script_author(
     if cases.is_empty() {
         return Err(ApiError::conflict("还没有用例，先调用 case-design"));
     }
+    // The recipe the authoring model reads, assembled instead of searched:
+    // cases first, then 任务说明 → 契约条目 → 已验证范例 → 规则页, fitted to a
+    // character budget. Nothing about the produced scripts changes here; this is
+    // what the agent filling the skeletons is given instead of its own search
+    // results, and it is recorded with the step so the budget can be measured.
+    //
+    // Fail-soft on purpose: the recipe is additive context, and a project whose
+    // knowledge tables cannot be read must still get its scripts. The warning
+    // (and the null in the step payload) is what makes the degradation visible.
+    let author_context = match author_prompt::build(
+        &conn,
+        &project_id,
+        &cases,
+        author_prompt::DEFAULT_BUDGET,
+    ) {
+        Ok(assembled) => Some(assembled),
+        Err(error) => {
+            tracing::warn!(
+                project_id = %project_id,
+                run_id = %run_id,
+                detail = %error.detail,
+                "author context unavailable; the step continues without the recipe book"
+            );
+            None
+        }
+    };
     // case-design returns "title → case id" after persisting: the script's case_id
     // should point at the real case, and older data (case_id holds a title) keeps
     // working through the title fallback.
@@ -345,6 +372,10 @@ pub async fn script_author(
             "contract_missing_total": missing_notes.len(),
             "contract_missing_points": missing_points,
             "prompt": prompt,
+            "author_context": author_context
+                .as_ref()
+                .map(|assembled| assembled.step_payload())
+                .unwrap_or(Value::Null),
             "consistency": script_judgement,
             "vacuity": vacuity_report,
         })),

@@ -50,34 +50,46 @@ impl RecipeBundle {
         let mut out = String::new();
         if !self.contract.is_empty() {
             out.push_str("## Contract\n\n");
-            for entry in &self.contract {
-                out.push_str(&entry.render());
-            }
+            out.push_str(&render_contract(&self.contract));
         }
         if !self.exemplars.is_empty() {
             out.push_str("## Exemplars\n\n");
-            for exemplar in &self.exemplars {
-                out.push_str(&format!(
-                    "### {} ({}, passed {})\n\n```python\n{}\n```\n\n",
-                    exemplar.title,
-                    exemplar.task_tag,
-                    exemplar.verified_at,
-                    exemplar.script.trim_end()
-                ));
-            }
+            out.push_str(&render_exemplars(&self.exemplars));
         }
         if !self.rules.is_empty() {
             out.push_str("## Rules\n\n");
-            for rule in &self.rules {
-                out.push_str(&format!(
-                    "### {}\n\n{}\n\n",
-                    rule.section,
-                    rule.body_md.trim()
-                ));
-            }
+            out.push_str(&render_rules(&self.rules));
         }
         out
     }
+}
+
+/// One layer rendered on its own, so a caller that has to drop items for a budget
+/// can rebuild that layer from the items it kept — never by slicing text.
+pub fn render_contract(entries: &[ContractEntry]) -> String {
+    entries.iter().map(ContractEntry::render).collect()
+}
+
+pub fn render_exemplars(exemplars: &[Exemplar]) -> String {
+    exemplars
+        .iter()
+        .map(|exemplar| {
+            format!(
+                "### {} ({}, passed {})\n\n```python\n{}\n```\n\n",
+                exemplar.title,
+                exemplar.task_tag,
+                exemplar.verified_at,
+                exemplar.script.trim_end()
+            )
+        })
+        .collect()
+}
+
+pub fn render_rules(rules: &[Rule]) -> String {
+    rules
+        .iter()
+        .map(|rule| format!("### {}\n\n{}\n\n", rule.section, rule.body_md.trim()))
+        .collect()
 }
 
 /// How many of the tag's exemplars mention an entry. A script that calls

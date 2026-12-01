@@ -12,6 +12,7 @@ use axum::Router;
 
 use crate::state::AppState;
 
+pub mod author_context;
 pub mod chunk;
 pub mod extract;
 pub mod inflate;

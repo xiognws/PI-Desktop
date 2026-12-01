@@ -17,6 +17,7 @@ use crate::state::AppState;
 
 pub mod analysis;
 pub mod assertion_gen;
+pub mod author_prompt;
 pub mod bugs;
 pub mod cases;
 pub mod consistency;
