@@ -26,8 +26,10 @@ use sha2::{Digest, Sha256};
 
 use crate::db::{now_ms, Connection, Database, MEMORIES_FTS_DDL};
 
+mod consolidate;
 mod seed;
 mod tidy;
+pub use consolidate::{start_background_pass, ConsolidateOutcome};
 pub use seed::seed_installation_facts;
 #[allow(unused_imports)] // TidyOutcome is the documented return type
 pub use tidy::{TidyOutcome, TidyPolicy};
@@ -316,7 +318,7 @@ pub struct RememberOutcome {
     pub deduped: bool,
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct RecallQuery {
     pub query: String,
     pub scope: Option<MemoryScope>,
@@ -458,13 +460,14 @@ impl Database {
         // writes the new one. The unique half of `idx_memories_dedupe` does not
         // apply, because the key deliberately ignores content — a title's body
         // is expected to change.
-        let existing: Option<(String, bool, String)> = self
+        let existing: Option<(String, bool, String, String)> = self
             .conn
             .query_row(
-                "SELECT id, superseded_by IS NOT NULL, ifnull(content_hash, '') FROM memories
+                "SELECT id, superseded_by IS NOT NULL, ifnull(content_hash, ''), layer FROM memories
                   WHERE scope = ?1
                     AND ifnull(project_path, '') = ifnull(?2, '')
                     AND ifnull(session_id, '') = ifnull(?3, '')
+                    AND ifnull(layer, 'raw') = 'raw'
                     AND title = ?4
                   ORDER BY superseded_by IS NOT NULL, updated_at DESC
                   LIMIT 1",
@@ -474,7 +477,7 @@ impl Database {
                     session_id.unwrap_or(""),
                     input.title.trim()
                 ],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
             )
             .optional()?;
 
@@ -482,7 +485,7 @@ impl Database {
         // replacement, whose id does not exist until the INSERT below — so the
         // replacement id is generated up front and reused by both.
         let mut new_id: Option<String> = None;
-        if let Some((id, _already_superseded, old_hash)) = existing {
+        if let Some((id, _already_superseded, old_hash, layer)) = existing {
             if old_hash == hash {
                 // The same body under the same key is a rewrite of one memory, not a
                 // second one: refresh the row in place and hand back its id. This
@@ -533,6 +536,11 @@ impl Database {
                 params![now, id],
             )?;
             self.supersede_memory(&id, &replacement)?;
+            // A raw fact whose statement changed just invalidated every
+            // conclusion drawn from it (ADR 0426 section 4).
+            if layer == MemoryLayer::Raw.as_str() {
+                self.mark_dependents_stale(&id, now)?;
+            }
             new_id = Some(replacement);
         }
 
@@ -619,7 +627,7 @@ impl Database {
             .collect();
         if plan.is_empty() {
             let touched: Vec<String> = hits.iter().map(|hit| hit.memory.id.clone()).collect();
-            self.mark_used(&touched)?;
+            self.mark_injected(&touched)?;
             return Ok(hits);
         }
         let limit = limit as i64;
@@ -656,14 +664,15 @@ impl Database {
         let limit_at = next;
         // Walk layers top-down (ADR 0426): a mental model that matches outranks
         // any number of matching raw facts. The char budget ends the walk early
-        // so a layer that fills it does not drag in lower layers.
-        let mut char_budget = 0usize;
+        // so a layer that fills it does not drag in lower layers. The budget is
+        // crossed by a layer's *last* appended hit, which means the loop must be
+        // checked before the next layer is queried — not inside this one.
         for layer in [
             MemoryLayer::MentalModel,
             MemoryLayer::Observation,
             MemoryLayer::Raw,
         ] {
-            if char_budget >= Self::RECALL_CHAR_BUDGET {
+            if hits.len() >= limit as usize {
                 break;
             }
             let sql = format!(
@@ -702,6 +711,7 @@ impl Database {
             let rows = stmt.query_map(rusqlite::params_from_iter(binds), |row| {
                 Ok((row_to_memory(row)?, row.get::<_, f64>(22)?))
             })?;
+            let mut layer_chars = 0usize;
             for row in rows {
                 let (memory, row_score) = row?;
                 // A pinned memory already occupies its slot above; the query
@@ -712,21 +722,16 @@ impl Database {
                 if hits.len() >= limit as usize {
                     break;
                 }
+                // The budget is measured on what this layer actually appended:
+                // once the last appended hit crosses it, a lower layer would
+                // only crowd out the conclusion we already have.
+                layer_chars += memory.title.len() + memory.body.len();
                 hits.push(MemoryHit { memory, score: row_score });
             }
             drop(stmt);
-            // Count non-pinned hits toward the char budget so a layer that
-            // fills it ends the walk; pinned hits are always included.
-            let pinned_ids: std::collections::HashSet<&str> = hits
-                .iter()
-                .take(pinned_limit)
-                .map(|h| h.memory.id.as_str())
-                .collect();
-            char_budget = hits
-                .iter()
-                .filter(|h| !pinned_ids.contains(h.memory.id.as_str()))
-                .map(|h| h.memory.title.len() + h.memory.body.len())
-                .sum();
+            if layer_chars >= Self::RECALL_CHAR_BUDGET {
+                break;
+            }
             if hits.len() >= limit as usize {
                 break;
             }
@@ -754,7 +759,7 @@ impl Database {
             }
         }
         let touched: Vec<String> = hits.iter().map(|hit| hit.memory.id.clone()).collect();
-        self.mark_used(&touched)?;
+        self.mark_injected(&touched)?;
         Ok(hits)
     }
 
@@ -867,6 +872,8 @@ impl Database {
             self.enforce_pinned_budget()?;
         }
         let hash = content_hash(&next_title, &next_body);
+        let now = now_ms();
+        let content_changed = hash != content_hash(&current.title, &current.body);
         self.conn.execute(
             "UPDATE memories
                 SET title = ?1, body = ?2, tags = ?3, confidence = ?4, pinned = ?5,
@@ -879,10 +886,15 @@ impl Database {
                 next_confidence,
                 if next_pinned { 1 } else { 0 },
                 hash,
-                now_ms(),
+                now,
                 id
             ],
         )?;
+        // Editing a raw fact is the same event as remembering a different body
+        // under the same title: the conclusion drawn from it no longer holds.
+        if content_changed && current.layer == MemoryLayer::Raw {
+            self.mark_dependents_stale(id, now)?;
+        }
         self.sync_fts_for(id)?;
         self.get_memory(id)
     }
@@ -1028,6 +1040,26 @@ impl Database {
         Ok(out)
     }
 
+    /// A raw fact that reports the same title more than once, after its
+    /// content changed, means new facts landed underneath it. Any live
+    /// consolidated row built from it must now say so (ADR 0426 section 4):
+    /// `stale` is cleared only by the next consolidation pass, never here.
+    fn mark_dependents_stale(&self, evidence_id: &str, now: i64) -> Result<usize> {
+        let pattern = format!("%\"{}\"%", evidence_id.replace('"', ""));
+        Ok(self.conn.execute(
+            "UPDATE memories
+                SET stale = 1, updated_at = ?1
+              WHERE layer != 'raw'
+                AND superseded_by IS NULL
+                AND evidence_ids LIKE ?2",
+            params![now, pattern],
+        )?)
+    }
+
+    /// Bump `use_count` for an explicit user read/get of a memory. Reserved for
+    /// the read path in §4a-2 of the recall-quality plan; not called yet, so the
+    /// `allow` is deliberate, not an oversight.
+    #[allow(dead_code)]
     fn mark_used(&self, ids: &[String]) -> Result<()> {
         if ids.is_empty() {
             return Ok(());
@@ -1037,6 +1069,23 @@ impl Database {
             self.conn.execute(
                 "UPDATE memories SET use_count = use_count + 1, last_used_at = ?1 WHERE id = ?2",
                 params![now, id],
+            )?;
+        }
+        Ok(())
+    }
+
+    /// Bump `injected_count` for memories that were actually placed into a
+    /// prompt this session. Distinct from `mark_used`: injection proves a memory
+    /// was *seen*, `use_count` is reserved for explicit user reads (§4a of the
+    /// recall-quality plan), so the two stay independent signals.
+    fn mark_injected(&self, ids: &[String]) -> Result<()> {
+        if ids.is_empty() {
+            return Ok(());
+        }
+        for id in ids {
+            self.conn.execute(
+                "UPDATE memories SET injected_count = injected_count + 1 WHERE id = ?1",
+                params![id],
             )?;
         }
         Ok(())
@@ -1064,7 +1113,7 @@ impl Database {
     }
 
     /// Rebuild the index row for one memory from its stored text.
-    fn sync_fts_for(&self, id: &str) -> Result<()> {
+    pub(crate) fn sync_fts_for(&self, id: &str) -> Result<()> {
         let row: Option<(i64, String, String, String)> = self
             .conn
             .query_row(
@@ -1254,7 +1303,7 @@ pub(crate) fn import_retired_entries_tx(tx: &rusqlite::Transaction<'_>) -> Resul
     Ok(inserted)
 }
 
-fn row_to_memory(row: &rusqlite::Row<'_>) -> rusqlite::Result<MemoryRecord> {
+pub(crate) fn row_to_memory(row: &rusqlite::Row<'_>) -> rusqlite::Result<MemoryRecord> {
     let scope: String = row.get(1)?;
     let kind: String = row.get(4)?;
     let tags: String = row.get(7)?;
@@ -1300,5 +1349,8 @@ fn row_to_memory(row: &rusqlite::Row<'_>) -> rusqlite::Result<MemoryRecord> {
     })
 }
 
+#[cfg(test)]
+#[path = "memory/consolidate_test.rs"]
+mod consolidate_test;
 #[cfg(test)]
 mod tests;
