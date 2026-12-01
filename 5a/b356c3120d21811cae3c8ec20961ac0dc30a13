@@ -1,0 +1,64 @@
+apps/desktop/src/features/settings/pages/AgentBehaviorSettings.tsx
+  h_201ed4c689ac8b 169-180
+apps/desktop/test/format-after-edit-wiring.test.mjs
+  h_201ed4c689ac8b 1-60
+crates/host-core/src/rpc/mod.rs
+  h_201ed4c689ac8b 5171-5178,9498,9524,12601-12616
+crates/host-core/src/rpc/remote_tools.rs
+  h_201ed4c689ac8b 147-148,353-354
+crates/host-core/src/rpc/visualization_tests.rs
+  h_201ed4c689ac8b 19
+crates/host-core/src/rpc/worktree_rpc/tests.rs
+  h_201ed4c689ac8b 42
+crates/host-core/src/session_worktrees/lifecycle.rs
+  h_201ed4c689ac8b 431-432
+crates/host-core/src/tools/file_lease_tests.rs
+  h_201ed4c689ac8b 79,189
+crates/host-core/src/tools/formatter.rs
+  h_201ed4c689ac8b 1-446
+crates/host-core/src/tools/mod.rs
+  h_201ed4c689ac8b 25,28,854-858,1139-1142,1391,1407,1475-1488,1490,1496-1575,1607,1671,4314,4852,5017,5046,5075,5108,5141,5168,6714-6808
+docs/adr/0421-run-the-projects-formatter-after-a-write.md
+  h_201ed4c689ac8b 1-76
+docs/adr/README.md
+  h_201ed4c689ac8b 461
+docs/spec/01-product/03-capability-parity.md
+  h_201ed4c689ac8b 69
+docs/spec/03-runtime/02-agent-runtime.md
+  h_201ed4c689ac8b 1893-1906
+docs/zh-CN/spec/01-product/03-capability-parity.md
+  h_201ed4c689ac8b 69
+docs/zh-CN/spec/03-runtime/02-agent-runtime.md
+  h_201ed4c689ac8b 1072-1077
+packages/i18n/src/locales/de/index.ts
+  h_201ed4c689ac8b 1886-1887
+packages/i18n/src/locales/en/index.ts
+  h_201ed4c689ac8b 1898-1899
+packages/i18n/src/locales/es/index.ts
+  h_201ed4c689ac8b 1886-1887
+packages/i18n/src/locales/fr/index.ts
+  h_201ed4c689ac8b 1886-1887
+packages/i18n/src/locales/ko/index.ts
+  h_201ed4c689ac8b 1894-1895
+packages/i18n/src/locales/pt-BR/index.ts
+  h_201ed4c689ac8b 1863-1864
+packages/i18n/src/locales/tr/index.ts
+  h_201ed4c689ac8b 1894-1895
+packages/i18n/src/locales/zh-CN/index.ts
+  h_201ed4c689ac8b 1884-1885
+packages/i18n/src/locales/zh-TW/index.ts
+  h_201ed4c689ac8b 1884-1885
+packages/shared/src/types/settings.ts
+  h_201ed4c689ac8b 98-104
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "5ab356c3120d21811cae3c8ec20961ac0dc30a13",
+  "prompts": {},
+  "humans": {
+    "h_201ed4c689ac8b": {
+      "author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
