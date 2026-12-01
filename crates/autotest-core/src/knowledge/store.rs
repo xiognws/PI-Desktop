@@ -118,6 +118,9 @@ pub fn ensure_knowledge_tables(conn: &Connection) -> ApiResult<()> {
     if !fts_exists(conn) {
         create_fts(conn);
     }
+    // The CJK bigram shadow index and the vocabulary tables. Additive: an old
+    // database keeps its rows and gets the new columns plus a one-pass backfill.
+    super::search_index::ensure(conn)?;
     backfill_sha(conn, 200)?;
     Ok(())
 }
@@ -243,6 +246,7 @@ pub fn save_document(conn: &Connection, document: NewDocument<'_>) -> ApiResult<
                 created_at,
             ],
         )?;
+        super::search_index::index_record(conn, conn.last_insert_rowid(), title, content)?;
     }
     Ok(document.doc_id.to_string())
 }

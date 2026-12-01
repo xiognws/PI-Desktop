@@ -16,6 +16,8 @@ pub mod chunk;
 pub mod extract;
 pub mod inflate;
 pub mod routes;
+pub mod search_index;
+pub mod segment;
 pub mod sha256;
 pub mod store;
 pub mod text;

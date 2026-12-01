@@ -44,6 +44,15 @@ async fn main() -> anyhow::Result<()> {
     let paths = config::Paths::load(argv.clone());
     db::ensure_platform_db(&paths.platform_db)
         .map_err(|error| anyhow::anyhow!("platform database: {}", error.detail))?;
+    // Older builds kept `knowledge_records` in the platform database too. If it
+    // is there, this adds the CJK shadow columns and backfills them; if it is
+    // not, it does nothing. Project databases get the same treatment from
+    // `knowledge::store::ensure_knowledge_tables`.
+    let platform = db::open(&paths.platform_db)
+        .map_err(|error| anyhow::anyhow!("platform database: {}", error.detail))?;
+    knowledge::search_index::ensure(&platform)
+        .map_err(|error| anyhow::anyhow!("platform knowledge index: {}", error.detail))?;
+    drop(platform);
     std::fs::create_dir_all(&paths.workspace).context("workspace")?;
 
     let host = argv

@@ -513,7 +513,11 @@ pub fn save_knowledge(
             now()
         ],
     )?;
-    Ok(conn.last_insert_rowid())
+    let record_id = conn.last_insert_rowid();
+    // Same shadow index the knowledge routes maintain; a no-op on a database that
+    // never ran the knowledge migration.
+    crate::knowledge::search_index::index_record(conn, record_id, title, content)?;
+    Ok(record_id)
 }
 
 /// LIKE search over `knowledge_records`. Used directly by the workflow search
