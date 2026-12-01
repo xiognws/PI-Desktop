@@ -1,0 +1,24 @@
+apps/desktop/electron/main/runtime/lifecycle.ts
+  h_201ed4c689ac8b 66-71,89,370-383
+apps/desktop/electron/test/super-agent-bridge.test.mjs
+  h_201ed4c689ac8b 1-284
+apps/desktop/electron/main/runtime/sidecar.ts
+  h_201ed4c689ac8b 135-145,937-961
+docs/adr/0417-local-small-model-minimind-for-judgements.md
+  h_201ed4c689ac8b 246-279
+apps/desktop/electron/main/super-agent-bridge.ts
+  h_201ed4c689ac8b 1-257
+apps/desktop/electron/main/index.ts
+  h_201ed4c689ac8b 92,957-971,979-981,1027-1032
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "f35c59a984c5f0aa1dafb600d139f21bff00b6c0",
+  "prompts": {},
+  "humans": {
+    "h_201ed4c689ac8b": {
+      "author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
