@@ -1,0 +1,20 @@
+apps/desktop/src/features/sessions/SessionHoverCard.tsx
+  h_201ed4c689ac8b 247-254
+crates/host-core/src/session_collaboration/projections.rs
+  h_201ed4c689ac8b 263-270
+crates/host-core/src/sessions.rs
+  h_201ed4c689ac8b 9,4337-4347
+packages/shared/src/session-collaboration.ts
+  h_201ed4c689ac8b 72-75
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "1163bf2011da4d0fd4d48e231c7c92fd480820a3",
+  "prompts": {},
+  "humans": {
+    "h_201ed4c689ac8b": {
+      "author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
