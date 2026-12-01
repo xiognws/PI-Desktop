@@ -533,6 +533,9 @@ export const zhTW = {
     viewOptions: "顯示",
   },
   sessionCollaboration: {
+    sendMessage: "傳送訊息",
+    messagePlaceholder: "給這個工作階段訊息…",
+    sending: "傳送中…",
     statusIdle: "閒置",
     statusQueued: "排隊中",
     statusRunning: "進行中",

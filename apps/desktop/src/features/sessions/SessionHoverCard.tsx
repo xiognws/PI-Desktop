@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import type { ProjectWorkspace, SessionCollaborationSummary, SessionReference } from "@pi-workspace/shared";
 import { api } from "../../lib/api";
 import { IconArrowUpRight, IconBranch, IconClock, IconFolder } from "../../components/icons";
+import { Button, Textarea } from "../../components/ui";
 import { observeSessionCollaboration } from "./session-collaboration-reader";
 import {
   collaborationStatusKey,
@@ -42,6 +43,30 @@ export function SessionHoverCard({
   const [position, setPosition] = useState<{ top: number; left: number }>();
   const [summary, setSummary] = useState<SessionCollaborationSummary>();
   const [readState, setReadState] = useState<"loading" | "ready" | "unavailable">("loading");
+  // The compose box is local to the card: one draft per open card. An unsent
+  // message to a specific session is not state the app should restore later.
+  const [composeOpen, setComposeOpen] = useState(false);
+  const [draft, setDraft] = useState("");
+  const [sending, setSending] = useState(false);
+  const [composeError, setComposeError] = useState<string | null>(null);
+
+  const sendMessage = async () => {
+    const content = draft.trim();
+    if (!content || sending) return;
+    setSending(true);
+    setComposeError(null);
+    try {
+      await api.sendSessionMessage({ sessionId: session.id, content });
+      setDraft("");
+      setComposeOpen(false);
+    } catch (error) {
+      // The record was not written, so the message did not arrive: say that here
+      // rather than leaving the user believing it did.
+      setComposeError(error instanceof Error ? error.message : String(error));
+    } finally {
+      setSending(false);
+    }
+  };
   const [project, setProject] = useState<{ space: string; branch?: string }>({
     space: card.space,
     branch: card.branch,
@@ -136,6 +161,46 @@ export function SessionHoverCard({
       onPointerDown={(event) => event.stopPropagation()}
     >
       <div className="sidebar-session-hover-card-title">{session.title}</div>
+      {/* Sending lives with the status it changes: the delivery loop picks the
+          message up on its next pass, and the card's own refresh shows the result. */}
+      <div className="sidebar-session-hover-card-compose">
+        {composeOpen ? (
+          <>
+            <Textarea
+              value={draft}
+              onChange={(event) => setDraft(event.target.value)}
+              placeholder={t("sessionCollaboration.messagePlaceholder")}
+              aria-label={t("sessionCollaboration.messagePlaceholder")}
+              rows={3}
+              autoFocus
+            />
+            <div className="sidebar-session-hover-card-compose-actions">
+              <Button size="sm" onClick={() => void sendMessage()} disabled={sending || !draft.trim()}>
+                {sending ? t("sessionCollaboration.sending") : t("common.send")}
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => {
+                  setComposeOpen(false);
+                  setComposeError(null);
+                }}
+              >
+                {t("common.cancel")}
+              </Button>
+            </div>
+            {composeError ? (
+              <span className="sidebar-session-hover-card-compose-error" role="alert">
+                {composeError}
+              </span>
+            ) : null}
+          </>
+        ) : (
+          <Button size="sm" variant="ghost" onClick={() => setComposeOpen(true)}>
+            {t("sessionCollaboration.sendMessage")}
+          </Button>
+        )}
+      </div>
       <div className="sidebar-session-hover-card-tags">
         {summary?.createdBySession ? (
           <span className="sidebar-session-hover-card-tag">

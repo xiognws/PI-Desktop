@@ -955,6 +955,25 @@
   }
 }
 
+/* Sending a message to the card's session (G10, ADR 0239): the control sits with
+   the status it changes, and collapses to one line until it is used. */
+.sidebar-session-hover-card-compose {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px 0;
+}
+
+.sidebar-session-hover-card-compose-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.sidebar-session-hover-card-compose-error {
+  color: var(--ds-danger-text, #d64545);
+  font-size: 11px;
+}
+
 .sidebar-session-hover-card-title {
   color: var(--ds-text-primary);
   font-size: var(--text-md);

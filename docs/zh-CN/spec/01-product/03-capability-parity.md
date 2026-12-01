@@ -58,7 +58,7 @@
 | G7 | 输出风格 | Claude 内置四种加自定义加插件分发 | 已交付：三档风格（`default`、`concise`、`explanatory`）在设置里选择，追加进已解析的自定义提示（ADR 0418）。目前还不能由插件分发风格 | 插件分发：约 1 天 | 已完成（不含插件分发） |
 | G8 | 笔记本编辑 | Claude 原生支持 ipynb 单元编辑 | 单元编辑已交付：`NotebookEdit` 用 id 或序号定位单元，执行 replace / insert / delete；替换代码单元会清掉描述旧源码的输出，改动未涉及的部分原样保留；见 ADR 0429 | 会话里的输出渲染与远程工作区（其文件工具白名单尚未包含新工具）仍未做；约 1 至 2 天 | 按用户需求 |
 | G9 | 结构化输出 | Codex 的 exec 输出 schema、Claude SDK 的结构化输出 | 已对 RPC 调用方交付：请求可携带 `outputSchema`；内核把最终回答当作 JSON 读取，强制执行一个具名子集（`type`、`properties`、`required`、`items`、`additionalProperties`、`enum`），点名未执行的每个关键字，回答不合格时再发一次修正请求，并把结论随回合结束事件返回；见 ADR 0427 | 桌面入口尚未做：目前的使用者是驱动 RPC 的程序 | 集成客户会要 |
-| G10 | 跨会话消息 | Claude 跨会话消息与会话团队、Factory 多人会话 | 检索 `crossSession` 与 `agent team` 零命中；`SessionTask` 与 RACP 已能跨会话派活，但缺任意两会话互发一条消息的原语 | 宿主消息表加投递加界面入口；约 5 至 8 天 | 中期 |
+| G10 | 跨会话消息 | Claude 跨会话消息与会话团队、Factory 多人会话 | 已交付：宿主拥有会话消息表、投递循环与 `session.collaboration.*` RPC（ADR 0239）；侧栏会话卡片显示该会话收到了什么，现在也能发——输入框写下的记录由投递循环取走 | agent 自身还没有给别的会话发消息的工具，也没有消息列表/线程视图；约 1 至 2 天 | 中期 |
 | G11 | 脚本编排 | Claude 的动态工作流（模型写脚本编排大量子代理）、Copilot 的动态工作流 | 有 `Task`、委派链与内核 super-agent（router、worker、trigger、watchdog），但没有把编排逻辑写进脚本的形态 | 复用 super-agent 或新增运行器；约 10 天以上，需先定形态 | 先设计 |
 | G12 | MCP 深度 | Claude 的资源与 MCP 应用界面加工具检索、Codex 的工具级审批与延迟启动 | 资源已交付：控制服务声明该能力并提供 `pi://session/<id>`（Markdown 转录）与 `pi://project/<path>`（JSON），有界且只读；畸形 URI 直接拒绝而非猜测；见 ADR 0430 | prompts、sampling、elicitation 与逐工具审批粒度仍未做；约 3 至 5 天 | 中期 |
 | G13 | 成本价目 | Claude 与 Codex 的用量含金额、状态栏显示成本 | 已定价模型已交付：内核按 `provider.modelConfig` 里的目录价对每次请求计价，金额落在 `usage_json` 中（ADR 0419）。无价目表、无目录同步任务。被委派的 worker 回合同样按同一份启动载荷计价，子代理的花费是钱而不是 token | 剩余：按账号的费率覆盖，约一天 | 已交付 / 便宜 |

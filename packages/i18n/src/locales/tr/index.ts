@@ -540,6 +540,9 @@ export const tr = {
     viewOptions: "Görünüm",
   },
   sessionCollaboration: {
+    sendMessage: "Mesaj gönder",
+    messagePlaceholder: "Bu oturum için mesaj…",
+    sending: "Gönderiliyor…",
     statusIdle: "Boşta",
     statusQueued: "Sırada",
     statusRunning: "Çalışıyor",

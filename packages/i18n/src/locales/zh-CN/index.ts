@@ -533,6 +533,9 @@ export const zhCN = {
     viewOptions: "显示",
   },
   sessionCollaboration: {
+    sendMessage: "发送消息",
+    messagePlaceholder: "给这个会话的消息…",
+    sending: "发送中…",
     statusIdle: "空闲",
     statusQueued: "排队中",
     statusRunning: "进行中",

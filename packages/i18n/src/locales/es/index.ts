@@ -531,6 +531,9 @@ export const es = {
     "viewOptions": "Vista",
   },
   "sessionCollaboration": {
+    sendMessage: "Enviar un mensaje",
+    messagePlaceholder: "Mensaje para esta sesión…",
+    sending: "Enviando…",
     "statusIdle": "Inactivo",
     "statusQueued": "En cola",
     "statusRunning": "En curso",

@@ -530,6 +530,9 @@ export const ptBR = {
     viewOptions: "Visualização",
   },
   sessionCollaboration: {
+    sendMessage: "Enviar uma mensagem",
+    messagePlaceholder: "Mensagem para esta sessão…",
+    sending: "Enviando…",
     statusIdle: "Ocioso",
     statusQueued: "Na fila",
     statusRunning: "Trabalhando",

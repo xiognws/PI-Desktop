@@ -2021,6 +2021,17 @@ export const api = {
    */
   browserPick: (input: { action: "start" | "stop"; sessionId?: string; tabId?: string }) =>
     invoke<{ ok: boolean }>(IPC.invoke.browserPick, input),
+  /**
+   * Send one session message to another session (ADR 0239). The receiving session
+   * picks it up on its own delivery loop; this call returns the stored record.
+   */
+  sendSessionMessage: (input: {
+    sessionId: string;
+    content: string;
+    kind?: "task" | "message";
+    notifyOnCompletion?: boolean;
+    idempotencyKey?: string;
+  }) => invoke<{ message: unknown }>(IPC.invoke.sessionCollaborationSend, input),
   onBrowserPicked: (
     listener: (event: {
       kind: "pick" | "cancel";

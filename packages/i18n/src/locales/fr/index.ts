@@ -531,6 +531,9 @@ export const fr = {
     "viewOptions": "Affichage",
   },
   "sessionCollaboration": {
+    sendMessage: "Envoyer un message",
+    messagePlaceholder: "Message pour cette session…",
+    sending: "Envoi…",
     "statusIdle": "Inactif",
     "statusQueued": "En attente",
     "statusRunning": "En cours",

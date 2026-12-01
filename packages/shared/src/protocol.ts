@@ -147,6 +147,11 @@ export const IPC = {
     sessionGet: "pi-desktop/session/get",
     sessionUsageTotals: "pi-desktop/session/usageTotals",
     sessionCollaboration: "pi-desktop/session/collaboration",
+    /**
+     * Send one session message to another session (ADR 0239, G10). The receiver's
+     * delivery loop picks it up; this call only writes the record.
+     */
+    sessionCollaborationSend: "pi-desktop/session/collaboration/send",
     sessionUsageCost: "pi-desktop/session/usageCost",
     /** Validate and select a durable session from a reviewed host operation. */
     sessionOpen: "pi-desktop/session/open",

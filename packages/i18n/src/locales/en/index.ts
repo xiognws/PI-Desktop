@@ -538,6 +538,9 @@ export const en = {
     viewOptions: "View",
   },
   sessionCollaboration: {
+    sendMessage: "Send a message",
+    messagePlaceholder: "Message for this session…",
+    sending: "Sending…",
     statusIdle: "Idle",
     statusQueued: "Queued",
     statusRunning: "Working",

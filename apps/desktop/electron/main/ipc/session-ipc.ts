@@ -416,6 +416,49 @@ export function registerSessionIpc({
     }
     return readSessionCollaboration(host, sidecar, sessionId);
   });
+  handle(
+    IPC.invoke.sessionCollaborationSend,
+    async (
+      input: {
+        sessionId?: unknown;
+        content?: unknown;
+        kind?: unknown;
+        notifyOnCompletion?: unknown;
+        idempotencyKey?: unknown;
+      } = {},
+    ) => {
+      if (!host) throw hostUnavailable();
+      const sessionId = typeof input.sessionId === "string" ? input.sessionId.trim() : "";
+      const content = typeof input.content === "string" ? input.content : "";
+      rejectNativeMutation(sessionId, "collaboration");
+      if (!sessionId || sessionId.length > 256) {
+        throw Object.assign(new Error("sessionId must be a non-empty string of at most 256 characters"), {
+          errorCode: ErrorCodes.INVALID_ARGUMENT,
+        });
+      }
+      // An empty message would wake the receiving session for nothing.
+      if (!content.trim()) {
+        throw Object.assign(new Error("content must not be empty"), {
+          errorCode: ErrorCodes.INVALID_ARGUMENT,
+        });
+      }
+      if (content.length > 32_000) {
+        throw Object.assign(new Error("content is longer than 32000 characters"), {
+          errorCode: ErrorCodes.INVALID_ARGUMENT,
+        });
+      }
+      const kind = input.kind === "task" ? "task" : "message";
+      return host.call("session.collaboration.send", {
+        sessionId,
+        content,
+        kind,
+        ...(input.notifyOnCompletion === true ? { notifyOnCompletion: true } : {}),
+        ...(typeof input.idempotencyKey === "string" && input.idempotencyKey.trim()
+          ? { idempotencyKey: input.idempotencyKey.trim() }
+          : {}),
+      });
+    },
+  );
   handle(IPC.invoke.sessionUsageCost, async (input?: { sessionId?: unknown }) => {
     const sessionId = typeof input?.sessionId === "string" ? input.sessionId.trim() : "";
     if (!sessionId || sessionId.length > 256) {

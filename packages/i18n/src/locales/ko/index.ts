@@ -540,6 +540,9 @@ export const ko = {
     viewOptions: "보기",
   },
   sessionCollaboration: {
+    sendMessage: "메시지 보내기",
+    messagePlaceholder: "이 세션에 보낼 메시지…",
+    sending: "보내는 중…",
     statusIdle: "대기",
     statusQueued: "대기열에 있음",
     statusRunning: "진행 중",
