@@ -31,6 +31,7 @@ mod scheduled;
 mod scratch;
 mod secrets;
 mod session_collaboration;
+mod session_file_occupancy;
 mod session_ledger;
 mod session_search;
 mod session_worktrees;
@@ -125,5 +126,17 @@ async fn main() -> anyhow::Result<()> {
         state.clone(),
         session_worktrees::git::GitRunner::default(),
     ));
+    // Sweep expired file-occupancy leases so the table never grows unbounded
+    // (ADR: concurrent sessions see each other's file occupancy).
+    {
+        let state_clone = state.clone();
+        tokio::spawn(async move {
+            let st = state_clone.lock().await;
+            let now = crate::db::now_ms();
+            if let Err(e) = session_file_occupancy::sweep_expired(&st.db, now) {
+                tracing::warn!(error = %e, "occupancy sweep at startup failed");
+            }
+        });
+    }
     rpc::serve(state).await
 }
