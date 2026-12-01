@@ -1446,7 +1446,7 @@ async fn run_file_tool(
         });
         let (workspace, roots, hashline) = (workspace.as_deref(), &roots, hashline.as_ref());
         let args = &args;
-        match tool_name.as_str() {
+        let mut value = match tool_name.as_str() {
             "Read" => tool_read(
                 workspace,
                 roots,
