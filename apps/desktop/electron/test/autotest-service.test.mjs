@@ -150,12 +150,17 @@ test("pickFreePort 分配一个 loopback 端口", async () => {
   assert.ok(Number.isInteger(port) && port > 0 && port < 65536);
 });
 
-test("AutotestService 初始状态是 stopped，runtimePath 指向数据目录", async () => {
+test("AutotestService 初始状态是 stopped，runtimePath 落在本实例的 runtime/<pid> 下", async () => {
   const root = await mkdtemp(join(tmpdir(), "autotest-svc-"));
   try {
     const service = new AutotestService({ dataDir: root });
     assert.deepEqual(service.state(), { status: "stopped", port: 0, error: "" });
-    assert.equal(service.runtimePath, join(root, "autotest", "runtime.json"));
+    // 同一数据目录可以同时跑多个客户端：描述文件按实例放，两个实例不会互相
+    // 覆盖端口，读取方也不会拿到别人（或已退出实例）的地址。
+    assert.equal(
+      service.runtimePath,
+      join(root, "runtime", String(process.pid), "autotest", "runtime.json"),
+    );
   } finally {
     await rm(root, { recursive: true, force: true });
   }

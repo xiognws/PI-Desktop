@@ -87,7 +87,7 @@ const logLines = (category) => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       const path = join(dir, entry.name);
       if (entry.isDirectory()) walk(path);
-      else if (entry.name.startsWith(`${category}.`) && entry.name.endsWith(".log"))
+      else if (entry.name.startsWith(`${category}-`) && entry.name.endsWith(".log"))
         lines.push(...readFileSync(path, "utf8").split("\n").filter(Boolean));
     }
   };

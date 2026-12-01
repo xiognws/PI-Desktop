@@ -64,12 +64,16 @@ test("logger routes records by category and keeps child stderr line-safe", async
     );
     logger.child("host", " tool_call_id=tool-1\n");
 
+    const instance = `-${process.pid}`;
     const appFiles = (await readdir(join(dataDir, "logs", "app"))).sort();
-    assert.deepEqual(appFiles, ["session.log", "tool.log"]);
+    // Every instance owns one file per category: two clients write into one
+    // `<dataDir>/logs` tree, and a shared `session.log` interleaves their lines
+    // and races the rename during rotation.
+    assert.deepEqual(appFiles, [`session${instance}.log`, `tool${instance}.log`]);
     assert.equal(existsSync(join(dataDir, "logs", "app.log")), false);
 
     const sessionRecord = JSON.parse(
-      await readFile(join(dataDir, "logs", "app", "session.log"), "utf8"),
+      await readFile(join(dataDir, "logs", "app", `session-${process.pid}.log`), "utf8"),
     );
     assert.equal(sessionRecord.channel, "app");
     assert.equal(sessionRecord.category, "session");
@@ -77,7 +81,7 @@ test("logger routes records by category and keeps child stderr line-safe", async
     assert.equal(sessionRecord.data.apiKey, "***REDACTED***");
 
     const toolRecord = JSON.parse(
-      await readFile(join(dataDir, "logs", "app", "tool.log"), "utf8"),
+      await readFile(join(dataDir, "logs", "app", `tool-${process.pid}.log`), "utf8"),
     );
     assert.equal(toolRecord.event, "tool.execution.completed");
     assert.equal(toolRecord.toolCallId, "tool-1");
@@ -85,14 +89,14 @@ test("logger routes records by category and keeps child stderr line-safe", async
     assert.equal(toolRecord.data.result.stdoutChars, 13);
 
     const hostRecord = JSON.parse(
-      await readFile(join(dataDir, "logs", "host", "tool.log"), "utf8"),
+      await readFile(join(dataDir, "logs", "host", `tool-${process.pid}.log`), "utf8"),
     );
     assert.equal(hostRecord.category, "tool");
     assert.equal(hostRecord.event, "child.process.stderr");
     assert.equal(hostRecord.message, "child process stderr");
     assert.match(hostRecord.data.output, /tool=Read/);
     assert.doesNotMatch(hostRecord.data.output, /\u001b/);
-    assert.equal(existsSync(join(dataDir, "logs", "host", "timing.log")), false);
+    assert.equal(existsSync(join(dataDir, "logs", "host", `timing-${process.pid}.log`)), false);
     assert.equal(existsSync(join(dataDir, "logs", "agent")), false);
   } finally {
     if (previousNodeEnv === undefined) delete process.env.NODE_ENV;
@@ -169,7 +173,7 @@ test("logger bounds and redacts messages, paths, credentials, and arbitrary data
     });
 
     const record = JSON.parse(
-      await readFile(join(dataDir, "logs", "app", "provider.log"), "utf8"),
+      await readFile(join(dataDir, "logs", "app", `provider-${process.pid}.log`), "utf8"),
     );
     const serialized = JSON.stringify(record);
     assert.equal(record.event, "provider.request.failed");
@@ -229,11 +233,11 @@ test("logger console mirror never throws when stdout is a broken pipe", async ()
     });
 
     const sessionRecord = JSON.parse(
-      await readFile(join(dataDir, "logs", "app", "session.log"), "utf8"),
+      await readFile(join(dataDir, "logs", "app", `session-${process.pid}.log`), "utf8"),
     );
     assert.equal(sessionRecord.message, "prompt accepted");
     const runtimeRecord = JSON.parse(
-      await readFile(join(dataDir, "logs", "app", "runtime.log"), "utf8"),
+      await readFile(join(dataDir, "logs", "app", `runtime-${process.pid}.log`), "utf8"),
     );
     assert.equal(runtimeRecord.level, "error");
     assert.equal(runtimeRecord.message, "host unavailable");

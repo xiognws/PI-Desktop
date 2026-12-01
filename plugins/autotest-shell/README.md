@@ -124,12 +124,16 @@ verified by sha256 on every build.
 3. In the Desktop app the backend is started by
    `apps/desktop/electron/autotest/service.ts`: it picks a free port, spawns
    uvicorn, polls `/api/health`, then writes
-   `<dataDir>/autotest/runtime.json` (`{port, pid, workspace, startedAt}`).
-   Failures are fail-soft — the app keeps working, only the tools report a
-   connection error.
+   `<dataDir>/runtime/<pid>/autotest/runtime.json` (`{port, pid, workspace,
+   startedAt}`). The description is per instance because several clients can run
+   over one data directory. Failures are fail-soft — the app keeps working, only
+   the tools report a connection error.
 
 4. Runtime address override: the tools read `PI_AUTOTEST_RUNTIME` first, then
-   `<PI_DESKTOP_DATA_DIR>/autotest/runtime.json`, then fall back to port 4000.
+   `<PI_DESKTOP_DATA_DIR>/runtime/<PI_DESKTOP_INSTANCE_PID>/autotest/runtime.json`,
+   then the newest `<PI_DESKTOP_DATA_DIR>/runtime/*/autotest/runtime.json`, then
+   the pre-multi-instance `<PI_DESKTOP_DATA_DIR>/autotest/runtime.json`, and
+   finally fall back to port 4000.
    `token` in that file is forwarded as `x-autotest-token` when present.
 
 ## Tests

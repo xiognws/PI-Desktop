@@ -7,7 +7,7 @@ pub(crate) use serde_json::Value;
 pub(crate) use std::path::{Path, PathBuf};
 
 /// Current SQLite schema version.
-pub const SCHEMA_VERSION: i64 = 35;
+pub const SCHEMA_VERSION: i64 = 37;
 
 /// Absolute approval deadline for a newly submitted Plan or Goal proposal.
 pub const PLAN_APPROVAL_TIMEOUT_MS: i64 = 30 * 60 * 1000;
@@ -16,6 +16,8 @@ pub const PLAN_APPROVAL_TIMEOUT_MS: i64 = 30 * 60 * 1000;
 pub const NOTIFICATION_KEEP: i64 = 200;
 
 mod memory_entries_retire_migration;
+mod memory_injected_count_migration;
+mod migration_lock;
 mod migrations;
 mod mode_runs_migration;
 mod model;
@@ -28,6 +30,7 @@ mod schema;
 mod session_collaboration_migration;
 mod session_fast_mode_migration;
 mod session_ledger_migration;
+mod session_file_occupancy_migration;
 mod session_smart_mode_migration;
 mod session_title_source_migration;
 mod todo_graph_migration;
@@ -57,6 +60,8 @@ pub(crate) use schema::{
     MEMORIES_DDL, MEMORIES_FTS_DDL, PLAN_APPROVALS_SCHEMA, SCHEMA_LATEST, SESSION_TODO_DDL,
 };
 pub(crate) use session_fast_mode_migration::migrate_v26_to_v27;
+pub(crate) use memory_injected_count_migration::migrate_v36_to_v37;
+pub(crate) use session_file_occupancy_migration::{ensure_session_file_occupancy_table, migrate_v35_to_v36};
 pub(crate) use session_ledger_migration::{ensure_session_ledger_table, migrate_v34_to_v35};
 pub(crate) use session_smart_mode_migration::{ensure_smart_mode_column, migrate_v33_to_v34};
 pub(crate) use session_title_source_migration::migrate_v22_to_v23;

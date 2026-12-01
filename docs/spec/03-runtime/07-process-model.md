@@ -23,24 +23,37 @@ Pi-Workspace.app
 
 ## 3. Boot order
 
-Boot begins with a single-instance lock. One data directory admits exactly one
-app process: host-core owns `pi.sqlite` exclusively (D002), Electron main owns
-the persistence outbox and the log tree beside it, and the tray, the global
-launcher shortcut, and the updater are singletons of the running desktop. A
-launch that does not take the lock quits before it creates a window, a tray, a
-log line, or a child process; the instance that holds the lock restores and
-focuses its main window from `second-instance`, recreating a window that was
-closed or hidden into the tray, exactly as the tray's Show action does. The lock
-is Electron's, so its scope is `userData` — derived from the application name,
-which is therefore set before the request — rather than the data directory: a
-run pointed at its own `PI_DESKTOP_DATA_DIR` (E2E harnesses, the capture rig, a
-side-by-side profile) shares no database, outbox, or logs with the default
-installation and stays launchable while one is running (D236, ADR 0094).
+Boot begins with instance identity, not with an exclusive lock. Several clients
+may run at once over one data directory: they share `pi.sqlite` (WAL, one writer
+at a time, D002), the session and project rows, the persistence outbox and the
+log tree, and each one owns its own window, its own host-core and plugin
+sidecar, and its own slice of runtime state under
+`<dataDir>/runtime/<pid>/` — the autotest engine descriptor, and anything else
+that describes a live process rather than the installation. Log files carry the
+same identity (`logs/<channel>/<category>-<pid>.log`), so two instances never
+append to, or rotate, one file.
+
+What can only exist once per machine is owned by the **leader**: the tray, the
+process-wide accelerators, the scheduled-task poll, the update check and the
+`mcp-control.json` endpoint. The first instance to claim
+`<dataDir>/runtime/leader.lock` is the leader; a lock whose owner is gone is
+taken over on the next launch, so a crash never strands the installation without
+one. Every other instance is an ordinary window: it boots, answers IPC and runs
+turns, and leaves the machine-wide surface to the leader. This supersedes the
+launch gate of D236 / ADR 0094, which admitted exactly one process per
+installation.
+
+Two writers that both rewrite shared state still exclude each other: host-core
+holds an OS file lock across the schema migration chain (`pi.sqlite.migrate.lock`),
+and a queued storage move/cache/backup job holds
+`<userData>/storage-maintenance.lock` for its duration. Neither is a
+launch-time gate; both cover the interval in which a second process would
+otherwise repeat a non-idempotent rewrite.
 
 A development build is its own installation rather than a second process of
 the same one: it runs under `Pi-Workspace Dev` in the OS application-data root
-and reads `~/.piworkspace-dev`. `pnpm dev` therefore starts while a packaged app
-holds its lock, and the two never share a database, an outbox, or a log tree
+and reads `~/.piworkspace-dev`. `pnpm dev` therefore keeps its data apart from
+a packaged app's, and the two never share a database, an outbox, or a log tree
 (D599, ADR 0094). An explicit `--user-data-dir` is honored instead, because the
 E2E harnesses point a build at a throwaway profile with it.
 

@@ -60,6 +60,12 @@ import {
 import { InflightCheckpointer } from "@pi-workspace/host-runtime";
 import { withGitBranch } from "./workspace-git";
 import { hasSingleInstanceLock, isDevelopmentBuild } from "./installation";
+import {
+  electLeaderInstance,
+  ensureInstanceRuntimeDir,
+  pruneInstanceRuntimeDirs,
+  releaseLeaderInstance,
+} from "./runtime/instance";
 import { getStorageBootstrap } from "./storage/bootstrap";
 import { createPlanUiProbe } from "./plan-ui-probe";
 import { registerIpcHandlers } from "./ipc/register";
@@ -207,6 +213,11 @@ process.env.PI_DESKTOP_DATA_DIR = dataDir;
 // process cannot ask Electron for it. Set here rather than inside the host
 // wrapper so the value is in place before anything spawns it.
 process.env.PI_DESKTOP_APP_VERSION = app.getVersion();
+// Which client this process is. Several instances may share the data directory,
+// and every runtime artefact of a running process lives under
+// `<dataDir>/runtime/<pid>/`; children (sidecar, autotest engine, plugin tools)
+// inherit this so they read the same slice instead of a sibling's.
+process.env.PI_DESKTOP_INSTANCE_PID = String(process.pid);
 
 // Agent extensions (D387/D388, ADR 0214): plugins contribute the modules,
 // the sidecar loads them; this bridge carries commands, diagnostics, and
@@ -233,6 +244,47 @@ const logger = new Logger(
   isDevelopmentBuild ? "debug" : "info",
   { mirrorConsole: isDevelopmentBuild },
 );
+
+/**
+ * Who owns the machine-wide resources of this installation.
+ *
+ * The tray, the process-wide accelerators, the scheduled-task poll and the
+ * update check may exist once per machine while several windows share one data
+ * directory, so they are bound to the elected leader. Every instance still gets
+ * its own window, its own host-core and its own runtime directory; a follower
+ * simply does not take what would duplicate the leader.
+ *
+ * Elected here — before the window, the tray or any accelerator exists — and
+ * released on the committed quit, so the next launch does not have to wait for
+ * a liveness probe to discover that the leader is gone.
+ */
+const instanceStartedAt = new Date().toISOString();
+// Slices of instances that are gone: a crashed run leaves a descriptor naming a
+// port nothing listens on, and nothing else would ever remove it.
+const prunedInstances = pruneInstanceRuntimeDirs(dataDir);
+ensureInstanceRuntimeDir(dataDir);
+const leaderElection = electLeaderInstance({
+  dataDir,
+  startedAt: instanceStartedAt,
+});
+const isInstanceLeader = () => leaderElection.leader;
+logger.app(
+  "lifecycle",
+  "info",
+  leaderElection.leader
+    ? "instance leads this installation"
+    : "instance follows the leader",
+  {
+    data: {
+      instancePid: process.pid,
+      leaderPid: leaderElection.leader ? process.pid : (leaderElection.lock?.pid ?? null),
+      ...(prunedInstances.length > 0 ? { prunedInstances } : {}),
+    },
+  },
+);
+app.once("will-quit", () => {
+  releaseLeaderInstance({ dataDir });
+});
 
 /**
  * In-app model providers (WorkBuddy and any future one): the app owns their
@@ -363,6 +415,7 @@ let sessionLaunchRuntime: ReturnType<typeof createSessionLaunchRuntime> | null =
 const pluginServices = createPluginServices({
   dataDir,
   logger,
+  isInstanceLeader,
   pluginActiveInProject,
   getMainWindow,
   getHost,
@@ -596,6 +649,7 @@ applicationLifecycle = createApplicationLifecycle({
   applyToggleWindowShortcut: applyToggleWindowShortcutForLifecycle,
   broadcastPluginPanelEvent,
   getHost,
+  isInstanceLeader,
 });
 const {
   applyDevelopmentBranding,
@@ -650,6 +704,7 @@ const createdLauncher = createLauncher({
   safeOpenExternal,
   toggleMainWindow,
   dataDir,
+  isInstanceLeader,
 });
 launcherRuntime = createdLauncher;
 const {
@@ -1305,6 +1360,7 @@ app.once("will-quit", () => autotestWorkbenchView.reload());
 
 registerApplicationStartup({
   hasSingleInstanceLock,
+  isInstanceLeader,
   state: startupState,
   dataDir,
   logger,

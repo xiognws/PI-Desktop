@@ -78,6 +78,12 @@ export type ApplicationLifecycleDependencies = {
   broadcastPluginPanelEvent: (event: string, payload: unknown) => void;
   getHost: () => HostProcess | null;
   getRunningSessionIds: () => Iterable<string>;
+  /**
+   * Whether this process is the installation's leader. The tray is one icon per
+   * machine, so only the leader creates it; a follower that cannot create one
+   * falls back to the window's existing "no tray, so close means quit" path.
+   */
+  isInstanceLeader: () => boolean;
 };
 
 export function createApplicationLifecycle({
@@ -111,6 +117,7 @@ export function createApplicationLifecycle({
   broadcastPluginPanelEvent,
   getHost,
   getRunningSessionIds,
+  isInstanceLeader,
 }: ApplicationLifecycleDependencies) {
   const traySessions = createTraySessions({
     getHost,
@@ -251,6 +258,13 @@ export function createApplicationLifecycle({
 
   function createTray() {
     if (state.tray) return;
+    // One tray icon per machine. A follower that created its own would give the
+    // user two icons for one app, each activating a different window, and the
+    // leader's "quit" would leave the follower's icon pointing at nothing.
+    if (!isInstanceLeader()) {
+      logger.app("lifecycle", "debug", "tray skipped: this instance is not the leader");
+      return;
+    }
     const iconPath = trayIconPath();
     if (!iconPath) {
     logger.app("lifecycle", "warn", "tray icon missing", {

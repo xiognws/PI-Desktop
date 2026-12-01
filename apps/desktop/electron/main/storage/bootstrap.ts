@@ -10,6 +10,11 @@ import { resolveHostBinary } from "../host-process";
 import { clearCaches, migrateFiles, removeBackups } from "./files";
 import { readStoragePreferences, STORAGE_PREFERENCE_FILE, writeStoragePreferences, type StoragePreferences } from "./preferences";
 import { recoverMissingDefaultStorage, sameStorageRoots } from "./startup-recovery";
+import {
+  acquireStorageMaintenanceLock,
+  releaseStorageMaintenanceLock,
+  type StorageMaintenanceLock,
+} from "./maintenance-lock";
 import { recordExitReason } from "../run-marker.js";
 import { attachRendererConsoleToStderr } from "../renderer-console";
 
@@ -29,10 +34,23 @@ export async function prepareStorage(defaultData: string, overridden: boolean): 
   const file = join(anchor, STORAGE_PREFERENCE_FILE);
   const defaults = { data: defaultData, browser: anchor };
   let preferences: StoragePreferences;
+  // Held only while a queued maintenance job runs: see `maintenance-lock.ts`.
+  let maintenanceLock: StorageMaintenanceLock | null = null;
   try {
     const hasPersistedPreferences = existsSync(file);
     preferences = overridden ? { version: 1, roots: defaults, backups: [] }
       : readStoragePreferences(file, defaults);
+    // A queued move/cache/backup job rewrites the pointer and moves the data.
+    // Two clients reading the same `pending` marker would run it twice over the
+    // same files, so the job is exclusive; a plain launch never is.
+    if (preferences.pending) {
+      maintenanceLock = acquireStorageMaintenanceLock(anchor);
+      if (!maintenanceLock) {
+        throw new Error(
+          "Another running client is already moving the storage directory. Close it, then relaunch Pi-Workspace.",
+        );
+      }
+    }
     const missingData = !overridden && !existsSync(preferences.roots.data);
     const missingBrowser = !overridden && !existsSync(preferences.roots.browser);
     if (missingData || missingBrowser) {
@@ -50,6 +68,7 @@ export async function prepareStorage(defaultData: string, overridden: boolean): 
       }
     }
   } catch (error) {
+    releaseStorageMaintenanceLock(maintenanceLock);
     if (error instanceof StorageRecoveryCancelled) {
       recordExitReason("storage recovery cancelled by the user");
       app.exit(0);
@@ -129,6 +148,9 @@ export async function prepareStorage(defaultData: string, overridden: boolean): 
       message: copy.failedHint, detail: message, buttons: [copy.continueOriginal] });
   }
   recordExitReason("storage maintenance finished; relaunching");
+  // The job is done and the pointer names the new roots: the next launch is a
+  // plain one, and must not wait on a lock left by this process.
+  releaseStorageMaintenanceLock(maintenanceLock);
   app.relaunch();
   app.exit(0);
   // app.exit terminates the process; do not initialize writers even if a test double returns.

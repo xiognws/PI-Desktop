@@ -26,19 +26,28 @@ Pi-Workspace.app
 
 ## 3. 启动顺序
 
-启动从单实例锁开始。一个数据目录只允许一个应用进程：host-core 独占
-`pi.sqlite`（D002），Electron 主进程拥有其旁边的持久化 outbox 和日志树，托盘、
-全局启动器快捷键和更新器也都是运行中桌面应用的单例。没有拿到锁的启动会在创建
-窗口、托盘、日志行或子进程之前退出；持有锁的实例通过 `second-instance` 恢复并
-聚焦自己的主窗口，若窗口已关闭或隐藏到托盘则重新创建，与托盘的“显示”操作完全
-一致。该锁是 Electron 的锁，作用域是 `userData`（由应用名派生，因此应用名在请求
-之前设置），而不是数据目录：指向自有 `PI_DESKTOP_DATA_DIR` 的运行（E2E 测试装置、
-截图装置、并行 profile）与默认安装不共享数据库、outbox 或日志，在已有实例运行时
-仍可启动（D236、ADR 0094）。
+启动从「实例身份」开始，而不是从排他锁开始。同一个数据目录可以同时运行多个
+客户端：它们共享 `pi.sqlite`（WAL，同一时刻一个写者，D002）、会话与项目行、
+持久化 outbox 和日志树；每个实例拥有自己的窗口、自己的 host-core 与插件 sidecar，
+以及自己在 `<dataDir>/runtime/<pid>/` 下的运行时切片——AutoTest 引擎描述文件，
+以及其它任何描述「活着的进程」而非「这台安装」的文件。日志文件带同一身份
+（`logs/<channel>/<category>-<pid>.log`），两个实例不会追加或轮转同一个文件。
+
+每台机器只能有一份的东西由 **leader** 拥有：托盘、进程级快捷键、定时任务轮询、
+更新检查，以及 `mcp-control.json` 端点。第一个抢到
+`<dataDir>/runtime/leader.lock` 的实例成为 leader；持有者已消失的锁会在下一次
+启动时被接管，因此崩溃不会让安装永久失去 leader。其余实例就是普通窗口：正常
+启动、响应 IPC、跑 turn，把机器级表面留给 leader。这一点取代了 D236 / ADR 0094
+的启动闸门（每个安装只允许一个进程）。
+
+两个都会改写共享状态的写者仍然互斥：host-core 在 schema 迁移链上持有一把操作系统
+文件锁（`pi.sqlite.migrate.lock`）；排队的存储迁移/缓存清理/备份任务在运行期间持
+`<userData>/storage-maintenance.lock`。这两者都不是启动闸门，只覆盖「第二个进程
+否则会重复一次非幂等改写」的那段时间。
 
 开发构建本身就是独立安装，而不是同一安装的第二个进程：它运行在操作系统应用
-数据根目录下的 `Pi-Workspace Dev`，数据目录为 `~/.piworkspace-dev`。因此正式打包版
-持有锁时 `pnpm dev` 仍可启动，两者不会共享数据库、outbox 或日志树（D599、
+数据根目录下的 `Pi-Workspace Dev`，数据目录为 `~/.piworkspace-dev`。因此
+`pnpm dev` 的数据与正式打包版分开，两者不会共享数据库、outbox 或日志树（D599、
 ADR 0094）。显式 `--user-data-dir` 仍然优先，E2E 装置正是用它把构建指向临时
 profile。
 

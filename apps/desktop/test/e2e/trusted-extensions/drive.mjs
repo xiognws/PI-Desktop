@@ -1,5 +1,5 @@
 // MCP-control driver for the trusted extensions E2E run.
-import { readFileSync, existsSync, writeFileSync } from "node:fs";
+import { readFileSync, existsSync, readdirSync, writeFileSync } from "node:fs";
 import { connectRenderer } from "./renderer.mjs";
 import { connectRenderer as connectUiRenderer } from "../plugin-ui-slots/clients.mjs";
 import { join } from "node:path";
@@ -311,17 +311,26 @@ check("greet in composer slash menu", (composer.commands ?? []).some((c) => c.na
 
 // 6) command run + prompt round trip (E2E-243), answered through the broker
 const runPromise = invoke("extensions/commands/run", { sessionId, name: "greet", args: "now" });
-// Prompts go to the renderer dialog; main also audits each prompt id in
-// plugin.log, so this driver answers them the way the dialog would.
+// Prompts go to the renderer dialog; main also audits each prompt id in the
+// `plugin` category log, so this driver answers them the way the dialog would.
+// The file is `<category>-<pid>.log`: several client instances may write into
+// this data directory, so the whole category is read instead of one name.
+const appLogText = (category) => {
+  const dir = join(dataDir, "logs", "app");
+  if (!existsSync(dir)) return "";
+  return readdirSync(dir)
+    .filter((name) => name.startsWith(`${category}-`) && name.endsWith(".log"))
+    .map((name) => readFileSync(join(dir, name), "utf8"))
+    .join("\n");
+};
 const answered = new Set();
-const seenBefore = new Set((existsSync(join(dataDir, "logs", "app", "plugin.log")) ? readFileSync(join(dataDir, "logs", "app", "plugin.log"), "utf8") : "").split("\n").map((l) => /"promptId":"([^"]+)"/.exec(l)?.[1]).filter(Boolean));
+const seenBefore = new Set(appLogText("plugin").split("\n").map((l) => /"promptId":"([^"]+)"/.exec(l)?.[1]).filter(Boolean));
 for (const id of seenBefore) answered.add(id);
 const answeredNow = () => [...answered].filter((id) => !seenBefore.has(id)).length;
 const answers = { input: "Ann", select: "blue", confirm: true };
-const logPath = join(dataDir, "logs", "app", "plugin.log");
 for (let i = 0; i < 60 && answeredNow() < 3; i++) {
   await sleep(250);
-  const lines = existsSync(logPath) ? readFileSync(logPath, "utf8").split("\n").filter((l) => l.includes("extension prompt")) : [];
+  const lines = appLogText("plugin").split("\n").filter((l) => l.includes("extension prompt"));
   for (const line of lines) {
     const m = /"promptId":"([^"]+)".*?"kind":"(input|select|confirm)"/.exec(line);
     if (!m || answered.has(m[1])) continue;

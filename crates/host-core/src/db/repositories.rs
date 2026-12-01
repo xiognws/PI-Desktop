@@ -127,6 +127,24 @@ impl Database {
         // per-connection cost.
         conn.set_prepared_statement_cache_capacity(128);
         let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+        // Migrating is a read-decide-write of the whole file, and several
+        // clients may open this data directory at once. A stale `user_version`
+        // would make this process apply a step another one is applying right
+        // now, so the chain holds one cross-process lock and re-reads the
+        // version once it has it: the other instance may have finished while
+        // this one waited, and the file on disk is then already current.
+        //
+        // A pre-v7 file is not migrated in place — it is archived and reopened
+        // as a fresh database — so it needs no lock, and taking one here would
+        // deadlock the recursive `open` below on the same lock file.
+        let mut version = version;
+        let _migration_lock = if version != SCHEMA_VERSION && !(1..=6).contains(&version) {
+            let lock = super::migration_lock::acquire(path)?;
+            version = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+            Some(lock)
+        } else {
+            None
+        };
         match version {
             0 => {
                 let has_tables: i64 = conn.query_row(
@@ -346,6 +364,17 @@ impl Database {
         // kernel from the turn after it lands.
         if migrated_version == 34 {
             super::migrate_v34_to_v35(&conn, path)?;
+        }
+        // The session file-occupancy registry (ADR: concurrent sessions see
+        // each other's file occupancy). Additive, self-expiring lease.
+        if migrated_version == 35 {
+            super::migrate_v35_to_v36(&conn, path)?;
+            migrated_version = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
+        }
+        if migrated_version == 36 {
+            // The memory recall quality plan, step 2: split injection from use.
+            super::migrate_v36_to_v37(&conn, path)?;
+            migrated_version = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
         }
         // A stamp is not proof of shape. The memory branch stamped v28/v29 with
         // the memory tables but no `sessions.fast_mode`, while the merged line put

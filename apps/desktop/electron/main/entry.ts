@@ -1,5 +1,5 @@
-import { app, BrowserWindow } from "electron";
-import { defaultDataDir, hasSingleInstanceLock, singleInstanceRequired } from "./installation";
+import { app } from "electron";
+import { defaultDataDir, explicitDataDir, hasSingleInstanceLock } from "./installation";
 import { prepareStorage } from "./storage/bootstrap";
 import {
   capturePreviousRunMarker,
@@ -11,14 +11,16 @@ import {
 
 // Do not top-level-await Electron readiness: module evaluation gates the ready event.
 // The full composition root is imported only after offline maintenance has finished.
+//
+// There is no `second-instance` handler here on purpose. The installation no
+// longer takes Electron's single-instance lock, so a second launch is its own
+// process with its own window; Electron only ever emits `second-instance` to a
+// lock holder, and that holder used to raise its window over whatever the user
+// was doing. A launch is now a request for a window, not a request to focus
+// somebody else's. macOS keeps its own reasonable behaviour: `activate` and
+// `did-become-active` still restore a window that has none (see
+// `bootstrap/app-activation.ts`).
 if (hasSingleInstanceLock) {
-  let booted = false;
-  app.on("second-instance", () => {
-    if (booted) return;
-    const window = BrowserWindow.getAllWindows()[0];
-    window?.show();
-    window?.focus();
-  });
   // The marker lives in the data directory, and the exit paths below run before
   // the composition root does, so point it there first.
   setRunMarkerDirectory(defaultDataDir);
@@ -32,9 +34,12 @@ if (hasSingleInstanceLock) {
   // silent startup death is indistinguishable from a run that never began.
   writeRunMarker(app.getVersion());
   startRunMarkerHeartbeat();
-  void prepareStorage(defaultDataDir, !singleInstanceRequired)
+  // `explicitDataDir` — never "we skipped the lock" — decides whether storage
+  // preferences are read. Those two questions shared one flag while the lock
+  // existed, and a launch that no longer takes a lock must still honour the
+  // profile the user selected.
+  void prepareStorage(defaultDataDir, explicitDataDir)
     .then(() => {
-      booted = true;
       return import("./index");
     })
     .catch((error: unknown) => {

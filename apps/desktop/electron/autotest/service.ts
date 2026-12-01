@@ -14,9 +14,13 @@
  * 目录约定（`<dataDir>` 是 Desktop 的数据目录，main 已导出为
  * `PI_DESKTOP_DATA_DIR`，sidecar 继承得到）:
  *
- *   <dataDir>/autotest/runtime.json    { port, pid, workspace, startedAt }
+ *   <dataDir>/runtime/<pid>/autotest/runtime.json   { port, pid, workspace, startedAt }
  *   <dataDir>/autotest/workspace/      项目数据（AUTOTEST_WORKSPACE）
  *   <dataDir>/autotest/platform.db     平台库（AUTOTEST_PLATFORM_DB）
+ *
+ * 同一数据目录可以同时跑多个客户端，每个实例起自己的引擎、占自己的端口，
+ * 所以 `runtime.json` 按实例放：两个实例写同一个文件会互相覆盖，读到的那份
+ * 就指向别人（或已经退出的）监听端口。workspace 与平台库是共享数据，位置不变。
  */
 
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
@@ -26,6 +30,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { resolvePythonRuntime as resolveSharedPythonRuntime } from "../main/python-runtime.ts";
+import { instanceRuntimeDir } from "../main/runtime/instance.ts";
 
 /** 本模块所在目录，用于在源码仓库里定位 `services/autotest`（测试可覆盖）。 */
 const MODULE_DIR = dirname(fileURLToPath(import.meta.url));
@@ -210,8 +215,17 @@ export class AutotestService {
     this.options = options;
   }
 
+  /**
+   * `<dataDir>/runtime/<pid>/autotest/runtime.json` — this instance's own
+   * descriptor. A sibling instance has its own file, so the reader always sees
+   * the port of the engine that this process started.
+   */
   get runtimePath(): string {
-    return join(this.options.dataDir, "autotest", "runtime.json");
+    return join(
+      instanceRuntimeDir(this.options.dataDir),
+      "autotest",
+      "runtime.json",
+    );
   }
 
   private get workspace(): string {

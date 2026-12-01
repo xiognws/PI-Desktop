@@ -7,8 +7,10 @@ import { adoptLegacyHomeProfile, applyDevelopmentUserData, desktopDataDir } from
 import { applyReleaseDataRoot } from "./data-root";
 import { ignoreBrokenStdio } from "./logger";
 import { installMainProcessErrorHandlers } from "./main-process-errors";
+import { instanceLaunchPolicy } from "./runtime/instance";
 
-// Complete identity and locking synchronously, before the ready promise or any writer.
+// Complete identity — and the single-instance decision — synchronously, before
+// the ready promise or any writer.
 ignoreBrokenStdio();
 installMainProcessErrorHandlers();
 export const isDevelopmentBuild = process.env.PI_DESKTOP_DEV === "1" || !app.isPackaged;
@@ -16,9 +18,9 @@ app.setName(APP_NAME);
 // A managed restart inherits the root published for children, not an explicit
 // profile override. Dropped before anything reads the override below.
 if (process.argv.includes("--pi-managed-storage")) delete process.env.PI_DESKTOP_DATA_DIR;
-// Only an explicit override opts out of the single-instance lock, and it has to
-// be read before the data root below is published into the environment — that
-// root belongs to the build, not to the caller.
+// Only an explicit override switches storage preference lookup off, and it has
+// to be read before the data root below is published into the environment —
+// that root belongs to the build, not to the caller.
 const dataDirWasExplicit = Boolean(process.env.PI_DESKTOP_DATA_DIR?.trim());
 // A shipped build keeps everything it writes on a non-system drive; a checkout
 // keeps its own development profile. Must run before any writer resolves a path.
@@ -65,8 +67,25 @@ const windowsAumid =
   process.platform === "win32" ? (windowsAppUserModelId() ?? APP_ID) : undefined;
 if (windowsAumid) app.setAppUserModelId(windowsAumid);
 
-export const singleInstanceRequired = !dataDirWasExplicit;
-export const hasSingleInstanceLock = singleInstanceRequired ? app.requestSingleInstanceLock() : true;
+/**
+ * Whether this launch is the only client allowed to run on this machine.
+ *
+ * It is not, and that is deliberate: several clients share one data directory,
+ * each with its own window and its own `runtime/<pid>` slice, and one elected
+ * leader owns what can only exist once per machine. The decision itself lives
+ * in `runtime/instance.ts` so it can be stated and tested without Electron;
+ * this module only applies it before the first writer touches the profile.
+ */
+export const singleInstanceRequired = instanceLaunchPolicy().singleInstanceLock;
+export const hasSingleInstanceLock = singleInstanceRequired
+  ? app.requestSingleInstanceLock()
+  : true;
+/**
+ * True when the caller named the data directory itself (`PI_DESKTOP_DATA_DIR`,
+ * an E2E harness, a side-by-side profile). Such a launch reads no storage
+ * preferences: the directory it was handed is the answer.
+ */
+export const explicitDataDir = dataDirWasExplicit;
 export const defaultDataDir = desktopDataDir(isDevelopmentBuild);
 if (!hasSingleInstanceLock) app.quit();
 

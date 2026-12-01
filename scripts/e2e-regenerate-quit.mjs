@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { once } from "node:events";
 
@@ -123,10 +123,20 @@ try {
   check("regenerated branch remains readable", regenerated.messages.some((message) => message.content === "REGRESSION_REPLY_4"));
   await page.screenshot({ path: join(output, "regenerated-after-restart.png") });
   await close();
-  const logs = await readFile(join(output, "data/logs/app/persistence.log"), "utf8").catch((error) => {
-    if (error.code === "ENOENT") return "";
+  // `<category>-<pid>.log`: the app may have been started more than once against
+  // this data directory, so the whole category is read instead of one file name.
+  const persistenceDir = join(output, "data/logs/app");
+  const persistenceFiles = await readdir(persistenceDir).catch((error) => {
+    if (error.code === "ENOENT") return [];
     throw error;
   });
+  const logs = (
+    await Promise.all(
+      persistenceFiles
+        .filter((name) => name.startsWith("persistence-") && name.endsWith(".log"))
+        .map((name) => readFile(join(persistenceDir, name), "utf8")),
+    )
+  ).join("\n");
   check("quit produces no disposed-host archive error", !logs.includes("host-core disposed") && !logs.includes("save.active.regenerate.branch.failed"));
   await writeFile(join(output, "result.json"), JSON.stringify({ checks, requestCount, output }, null, 2));
   console.log(JSON.stringify({ output, checks: checks.length }));

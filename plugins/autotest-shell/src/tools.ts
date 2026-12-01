@@ -5,12 +5,12 @@
  * `services/autotest` 的 FastAPI。工具只回“摘要 + 句柄”，大对象（完整功能点、
  * 全量用例）留在数据库里，需要时用 run_id 再取——上下文预算是硬约束。
  *
- * 运行时地址来自 `<userData>/autotest/runtime.json`（由 Electron main 写入，
- * 路径通过 PI_AUTOTEST_RUNTIME 传进本进程）。文件缺失时退到固定端口，只用于
- * 本地开发。
+ * 运行时地址来自 `<dataDir>/runtime/<pid>/autotest/runtime.json`（由 Electron
+ * main 写入，路径通过 PI_DESKTOP_DATA_DIR/PI_DESKTOP_INSTANCE_PID 传进本进程）。
+ * 文件缺失时退到固定端口，只用于本地开发。
  */
 
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 
 import { defineTool } from "@earendil-works/pi-coding-agent";
@@ -26,17 +26,57 @@ type ToolResult = { content: ToolContent[]; details: Record<string, unknown>; is
 type RegisterApi = { registerTool(tool: unknown): void };
 
 /**
- * runtime.json 由 Electron main 的 AutotestService 原子写入：
- *   `PI_AUTOTEST_RUNTIME` 显式覆盖 → `<PI_DESKTOP_DATA_DIR>/autotest/runtime.json`。
- * 两者都没有时用固定端口，只适合本地手工起服务。
+ * runtime.json 由 Electron main 的 AutotestService 原子写入。同一台机器可以同时
+ * 跑多个客户端，也就会同时有多个引擎，所以描述文件按实例放在
+ * `<dataDir>/runtime/<pid>/autotest/runtime.json`。读取顺序：
+ *
+ *   `PI_AUTOTEST_RUNTIME` 显式覆盖 → 本实例（`PI_DESKTOP_INSTANCE_PID`）的
+ *   描述文件 → `<dataDir>/runtime/*` 里最新的一份 → 旧布局
+ *   `<dataDir>/autotest/runtime.json`。
+ *
+ * 都没读到时用固定端口，只适合本地手工起服务。
  */
-function loadRuntime(): RuntimeInfo {
+function runtimeCandidates(): string[] {
+  const candidates: string[] = [];
+  const explicit = (process.env.PI_AUTOTEST_RUNTIME ?? "").trim();
+  if (explicit) candidates.push(explicit);
   const dataDir = (process.env.PI_DESKTOP_DATA_DIR ?? "").trim();
-  const candidates = [
-    (process.env.PI_AUTOTEST_RUNTIME ?? "").trim(),
-    dataDir ? join(dataDir, "autotest", "runtime.json") : "",
-  ].filter((value) => value.length > 0);
-  for (const path of candidates) {
+  if (!dataDir) return candidates;
+
+  const runtimeRoot = join(dataDir, "runtime");
+  const pid = (process.env.PI_DESKTOP_INSTANCE_PID ?? "").trim();
+  if (pid) candidates.push(join(runtimeRoot, pid, "autotest", "runtime.json"));
+  // sidecar 没拿到实例 pid 时（例如被别的宿主进程拉起）退到最新的一份：
+  // 同机多个实例里，最近启动的那个才是还在写文件的引擎。
+  candidates.push(...latestInstanceRuntimes(runtimeRoot));
+  candidates.push(join(dataDir, "autotest", "runtime.json"));
+  return candidates;
+}
+
+/** `<runtimeRoot>/<pid>/autotest/runtime.json`，按修改时间从新到旧。 */
+function latestInstanceRuntimes(runtimeRoot: string): string[] {
+  let entries: string[];
+  try {
+    entries = readdirSync(runtimeRoot);
+  } catch {
+    // 目录还不存在：这个数据目录里没有引擎起过。
+    return [];
+  }
+  const found: { path: string; mtimeMs: number }[] = [];
+  for (const entry of entries) {
+    const path = join(runtimeRoot, entry, "autotest", "runtime.json");
+    try {
+      found.push({ path, mtimeMs: statSync(path).mtimeMs });
+    } catch {
+      // 该实例没有起过引擎，或文件正被原子替换。
+    }
+  }
+  found.sort((left, right) => right.mtimeMs - left.mtimeMs);
+  return found.map((item) => item.path);
+}
+
+function loadRuntime(): RuntimeInfo {
+  for (const path of runtimeCandidates()) {
     try {
       const parsed = JSON.parse(readFileSync(path, "utf8")) as Partial<RuntimeInfo>;
       if (typeof parsed.port === "number" && parsed.port > 0) {

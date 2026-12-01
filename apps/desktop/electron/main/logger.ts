@@ -87,6 +87,16 @@ export type LogRecord = {
 
 export type LoggerOptions = {
   mirrorConsole?: boolean;
+  /**
+   * Names this process inside the log file names, defaulting to its pid.
+   *
+   * Several instances write into one `<dataDir>/logs` tree, and two processes
+   * appending to — and rotating — the same `session.log` interleave lines and
+   * race the rename. Each instance therefore keeps `<category>-<pid>.log`
+   * (`logs/app/runtime-<pid>.log` for the boot stream), so a support bundle can
+   * still say which run wrote what.
+   */
+  instanceId?: string;
 };
 
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
@@ -248,6 +258,7 @@ export class Logger {
   private dataDir: string;
   private minLevel: LogLevel;
   private mirrorConsole: boolean;
+  private instanceId: string;
   private sizes = new Map<string, number>();
   private childBuffers = new Map<LogChannel, string>();
 
@@ -261,6 +272,7 @@ export class Logger {
     this.minLevel = minLevel;
     this.mirrorConsole =
       options.mirrorConsole ?? process.env.NODE_ENV !== "production";
+    this.instanceId = options.instanceId ?? String(process.pid);
     mkdirSync(this.dir, { recursive: true });
   }
 
@@ -273,7 +285,13 @@ export class Logger {
     category: LogCategory,
     index = 0,
   ): string {
-    const name = index === 0 ? `${category}.log` : `${category}.${index}.log`;
+    // Rotated copies keep the `.N.log` shape (`ROTATED_LOG_RE` still skips
+    // them); the pid suffix is what keeps two instances out of each other's
+    // files, and it is a dash so it never reads as a rotation index.
+    const name =
+      index === 0
+        ? `${category}-${this.instanceId}.log`
+        : `${category}-${this.instanceId}.${index}.log`;
     return join(this.dir, channel, name);
   }
 

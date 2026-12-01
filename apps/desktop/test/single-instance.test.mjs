@@ -47,7 +47,7 @@ const bundledEntry = await build({
   } }],
 });
 
-async function launchInstallation(t, { override, development = false, managed = false, ownsLock = true } = {}) {
+async function launchInstallation(t, { override, development = false, managed = false } = {}) {
   const root = await mkdtemp(join(tmpdir(), "pi-installation-test-"));
   const originalArgv = process.argv;
   const originalEnvironment = { data: process.env.PI_DESKTOP_DATA_DIR, development: process.env.PI_DESKTOP_DEV };
@@ -77,7 +77,7 @@ async function launchInstallation(t, { override, development = false, managed = 
       getPath: () => join(root, "appData"),
       setPath: (...args) => calls.push(["path", ...args]),
       setAppUserModelId: () => {},
-      requestSingleInstanceLock: () => { calls.push(["lock"]); return ownsLock; },
+      requestSingleInstanceLock: () => { calls.push(["lock"]); return true; },
       quit: () => calls.push(["quit"]),
       exit: (code) => calls.push(["exit", code]),
       on: () => {},
@@ -92,37 +92,29 @@ async function launchInstallation(t, { override, development = false, managed = 
   return { installation, calls, storageCalls, harness, finishStorage };
 }
 
-test("the single-instance lock is taken before anything touches the data directory", () => {
-  // Electron keeps the lock under `userData`, which is derived from the app
-  // name, so the name has to be set first. Everything after it in this module
-  // writes into the data directory of whichever instance is already running:
-  // the logger creates the log tree, the outbox loads and rewrites the queued
-  // appends. A duplicate launch must be gone before either happens.
-  const lock = installationSource.indexOf("app.requestSingleInstanceLock()");
-  assert.ok(lock > 0, "main must request the single-instance lock");
-  assert.ok(installationSource.indexOf("app.setName(APP_NAME)") < lock);
+test("no launch asks Electron for a single-instance lock", () => {
+  // Several clients share one data directory by design: each gets its own
+  // window, its own host, and its own `<dataDir>/runtime/<pid>` slice, and one
+  // elected leader owns what may exist once per machine. The decision is a
+  // stated policy in `runtime/instance.ts`, not a literal in this module.
+  assert.match(installationSource, /singleInstanceRequired = instanceLaunchPolicy\(\)\.singleInstanceLock/);
+  assert.match(installationSource, /import \{ instanceLaunchPolicy \} from "\.\/runtime\/instance"/);
+  // Nothing here touches the data directory before the profile is settled: the
+  // logger creates the log tree and the outbox rewrites queued appends.
   assert.doesNotMatch(installationSource, /new Logger\(|new PersistenceOutbox\(|prepareStorage\(/);
   assert.match(entrySource, /from ["']\.\/installation["']/);
-  assert.match(entrySource, /if \(hasSingleInstanceLock\)/);
   assert.match(entrySource, /prepareStorage\([\s\S]*?\.then\([\s\S]*?import\(["']\.\/index["']\)/);
 });
 
-test("a launch that loses the lock quits and boots nothing", () => {
-  assert.match(installationSource, /if \(!hasSingleInstanceLock\) app\.quit\(\);/);
-  assert.match(entrySource, /if \(hasSingleInstanceLock\)/);
-
-  // `app.quit()` before readiness is not guaranteed to preempt `ready`, so the
-  // boot path refuses to run a second window, tray, host, or sidecar on top of
-  // the running app.
+test("the ready and quit guards stay, but a launch can no longer lose the lock", () => {
+  // The guards read `hasSingleInstanceLock`, which no path can turn false now;
+  // they remain the boot path's "this process is allowed to run" assertion and
+  // the reason a second window is never created on top of a running one.
   const ready = mainSource.slice(mainSource.indexOf("app.whenReady().then("));
   const readyPrologue = ready.slice(0, ready.indexOf("createTray()"));
   assert.match(readyPrologue, /if \(!hasSingleInstanceLock\) return;/);
 
-  // The duplicate owns no host, sidecar, panel, or outbox, and the shutdown
-  // sequence logs into the shared data directory. It must exit straight away.
-  const beforeQuit = mainSource.slice(
-    mainSource.indexOf('app.on("before-quit"'),
-  );
+  const beforeQuit = mainSource.slice(mainSource.indexOf('app.on("before-quit"'));
   const beforeQuitPrologue = beforeQuit.slice(
     0,
     beforeQuit.indexOf("shutdownPromise = "),
@@ -130,31 +122,29 @@ test("a launch that loses the lock quits and boots nothing", () => {
   assert.match(beforeQuitPrologue, /if \(!hasSingleInstanceLock\) return;/);
 });
 
-test("a second launch surfaces the running window instead of a new one", () => {
-  const handler = activationSource.slice(
-    activationSource.indexOf('app.on("second-instance"'),
-  );
-  const body = handler.slice(0, handler.indexOf("});") + 3);
-  assert.match(body, /restoreMainWindow\(\)/);
-  assert.doesNotMatch(body, /new BrowserWindow|createWindow\(\)/);
+test("a second launch opens its own window instead of raising the running one", () => {
+  // Electron only emits `second-instance` to a lock holder, so with no lock no
+  // handler can fire; leaving one behind would restore the focus-stealing
+  // behaviour the moment somebody re-enabled the lock.
+  assert.doesNotMatch(activationSource, /app\.on\("second-instance"/);
+  assert.doesNotMatch(entrySource, /app\.on\("second-instance"/);
+  // macOS keeps the behaviour that belongs to it: activation with no visible
+  // window restores one.
+  assert.match(activationSource, /app\.on\("activate", restoreMainWindow\)/);
 });
 
-test("a run with its own data directory keeps the current start behavior", () => {
-  // The lock is scoped to the installation, not to `PI_DESKTOP_DATA_DIR`. E2E
-  // harnesses, the capture rig, and side-by-side profiles point at their own
-  // data directory, share no database, outbox, or logs with the default
-  // installation, and have to stay launchable while one is running.
+test("an explicit data directory is still read as the profile, not as a lock decision", () => {
+  // The lock used to be the flag that said "the caller named the directory".
+  // Those are two questions: the storage bootstrap must keep honouring an
+  // explicit root even though no launch takes a lock any more.
+  assert.match(installationSource, /export const explicitDataDir = dataDirWasExplicit;/);
+  assert.match(entrySource, /prepareStorage\(defaultDataDir, explicitDataDir\)/);
+  assert.doesNotMatch(entrySource, /!singleInstanceRequired/);
   // The flag is read after a managed restart drops the inherited root: reading it
-  // first would leave the lock switched off for exactly the restart that must
-  // keep it.
+  // first would treat an inherited root as the caller's own choice.
   const managedDrop = installationSource.indexOf('delete process.env.PI_DESKTOP_DATA_DIR');
   const explicitFlag = installationSource.indexOf('const dataDirWasExplicit =');
   assert.ok(managedDrop >= 0 && explicitFlag > managedDrop);
-  assert.match(installationSource, /const singleInstanceRequired = !dataDirWasExplicit;/);
-  assert.match(
-    installationSource,
-    /const hasSingleInstanceLock = singleInstanceRequired\s*\n?\s*\? app\.requestSingleInstanceLock\(\)\s*\n?\s*: true;/,
-  );
 });
 
 test("managed relaunch clears the published root before locking and scheduling storage", { timeout: 60_000 }, async (t) => {
@@ -165,9 +155,12 @@ test("managed relaunch clears the published root before locking and scheduling s
     process.env.PI_DESKTOP_DATA_DIR === undefined ||
       process.env.PI_DESKTOP_DATA_DIR === value.installation.defaultDataDir,
   );
-  assert.equal(value.installation.singleInstanceRequired, true);
+  assert.equal(value.installation.singleInstanceRequired, false);
   assert.equal(value.installation.hasSingleInstanceLock, true);
-  assert.equal(value.calls.filter(([kind]) => kind === "lock").length, 1);
+  // Nothing asks for the machine-wide lock: a managed restart is a normal
+  // launch of its own instance, not a duplicate of a running app.
+  assert.equal(value.calls.filter(([kind]) => kind === "lock").length, 0);
+  assert.equal(value.calls.some(([kind]) => kind === "quit"), false);
   assert.deepEqual(value.storageCalls, [[value.installation.defaultDataDir, false]]);
   assert.equal(value.harness.bootCount, 0, "runtime must wait for storage preparation");
   value.finishStorage();
@@ -175,35 +168,43 @@ test("managed relaunch clears the published root before locking and scheduling s
   assert.equal(value.harness.bootCount, 1);
 });
 
-test("explicit profile overrides still skip installation locking", { timeout: 60_000 }, async (t) => {
+test("an explicit profile override is handed to storage as the chosen root", { timeout: 60_000 }, async (t) => {
   const override = join(tmpdir(), "explicit-installation-profile");
-  const value = await launchInstallation(t, { override, ownsLock: false });
+  const value = await launchInstallation(t, { override });
   assert.equal(process.env.PI_DESKTOP_DATA_DIR, override);
   assert.equal(value.installation.singleInstanceRequired, false);
   assert.equal(value.installation.hasSingleInstanceLock, true);
+  assert.equal(value.installation.explicitDataDir, true);
   assert.equal(value.installation.defaultDataDir, override);
   assert.equal(value.calls.some(([kind]) => kind === "lock" || kind === "quit"), false);
   assert.deepEqual(value.storageCalls, [[override, true]]);
+  value.finishStorage();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(value.harness.bootCount, 1);
 });
 
-test("a duplicate launch never initializes storage or imports the full runtime", { timeout: 60_000 }, async (t) => {
-  const value = await launchInstallation(t, { ownsLock: false });
-  assert.equal(value.installation.hasSingleInstanceLock, false);
-  assert.equal(value.calls.some(([kind]) => kind === "quit"), true);
-  assert.deepEqual(value.storageCalls, []);
+test("a second launch prepares storage and boots its own runtime", { timeout: 60_000 }, async (t) => {
+  const value = await launchInstallation(t, {});
+  assert.equal(value.installation.hasSingleInstanceLock, true);
+  assert.equal(value.calls.some(([kind]) => kind === "quit"), false);
+  assert.equal(value.installation.explicitDataDir, false);
+  // The managed profile is not named by the caller, so storage preferences are
+  // read (`overridden: false`) exactly as before.
+  assert.deepEqual(value.storageCalls, [[value.installation.defaultDataDir, false]]);
   assert.equal(value.harness.bootCount, 0);
+  value.finishStorage();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(value.harness.bootCount, 1);
 });
 
-test("development installation applies its separate profile before requesting the lock", { timeout: 60_000 }, async (t) => {
+test("development installation applies its separate profile before booting", { timeout: 60_000 }, async (t) => {
   const value = await launchInstallation(t, { development: true });
   assert.equal(value.installation.isDevelopmentBuild, true);
+  assert.equal(value.calls.some(([kind]) => kind === "lock"), false);
   const pathIndex = value.calls.findIndex(([kind, path]) => kind === "path" && path === "userData");
-  const lockIndex = value.calls.findIndex(([kind]) => kind === "lock");
-  assert.ok(lockIndex >= 0, "a development build still asks for the lock");
   // The fallback profile only applies on a machine with no data drive; when the
   // release root exists it is used instead and there is no userData call to order.
   if (pathIndex >= 0) {
-    assert.ok(pathIndex < lockIndex, "the data root is settled before the lock");
     // A checkout publishes `<root>/userdata-dev`; the app-data fallback keeps the
     // historical "Pi-Workspace Dev" profile.
     const applied = value.calls[pathIndex][2];
@@ -215,4 +216,7 @@ test("development installation applies its separate profile before requesting th
   // A checkout that can reach the release data root uses it; the `.pi-desktop-dev`
   // fallback only exists for a machine with no data drive.
   assert.ok(value.installation.defaultDataDir.length > 0);
+  value.finishStorage();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(value.harness.bootCount, 1);
 });

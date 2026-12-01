@@ -21,7 +21,7 @@
  * host-core binary (target/debug, target/release, or PI_DESKTOP_HOST_BIN).
  */
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -1987,10 +1987,13 @@ async function main() {
       "the existing app window restores the chat after a renderer crash",
       JSON.stringify({ recoveryState, targetId: recoveredTarget?.id }),
     );
-    const diagnostics = await readFile(
-      join(dataDir, "logs", "app", "diagnostics.log"),
-      "utf8",
-    ).catch(() => "");
+    // `<category>-<pid>.log`: the app may run more than one instance over this
+    // data directory, so the whole category is read instead of one file name.
+    const diagnosticsDir = join(dataDir, "logs", "app");
+    const diagnostics = (existsSync(diagnosticsDir) ? readdirSync(diagnosticsDir) : [])
+      .filter((name) => name.startsWith("diagnostics-") && name.endsWith(".log"))
+      .map((name) => readFileSync(join(diagnosticsDir, name), "utf8"))
+      .join("\n");
     const rendererRecoveryLog = diagnostics
       .split("\n")
       .filter(Boolean)

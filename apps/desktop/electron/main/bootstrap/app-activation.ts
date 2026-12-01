@@ -16,10 +16,12 @@ export function registerApplicationActivation({
 }: ApplicationActivationDependencies): void {
   app.on("activate", restoreMainWindow);
 
-  // Launching Pi-Workspace again is a request to see the app that is already
-  // running, not to start another process. Electron hands that launch to the
-  // lock holder, so the visible result matches the tray's Show action.
-  app.on("second-instance", restoreMainWindow);
+  // No `second-instance` handler: the installation runs several instances over
+  // one data directory, so a launch is a new window of its own rather than a
+  // request to raise an existing one. Electron only emits that event to a
+  // single-instance-lock holder, which this app no longer is (see
+  // `runtime/instance.ts`); keeping a listener here would only reintroduce the
+  // focus-stealing behaviour the moment anyone re-enabled the lock.
 
   // macOS can activate the app without emitting `activate` (Cmd+Tab, App
   // Exposé, and Spotlight). Restore only when no window is visible, so opening

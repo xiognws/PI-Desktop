@@ -81,6 +81,13 @@ export type StartupState = {
 
 export type StartupDependencies = {
   hasSingleInstanceLock: boolean;
+  /**
+   * Whether this process owns the installation-wide resources: the tray, the
+   * global accelerators (registered in the launcher), the scheduled-task poll
+   * and the update check. Several windows can share one data directory, but
+   * these may exist once per machine.
+   */
+  isInstanceLeader: () => boolean;
   state: StartupState;
   dataDir: string;
   logger: Logger;
@@ -193,6 +200,7 @@ export function registerApplicationStartup(deps: StartupDependencies): void {
   void app.whenReady().then(async () => {
     const {
       hasSingleInstanceLock,
+      isInstanceLeader,
       state,
       dataDir,
       logger,
@@ -262,7 +270,17 @@ export function registerApplicationStartup(deps: StartupDependencies): void {
     // chose.
     const storedBehavior = readCloseBehavior(dataDir);
     if (storedBehavior) state.closeBehavior = storedBehavior;
-    createTray();
+    // One instance owns the machine-wide surface. A second window is still a
+    // full window — its own host, sessions and plugins — but it does not add a
+    // second tray icon, and the leader's tray keeps activating the leader.
+    const leader = isInstanceLeader();
+    if (leader) {
+      createTray();
+    } else {
+      logger.app("runtime", "info", "instance is not the leader: machine-wide resources stay with it", {
+        data: { instancePid: process.pid },
+      });
+    }
     app.setAboutPanelOptions({
       applicationName: APP_NAME,
       applicationVersion: APP_VERSION,
@@ -414,8 +432,13 @@ export function registerApplicationStartup(deps: StartupDependencies): void {
         await curatorMaintenance.run();
       },
     });
-    scheduledRunner.start();
-    logger.app("runtime", "info", "scheduled runner started");
+    // The due-task poll dispatches work into host-core. Two instances polling
+    // one database would both dispatch the same due schedule, so it belongs to
+    // the leader; a follower's schedules still run while the leader is up.
+    if (leader) {
+      scheduledRunner.start();
+      logger.app("runtime", "info", "scheduled runner started");
+    }
     // Stop only on a committed quit: a cancelled quit confirmation keeps the
     // app running, and a runner stopped from `before-quit` would stay silent
     // until restart (issue #2048).
@@ -490,7 +513,11 @@ export function registerApplicationStartup(deps: StartupDependencies): void {
       }
     }
     await ensureWindow();
-    if (process.env.PI_DESKTOP_MCP_CONTROL === "1") {
+    // The control server binds one loopback port and advertises itself in one
+    // `mcp-control.json`, so it is a machine-wide endpoint like the tray: a
+    // follower that started its own would fail to bind and overwrite the
+    // leader's descriptor on the way out.
+    if (leader && process.env.PI_DESKTOP_MCP_CONTROL === "1") {
       try {
         state.mcpControl = new McpControlServer({
           dataDir,
@@ -516,9 +543,15 @@ export function registerApplicationStartup(deps: StartupDependencies): void {
     // compete with boot for the net stack.
     // Adopt legacy NSIS baselines before the delayed feed check can start. The
     // filesystem work runs after the first window exists and never blocks boot.
-    void updater
-      .reclaimRelocatedUpdateCache()
-      .finally(() => updater.startAutoCheck());
+    //
+    // Update checking is machine-wide: the download cache, the "already
+    // notified" version and the install handoff are one per installation, and
+    // two pollers would race the same cache directory. Only the leader checks.
+    if (leader) {
+      void updater
+        .reclaimRelocatedUpdateCache()
+        .finally(() => updater.startAutoCheck());
+    }
     // createWindow awaits the initial load (loadFile resolves on
     // did-finish-load), so the page is up; give React a beat to mount its
     // event subscriptions before pushing the boot outcome.

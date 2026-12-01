@@ -97,6 +97,12 @@ export type PluginServicesDependencies = {
    * that are not the window's own selection (#1754).
    */
   pluginActiveInProject: (pluginId: string, projectPath: string | null | undefined) => boolean;
+  /**
+   * Whether this process is the installation's leader. Process-wide accelerators
+   * belong to one instance per machine, so a plugin's global shortcut is
+   * registered by the leader only.
+   */
+  isInstanceLeader: () => boolean;
 };
 
 /**
@@ -125,6 +131,7 @@ export function createPluginServices({
   getActiveTurn,
   isPluginActiveInProject,
   pluginActiveInProject,
+  isInstanceLeader,
 }: PluginServicesDependencies) {
   // A plugin request can lose its race with host shutdown or restart.
   const isHostUnavailable = (error: unknown): boolean =>
@@ -222,7 +229,10 @@ export function createPluginServices({
     // currently holds keeps a rebound accelerator available to plugins instead
     // of blocking the shipped default forever.
     hostBindings: hostGlobalShortcutBindings,
-    register: (accelerator, handler) => globalShortcut.register(accelerator, handler),
+    // One owner per machine for a process-wide chord: a follower leaves the
+    // registration to the leader instead of failing, or worse, taking it.
+    register: (accelerator, handler) =>
+      isInstanceLeader() ? globalShortcut.register(accelerator, handler) : false,
     unregister: (accelerator) => {
       globalShortcut.unregister(accelerator);
     },

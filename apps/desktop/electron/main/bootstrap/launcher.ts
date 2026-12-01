@@ -42,6 +42,12 @@ export type LauncherDependencies = {
   toggleMainWindow: () => void;
   /** Where `plugin-launcher-state.json` lives (ADR 0090 shell-state rule). */
   dataDir: string;
+  /**
+   * Whether this process is the installation's leader. Accelerators are process
+   * wide — registering one in a second instance either fails or steals the
+   * leader's — so only the leader binds them.
+   */
+  isInstanceLeader: () => boolean;
 };
 
 /**
@@ -80,6 +86,7 @@ export function createLauncher({
   safeOpenExternal,
   toggleMainWindow,
   dataDir,
+  isInstanceLeader,
 }: LauncherDependencies) {
   /** Debounced write of the panel's own size and position. */
   let persistBoundsTimer: ReturnType<typeof setTimeout> | null = null;
@@ -321,7 +328,14 @@ export function createLauncher({
     await showPluginLauncher();
   }
 
+  /**
+   * The launcher panel itself is per instance; only its accelerator is not.
+   * A follower keeps the panel reachable from the menu and the renderer, and
+   * leaves the process-wide key to the leader rather than binding — and then
+   * losing — the same chord.
+   */
   function applyPluginLauncherShortcut(keybindings?: KeybindingOverrides) {
+    if (!isInstanceLeader()) return;
     const shortcut = KEYBOARD_SHORTCUTS.find(
       (candidate) => candidate.id === "openPluginLauncher",
     );
@@ -382,6 +396,8 @@ export function createLauncher({
    * retired `Mod+Shift+W` summon binding is not registered either.
    */
   function applyToggleWindowShortcut(keybindings?: KeybindingOverrides) {
+    // Same rule as the launcher's: one owner per machine for a global chord.
+    if (!isInstanceLeader()) return;
     const shortcut = KEYBOARD_SHORTCUTS.find(
       (candidate) => candidate.id === "toggleWindow",
     );

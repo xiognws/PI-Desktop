@@ -28,6 +28,7 @@ import {
 import { countCrashDumpsSince } from "../crash-report.js";
 import { missingDumpForensicsWanted, writeCrashForensicsReport } from "../crash-forensics.js";
 import { judgePreviousRun, previousRunVerdictLevel } from "../run-verdict.js";
+import { isProcessAlive } from "./instance.ts";
 import type { PluginRuntime } from "../plugin-runtime";
 import type { RuntimeState } from "./context";
 import { syncPluginDisplayLocale } from "../plugin-display-locale";
@@ -249,6 +250,15 @@ export function createRuntimeLifecycle({
     // for a build whose entry-time directory differs from this one.
     const captured = capturedPreviousRunMarker(dataDir);
     const previousMarker = captured.used ? captured.marker : readRunMarker();
+    // Several clients may run over this data directory, and they share one
+    // breadcrumb file. A marker whose pid is still alive belongs to a sibling
+    // that is working right now; its run has not ended, and judging it as a
+    // kill would put a false crash in every report the leader writes.
+    const previousRunEnded =
+      previousMarker === null ||
+      previousMarker.pid === process.pid ||
+      !isProcessAlive(previousMarker.pid);
+    const endedMarker = previousRunEnded ? previousMarker : null;
     const forensicsLog = (level: "info" | "warn", message: string, fields?: unknown) =>
       logger.app("diagnostics", level, message, (fields ?? {}) as Record<string, unknown>);
     // Renderers die while the app is up all the time — a plugin panel, a browser
@@ -270,8 +280,8 @@ export function createRuntimeLifecycle({
       });
     }
     try {
-      const previousStartedMs = previousMarker
-        ? Date.parse(previousMarker.startedAt)
+      const previousStartedMs = endedMarker
+        ? Date.parse(endedMarker.startedAt)
         : Number.NaN;
       // Only dumps written after the previous run began belong to it; an
       // earlier crash's dumps are already accounted for.
@@ -279,8 +289,8 @@ export function createRuntimeLifecycle({
         ? countCrashDumpsSince(app.getPath("crashDumps"), previousStartedMs)
         : { main: 0, renderer: 0, gpu: 0, utility: 0 };
       const verdict = judgePreviousRun({
-        marker: previousMarker,
-        lastExitReason: previousMarker ? readLastExitReason() : null,
+        marker: endedMarker,
+        lastExitReason: endedMarker ? readLastExitReason() : null,
         newCrashDumps,
         // The fatal main-process record is already written by the
         // `uncaughtException` / `unhandledRejection` handlers; the marker
