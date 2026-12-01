@@ -7,6 +7,7 @@ import { isAllowedHttpUrl, parseAllowedExternalUrl } from "./safe-open-external"
 import { BrowserBackingHost } from "./browser-backing-host";
 import { attachRendererConsoleLogging } from "./renderer-console";
 import type { Logger } from "./logger";
+import { PICK_PREFIX, PICKER_SCRIPT, PICKER_STOP_SCRIPT } from "./browser-picker.ts";
 
 /**
  * Work panel embedded preview browser (D100, ADR 0019).
@@ -144,6 +145,8 @@ export class BrowserPane {
   private pendingTarget: string | null = null;
   private loadError: { url: string; message: string } | null = null;
   private cancelPending: (() => void) | null = null;
+  /** Console listener while element picking is armed (ADR 0423). */
+  private pickerListener: ((details: { message?: string }) => void) | null = null;
 
   private readonly onOpenUrl?: (url: string) => void;
   private readonly backingHost: BrowserBackingHost;
@@ -321,6 +324,54 @@ export class BrowserPane {
         (error: unknown) => finish(false, error instanceof Error ? error.message : String(error)),
       );
     });
+  }
+
+  /**
+   * Arm element picking (ADR 0423).
+   *
+   * The script is injected into the live page and reports through `console-message`.
+   * The listener is attached before the injection so a fast click cannot land
+   * between the two, and it is removed the moment the picker disarms: nothing keeps
+   * a page's console pinned after the user has finished.
+   */
+  async startPicker(onPick: (message: string) => void): Promise<boolean> {
+    const wc = this.view?.webContents;
+    if (!wc || wc.isDestroyed()) return false;
+    this.stopPickerListener();
+    this.pickerListener = (details: { message?: string }) => {
+      const message = typeof details.message === "string" ? details.message : "";
+      if (!message.startsWith(PICK_PREFIX)) return;
+      onPick(message);
+      // One pick per arming: leaving the mode on would keep swallowing clicks.
+      this.stopPickerListener();
+    };
+    wc.on("console-message", this.pickerListener);
+    try {
+      await wc.executeJavaScript(PICKER_SCRIPT, true);
+      return true;
+    } catch {
+      this.stopPickerListener();
+      return false;
+    }
+  }
+
+  /** Disarm picking; safe to call when it was never armed. */
+  async stopPicker(): Promise<void> {
+    this.stopPickerListener();
+    const wc = this.view?.webContents;
+    if (!wc || wc.isDestroyed()) return;
+    try {
+      await wc.executeJavaScript(PICKER_STOP_SCRIPT, true);
+    } catch {
+      // A navigation during the pick took the script with it; nothing to remove.
+    }
+  }
+
+  private stopPickerListener(): void {
+    if (!this.pickerListener) return;
+    const wc = this.view?.webContents;
+    if (wc && !wc.isDestroyed()) wc.off("console-message", this.pickerListener);
+    this.pickerListener = null;
   }
 
   action(action: "back" | "forward" | "reload" | "stop"): void {

@@ -771,6 +771,23 @@ handleWithEvent(
     },
   );
 
+  handle(
+    IPC.invoke.browserPick,
+    async (input: { action?: string; sessionId?: string; tabId?: string } = {}) => {
+      if (!plugins.getLoaded(BROWSER_PLUGIN_ID)) {
+        throw Object.assign(new Error("Browser plugin is disabled"), {
+          errorCode: "UNAVAILABLE",
+        });
+      }
+      // Arming is the whole call: the pick arrives later, on its own event.
+      return browserHost.pick(
+        input.action === "stop" ? "stop" : "start",
+        input.sessionId,
+        input.tabId,
+      );
+    },
+  );
+
   handle(IPC.invoke.browserAction, async (input: { action?: string } = {}) => {
     if (!plugins.getLoaded(BROWSER_PLUGIN_ID)) {
       throw Object.assign(new Error("Browser plugin is disabled"), {

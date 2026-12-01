@@ -1,6 +1,7 @@
 import type { BrowserWindow, WebContents } from "electron";
 import type { BrowserState } from "@pi-workspace/shared";
 import type { BrowserPane } from "./browser-view.ts";
+import { parsePick, type Annotation } from "./browser-picker.ts";
 import { BrowserCdp } from "./browser-cdp.ts";
 import { writeFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
@@ -97,7 +98,17 @@ export type BrowserHostDeps = {
   onState: (state: BrowserState) => void;
   onPresentationState?: (state: BrowserState) => void;
   onRevealView?: (sessionId: string, tabId?: string, location?: BrowserNavigateInput) => void;
+  /**
+   * One element the user pointed at, or a cancel (ADR 0423). The host parses the
+   * console line first, so a relay receives an annotation or nothing.
+   */
+  onPicked?: (event: PickedElement) => void;
 };
+
+/** What a relay receives when picking lands: an element, or a cancel. */
+export type PickedElement =
+  | { kind: "pick"; annotation: Annotation; sessionId?: string; tabId?: string }
+  | { kind: "cancel"; sessionId?: string; tabId?: string };
 
 type ChromeSurface = {
   pluginId: string;
@@ -555,6 +566,36 @@ export class BrowserHost {
   action(action: "back" | "forward" | "reload" | "stop", sessionId?: string, tabId?: string): void {
     const page = this.operationPage(sessionId, tabId);
     if (page.state) page.pane.action(action);
+  }
+
+  /**
+   * Arm or disarm element picking on the page the caller is looking at (ADR 0423).
+   *
+   * Disarming reports `cancel`, so pressing the button again or hitting Escape in
+   * the page both leave the mode the same way.
+   */
+  async pick(
+    action: "start" | "stop",
+    sessionId?: string,
+    tabId?: string,
+  ): Promise<{ ok: boolean }> {
+    const page = this.operationPage(sessionId, tabId);
+    const context = this.contextFor(page);
+    if (action === "stop") {
+      await page.pane.stopPicker();
+      this.deps.onPicked?.({ kind: "cancel", ...context });
+      return { ok: true };
+    }
+    const armed = await page.pane.startPicker((message) => {
+      const parsed = parsePick(message);
+      if (!parsed) return;
+      if (parsed.kind === "cancel") {
+        this.deps.onPicked?.({ kind: "cancel", ...context });
+        return;
+      }
+      this.deps.onPicked?.({ kind: "pick", annotation: parsed.annotation, ...context });
+    });
+    return { ok: armed };
   }
 
   getState(): BrowserState | null {

@@ -529,6 +529,12 @@ export const IPC = {
     workspaceReviewRollbackFile: "pi-desktop/workspace/review/rollbackFile",
     browserNavigate: "pi-desktop/browser/navigate",
     browserAction: "pi-desktop/browser/action",
+    /**
+     * Arm or disarm element picking in the embedded browser (ADR 0423). The pick
+     * itself arrives as `browserPicked`, not as this call's result: the user may
+     * take a while to point at something.
+     */
+    browserPick: "pi-desktop/browser/pick",
     browserSetBounds: "pi-desktop/browser/setBounds",
     browserSetVisible: "pi-desktop/browser/setVisible",
     browserOpenExternal: "pi-desktop/browser/openExternal",
@@ -621,6 +627,8 @@ export const IPC = {
     insecureEndpointNotice: "pi-desktop/network/event/insecureEndpointNotice",
     browserState: "pi-desktop/browser/event/state",
     browserPreview: "pi-desktop/browser/event/preview",
+    /** One element the user pointed at, or a cancel (ADR 0423). */
+    browserPicked: "pi-desktop/browser/event/picked",
     browserOpenFile: "pi-desktop/browser/event/openFile",
     /**
      * A plugin asked the shell to show one of its own work-panel views

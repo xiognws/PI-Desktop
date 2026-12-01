@@ -2015,6 +2015,25 @@ export const api = {
   }) => invoke<ReviewRollbackResult>(IPC.invoke.workspaceReviewRollback, input),
   browserNavigate: (url: string, sessionId?: string) =>
     invoke<BrowserState>(IPC.invoke.browserNavigate, { url, sessionId }),
+  /**
+   * Arm (`start`) or disarm (`stop`) element picking in the embedded browser
+   * (ADR 0423). The picked element arrives on `onBrowserPicked`.
+   */
+  browserPick: (input: { action: "start" | "stop"; sessionId?: string; tabId?: string }) =>
+    invoke<{ ok: boolean }>(IPC.invoke.browserPick, input),
+  onBrowserPicked: (
+    listener: (event: {
+      kind: "pick" | "cancel";
+      annotation?: unknown;
+      sessionId?: string;
+      tabId?: string;
+    }) => void,
+  ) => {
+    if (!window.piDesktop?.on) return () => undefined;
+    return window.piDesktop.on(IPC.event.browserPicked, (payload) =>
+      listener(payload as { kind: "pick" | "cancel"; annotation?: unknown }),
+    );
+  },
   browserAction: (action: BrowserAction) =>
     invoke(IPC.invoke.browserAction, { action }),
   browserSetBounds: (bounds: {

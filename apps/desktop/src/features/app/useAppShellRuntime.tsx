@@ -20,6 +20,7 @@ import { SURFACE_RAIL_WIDTH } from "../surfaces/rail-metrics";
 import { scheduledWorkspaceCache } from "../scheduled/scheduled-workspace-cache";
 import { composerSuggestion } from "../chat/composer/plugins/suggestion-bridge";
 import { composerDraftBridge } from "../chat/composer/plugins/draft-bridge";
+import { annotationPrompt, type Annotation } from "@pi-workspace/shared";
 import { usePluginBrowseState } from "../plugins/browse-state";
 import { subscribeRemoteInteractions } from "../../lib/remote-interactions";
 import { startModesSync } from "../modes/modes-sync";
@@ -795,6 +796,12 @@ export function useAppShellRuntime() {
         shown: outcome.shown === true,
         ...(outcome.shown ? {} : { reason: outcome.reason }),
       });
+    });
+    // A picked element becomes composer context (ADR 0423). The shell owns the
+    // draft, so the annotation is inserted here and the user writes the sentence.
+    const offBrowserPicked = api.onBrowserPicked((event) => {
+      if (event.kind !== "pick" || !event.annotation) return;
+      composerDraftBridge.insertText(annotationPrompt(event.annotation as Annotation));
     });
     const offHostStatus = api.onHostStatus((status) => {
       if (status.component !== "sidecar" && (!status.ok || status.restarted)) scheduledWorkspaceCache.clear();

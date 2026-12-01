@@ -62,7 +62,7 @@
 | G11 | 脚本编排 | Claude 的动态工作流（模型写脚本编排大量子代理）、Copilot 的动态工作流 | 有 `Task`、委派链与内核 super-agent（router、worker、trigger、watchdog），但没有把编排逻辑写进脚本的形态 | 复用 super-agent 或新增运行器；约 10 天以上，需先定形态 | 先设计 |
 | G12 | MCP 深度 | Claude 的资源与 MCP 应用界面加工具检索、Codex 的工具级审批与延迟启动 | 工具与 `resources/list` 单点已有（`mcp-control.ts:1191`），缺 prompts、sampling、elicitation 与工具级审批粒度 | 协议面加权限粒度；约 5 至 7 天 | 中期 |
 | G13 | 成本价目 | Claude 与 Codex 的用量含金额、状态栏显示成本 | 有价目的模型已交付：内核从 `provider.modelConfig` 的目录价按请求计价，金额持久化在 `usage_json`（ADR 0419）。不建价目表、不做目录同步任务。委派工作者的回合目前只报 token | 剩余：按账号的费率覆盖与委派回合计价，各约 1 天 | 已交付 / 便宜 |
-| G14 | 页面批注 | Cursor 的设计模式、Amp 的 Portals 批注 | 有浏览器面板与 `BrowserPreview` 打开本地页面，缺元素拾取与批注转消息 | 面板注入选区与拾取，转成带上下文的消息；约 4 至 6 天 | 界面类任务收益大 |
+| G14 | 页面批注 | Cursor 的设计模式、Amp 的 Portals 批注 | 已交付：`/pick` 在实时页面上开启元素拾取；点中的元素变成输入框上下文（选择器、盒模型、文本、样式），指令由用户自己写；见 ADR 0423。未做：一次多选、按会话保存批注 | 目前只有单次拾取；多选与持久批注列表待做 | 界面类任务收益大 |
 | G15 | 调试模式 | Cursor 的调试模式（假设、插桩、复现、读日志、定点修、清插桩） | 无专门模式，但编辑、命令、后台任务与日志都有 | 提示词模式加插桩清理守卫；约 3 至 5 天 | 中期 |
 | G16 | 任务清单依赖图 | Claude 的 TaskCreate/Update/List/Get 带依赖、Copilot 共享 todo 协作、Factory 带验收标准的里程碑 | 已交付：条目带 `id`、`dependsOn`、`acceptance`，图会被校验（未知 id、自依赖、成环、依赖未完成却标完成一律拒绝），工具结果报告 ready/blocked，停靠面板会显示被阻塞条目的依赖和条目的验收标准（ADR 0420） | 对齐无遗留；逐条创建/更新（Claude 的 `TaskCreate` 形态）是另一次改动 | 已交付 |
 | G17 | 审计导出 | Codex 的工具决策事件与合规 API、Claude OTel | 记录侧已交付：`audit.export` 把 `audit_log` 写成带版本号的 JSON Lines（`pi.audit/1`），头行记录过滤条件，按 `(ts, id)` 排序，载荷再次脱敏，尾行是覆盖记录行的 SHA-256（ADR 0422）；「设置 → 关于」提供带路径选择器的入口 | 剩余：签名（需要安装级密钥）与持续推送流，二者都是独立改动 | 文件格式已交付 |

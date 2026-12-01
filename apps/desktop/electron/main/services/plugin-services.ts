@@ -724,6 +724,9 @@ export function createPluginServices({
   pluginPanels.addSenderResolver((senderId) => pluginViews.pluginIdForSender(senderId));
   const browserBackingHost = new BrowserBackingHost();
   const browserHost = new BrowserHost({
+    // One element the user pointed at (ADR 0423): the renderer owns the composer,
+    // so this only relays the annotation it will turn into context.
+    onPicked: (event) => sendToRenderer(IPC.event.browserPicked, event),
     createPane: (onState, onOpenUrl) =>
       // The embedded browser is a separate web contents; its console only
       // reaches the diagnostics log when the pane is given the logger.

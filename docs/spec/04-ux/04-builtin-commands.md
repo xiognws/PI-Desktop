@@ -2,7 +2,7 @@
 
 ## 1. Goal
 
-Define the nine first-party command palette entries available without plugins.
+Define the ten first-party command palette entries available without plugins.
 The same entries are available in the composer `/` menu.
 
 Shortcut: **Cmd/Ctrl + Shift + P** (D014)
@@ -15,7 +15,7 @@ builtin.<domain>.<action>
 
 ## 3. Core builtin catalog
 
-The builtin registry intentionally contains exactly these nine commands. Plugin
+The builtin registry intentionally contains exactly these ten commands. Plugin
 commands extend the searchable command list dynamically; app navigation,
 project management, settings, plugin management, and diagnostics are not
 builtin command contracts.
@@ -34,7 +34,7 @@ builtin command contracts.
 
 ## 4. Visibility and execution rules
 
-- The nine IDs are the complete first-party registry. Removed IDs are not
+- The ten IDs are the complete first-party registry. Removed IDs are not
   palette results and are not renderer dispatch cases; plugin commands remain
   independently discoverable.
 - `New Task` uses the current project or temporary group. It selects the
@@ -75,7 +75,7 @@ type CommandExecutionResult =
 
 ## 6. Acceptance
 
-1. The builtin registry contains exactly nine unique, prefixed IDs.
+1. The builtin registry contains exactly ten unique, prefixed IDs.
 2. Palette search matches each title and keyword set.
 3. Mode switch commands update the idle session mode immediately; Plan, Goal,
    and Agent refer to the same pi Agent.
@@ -101,6 +101,7 @@ in the same registry that feeds palette search
 | `/plan-mode` | `builtin.mode.plan` |
 | `/goal-mode` | `builtin.mode.goal` |
 | `/fast` | `builtin.session.fast` |
+| `/pick` | `builtin.browser.pick` |
 
 Aliases share one namespace with template and plugin command names; builtin
 aliases win collisions, then project templates, then user templates, then
