@@ -502,6 +502,9 @@ impl TurnEngine {
         // Whether a delegate has reported in this turn, which is what reopens the
         // worker's tools to the orchestrating half.
         let mut delegate_reported = false;
+        // How many times this turn was sent back for an answer that did not match
+        // the request's schema (ADR 0427).
+        let mut schema_retries: usize = 0;
 
         // The ceiling this turn was given, if any. `None` is an unbounded turn:
         // the loop ends when the model answers without a tool call, when the user
@@ -964,6 +967,27 @@ impl TurnEngine {
                             continue;
                         }
                         GateVerdict::Allow => {}
+                    }
+                }
+                // A schema-constrained answer that does not match is sent back
+                // once, with the paths that failed (ADR 0427). Same shape as the
+                // verification nudge: harness speech in the transcript for the rest
+                // of this turn, and a bounded number of attempts.
+                if let Some(schema) = config.output_schema.as_ref() {
+                    if schema_retries < crate::structured::SCHEMA_RETRY_LIMIT {
+                        if let Some(text) = assistant_text(transcript) {
+                            let verdict = crate::structured::validate(schema, &text);
+                            if !verdict.ok {
+                                schema_retries += 1;
+                                transcript.push(Message::user_text(
+                                    crate::structured::retry_nudge(
+                                        &verdict.errors,
+                                        &verdict.unsupported,
+                                    ),
+                                ));
+                                continue;
+                            }
+                        }
                     }
                 }
                 if let Some(extensions) = &self.extensions {

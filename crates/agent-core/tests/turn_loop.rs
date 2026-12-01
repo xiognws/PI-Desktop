@@ -1082,3 +1082,125 @@ async fn a_prompt_over_the_hard_limit_is_refused_instead_of_sent() {
         "the refusal is reported to the client"
     );
 }
+
+#[tokio::test]
+async fn an_answer_that_misses_the_schema_is_sent_back_once() {
+    // ADR 0427: the first answer fails the schema, the second satisfies it. The
+    // turn must not end on the first, and the correction must reach the model as
+    // the paths that failed rather than as "try again".
+    let provider = Arc::new(ScriptedProvider::new(vec![
+        vec![
+            StreamEvent::TextDelta("{\"title\": 7}".into()),
+            StreamEvent::Finish(StopReason::EndTurn),
+        ],
+        vec![
+            StreamEvent::TextDelta("{\"title\":\"plan\",\"steps\":[]}".into()),
+            StreamEvent::Finish(StopReason::EndTurn),
+        ],
+    ]));
+    let sink = Arc::new(RecordingSink::new());
+    let engine = engine(provider.clone(), sink.clone());
+    let mut transcript = agent_core::session::Transcript::new();
+    transcript.push(Message::user_text("plan the release"));
+
+    let mut config = TurnConfig::new("test-model");
+    config.output_schema = Some(serde_json::json!({
+        "type": "object",
+        "required": ["title", "steps"],
+        "additionalProperties": false,
+        "properties": {
+            "title": { "type": "string" },
+            "steps": { "type": "array" }
+        }
+    }));
+
+    engine
+        .run_turn("s1", "t1", &mut transcript, &config, CancelToken::new())
+        .await
+        .unwrap();
+
+    assert_eq!(
+        provider.requests().len(),
+        2,
+        "a failed answer costs exactly one more request"
+    );
+    let verdict = sink
+        .events()
+        .iter()
+        .rev()
+        .find_map(|event| match event {
+            AgentEvent::AgentEnd {
+                structured: Some(verdict),
+                ..
+            } => Some(verdict.clone()),
+            _ => None,
+        })
+        .expect("the turn reports a verdict");
+    assert!(verdict.ok, "{:?}", verdict.errors);
+    assert_eq!(verdict.value.expect("value")["title"], serde_json::json!("plan"));
+
+    // The correction is in the transcript, and it names the path that failed.
+    let nudge = transcript
+        .messages()
+        .iter()
+        .rev()
+        .find(|message| message.role == Role::User && message.id != transcript.messages()[0].id)
+        .expect("the corrective message is in the transcript");
+    let text = agent_core::turn::assistant_text(&transcript).unwrap_or_default();
+    assert!(text.contains("plan"), "the second answer is the one kept: {text}");
+    let nudge_text = nudge
+        .parts
+        .iter()
+        .filter_map(|part| match part {
+            agent_core::message::ContentPart::Text { text } => Some(text.as_str()),
+            _ => None,
+        })
+        .collect::<Vec<_>>()
+        .join("");
+    assert!(nudge_text.contains("did not match the JSON Schema"), "{nudge_text}");
+    assert!(nudge_text.contains("$.title"), "{nudge_text}");
+}
+
+#[tokio::test]
+async fn a_schema_that_keeps_failing_ends_the_turn_with_the_errors() {
+    // One retry, not a loop: the verdict says it failed, and the caller decides
+    // whether to spend another turn.
+    let provider = Arc::new(ScriptedProvider::new(vec![
+        vec![
+            StreamEvent::TextDelta("not json at all".into()),
+            StreamEvent::Finish(StopReason::EndTurn),
+        ],
+        vec![
+            StreamEvent::TextDelta("still not json".into()),
+            StreamEvent::Finish(StopReason::EndTurn),
+        ],
+    ]));
+    let sink = Arc::new(RecordingSink::new());
+    let engine = engine(provider.clone(), sink.clone());
+    let mut transcript = agent_core::session::Transcript::new();
+    transcript.push(Message::user_text("give me JSON"));
+
+    let mut config = TurnConfig::new("test-model");
+    config.output_schema = Some(serde_json::json!({ "type": "object" }));
+
+    engine
+        .run_turn("s1", "t1", &mut transcript, &config, CancelToken::new())
+        .await
+        .unwrap();
+
+    assert_eq!(provider.requests().len(), 2, "the retry is bounded at one");
+    let verdict = sink
+        .events()
+        .iter()
+        .rev()
+        .find_map(|event| match event {
+            AgentEvent::AgentEnd {
+                structured: Some(verdict),
+                ..
+            } => Some(verdict.clone()),
+            _ => None,
+        })
+        .expect("a verdict is reported when the schema was given");
+    assert!(!verdict.ok);
+    assert!(verdict.errors[0].starts_with("answer is not JSON"));
+}

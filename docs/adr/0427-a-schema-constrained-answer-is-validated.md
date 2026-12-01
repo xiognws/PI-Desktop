@@ -46,6 +46,26 @@ Subset validation is deliberate: a full JSON-Schema implementation is a dependen
 this crate does not otherwise need, and the keywords left out are exactly the ones
 worth naming rather than approximating.
 
+## Amendment — one corrective request, then the verdict
+
+A caller that received `ok: false` had to send its own follow-up. That is exactly
+the work the kernel is in a position to do, and it already had the shape for it: the
+verification and narration guards push a correction into the turn and continue.
+
+So a mismatch now costs **one** more request, in the same turn:
+
+- **The correction names the paths that failed** (`$.steps[1].id: expected string,
+  found number`), says to reply with the document alone, and repeats the keywords
+  that were *not* enforced so the model does not chase a rule nothing checks.
+- **It is bounded at one.** A model that missed the schema twice is not going to
+  reach it by spending the user's turn; the verdict reports the failure and the
+  caller decides whether to try again.
+- **It is visible.** The correction is an ordinary message in the transcript for the
+  rest of the turn — the same rule the other harness nudges follow — so a user
+  reading the session sees why a second answer arrived.
+- **The verdict is about the final answer**, first or second. A caller never has to
+  guess which one was checked.
+
 ## Consequences
 
 - Callers can now branch on `structured.ok` instead of parsing prose, and the
@@ -55,6 +75,6 @@ worth naming rather than approximating.
   accidental: the audience for a schema-constrained answer is a program driving the
   RPC, not a person typing into the composer. A visible surface would need a
   decision about *where* a schema comes from that the product does not have.
-- The corrective retry — one more request when the answer fails — is the next
-  slice. Until then a caller that needs a valid answer sends its own follow-up,
-  which is exactly what it would have done without this.
+- A failing answer costs two requests rather than one. That is the honest price of
+  asking for a constraint: a turn that ignores it is cheaper to correct inside the
+  turn than to abandon and restart from the caller.

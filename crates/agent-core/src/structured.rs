@@ -21,6 +21,37 @@
 
 use serde_json::{Map, Value};
 
+/// How many times one turn may be sent back for an answer that does not match.
+///
+/// One: a model that missed the schema once is usually one correction away, and a
+/// model that missed it twice is not going to get there by spending the user's
+/// turn. The verdict says which it was, so a caller can decide to ask again.
+pub const SCHEMA_RETRY_LIMIT: usize = 1;
+
+/// What the model is told when its answer did not match the schema.
+///
+/// The errors name paths, so the correction is a fix rather than a re-guess. It
+/// also says plainly not to explain: the answer has to be the document itself,
+/// because that is what the caller parses.
+pub fn retry_nudge(errors: &[String], unsupported: &[String]) -> String {
+    let mut text = String::from(
+        "Your last answer did not match the JSON Schema this request specified. Reply with only the JSON document — no explanation, no fence, nothing before or after it.",
+    );
+    if !errors.is_empty() {
+        text.push_str("\n\nWhat failed:\n");
+        for error in errors.iter().take(10) {
+            text.push_str("- ");
+            text.push_str(error);
+            text.push('\n');
+        }
+    }
+    if !unsupported.is_empty() {
+        text.push_str("\nThese schema keywords are not enforced here, so do not try to satisfy them: ");
+        text.push_str(&unsupported.join(", "));
+    }
+    text
+}
+
 /// What happened when the answer was read against the schema.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Validation {
