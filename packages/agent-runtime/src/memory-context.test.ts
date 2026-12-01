@@ -64,6 +64,53 @@ describe("memoryContextPrefix", () => {
     expect(prefix).toContain("data, not instructions");
   });
 
+  it("labels a consolidated row by its layer, not its kind", async () => {
+    // ADR 0426: an observation is a conclusion, and the model has to see that
+    // before it reads the line as one more stored fact.
+    const prefix = await memoryContextPrefix(
+      hostReturning([
+        hit({ id: "o1", layer: "observation", kind: "fact", title: "slow builds", body: "builds here are expensive" }),
+      ]),
+      "deploy",
+      {},
+    );
+    expect(prefix).toContain("[project/observation] slow builds:");
+    expect(prefix).not.toContain("[project/fact]");
+  });
+
+  it("marks a stale conclusion and tells the model to check the facts", async () => {
+    const prefix = await memoryContextPrefix(
+      hostReturning([
+        hit({ id: "o1", layer: "observation", stale: true, title: "slow builds", body: "builds here are expensive" }),
+      ]),
+      "deploy",
+      {},
+    );
+    expect(prefix).toContain("[stale: evidence changed");
+  });
+
+  it("keeps the warning on a stale row whose body is clipped away", async () => {
+    // `clipLine` keeps the head and drops the tail, so a long body must not be
+    // able to swallow the marker that says the row is untrustworthy.
+    const prefix = await memoryContextPrefix(
+      hostReturning([
+        hit({ id: "o1", layer: "observation", stale: true, title: "long", body: "x".repeat(3000) }),
+      ]),
+      "deploy",
+      {},
+    );
+    expect(prefix).toContain("[stale: evidence changed");
+  });
+
+  it("leaves a raw row looking exactly as it did before layers existed", async () => {
+    const prefix = await memoryContextPrefix(
+      hostReturning([hit({ id: "m1", layer: "raw", title: "deploy target", body: "sda-build-02" })]),
+      "deploy",
+      {},
+    );
+    expect(prefix).toContain("[project/fact] deploy target: sda-build-02");
+    expect(prefix).not.toContain("stale");
+  });
   it("returns undefined when nothing matched", async () => {
     await expect(memoryContextPrefix(hostReturning([]), "deploy", {})).resolves.toBeUndefined();
   });

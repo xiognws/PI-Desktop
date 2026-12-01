@@ -130,6 +130,36 @@ impl MemorySource {
     }
 }
 
+/// Consolidation layer (ADR 0426). `Raw` is the unmodified write path;
+/// `Observation` and `MentalModel` are read-side projections only.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum MemoryLayer {
+    #[default]
+    Raw,
+    Observation,
+    MentalModel,
+}
+
+impl MemoryLayer {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Raw => "raw",
+            Self::Observation => "observation",
+            Self::MentalModel => "mental_model",
+        }
+    }
+
+    pub fn parse(value: &str) -> Result<Self> {
+        match value {
+            "raw" => Ok(Self::Raw),
+            "observation" => Ok(Self::Observation),
+            "mental_model" => Ok(Self::MentalModel),
+            other => Err(anyhow!("unknown memory layer: {other}")),
+        }
+    }
+}
+
 /// A memory as returned to callers (RPC and UI).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -152,6 +182,18 @@ pub struct MemoryRecord {
     pub valid_from: i64,
     pub valid_until: Option<i64>,
     pub superseded_by: Option<String>,
+    /// Consolidation layer (ADR 0426); every legacy row is `Raw`.
+    #[serde(default)]
+    pub layer: MemoryLayer,
+    /// JSON array of `memories.id` this row was consolidated from.
+    #[serde(default)]
+    pub evidence_ids: Vec<String>,
+    /// How many raw facts currently back this row.
+    #[serde(default)]
+    pub proof_count: i64,
+    /// Set when a member of `evidence_ids` changed after this row was written.
+    #[serde(default)]
+    pub stale: bool,
 }
 
 impl MemoryRecord {
@@ -543,6 +585,10 @@ impl Database {
     /// two-character Chinese query still filters instead of matching everything.
     /// A query with no indexable term at all is a plain scan of `memories`,
     /// which holds hundreds of rows — reading them is cheaper than not matching.
+    /// Character budget for the fused recall result; a layer that fills it
+    /// ends the walk so lower layers are not fetched (ADR 0426).
+    const RECALL_CHAR_BUDGET: usize = 2400;
+
     pub fn recall(&self, query: RecallQuery) -> Result<Vec<MemoryHit>> {
         let limit = query
             .limit
@@ -588,7 +634,11 @@ impl Database {
             // order the page, and the constant keeps the result shape identical.
             ("memories m", "0.0")
         };
-        let scope_at = if indexed { 2 } else { 1 };
+        // Placeholder numbering: the layer filter sits between the FTS match
+        // (if present) and the scope filter, so scope_at shifts by one when
+        // the index is used.
+        let layer_at = if indexed { 2 } else { 1 };
+        let scope_at = layer_at + 1;
         let project_at = scope_at + 1;
         let session_at = scope_at + 2;
         let mut next = session_at + 1;
@@ -604,52 +654,105 @@ impl Database {
             next += 1;
         }
         let limit_at = next;
-        let sql = format!(
-            "SELECT m.id, m.scope, m.project_path, m.session_id, m.kind, m.title, m.body,
-                    m.tags, m.source, m.confidence, m.pinned, m.use_count, m.created_at,
-                    m.updated_at, m.last_used_at, m.valid_from, m.valid_until, m.superseded_by,
-                    {score} AS score
-               FROM {from}
-              WHERE {match_filter}m.superseded_by IS NULL
-                AND (?{scope_at} IS NULL OR m.scope = ?{scope_at})
-                AND (
-                      m.scope = 'global'
-                      OR (m.scope = 'project' AND m.project_path = ?{project_at})
-                      OR (m.scope = 'session' AND m.session_id = ?{session_at})
-                    )
-              ORDER BY m.pinned DESC, score ASC, m.use_count DESC, m.created_at DESC
-              LIMIT ?{limit_at}"
-        );
-        // Bound in ascending placeholder order, which is what positional binding
-        // means even for a statement that numbers its own parameters.
-        let mut binds: Vec<Value> = Vec::with_capacity(limit_at);
-        if indexed {
-            binds.push(Value::Text(plan.match_expression()));
-        }
-        binds.push(optional_text(query.scope.map(MemoryScope::as_str)));
-        binds.push(optional_text(query.project_path.as_deref()));
-        binds.push(optional_text(query.session_id.as_deref()));
-        for term in &plan.short {
-            binds.push(Value::Text(term.clone()));
-        }
-        binds.push(Value::Integer(limit));
-        let mut stmt = self.conn.prepare(&sql)?;
-        let rows = stmt.query_map(rusqlite::params_from_iter(binds), |row| {
-            Ok((row_to_memory(row)?, row.get::<_, f64>(18)?))
-        })?;
-        for row in rows {
-            let (memory, score) = row?;
-            // A pinned memory already occupies its slot above; the query must not
-            // spend a second one on the same row.
-            if hits.iter().any(|hit| hit.memory.id == memory.id) {
-                continue;
+        // Walk layers top-down (ADR 0426): a mental model that matches outranks
+        // any number of matching raw facts. The char budget ends the walk early
+        // so a layer that fills it does not drag in lower layers.
+        let mut char_budget = 0usize;
+        for layer in [
+            MemoryLayer::MentalModel,
+            MemoryLayer::Observation,
+            MemoryLayer::Raw,
+        ] {
+            if char_budget >= Self::RECALL_CHAR_BUDGET {
+                break;
             }
+            let sql = format!(
+                "SELECT m.id, m.scope, m.project_path, m.session_id, m.kind, m.title, m.body,
+                        m.tags, m.source, m.confidence, m.pinned, m.use_count, m.created_at,
+                        m.updated_at, m.last_used_at, m.valid_from, m.valid_until, m.superseded_by,
+                        m.layer, m.evidence_ids, m.proof_count, m.stale,
+                        {score} AS score
+                   FROM {from}
+                  WHERE {match_filter}m.superseded_by IS NULL
+                    AND m.layer = ?{layer_at}
+                    AND (?{scope_at} IS NULL OR m.scope = ?{scope_at})
+                    AND (
+                          m.scope = 'global'
+                          OR (m.scope = 'project' AND m.project_path = ?{project_at})
+                          OR (m.scope = 'session' AND m.session_id = ?{session_at})
+                        )
+                  ORDER BY m.pinned DESC, score ASC, m.use_count DESC, m.created_at DESC
+                  LIMIT ?{limit_at}"
+            );
+            // Bound in ascending placeholder order, which is what positional
+            // binding means even for a statement that numbers its own params.
+            let mut binds: Vec<Value> = Vec::with_capacity(limit_at);
+            if indexed {
+                binds.push(Value::Text(plan.match_expression()));
+            }
+            binds.push(Value::Text(layer.as_str().to_string()));
+            binds.push(optional_text(query.scope.map(MemoryScope::as_str)));
+            binds.push(optional_text(query.project_path.as_deref()));
+            binds.push(optional_text(query.session_id.as_deref()));
+            for term in &plan.short {
+                binds.push(Value::Text(term.clone()));
+            }
+            binds.push(Value::Integer(limit));
+            let mut stmt = self.conn.prepare(&sql)?;
+            let rows = stmt.query_map(rusqlite::params_from_iter(binds), |row| {
+                Ok((row_to_memory(row)?, row.get::<_, f64>(22)?))
+            })?;
+            for row in rows {
+                let (memory, row_score) = row?;
+                // A pinned memory already occupies its slot above; the query
+                // must not spend a second one on the same row.
+                if hits.iter().any(|hit| hit.memory.id == memory.id) {
+                    continue;
+                }
+                if hits.len() >= limit as usize {
+                    break;
+                }
+                hits.push(MemoryHit { memory, score: row_score });
+            }
+            drop(stmt);
+            // Count non-pinned hits toward the char budget so a layer that
+            // fills it ends the walk; pinned hits are always included.
+            let pinned_ids: std::collections::HashSet<&str> = hits
+                .iter()
+                .take(pinned_limit)
+                .map(|h| h.memory.id.as_str())
+                .collect();
+            char_budget = hits
+                .iter()
+                .filter(|h| !pinned_ids.contains(h.memory.id.as_str()))
+                .map(|h| h.memory.title.len() + h.memory.body.len())
+                .sum();
             if hits.len() >= limit as usize {
                 break;
             }
-            hits.push(MemoryHit { memory, score });
         }
-        drop(stmt);
+        // Stale high-layer hits carry their evidence so the model can check
+        // the conclusion against the facts (ADR 0426 section 3).
+        let existing_ids: std::collections::HashSet<&str> =
+            hits.iter().map(|h| h.memory.id.as_str()).collect();
+        let stale_evidence: Vec<String> = hits
+            .iter()
+            .filter(|h| h.memory.stale && !h.memory.evidence_ids.is_empty())
+            .flat_map(|h| h.memory.evidence_ids.iter().cloned())
+            .filter(|id| !existing_ids.contains(id.as_str()))
+            .collect();
+        if !stale_evidence.is_empty() && hits.len() < limit as usize {
+            for id in &stale_evidence {
+                if hits.len() >= limit as usize {
+                    break;
+                }
+                if let Ok(memory) = self.get_memory(id) {
+                    if memory.superseded_by.is_none() {
+                        hits.push(MemoryHit { memory, score: 0.0 });
+                    }
+                }
+            }
+        }
         let touched: Vec<String> = hits.iter().map(|hit| hit.memory.id.clone()).collect();
         self.mark_used(&touched)?;
         Ok(hits)
@@ -660,7 +763,7 @@ impl Database {
             .query_row(
                 "SELECT id, scope, project_path, session_id, kind, title, body, tags, source,
                         confidence, pinned, use_count, created_at, updated_at, last_used_at,
-                        valid_from, valid_until, superseded_by
+                        valid_from, valid_until, superseded_by, layer, evidence_ids, proof_count, stale
                    FROM memories WHERE id = ?1",
                 params![id],
                 row_to_memory,
@@ -697,7 +800,7 @@ impl Database {
         let mut stmt = self.conn.prepare(&format!(
             "SELECT id, scope, project_path, session_id, kind, title, body, tags, source,
                     confidence, pinned, use_count, created_at, updated_at, last_used_at,
-                    valid_from, valid_until, superseded_by
+                    valid_from, valid_until, superseded_by, layer, evidence_ids, proof_count, stale
                FROM memories {where_sql}
               ORDER BY pinned DESC, created_at DESC
               LIMIT ?7 OFFSET ?8"
@@ -908,7 +1011,7 @@ impl Database {
         let mut stmt = self.conn.prepare(
             "SELECT id, scope, project_path, session_id, kind, title, body, tags, source,
                     confidence, pinned, use_count, created_at, updated_at, last_used_at,
-                    valid_from, valid_until, superseded_by
+                    valid_from, valid_until, superseded_by, layer, evidence_ids, proof_count, stale
                FROM memories
               WHERE pinned = 1 AND superseded_by IS NULL
                 AND (scope = 'global'
@@ -1156,6 +1259,10 @@ fn row_to_memory(row: &rusqlite::Row<'_>) -> rusqlite::Result<MemoryRecord> {
     let kind: String = row.get(4)?;
     let tags: String = row.get(7)?;
     let source: String = row.get(8)?;
+    let layer: String = row.get(18)?;
+    let evidence_ids_json: Option<String> = row.get(19)?;
+    let proof_count: i64 = row.get(20)?;
+    let stale: i64 = row.get(21)?;
     Ok(MemoryRecord {
         id: row.get(0)?,
         scope: MemoryScope::parse(&scope).map_err(|e| {
@@ -1181,6 +1288,15 @@ fn row_to_memory(row: &rusqlite::Row<'_>) -> rusqlite::Result<MemoryRecord> {
         valid_from: row.get(15)?,
         valid_until: row.get(16)?,
         superseded_by: row.get(17)?,
+        layer: MemoryLayer::parse(&layer).map_err(|e| {
+            rusqlite::Error::FromSqlConversionFailure(18, rusqlite::types::Type::Text, e.into())
+        })?,
+        evidence_ids: evidence_ids_json
+            .as_deref()
+            .and_then(|j| serde_json::from_str(j).ok())
+            .unwrap_or_default(),
+        proof_count,
+        stale: stale != 0,
     })
 }
 

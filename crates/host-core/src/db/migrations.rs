@@ -816,6 +816,10 @@ pub(crate) fn converge_current_shape(conn: &Connection) -> Result<()> {
     // v34's shape: the session's Smart-mode snapshot. Additive and NULL-means-off,
     // so re-asserting it on a current database rewrites nothing.
     super::ensure_smart_mode_column(&tx)?;
+    // v38's shape: the memory layer, evidence chain and freshness flag (ADR 0426).
+    // Every existing row reads back as aw, so re-asserting it on a current
+    // database rewrites nothing.
+    super::memory_layer_migration::ensure_memory_layer_columns(&tx)?;
     // v35's shape: the session ledger. Additive, so re-asserting it on a current
     // database creates an empty table and rewrites nothing.
     super::ensure_session_ledger_table(&tx)?;

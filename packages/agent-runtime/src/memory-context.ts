@@ -66,6 +66,10 @@ type RecalledMemory = {
     body?: string;
     confidence?: number;
     pinned?: boolean;
+    /** 'raw' | 'observation' | 'mental_model' (ADR 0426). */
+    layer?: string;
+    /** A consolidated row whose evidence changed after it was written. */
+    stale?: boolean;
   };
 };
 
@@ -129,13 +133,24 @@ export async function memoryContextPrefix(
     const title = (memory.title ?? "").trim();
     const body = (memory.body ?? "").trim();
     if (!title && !body) continue;
-    const label = [memory.scope, memory.kind].filter(Boolean).join("/");
+    // A consolidated row says so: the model should read an observation as a
+    // conclusion drawn from facts, and a stale one as a conclusion that the
+    // facts under it have moved since (ADR 0426 section 3). Raw rows keep the
+    // plain `scope/kind` label they have always had.
+    const layer = memory.layer === "observation" || memory.layer === "mental_model"
+      ? memory.layer
+      : undefined;
+    const label = [memory.scope, layer ?? memory.kind].filter(Boolean).join("/");
+    // The marker leads the line: `clipLine` keeps the head and drops the tail,
+    // so a long body would otherwise swallow the warning exactly when the row
+    // is longest. A whole line for it is cheap next to losing the doubt.
+    const staleMark = memory.stale ? "[stale: evidence changed, verify against the facts] " : "";
     const confidence =
       typeof memory.confidence === "number" ? ` (confidence ${memory.confidence.toFixed(2)})` : "";
     // One long note must not evict every hit behind it. Clip it to its own
     // budget first, so the block-budget check below only ever drops the tail.
     const line = clipLine(
-      `- ${label ? `[${label}] ` : ""}${title}${title && body ? ": " : ""}${body}${confidence}`,
+      `- ${label ? `[${label}] ` : ""}${staleMark}${title}${title && body ? ": " : ""}${body}${confidence}`,
       MAX_HIT_CHARS,
     );
     if (used + line.length + 1 > MAX_BLOCK_CHARS) break;
