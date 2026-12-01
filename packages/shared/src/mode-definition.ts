@@ -51,6 +51,11 @@ export type ModeArtifact = {
    * is not evidence (ADR 0424). Always a subset of `requiredHeadings`.
    */
   nonEmptyHeadings?: string[];
+  /**
+   * Markers the workspace must be free of before the gate passes (ADR 0424).
+   * Always distinctive strings: the scan searches for them literally.
+   */
+  cleanOf?: string[];
 };
 
 export type ModeInject =

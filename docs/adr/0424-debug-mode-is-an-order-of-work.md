@@ -53,16 +53,36 @@ The mode is reachable as `/debug-mode`, on the same path as the other mode alias
 (the active session switches; from the empty home it sets the next session's
 default).
 
+## Amendment — the cleanup guard also searches the workspace
+
+The gate checked the record, and the record is the run's own word. A run could
+write "removed the print in `src/main.rs`" and leave the print there.
+
+The artifact now also declares `cleanOf: [PI_DEBUG]`, and the gate searches the
+workspace for that marker before it passes:
+
+- **One distinctive marker, taught in the prompt.** Every temporary print or log
+  carries the exact text `PI_DEBUG`. A marker the model did not place cannot be
+  found, so the prompt says plainly that a print without it is a print that ships.
+- **The walk is small and predictable**: a fixed skip list (`.git`, `node_modules`,
+  `target`, `dist`, `build`, `vendor`, virtualenvs, and `.pi` itself — the previous
+  stage's notes legitimately mention the marker), text files only, 512 KiB per file,
+  twenty thousand files visited, twenty hits listed. A gate that reads a monorepo
+  hangs a turn; a gate that prints four hundred hits produces a wall the model skips.
+- **A truncated walk is not a pass.** Past the file limit the scan reports that it
+  stopped, and `is_clean()` is false — "none in what I looked at" must never be
+  presented as "none".
+- **The failure names places**: `src/main.rs:2`, capped and counted, so the next
+  turn is a fix rather than a search.
+
 ## Consequences
 
 - No architecture change: this is a mode document, so it also serves as a worked
   example of the staged-mode engine for anyone writing their own mode.
-- The cleanup guard is **artifact-enforced, not scan-enforced**: the run cannot
-  complete without a cleanup record whose evidence sections hold text, but the host
-  does not grep the tree for leftover debug prints. A content scan would need a
-  portable definition of "instrumentation" across the agent's own shell, and a
-  wrong scan either blocks legitimate code or passes silently. Recorded as not done
-  rather than claimed.
+- The cleanup guard is **both artifact-enforced and scan-enforced** as of the
+  amendment: the record must hold text in its evidence sections, and the workspace
+  must be free of the declared marker. What remains unproven is instrumentation the
+  model chose not to mark — the convention is what makes the search possible.
 - `nonEmptyHeadings` is an optional field, so every existing mode document and
   every persisted snapshot keeps working unchanged; only a document that declares
   it gets the stricter gate.

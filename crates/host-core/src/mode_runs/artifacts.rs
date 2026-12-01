@@ -214,6 +214,34 @@ pub fn check_required_with(
     Ok(Ok(()))
 }
 
+/// As [`check_required_with`], plus markers the workspace must be free of.
+///
+/// The artifact is the run's word; the scan is the workspace's. A cleanup record
+/// can say "removed the print in src/main.rs" and be wrong — the marker scan is
+/// what makes the guard verify instead of trust.
+pub fn check_clean(
+    workspace: &Path,
+    artifact_id: &str,
+    relative: &str,
+    required: &[String],
+    non_empty: &[String],
+    clean_of: &[String],
+) -> Result<std::result::Result<(), String>> {
+    let verdict = check_required_with(workspace, artifact_id, relative, required, non_empty)?;
+    if verdict.is_err() || clean_of.is_empty() {
+        return Ok(verdict);
+    }
+    let scan = super::scan::scan_markers(workspace, clean_of);
+    if scan.is_clean() {
+        return Ok(Ok(()));
+    }
+    Ok(Err(format!(
+        "artifact `{artifact_id}`: instrumentation still in the workspace ({}): {}",
+        clean_of.join(", "),
+        super::scan::describe(&scan)
+    )))
+}
+
 /// Headings that are present but hold no text, in declaration order. Mirrors
 /// `emptyModeHeadings` in `packages/shared/src/mode-definition.ts`.
 pub fn empty_headings(markdown: &str, required: &[String]) -> Vec<String> {

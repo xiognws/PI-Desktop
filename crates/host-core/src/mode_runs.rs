@@ -18,6 +18,7 @@ mod model;
 mod policy;
 mod repository;
 mod return_mode;
+mod scan;
 mod snapshot;
 
 pub use budget::validate_goal_budget_setting;
@@ -28,6 +29,7 @@ pub use engine::{
 pub use gates::{complete_stage, gate_result, GateExecution, GateExecutions};
 pub use model::{CompleteStageParams, GateResultParams, ModeRun, SessionParams, StartParams};
 pub use policy::{authorization, tool_policy, tool_policy_conn, ToolPolicy};
+pub use scan::{scan_markers, MarkerHit, ScanResult};
 pub use return_mode::settle_return;
 
 /// Mode ids are `^[a-z][a-z0-9-]{0,39}$`, shared with `MODE_ID_RE` in

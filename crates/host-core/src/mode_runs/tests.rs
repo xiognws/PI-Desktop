@@ -690,6 +690,101 @@ ran it
 }
 
 #[test]
+fn the_marker_scan_finds_instrumentation_the_record_says_is_gone() {
+    // ADR 0424: the artifact is the run's word, the scan is the workspace's.
+    let fx = fixture();
+    let markers = vec!["PI_DEBUG".to_string()];
+    assert!(scan::scan_markers(&fx.workspace, &markers).is_clean());
+
+    std::fs::create_dir_all(fx.workspace.join("src")).unwrap();
+    std::fs::write(
+        fx.workspace.join("src/main.rs"),
+        "fn main() {
+ print(\"PI_DEBUG x\");
+}
+",
+    )
+    .unwrap();
+    let scan = scan::scan_markers(&fx.workspace, &markers);
+    assert_eq!(
+        scan.hits,
+        vec![scan::MarkerHit {
+            path: "src/main.rs".into(),
+            line: 2
+        }]
+    );
+
+    // The artifact can claim whatever it likes; the gate still fails.
+    artifacts::write(
+        &fx.workspace,
+        ".pi/debug/cleanup.md",
+        "# Instrumentation added
+- src/main.rs PI_DEBUG
+
+# Instrumentation removed
+- removed it
+
+# Verification
+ran it
+",
+    )
+    .unwrap();
+    let verdict = artifacts::check_clean(
+        &fx.workspace,
+        "cleanup",
+        ".pi/debug/cleanup.md",
+        &[
+            "Instrumentation added".to_string(),
+            "Instrumentation removed".to_string(),
+            "Verification".to_string(),
+        ],
+        &["Instrumentation removed".to_string(), "Verification".to_string()],
+        &markers,
+    )
+    .unwrap();
+    let message = verdict.unwrap_err();
+    assert!(message.contains("still in the workspace"), "{message}");
+    assert!(message.contains("src/main.rs:2"), "{message}");
+
+    // Removing the marker is what makes the same call pass.
+    std::fs::write(fx.workspace.join("src/main.rs"), "fn main() {}
+").unwrap();
+    assert_eq!(
+        artifacts::check_clean(
+            &fx.workspace,
+            "cleanup",
+            ".pi/debug/cleanup.md",
+            &[
+                "Instrumentation added".to_string(),
+                "Instrumentation removed".to_string(),
+                "Verification".to_string(),
+            ],
+            &["Instrumentation removed".to_string(), "Verification".to_string()],
+            &markers,
+        )
+        .unwrap(),
+        Ok(())
+    );
+}
+
+#[test]
+fn the_scan_skips_build_output_vendored_code_and_the_runs_own_artifacts() {
+    let fx = fixture();
+    let markers = vec!["PI_DEBUG".to_string()];
+    for dir in ["node_modules/pkg", "target/debug", "dist", ".git/objects", ".pi/debug"] {
+        std::fs::create_dir_all(fx.workspace.join(dir)).unwrap();
+        std::fs::write(fx.workspace.join(dir).join("noise.txt"), "PI_DEBUG
+").unwrap();
+    }
+    // A real hit, so the test proves it looked at the tree at all.
+    std::fs::write(fx.workspace.join("app.js"), "// PI_DEBUG here
+").unwrap();
+    let scan = scan::scan_markers(&fx.workspace, &markers);
+    assert_eq!(scan.hits.len(), 1, "{:?}", scan.hits);
+    assert_eq!(scan.hits[0].path, "app.js");
+}
+
+#[test]
 fn empty_headings_ignores_absent_and_fenced_sections() {
     // Absent is the heading check's business, not this one's; a `#` inside a fence
     // is not a heading; and a section holding only a code block is content, not an

@@ -57,6 +57,11 @@ test("the cleanup artifact has to account for what was instrumented", () => {
   // Present headings were not enough: a run could write the heading and nothing
   // under it. These two sections must hold text for the gate to pass.
   assert.match(doc, /nonEmptyHeadings: \[Instrumentation removed, Verification\]/);
+  // And a marker search: the workspace itself is checked, so a record that claims
+  // a removal that did not happen fails the gate.
+  assert.match(doc, /cleanOf: \[PI_DEBUG\]/);
+  assert.match(prompts, /Mark every temporary instrumentation point with the exact text `PI_DEBUG`/);
+  assert.match(prompts, /The gate also searches the workspace for `PI_DEBUG`/);
 });
 
 test("the prompts say what the stages enforce", () => {

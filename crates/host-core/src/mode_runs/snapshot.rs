@@ -69,6 +69,10 @@ pub struct ModeArtifact {
     /// `required_headings`; an older snapshot without the field requires none.
     #[serde(default)]
     pub non_empty_headings: Vec<String>,
+    /// Markers the workspace must be free of before the gate passes (ADR 0424).
+    /// Empty for every artifact that does not declare it.
+    #[serde(default)]
+    pub clean_of: Vec<String>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -232,6 +236,13 @@ fn check(definition: &ModeDefinition, mode: &str) -> Result<()> {
                 .non_empty_headings
                 .iter()
                 .any(|heading| !artifact.required_headings.contains(heading))
+            // A marker is only useful when it is distinctive enough to search for;
+            // an empty or very long one is a mistake in the document.
+            || artifact.clean_of.len() > 8
+            || artifact
+                .clean_of
+                .iter()
+                .any(|marker| marker.trim().len() < 3 || marker.chars().count() > 64)
         {
             return Err(invalid(format!(
                 "artifact `{}` has invalid requiredHeadings",

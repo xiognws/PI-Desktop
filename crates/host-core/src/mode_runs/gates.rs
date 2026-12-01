@@ -144,12 +144,13 @@ fn evaluate_from(
                 let declared = definition.artifact(artifact);
                 let relative = run.artifact_paths.get(artifact).cloned();
                 let outcome = match (declared, relative) {
-                    (Some(declared), Some(relative)) => artifacts::check_required_with(
+                    (Some(declared), Some(relative)) => artifacts::check_clean(
                         workspace,
                         artifact,
                         &relative,
                         &declared.required_headings,
                         &declared.non_empty_headings,
+                        &declared.clean_of,
                     )?,
                     _ => Err(format!("artifact `{artifact}` is not declared")),
                 };

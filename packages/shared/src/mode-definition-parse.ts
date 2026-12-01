@@ -27,7 +27,13 @@ const MODE_KEYS = new Set(["name", "label", "description", "permission", "artifa
 const STAGED_ONLY_KEYS = ["artifacts", "budget", "returnTo"] as const;
 const STAGE_KEYS = new Set(["prompt", "permission", "loop", "on", "exit", "next"]);
 const ON_KEYS = new Set(["enter", "compaction"]);
-const ARTIFACT_KEYS = new Set(["path", "template", "requiredHeadings", "nonEmptyHeadings"]);
+const ARTIFACT_KEYS = new Set([
+  "path",
+  "template",
+  "requiredHeadings",
+  "nonEmptyHeadings",
+  "cleanOf",
+]);
 const BUDGET_KEYS = new Set(["maxTurns", "maxTokens"]);
 const GATE_ACTIONS = ["require", "run", "ask"] as const;
 const ON_FAIL_KEYS = new Set(["retries", "goto"]);
@@ -177,12 +183,34 @@ function readArtifacts(value: unknown, templates: Readonly<Record<string, string
         });
       }
     }
+    const cleanOf: string[] = [];
+    if (raw.cleanOf !== undefined) {
+      if (!Array.isArray(raw.cleanOf)) ctx.errors.push(`${at}.cleanOf: expected a list`);
+      else if (raw.cleanOf.length > 8) ctx.errors.push(`${at}.cleanOf: at most 8 markers`);
+      else {
+        raw.cleanOf.forEach((marker, index) => {
+          const text = readString(marker, `${at}.cleanOf[${index}]`, ctx, {
+            required: true,
+            maxChars: 64,
+          });
+          if (!text) return;
+          // A marker short or generic enough to appear in ordinary code makes the
+          // gate unpassable; three characters is the floor.
+          if (text.trim().length < 3) {
+            ctx.errors.push(`${at}.cleanOf[${index}]: too short to search for`);
+            return;
+          }
+          if (!cleanOf.includes(text)) cleanOf.push(text);
+        });
+      }
+    }
     artifacts.push({
       id,
       path,
       ...(template !== undefined ? { template } : {}),
       requiredHeadings: headings,
       ...(nonEmpty.length ? { nonEmptyHeadings: nonEmpty } : {}),
+      ...(cleanOf.length ? { cleanOf } : {}),
     });
   }
   return artifacts;

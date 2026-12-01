@@ -462,3 +462,4 @@ Each ADR includes:
 | 0422 | [The audit export is a verifiable JSONL file](0422-the-audit-export-is-a-verifiable-jsonl-file.md) | Accepted |
 | 0423 | [A picked element is context, not a screenshot](0423-a-picked-element-is-context-not-a-screenshot.md) | Accepted |
 | 0424 | [Debug mode is an order of work, not a second tool policy](0424-debug-mode-is-an-order-of-work.md) | Accepted |
+| 0425 | [Concurrent sessions see file occupancy through a host-owned lease registry](0425-session-file-occupancy-lease.md) | Accepted |

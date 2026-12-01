@@ -125,6 +125,9 @@ artifacts:
     # The guard: those two sections have to say something. A heading with nothing
     # under it is not evidence that anything was removed or verified.
     nonEmptyHeadings: [Instrumentation removed, Verification]
+    # The workspace itself is searched before the gate passes: a cleanup record can
+    # claim a removal that did not happen.
+    cleanOf: [PI_DEBUG]
 stages:
   investigate:
     permission: agent

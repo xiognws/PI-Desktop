@@ -236,4 +236,19 @@ describe("mode helpers", () => {
     const result = parse(declared, "Body.", { "templates/spec.md": "" });
     expect(result.ok && result.definition.artifacts[0].nonEmptyHeadings).toEqual(["Evidence"]);
   });
+  it("refuses a marker too short to search for, and carries the rest", () => {
+    // ADR 0424: a marker that appears in ordinary code makes the gate unpassable,
+    // so the floor is three characters and the cap is eight markers.
+    const withMarkers = (cleanOf: string[]) => ({
+      ...feature,
+      artifacts: { spec: { ...feature.artifacts.spec, cleanOf } },
+    });
+    expect(errors(withMarkers(["a"])).join("\n")).toContain("too short to search for");
+    expect(errors(withMarkers(["PI_DEBUG", "x1", "ok2"])).join("\n")).toContain("too short");
+    expect(errors(withMarkers(Array.from({ length: 9 }, (_, index) => `MARKER_${index}`))).join("\n"))
+      .toContain("at most 8 markers");
+
+    const result = parse(withMarkers(["PI_DEBUG"]), "Body.", { "templates/spec.md": "" });
+    expect(result.ok && result.definition.artifacts[0].cleanOf).toEqual(["PI_DEBUG"]);
+  });
 });

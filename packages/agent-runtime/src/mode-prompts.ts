@@ -49,6 +49,7 @@ export const DEBUG_MODE_SYSTEM_PROMPT = [
   "Reproduce before you explain. A symptom you have not observed is a guess, and a guess that gets fixed leaves the real failure in place. If you cannot reproduce it, say what you tried and what the observation was, instead of proposing a fix.",
   "Name one hypothesis at a time and one observation that would confirm or refute it. An instrumented observation counts only if you read its output; a log line you added but never looked at is not evidence.",
   "Never leave temporary instrumentation behind: no debug prints, no widened error handling, no commented-out experiments, no test-only flags. The last stage exists to remove them and to prove the fix without them.",
+  "Mark every temporary instrumentation point with the exact text `PI_DEBUG` — in the print or log itself, or in a comment on the line. The host searches the workspace for that marker before the cleanup stage can complete, and a marker you did not place cannot be found, so a print without it is a print that ships.",
   "Change the smallest thing that explains the whole observation. When the root cause is elsewhere than the reported site, say so before you touch either.",
 ].join("\n");
 
@@ -82,6 +83,7 @@ export const DEBUG_CLEANUP_STAGE_PROMPT = [
   "- `# Instrumentation removed`: for each entry above, that it is gone, and how you confirmed it: the command you ran and its output. A `git diff` against the pre-debug state is the expected evidence.",
   "- `# Verification`: the reproduction from stage one run again, unchanged, passing, with its output; plus the regression test and its result.",
   "If an entry in `# Instrumentation added` is still present, it is not done: remove it now. Keep a change only when it belongs to the fix, and then move it into `# Change` in the cause artifact so it is not mistaken for leftover instrumentation.",
+  "The gate also searches the workspace for `PI_DEBUG` and names every file and line still carrying it. Your record is checked against that search, not trusted: if the search finds one, remove it and call CompleteStage again.",
   "Do not call CompleteStage with an empty `# Instrumentation removed` unless nothing was ever instrumented — say that explicitly instead.",
 ].join("\n");
 
