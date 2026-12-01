@@ -1,0 +1,22 @@
+crates/autotest-core/src/knowledge/mod.rs
+  h_201ed4c689ac8b 24-25,42-44
+crates/autotest-core/src/knowledge/script_validate.rs
+  h_201ed4c689ac8b 1-603
+crates/autotest-core/src/knowledge/script_validate_lex.rs
+  h_201ed4c689ac8b 1-405
+crates/autotest-core/src/knowledge/script_validate_tests.rs
+  h_201ed4c689ac8b 1-414
+crates/autotest-core/src/workflow/routes_author.rs
+  h_201ed4c689ac8b 18,214-215,223,225-226,233,237,302-348,433
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "1c303c269feeb3e6d3d704f7e15061e5024cc3f6",
+  "prompts": {},
+  "humans": {
+    "h_201ed4c689ac8b": {
+      "author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
