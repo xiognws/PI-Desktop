@@ -1,0 +1,28 @@
+crates/autotest-core/src/knowledge/author_context.rs
+  h_201ed4c689ac8b 1-509
+crates/autotest-core/src/knowledge/mod.rs
+  h_201ed4c689ac8b 15
+crates/autotest-core/src/knowledge/recipe_ingest.rs
+  h_201ed4c689ac8b 81-126,130-162,166-188,197-202
+crates/autotest-core/src/knowledge/recipe_pack.rs
+  h_201ed4c689ac8b 53,57,61,67-94
+crates/autotest-core/src/knowledge/recipe_tests.rs
+  h_201ed4c689ac8b 15-18,447-516
+crates/autotest-core/src/workflow/author_prompt.rs
+  h_201ed4c689ac8b 1-370
+crates/autotest-core/src/workflow/mod.rs
+  h_201ed4c689ac8b 20
+crates/autotest-core/src/workflow/routes_author.rs
+  h_201ed4c689ac8b 25-26,66-91,375-378
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "96bd4f16cbb24f0e6126e112057143106a137cef",
+  "prompts": {},
+  "humans": {
+    "h_201ed4c689ac8b": {
+      "author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
