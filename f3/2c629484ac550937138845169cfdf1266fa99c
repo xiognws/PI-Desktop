@@ -1,0 +1,20 @@
+crates/host-core/src/db/memory_injected_count_migration.rs
+  h_201ed4c689ac8b 1-67
+crates/host-core/src/db/memory_injected_count_test.rs
+  h_201ed4c689ac8b 1-121
+crates/host-core/src/db/session_file_occupancy_migration.rs
+  h_201ed4c689ac8b 1-59
+crates/host-core/src/db/session_file_occupancy_test.rs
+  h_201ed4c689ac8b 1-178
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "f32c629484ac550937138845169cfdf1266fa99c",
+  "prompts": {},
+  "humans": {
+    "h_201ed4c689ac8b": {
+      "author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
