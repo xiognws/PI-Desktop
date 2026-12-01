@@ -1,0 +1,22 @@
+AGENTS.md
+  h_201ed4c689ac8b 3,1020-1047
+CLAUDE.md
+  h_201ed4c689ac8b 3,47-60
+docs/releases/README.md
+  h_201ed4c689ac8b 1-31
+docs/releases/TEMPLATE.md
+  h_201ed4c689ac8b 1-26
+docs/releases/v0.22.1.md
+  h_201ed4c689ac8b 1-51
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "a89d1ce5349248f42f781b3fe2872ae4ad56615d",
+  "prompts": {},
+  "humans": {
+    "h_201ed4c689ac8b": {
+      "author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
