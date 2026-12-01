@@ -1,0 +1,420 @@
+//! Read and rebuild routes for the recipe book.
+//!
+//! `docs/dev/llm-wiki-autotest-knowledge.md` §2.1 says the wiki view and the
+//! author step are two renders of the same records. These routes are the wire
+//! between them: until now the recipe tables could only be read from Rust, so
+//! nothing outside the crate could show — or check — what the extractor
+//! produced. Every route here is read-only except `rebuild`, which is the
+//! explicit repair path for a project imported before the extractor ran.
+//!
+//! Additive on purpose: no existing route or response shape moved. The read
+//! routes answer with the same `{ok, summary, data}` envelope the knowledge
+//! routes already use, because the workbench renders `summary` verbatim.
+//!
+//! Nothing here searches or ranks beyond a substring filter: `q` exists so a
+//! person (or the plugin) can find *one* entry by name, not so the route grows a
+//! retrieval strategy the design deliberately kept out of the read path.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use axum::extract::{Path as UrlPath, Query, State};
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use rusqlite::Connection;
+use serde_json::{json, Value};
+
+use super::author_context::{self, AuthorContext};
+use super::recipe::{self, ContractEntry, ContractFilter, ContractKind};
+use super::recipe_ingest;
+use super::recipe_pack;
+use super::routes::open_project;
+use super::store;
+use crate::error::{ApiError, ApiResult};
+use crate::state::AppState;
+
+/// Mounted beside the knowledge routes; the prefix is the recipe book's.
+pub fn build() -> Router<Arc<AppState>> {
+    Router::new()
+        .route(
+            "/api/projects/:project_id/recipe/contract",
+            get(contract_route),
+        )
+        .route(
+            "/api/projects/:project_id/recipe/exemplars",
+            get(exemplars_route),
+        )
+        .route("/api/projects/:project_id/recipe/rules", get(rules_route))
+        .route(
+            "/api/projects/:project_id/recipe/context",
+            get(context_route),
+        )
+        .route(
+            "/api/projects/:project_id/recipe/rebuild",
+            post(rebuild_route),
+        )
+}
+
+/// An unknown `budget` is a client bug worth reporting, but an absurd one is
+/// clamped: the prompt is rendered into the response, and a caller asking for a
+/// gigabyte should get the largest prompt this route will produce, not an OOM.
+const MAX_BUDGET_CHARS: usize = 200_000;
+
+fn budget_from(query: &HashMap<String, String>) -> ApiResult<usize> {
+    match query.get("budget") {
+        Some(raw) => {
+            let parsed = raw
+                .trim()
+                .parse::<i64>()
+                .map_err(|_| ApiError::bad_request("budget 必须是整数".to_string()))?;
+            if parsed < 1 {
+                return Err(ApiError::bad_request("budget 必须大于 0".to_string()));
+            }
+            Ok((parsed as usize).min(MAX_BUDGET_CHARS))
+        }
+        None => Ok(author_context::DEFAULT_BUDGET_CHARS),
+    }
+}
+
+fn kind_from(query: &HashMap<String, String>) -> ApiResult<Option<ContractKind>> {
+    let Some(raw) = query.get("kind").map(|value| value.trim()).filter(|v| !v.is_empty()) else {
+        return Ok(None);
+    };
+    ContractKind::parse(raw).map(Some).ok_or_else(|| {
+        let known = ContractKind::ALL
+            .iter()
+            .map(|kind| kind.as_str())
+            .collect::<Vec<_>>()
+            .join(", ");
+        ApiError::bad_request(format!("未知的 kind {raw}；可用：{known}"))
+    })
+}
+
+/// One entry as JSON. `text` is [`ContractEntry::render`] — the exact block the
+/// author prompt carries — so a caller can show what will be copied without
+/// re-implementing the rendering and drifting from it.
+fn entry_json(entry: &ContractEntry) -> Value {
+    json!({
+        "id": entry.id,
+        "kind": entry.kind.as_str(),
+        "name": entry.name,
+        "service": entry.service,
+        "did": entry.did,
+        "params": entry.params,
+        "returns": entry.returns,
+        "errors": entry.errors,
+        "source_doc_id": entry.source_doc_id,
+        "char_start": entry.char_start,
+        "char_end": entry.char_end,
+        "span": entry.span_label(),
+        "status": entry.status,
+        "updated_at": entry.updated_at,
+        "text": entry.render(),
+    })
+}
+
+/// Kind → count, with every kind present so a caller can chart without filling
+/// gaps. `Value::Object` keeps the shape readable in a `jq` pipe.
+fn count_by_kind(entries: &[ContractEntry]) -> Value {
+    let mut counts: HashMap<&'static str, usize> = HashMap::new();
+    for kind in ContractKind::ALL {
+        counts.insert(kind.as_str(), 0);
+    }
+    for entry in entries {
+        *counts.entry(entry.kind.as_str()).or_insert(0) += 1;
+    }
+    let mut sorted: Vec<(&'static str, usize)> = counts.into_iter().collect();
+    sorted.sort_by(|left, right| left.0.cmp(right.0));
+    json!(sorted
+        .into_iter()
+        .map(|(kind, count)| (kind.to_string(), Value::from(count)))
+        .collect::<serde_json::Map<String, Value>>())
+}
+
+/// Everything the contract view needs, without the HTTP wrapper: the handlers
+/// are thin, so the shape can be tested against an in-memory database.
+pub(super) fn contract_payload(
+    conn: &Connection,
+    project_id: &str,
+    kind: Option<ContractKind>,
+    needle: &str,
+) -> ApiResult<Value> {
+    recipe::ensure(conn)?;
+    let filter = match kind {
+        Some(kind) => ContractFilter::of_kind(kind),
+        None => ContractFilter::default(),
+    };
+    let mut entries = recipe::list_contract(conn, project_id, &filter)?;
+    let needle = needle.trim().to_lowercase();
+    if !needle.is_empty() {
+        // Substring over the fields a person would type: a name (`timeout_ms`),
+        // a service (`0x22`) or a DID. Deliberately not FTS — this route answers
+        // "show me the entry called …", and the entry set is small.
+        entries.retain(|entry| {
+            entry.name.to_lowercase().contains(&needle)
+                || entry.service.to_lowercase().contains(&needle)
+                || entry.did.to_lowercase().contains(&needle)
+                || entry.params.iter().any(|param| {
+                    param
+                        .get("description")
+                        .and_then(Value::as_str)
+                        .map(|text| text.to_lowercase().contains(&needle))
+                        .unwrap_or(false)
+                })
+        });
+    }
+    Ok(json!({
+        "entries": entries.iter().map(entry_json).collect::<Vec<_>>(),
+        "total": entries.len(),
+        "by_kind": count_by_kind(&entries),
+    }))
+}
+
+pub(super) fn exemplar_payload(conn: &Connection, project_id: &str, tag: &str) -> ApiResult<Value> {
+    recipe::ensure(conn)?;
+    let exemplars = recipe::list_exemplars(conn, project_id, tag)?;
+    Ok(json!({
+        "exemplars": exemplars.iter().map(|exemplar| json!({
+            "id": exemplar.id,
+            "task_tag": exemplar.task_tag,
+            "title": exemplar.title,
+            "source": exemplar.source,
+            "verified_at": exemplar.verified_at,
+            "script": exemplar.script,
+            "chars": exemplar.script.chars().count(),
+        })).collect::<Vec<_>>(),
+        "total": exemplars.len(),
+        "task_tag": tag,
+    }))
+}
+
+pub(super) fn rules_payload(conn: &Connection, project_id: &str) -> ApiResult<Value> {
+    recipe::ensure(conn)?;
+    let rules = recipe::list_rules(conn, project_id)?;
+    let chars: usize = rules
+        .iter()
+        .map(|rule| rule.body_md.chars().count())
+        .sum();
+    Ok(json!({
+        "rules": rules.iter().map(|rule| json!({
+            "id": rule.id,
+            "section": rule.section,
+            "body_md": rule.body_md,
+            "updated_at": rule.updated_at,
+            "chars": rule.body_md.chars().count(),
+        })).collect::<Vec<_>>(),
+        "total": rules.len(),
+        "chars": chars,
+    }))
+}
+
+/// One section of the assembled prompt, with what the budget cost it *and* what
+/// it lost. `truncated` per section is what the design's log line is missing: a
+/// context can be `truncated: true` while the contract kept every entry, and only
+/// the per-section drop count says which layer paid.
+fn section_json(context: &AuthorContext, name: &str, available: usize) -> Option<Value> {
+    let section = context.section(name)?;
+    Some(json!({
+        "name": section.name,
+        "chars": section.chars,
+        "items": section.items,
+        "dropped": available.saturating_sub(section.items),
+        "truncated": section.items < available,
+    }))
+}
+
+pub(super) fn context_payload(
+    conn: &Connection,
+    project_id: &str,
+    task_tag: &str,
+    budget: usize,
+) -> ApiResult<Value> {
+    let context = author_context::build_author_context(conn, project_id, task_tag, budget)?;
+    // The bundle is what the tag *offers*; the context is what fit. Reading both
+    // is the only way to report a drop the budget caused.
+    let bundle = recipe_pack::assemble_recipe(conn, project_id, &context.task_tag)?;
+
+    let mut sections: Vec<Value> = Vec::new();
+    for (name, available) in [
+        (
+            author_context::TASK_SECTION,
+            Some(1usize),
+        ),
+        (
+            author_context::CONTRACT_SECTION,
+            Some(bundle.contract.len()),
+        ),
+        (
+            author_context::EXEMPLAR_SECTION,
+            Some(bundle.exemplars.len()),
+        ),
+        (author_context::RULE_SECTION, Some(bundle.rules.len())),
+    ] {
+        if let Some(value) = section_json(&context, name, available.unwrap_or(0)) {
+            sections.push(value);
+        } else if name != author_context::TASK_SECTION {
+            // A dropped layer is reported as present-but-empty rather than
+            // omitted, so "the rules page did not fit" is visible in the answer.
+            sections.push(json!({
+                "name": name,
+                "chars": 0,
+                "items": 0,
+                "dropped": available.unwrap_or(0),
+                "truncated": available.unwrap_or(0) > 0,
+            }));
+        }
+    }
+
+    Ok(json!({
+        "project_id": context.project_id,
+        "task_tag": context.task_tag,
+        "budget_chars": context.budget_chars,
+        "chars": context.chars,
+        "truncated": context.truncated,
+        "contract_entries": context.items(author_context::CONTRACT_SECTION),
+        "exemplars": context.items(author_context::EXEMPLAR_SECTION),
+        "rules": context.items(author_context::RULE_SECTION),
+        "sections": sections,
+        "prompt": context.render(),
+    }))
+}
+
+/// Rebuild every document of a project. Idempotent by construction: each
+/// document's entries are deleted by `(project_id, source_doc_id)` and re-derived
+/// from the stored chunks, so a second call yields the same rows and a per-doc
+/// `deleted == inserted` line.
+pub(super) fn rebuild_payload(conn: &Connection, project_id: &str) -> ApiResult<Value> {
+    recipe::ensure(conn)?;
+    let documents = store::list_documents(conn, project_id)?;
+    let mut rows: Vec<Value> = Vec::new();
+    let mut deleted = 0usize;
+    let mut inserted = 0usize;
+    for document in documents {
+        let Some(doc_id) = document.get("doc_id").and_then(Value::as_str) else {
+            continue;
+        };
+        let report = recipe_ingest::rebuild_document(conn, project_id, doc_id)?;
+        deleted += report.deleted;
+        inserted += report.inserted;
+        rows.push(json!({
+            "doc_id": doc_id,
+            "filename": document.get("filename").cloned().unwrap_or(Value::Null),
+            "chunks": document.get("chunk_count").cloned().unwrap_or(Value::Null),
+            "deleted": report.deleted,
+            "inserted": report.inserted,
+        }));
+    }
+    let entries = recipe::list_contract(conn, project_id, &ContractFilter::default())?;
+    Ok(json!({
+        "documents": rows,
+        "document_count": rows.len(),
+        "deleted": deleted,
+        "inserted": inserted,
+        "total_entries": entries.len(),
+        "by_kind": count_by_kind(&entries),
+    }))
+}
+
+/// `GET /api/projects/{project_id}/recipe/contract?kind=&q=`
+pub async fn contract_route(
+    State(state): State<Arc<AppState>>,
+    UrlPath(project_id): UrlPath<String>,
+    Query(query): Query<HashMap<String, String>>,
+) -> ApiResult<Json<Value>> {
+    let kind = kind_from(&query)?;
+    let needle = query.get("q").map(String::as_str).unwrap_or("");
+    let context = open_project(&state, &project_id)?;
+    let data = contract_payload(&context.conn, &project_id, kind, needle)?;
+    let total = data["total"].as_i64().unwrap_or(0);
+    let scope = match kind {
+        Some(kind) => format!("kind={}", kind.as_str()),
+        None => "全部".to_string(),
+    };
+    Ok(Json(json!({
+        "ok": true,
+        "summary": format!("契约条目 {total} 条（{scope}）"),
+        "data": data,
+    })))
+}
+
+/// `GET /api/projects/{project_id}/recipe/exemplars?tag=`
+pub async fn exemplars_route(
+    State(state): State<Arc<AppState>>,
+    UrlPath(project_id): UrlPath<String>,
+    Query(query): Query<HashMap<String, String>>,
+) -> ApiResult<Json<Value>> {
+    let tag = query
+        .get("tag")
+        .map(|value| value.trim())
+        .unwrap_or("")
+        .to_string();
+    let context = open_project(&state, &project_id)?;
+    let data = exemplar_payload(&context.conn, &project_id, &tag)?;
+    let total = data["total"].as_i64().unwrap_or(0);
+    let scope = if tag.is_empty() {
+        "全部".to_string()
+    } else {
+        format!("tag={tag}")
+    };
+    Ok(Json(json!({
+        "ok": true,
+        "summary": format!("范例 {total} 条（{scope}）"),
+        "data": data,
+    })))
+}
+
+/// `GET /api/projects/{project_id}/recipe/rules`
+pub async fn rules_route(
+    State(state): State<Arc<AppState>>,
+    UrlPath(project_id): UrlPath<String>,
+) -> ApiResult<Json<Value>> {
+    let context = open_project(&state, &project_id)?;
+    let data = rules_payload(&context.conn, &project_id)?;
+    let total = data["total"].as_i64().unwrap_or(0);
+    let chars = data["chars"].as_i64().unwrap_or(0);
+    Ok(Json(json!({
+        "ok": true,
+        "summary": format!("规则页 {total} 段，{chars} 字符"),
+        "data": data,
+    })))
+}
+
+/// `GET /api/projects/{project_id}/recipe/context?tag=&budget=`
+pub async fn context_route(
+    State(state): State<Arc<AppState>>,
+    UrlPath(project_id): UrlPath<String>,
+    Query(query): Query<HashMap<String, String>>,
+) -> ApiResult<Json<Value>> {
+    let tag = query.get("tag").map(String::as_str).unwrap_or("");
+    let budget = budget_from(&query)?;
+    let context = open_project(&state, &project_id)?;
+    let data = context_payload(&context.conn, &project_id, tag, budget)?;
+    let summary = format!(
+        "{tag} 上下文：{chars} / {budget} 字符，{sections} 段，{}",
+        if data["truncated"].as_bool().unwrap_or(false) {
+            "已按预算裁剪"
+        } else {
+            "未裁剪"
+        },
+        tag = data["task_tag"].as_str().unwrap_or(""),
+        chars = data["chars"].as_i64().unwrap_or(0),
+        budget = data["budget_chars"].as_i64().unwrap_or(0),
+        sections = data["sections"].as_array().map(Vec::len).unwrap_or(0),
+    );
+    Ok(Json(json!({ "ok": true, "summary": summary, "data": data })))
+}
+
+/// `POST /api/projects/{project_id}/recipe/rebuild`
+pub async fn rebuild_route(
+    State(state): State<Arc<AppState>>,
+    UrlPath(project_id): UrlPath<String>,
+) -> ApiResult<Json<Value>> {
+    let context = open_project(&state, &project_id)?;
+    let data = rebuild_payload(&context.conn, &project_id)?;
+    let summary = format!(
+        "配方重建：{} 份文档，重写 {} 条契约条目",
+        data["document_count"].as_i64().unwrap_or(0),
+        data["total_entries"].as_i64().unwrap_or(0)
+    );
+    Ok(Json(json!({ "ok": true, "summary": summary, "data": data })))
+}

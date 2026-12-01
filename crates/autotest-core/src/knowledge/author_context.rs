@@ -38,12 +38,13 @@ use super::recipe_pack::{self, RecipeBundle};
 
 /// What one author-step prompt gets for the whole recipe book.
 ///
-/// Sized from the layers the design asks for: three exemplar scripts (~2 KB
-/// each), three contract entries (~500 B each), a rules page (~1 KB) and the
-/// instruction (~300 B) land near 9 KB; 12 000 leaves room for a long
-/// interface table without pushing the cases out of the window. The structured
-/// log records the real numbers per project so this can be corrected with
-/// measurements instead of a guess.
+/// Measured 2026-12-01 on the 7-file `超级电容CPM` requirement corpus: with 18
+/// extracted entries the entire context is 315–332 chars for all five tags
+/// (task 153–170, contract 162), so this budget is ~36× larger than the book and
+/// never binds. It is kept at 12 000 because the layer it actually bounds —
+/// 2–3 exemplar scripts of ~2 KB each plus a rules page — is still unmeasured:
+/// that project has no passing run, so it has no exemplars. Lowering the number
+/// now would be a guess in the other direction.
 pub const DEFAULT_BUDGET_CHARS: usize = 12_000;
 
 pub const TASK_SECTION: &str = "task";

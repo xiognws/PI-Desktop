@@ -111,18 +111,24 @@ impl ContractDraft {
     }
 }
 
-/// What a header cell means. `Ignore` is "a column we recognise as noise"
-/// (序号, 备注编号, …) — kept so a table is not rejected for having one.
+/// What a header cell means. `Index` is "the 序号 column": it proves a line is a
+/// table header, but it never names an entry and never satisfies the second-role
+/// requirement on its own — a table of nothing but sequence numbers is not a
+/// parameter list.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Column {
     Name,
     Type,
     Range,
     Desc,
+    /// 备注/note: a description, but the weakest one — used only when the table
+    /// has no real description column.
+    Note,
     Returns,
     Errors,
     Service,
     Did,
+    Index,
 }
 
 /// Header-cell synonyms, most specific first: the first entry whose text the
@@ -158,17 +164,21 @@ const COLUMN_SYNONYMS: &[(&str, Column)] = &[
     ("参数说明", Column::Desc),
     ("参数描述", Column::Desc),
     ("字段说明", Column::Desc),
+    ("功能说明", Column::Desc),
+    ("功能描述", Column::Desc),
     ("含义", Column::Desc),
     ("说明", Column::Desc),
     ("描述", Column::Desc),
     ("释义", Column::Desc),
-    ("备注", Column::Desc),
+    // 备注 is a description of last resort: a note is about the row, not about
+    // the parameter, so it is read only when no real description column exists.
+    ("备注", Column::Note),
     ("用途", Column::Desc),
     ("description", Column::Desc),
     ("desc", Column::Desc),
     ("meaning", Column::Desc),
-    ("comment", Column::Desc),
-    ("note", Column::Desc),
+    ("comment", Column::Note),
+    ("note", Column::Note),
     // Range.
     ("取值范围", Column::Range),
     ("取值域", Column::Range),
@@ -202,8 +212,15 @@ const COLUMN_SYNONYMS: &[(&str, Column)] = &[
     ("数据标识", Column::Did),
     ("标识符", Column::Did),
     ("did", Column::Did),
-    // Name last: 参数名/字段/接口/name.
+    // Name last: 参数名/字段/接口/name. Requirement documents name the row
+    // with 功能项/信号名 rather than 参数名; 序号 is deliberately *not* here —
+    // see Column::Index.
     ("参数名称", Column::Name),
+    ("功能名称", Column::Name),
+    ("功能项", Column::Name),
+    ("信号名称", Column::Name),
+    ("信号名", Column::Name),
+    ("项目", Column::Name),
     ("参数名", Column::Name),
     ("接口名称", Column::Name),
     ("接口名", Column::Name),
@@ -227,6 +244,11 @@ const COLUMN_SYNONYMS: &[(&str, Column)] = &[
     ("function", Column::Name),
     ("command", Column::Name),
     ("key", Column::Name),
+    // Sequence numbers prove a table shape but never name an entry: a table
+    // whose only recognisable column is 序号 is not a parameter list.
+    ("序号", Column::Index),
+    ("序列号", Column::Index),
+    ("编号", Column::Index),
 ];
 
 /// Header text that marks a table as an interface list rather than a parameter
@@ -290,7 +312,9 @@ fn header_roles(headers: &[String]) -> Vec<Option<Column>> {
 /// prose line that happens to contain a double space.
 ///
 /// More than one `Name` column is allowed because an interface table says
-/// `接口名` *and* `参数`; the first one is the entry's name (see [`cell_at`]).
+/// `接口名` *and* `参数`, and a requirement table says `序号` *and* `功能项`; the
+/// entry's name is decided by [`name_column`]. `Column::Index` counts as neither:
+/// on its own it only proves the line is a table header.
 fn usable_header(roles: &[Option<Column>]) -> bool {
     let names = roles
         .iter()
@@ -298,7 +322,9 @@ fn usable_header(roles: &[Option<Column>]) -> bool {
         .count();
     let others = roles
         .iter()
-        .filter(|role| matches!(role, Some(column) if *column != Column::Name))
+        .filter(
+            |role| matches!(role, Some(column) if !matches!(column, Column::Name | Column::Index)),
+        )
         .count();
     names >= 1 && others >= 1
 }
@@ -396,15 +422,100 @@ fn identifier_kind(cell: &str) -> Option<ContractKind> {
     ContractKind::from_term_kind(&term.kind)
 }
 
+/// A cell whose every part is a bare literal: `0x00`, `12`, `0xFF,0x01`.
+///
+/// Such a cell holds one parameter's *value domain*. The book exists to hand the
+/// author step a name it can copy, so a value is never chosen as a name — unit 5
+/// measured six `param` entries named `0x00`, `0x01`, `0x0000`… precisely because
+/// this distinction was missing.
+fn is_value_cell(cell: &str) -> bool {
+    let mut parts = 0usize;
+    for part in cell.split(|ch: char| {
+        ch.is_whitespace()
+            || matches!(
+                ch,
+                ',' | '，' | ';' | '；' | '、' | '/' | '\\' | '|' | '~' | '～'
+            )
+    }) {
+        let part = part.trim();
+        if part.is_empty() {
+            continue;
+        }
+        parts += 1;
+        let digits = part.strip_prefix("0x").or_else(|| part.strip_prefix("0X"));
+        let numeric = match digits {
+            Some(rest) => !rest.is_empty() && rest.chars().all(|ch| ch.is_ascii_hexdigit()),
+            None => part.chars().all(|ch| ch.is_ascii_digit()),
+        };
+        if !numeric {
+            return false;
+        }
+    }
+    parts > 0
+}
+
+/// Filler cells that carry no name, so an empty lookup result cannot become an
+/// entry called `NA`.
+fn is_filler_cell(cell: &str) -> bool {
+    let key = cell.trim().to_lowercase();
+    matches!(
+        key.as_str(),
+        "na" | "n/a" | "n.a." | "/" | "-" | "—" | "无" | "暂无" | "tbd"
+    )
+}
+
+/// Index of the column that names the entry: the first `Name` column whose
+/// values are not all bare literals.
+///
+/// `| 0x22 | hex | 0x00~0xFF |` is a row whose name column holds one value, and a
+/// table of nothing but such cells is a value table, not a parameter table.
+fn name_column(roles: &[Option<Column>], rows: &[TableRow]) -> Option<usize> {
+    for (index, role) in roles.iter().enumerate() {
+        if *role != Some(Column::Name) {
+            continue;
+        }
+        let mut values = 0usize;
+        let mut literals = 0usize;
+        for row in rows {
+            let Some(cell) = row.cells.get(index) else {
+                continue;
+            };
+            if cell.trim().is_empty() {
+                continue;
+            }
+            values += 1;
+            if is_value_cell(cell) {
+                literals += 1;
+            }
+        }
+        if values > 0 && literals < values {
+            return Some(index);
+        }
+    }
+    None
+}
+
+/// The description of a row: the real description column when the table has one,
+/// the note column (备注) otherwise.
+fn description_at(cells: &[String], roles: &[Option<Column>]) -> String {
+    let description = cell_at(cells, roles, Column::Desc);
+    if description.is_empty() {
+        cell_at(cells, roles, Column::Note)
+    } else {
+        description
+    }
+}
+
 fn row_draft(
     roles: &[Option<Column>],
+    name_index: usize,
     cells: &[String],
     interface: bool,
     char_start: usize,
     char_end: usize,
 ) -> Option<ContractDraft> {
-    let name = cell_at(cells, roles, Column::Name);
-    if name.is_empty() {
+    let name = cells.get(name_index)?.trim().to_string();
+    if name.is_empty() || is_value_cell(&name) || is_filler_cell(&name) {
         return None;
     }
     let kind = identifier_kind(&name).unwrap_or(if interface {
@@ -424,7 +535,7 @@ fn row_draft(
     let mut param = ParamDraft::empty(name);
     param.data_type = cell_at(cells, roles, Column::Type);
     param.range = cell_at(cells, roles, Column::Range);
-    param.description = cell_at(cells, roles, Column::Desc);
+    param.description = description_at(cells, roles);
     if !param.is_empty() {
         draft.params.push(param);
     }
@@ -451,8 +562,25 @@ fn push_unique(
     out.push(draft);
 }
 
+/// One body row of a table block, split into cells, with its own span.
+struct TableRow {
+    cells: Vec<String>,
+    char_start: usize,
+    char_end: usize,
+}
+
+/// Blank lines a table may contain between two rows.
+///
+/// `.docx`/`.xlsx` extraction writes one paragraph per row, so a table arrives as
+/// `header, "", row, "", row, …`. Without this tolerance no Word or Excel table
+/// ever opens: unit 5 measured 281 table rows in this corpus and zero entries.
+/// Two is the bound because a longer gap is a section break, and reading across
+/// it would swallow the prose that follows.
+const MAX_BLANK_LINES_IN_BLOCK: usize = 2;
+
 /// Table rows of one chunk become drafts. The block is consumed in one pass:
-/// header, optional Markdown separator, then rows of the same width.
+/// header, optional Markdown separator, then rows of the same width — blank
+/// lines, separators and repeated headers in between are tolerated.
 fn extract_tables(
     content: &str,
     base: usize,
@@ -474,28 +602,77 @@ fn extract_tables(
             index += 1;
             continue;
         }
-        let interface = is_interface_header(&header.cells);
-        let width = header.cells.len();
-        let mut row = index + header.skip;
-        while row < lines.len() {
-            if is_separator_row(lines[row].text) {
-                row += 1;
-                continue;
-            }
-            let Some(cells) = row_cells(&lines[row], width) else {
-                break;
-            };
-            let start = base + lines[row].start;
-            let end = start + lines[row].text.trim_end().chars().count();
-            if end > start {
-                if let Some(draft) = row_draft(&roles, &cells, interface, start, end) {
+        let (rows, next) = collect_rows(&lines, index + header.skip, &header.cells, base);
+        if let Some(name_index) = name_column(&roles, &rows) {
+            let interface = is_interface_header(&header.cells);
+            for row in &rows {
+                if let Some(draft) = row_draft(
+                    &roles,
+                    name_index,
+                    &row.cells,
+                    interface,
+                    row.char_start,
+                    row.char_end,
+                ) {
                     push_unique(out, seen, draft);
                 }
             }
-            row += 1;
         }
-        index = row.max(index + 1);
+        index = next.max(index + 1);
     }
+}
+
+/// Rows of the block that starts at `start`, in document order.
+///
+/// Returns the rows and the line index where the block ended, so the caller can
+/// continue scanning from there. A row of a different width ends the block, and
+/// so does a row that is itself a header — Word repeats the header after every
+/// page break, and the repeat opens the next block instead of becoming a data
+/// row named `信号名`.
+fn collect_rows(
+    lines: &[Line<'_>],
+    start: usize,
+    header: &[String],
+    base: usize,
+) -> (Vec<TableRow>, usize) {
+    let width = header.len();
+    let mut rows = Vec::new();
+    let mut row = start;
+    let mut blanks = 0usize;
+    while row < lines.len() {
+        let text = lines[row].text;
+        if is_separator_row(text) {
+            blanks = 0;
+            row += 1;
+            continue;
+        }
+        if text.trim().is_empty() {
+            blanks += 1;
+            if blanks > MAX_BLANK_LINES_IN_BLOCK {
+                break;
+            }
+            row += 1;
+            continue;
+        }
+        blanks = 0;
+        let Some(cells) = row_cells(&lines[row], width) else {
+            break;
+        };
+        if cells == header || usable_header(&header_roles(&cells)) {
+            break;
+        }
+        let char_start = base + lines[row].start;
+        let char_end = char_start + text.trim_end().chars().count();
+        if char_end > char_start {
+            rows.push(TableRow {
+                cells,
+                char_start,
+                char_end,
+            });
+        }
+        row += 1;
+    }
+    (rows, row)
 }
 
 struct TableHeader {
@@ -503,27 +680,51 @@ struct TableHeader {
     skip: usize,
 }
 
+/// The header of the block starting at `index`, if there is one.
+///
+/// Two shapes are recognised, and both tolerate blank lines between the header
+/// and the line that proves it is a table:
+///
+/// * a pipe header followed by a Markdown separator row (`| --- | --- |`);
+/// * a header followed by a body row of the same width — the shape a pipe-less
+///   PDF/Word extraction leaves behind.
 fn table_header(lines: &[Line<'_>], index: usize) -> Option<TableHeader> {
     let line = &lines[index];
-    if is_pipe_row(line.text) && index + 1 < lines.len() && is_separator_row(lines[index + 1].text)
-    {
-        let cells = split_pipe(line.text);
-        return Some(TableHeader { cells, skip: 2 });
-    }
     if is_separator_row(line.text) {
         return None;
     }
-    if index + 1 >= lines.len() {
+    let next = next_non_blank(lines, index + 1)?;
+    if next - index > MAX_BLANK_LINES_IN_BLOCK + 1 {
+        return None;
+    }
+    let gap = next - index;
+    if is_pipe_row(line.text) {
+        let cells = split_pipe(line.text);
+        if is_separator_row(lines[next].text) {
+            return Some(TableHeader {
+                cells,
+                skip: gap + 1,
+            });
+        }
+        let body = data_cells(lines[next].text)?;
+        if body.len() == cells.len() {
+            return Some(TableHeader { cells, skip: gap });
+        }
         return None;
     }
     let cells = data_cells(line.text)?;
     // The next line has to look like a body row of the same width, otherwise a
     // prose line with double spaces would open a one-row table.
-    let next = data_cells(lines[index + 1].text)?;
-    if next.len() != cells.len() {
+    let next_cells = data_cells(lines[next].text)?;
+    if next_cells.len() != cells.len() {
         return None;
     }
-    Some(TableHeader { cells, skip: 1 })
+    Some(TableHeader { cells, skip: gap })
+}
+
+/// Index of the first non-blank line at or after `from`.
+fn next_non_blank(lines: &[Line<'_>], from: usize) -> Option<usize> {
+    (from..lines.len()).find(|index| !lines[*index].text.trim().is_empty())
 }
 
 /// Cells of any table line, whatever its shape.

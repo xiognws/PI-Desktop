@@ -126,3 +126,162 @@ fn spans_are_absolute_across_chunks() {
         "0xf190"
     );
 }
+
+// ---- Unit 5c: blank-line tables, requirement headers, and the noise they fed ----
+
+/// The shape a `.docx`/`.xlsx` import produces: one paragraph per row, so every
+/// row is separated from the next by an empty line.
+const WORD_SIGNAL_TABLE: &str = "\
+## 信号定义
+
+| 信号名 | 描述 | 上电默认 |
+
+| uC_DOH_BUCK_EN | 充电使能，高有效 | 0 |
+
+| uC_IA_VBuck_OUT | 超级电容端电压监测 | 0 |
+";
+
+#[test]
+fn a_table_separated_by_blank_lines_still_opens() {
+    let doc = extract_document(&[DocChunk::new(WORD_SIGNAL_TABLE, 0)]);
+    let enable = draft(&doc, ContractKind::Param, "uC_DOH_BUCK_EN");
+    assert_eq!(enable.params.len(), 1);
+    assert_eq!(enable.params[0].description, "充电使能，高有效");
+    assert!(doc.iter().any(|draft| draft.name == "uC_IA_VBuck_OUT"));
+
+    // The span still quotes the row itself, not the block it sits in.
+    let quoted: String = WORD_SIGNAL_TABLE
+        .chars()
+        .skip(enable.char_start)
+        .take(enable.char_end - enable.char_start)
+        .collect();
+    assert_eq!(quoted, "| uC_DOH_BUCK_EN | 充电使能，高有效 | 0 |");
+}
+
+#[test]
+fn more_than_two_blank_lines_end_the_table() {
+    // A gap that large is a section break; reading across it would swallow the
+    // prose that follows as if it were table rows.
+    let text = "\
+| 参数名 | 说明 |
+
+| first_signal | 第一 |
+
+
+
+| second_signal | 第二 |
+";
+    let doc = extract_document(&[DocChunk::new(text, 0)]);
+    let names: Vec<&str> = doc.iter().map(|draft| draft.name.as_str()).collect();
+    assert_eq!(names, vec!["first_signal"], "{doc:?}");
+}
+
+#[test]
+fn a_row_of_a_different_width_ends_the_table() {
+    let text = "\
+| 信号名 | 描述 |
+
+| first_signal | 第一行 |
+
+| second_signal | 第二行 |
+
+| wrapped | more | cells |
+
+| orphan_signal | 第三行 |
+";
+    let doc = extract_document(&[DocChunk::new(text, 0)]);
+    let names: Vec<&str> = doc.iter().map(|draft| draft.name.as_str()).collect();
+    assert!(names.contains(&"first_signal"), "{doc:?}");
+    assert!(names.contains(&"second_signal"), "{doc:?}");
+    // The three-cell row closes the block; the row after it must not be
+    // attributed to a table it is not part of.
+    assert!(!names.contains(&"orphan_signal"), "{doc:?}");
+}
+
+/// The requirement-table headers of the real corpus (`序号 | 功能项 | 参数说明 | 备注`),
+/// which no synonym table entry covered before unit 5c.
+const REQUIREMENT_TABLE: &str = "\
+| 序号 | 功能项 | 参数说明 | 备注 |
+
+| 1 | 碰撞CPM控制解锁 | 碰撞后驱动两轮四门解锁 | 详细需求见附件 |
+
+| 2 | 电容温度采样 | [-40,+125]℃，≤±2℃ |  |
+
+| 3 | 充放电MOS控制 |  | 待确认 |
+";
+
+#[test]
+fn a_requirement_table_is_read_through_its_own_headers() {
+    let doc = extract_document(&[DocChunk::new(REQUIREMENT_TABLE, 0)]);
+    let unlock = draft(&doc, ContractKind::Param, "碰撞CPM控制解锁");
+    assert!(unlock.params[0].description.contains("两轮四门"));
+
+    // 序号 names no entry: sequence numbers are a shape, not a name.
+    assert!(
+        !doc.iter()
+            .any(|draft| draft.name == "1" || draft.name == "2" || draft.name == "3"),
+        "{doc:?}"
+    );
+
+    // 备注 is the description of last resort.
+    let mos = draft(&doc, ContractKind::Param, "充放电MOS控制");
+    assert_eq!(mos.params[0].description, "待确认");
+}
+
+#[test]
+fn a_table_of_sequence_numbers_only_is_not_a_parameter_list() {
+    let text = "\
+| 序号 | 描述 |
+
+| 1 | 第一条 |
+
+| 2 | 第二条 |
+";
+    assert!(
+        extract_document(&[DocChunk::new(text, 0)]).is_empty(),
+        "序号 alone must not open a parameter table"
+    );
+}
+
+#[test]
+fn a_column_of_bare_literals_is_not_a_name_column() {
+    // Unit 5 measured six `param` rows that were nothing but these values.
+    let text = "\
+| 参数名 | 说明 |
+
+| 0x00 | 无效值 |
+
+| 0x01 | 开关按下 |
+
+| 0xFF | 保留 |
+";
+    assert!(
+        extract_document(&[DocChunk::new(text, 0)]).is_empty(),
+        "a value column must not become parameter names"
+    );
+
+    // Inside a column that does hold names, the literal rows are skipped too.
+    let mixed = "\
+| 参数名 | 说明 |
+
+| 0x00 | 无效值 |
+
+| voltage | 母线电压 |
+";
+    let doc = extract_document(&[DocChunk::new(mixed, 0)]);
+    let names: Vec<&str> = doc.iter().map(|draft| draft.name.as_str()).collect();
+    assert_eq!(names, vec!["voltage"], "{doc:?}");
+}
+
+#[test]
+fn terminal_names_and_ratings_are_not_model_entries() {
+    // The exact identifiers unit 5 found in the book: a clamp signal, a ground
+    // label, an ingress-protection rating and a test-report id.
+    let text = "\
+# 接口
+
+KL15 硬线唤醒；KL30 常电；KL31 接地；防护等级 IP67；详见 TSR015。
+";
+    let doc = extract_document(&[DocChunk::new(text, 0)]);
+    assert!(doc.is_empty(), "{doc:?}");
+}

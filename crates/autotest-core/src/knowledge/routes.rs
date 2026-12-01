@@ -20,7 +20,7 @@ use rusqlite::Connection;
 use serde_json::{json, Value};
 
 use super::text::char_len;
-use super::{chunk, extract, sha256, store};
+use super::{chunk, extract, recipe_ingest, sha256, store};
 use crate::db;
 use crate::error::{ApiError, ApiResult};
 use crate::project;
@@ -64,15 +64,21 @@ pub fn build() -> Router<Arc<AppState>> {
             "/api/projects/:project_id/knowledge/documents/:doc_id/chunks",
             get(list_chunks),
         )
+        // Additive: the recipe book's read and rebuild routes. No existing
+        // route or response shape moved to make room.
+        .merge(super::recipe_routes::build())
 }
 
 /// The project directory and its database, with the knowledge tables present.
-struct ProjectContext {
-    dir: PathBuf,
-    conn: Connection,
+///
+/// `pub(super)` because the recipe routes read and rebuild the same project and
+/// must not open a second copy of this logic (or a second connection policy).
+pub(super) struct ProjectContext {
+    pub(super) dir: PathBuf,
+    pub(super) conn: Connection,
 }
 
-fn open_project(state: &AppState, project_id: &str) -> ApiResult<ProjectContext> {
+pub(super) fn open_project(state: &AppState, project_id: &str) -> ApiResult<ProjectContext> {
     let paths = state.paths();
     let dir = project::require_project(&paths.workspace, project_id)?;
     let db_path = paths.project_db(project_id)?;
@@ -173,6 +179,11 @@ fn store_text(
     let chars = char_len(input.body);
 
     if let Some(existing) = store::find_document_by_sha(&context.conn, project_id, input.sha256)? {
+        // A skip still rebuilds. The document is already in the database, so its
+        // contract entries must be too — including for a document imported
+        // before this step existed, which is exactly the state that left the
+        // recipe book empty while the knowledge base looked fine.
+        rebuild_recipe(&context.conn, project_id, &existing.doc_id)?;
         return Ok(json!({
             "doc_id": existing.doc_id,
             "filename": existing.filename,
@@ -216,6 +227,11 @@ fn store_text(
         },
     )?;
 
+    // The recipe book is fed by the same import. Without this call the document
+    // and its chunks exist and the author step quotes nothing: the gap that made
+    // `rebuild_document` reachable only from tests.
+    rebuild_recipe(&context.conn, project_id, input.doc_id)?;
+
     Ok(json!({
         "doc_id": input.doc_id,
         "filename": filename,
@@ -224,6 +240,23 @@ fn store_text(
         "chars": chars,
         "skipped": false,
     }))
+}
+
+/// Rebuild one document's contract entries as part of its import.
+///
+/// The report is logged rather than returned: the import response shape is part
+/// of the workbench contract and may not grow a field for this. `POST
+/// /recipe/rebuild` reports the same numbers for every document when a caller
+/// wants them.
+fn rebuild_recipe(conn: &Connection, project_id: &str, doc_id: &str) -> ApiResult<()> {
+    let report = recipe_ingest::rebuild_document(conn, project_id, doc_id)?;
+    tracing::debug!(
+        doc_id,
+        deleted = report.deleted,
+        inserted = report.inserted,
+        "recipe entries rebuilt"
+    );
+    Ok(())
 }
 
 /// One file's full pipeline: validate → extract → dedupe → store the original →
@@ -255,6 +288,9 @@ fn ingest_file(
 
     let context = open_project(state, project_id)?;
     if let Some(existing) = store::find_document_by_sha(&context.conn, project_id, &digest)? {
+        // Same reason as the skip branch in `store_text`: an already-imported
+        // document gets its recipe entries on any retry.
+        rebuild_recipe(&context.conn, project_id, &existing.doc_id)?;
         return Ok(json!({
             "doc_id": existing.doc_id,
             "filename": existing.filename,
@@ -769,4 +805,103 @@ pub async fn delete_document(
         "summary": format!("已删除 {deleted} 条切分记录"),
         "data": { "doc_id": doc_id, "deleted_chunks": deleted },
     })))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::knowledge::recipe::{self, ContractFilter, ContractKind};
+
+    fn memory_project() -> ProjectContext {
+        let conn = Connection::open_in_memory().expect("memory db");
+        conn.execute_batch(crate::schema::PROJECT_SCHEMA)
+            .expect("project schema");
+        store::ensure_knowledge_tables(&conn).expect("knowledge tables");
+        ProjectContext {
+            dir: PathBuf::from("."),
+            conn,
+        }
+    }
+
+    const BODY: &str = "\
+## 接口说明
+
+| 参数名 | 类型 | 取值范围 | 说明 |
+| --- | --- | --- | --- |
+| timeout_ms | int | 1~5000 | 应答超时，默认 500 |
+
+DID 0xF190 读取 VIN，返回 17 字节 ASCII。
+";
+
+    fn store(context: &ProjectContext, sha: &str) -> Value {
+        store_text(
+            context,
+            "p1",
+            StoreText {
+                title: "需求",
+                body: BODY,
+                module: "",
+                tags: &[],
+                chunk_chars: DEFAULT_CHUNK_CHARS,
+                filename: "需求.docx",
+                stored_path: "",
+                file_format: "docx",
+                size: BODY.len() as i64,
+                doc_id: "doc-import",
+                sha256: sha,
+            },
+        )
+        .expect("store text")
+    }
+
+    #[test]
+    fn importing_a_document_fills_its_contract_entries() {
+        let context = memory_project();
+        let stored = store(&context, "sha-1");
+        assert_eq!(stored["skipped"], json!(false));
+
+        let entries = recipe::list_contract(&context.conn, "p1", &ContractFilter::default())
+            .expect("entries");
+        assert!(
+            !entries.is_empty(),
+            "the import path must feed the recipe book, not just the chunks: {stored}"
+        );
+        assert!(
+            entries.iter().any(|entry| entry.kind == ContractKind::Param
+                && entry.name == "timeout_ms"
+                && entry.params[0]["range"] == json!("1~5000")),
+            "the table row survives as a spanned entry: {entries:?}"
+        );
+        assert!(
+            entries.iter().any(|entry| entry.did == "0xf190"),
+            "the DID in prose is an entry too: {entries:?}"
+        );
+
+        // Every entry points into this document's own chunk text.
+        for entry in &entries {
+            assert_eq!(entry.source_doc_id, "doc-import");
+            assert!(entry.char_end > entry.char_start);
+        }
+
+        // A second upload of the same bytes is a skip, and it rebuilds the same
+        // entries — the repair path for a document imported before this wiring
+        // existed. Rows are rewritten (new ids), so the invariant is the content:
+        // one row per (kind, name) at the same span, nothing duplicated.
+        let before: Vec<(String, String, i64, i64)> = entries
+            .iter()
+            .map(|e| (e.kind.as_str().to_string(), e.name.clone(), e.char_start, e.char_end))
+            .collect();
+        let again = store(&context, "sha-1");
+        assert_eq!(again["skipped"], json!(true));
+        let after: Vec<(String, String, i64, i64)> = recipe::list_contract(
+            &context.conn,
+            "p1",
+            &ContractFilter::default(),
+        )
+        .expect("entries")
+        .iter()
+        .map(|e| (e.kind.as_str().to_string(), e.name.clone(), e.char_start, e.char_end))
+        .collect();
+        assert_eq!(before, after, "a skipped import must not disturb the book");
+    }
 }

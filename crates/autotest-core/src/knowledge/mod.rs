@@ -20,6 +20,7 @@ pub mod recipe;
 pub mod recipe_extract;
 pub mod recipe_ingest;
 pub mod recipe_pack;
+pub mod recipe_routes;
 pub mod routes;
 pub mod script_validate;
 pub mod script_validate_lex;
@@ -38,6 +39,9 @@ mod recipe_extract_tests;
 
 #[cfg(test)]
 mod recipe_tests;
+
+#[cfg(test)]
+mod recipe_routes_tests;
 
 #[cfg(test)]
 mod script_validate_tests;

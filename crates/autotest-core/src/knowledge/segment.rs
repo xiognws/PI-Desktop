@@ -296,6 +296,42 @@ fn model_name() -> &'static Regex {
     })
 }
 
+/// Context that has to stand next to a part number before it is one.
+///
+/// The regex on its own cannot tell a part number from a terminal clamp
+/// (`KL15`), an ingress-protection rating (`IP67`) or a test-report id
+/// (`TSR015`) — unit 5 measured all three sitting in the recipe book as `model`.
+/// A model number is a model number only when the document says so.
+fn model_context() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(r"(?i)型号规格|型号|料号|part\s*(?:number|no\.?|#)|\bp/n\b|\bpn\b|\bmodel\b")
+            .expect("model context regex")
+    })
+}
+
+/// The text around a match: up to 40 characters either side.
+///
+/// A label is often on the line above its value (`型号：` then `DH1798`), so the
+/// window is wider than the match but far narrower than a paragraph.
+fn context_window(text: &str, byte_start: usize, byte_end: usize) -> &str {
+    let mut low = byte_start;
+    for _ in 0..40 {
+        match text[..low].chars().next_back() {
+            Some(ch) => low -= ch.len_utf8(),
+            None => break,
+        }
+    }
+    let mut high = byte_end;
+    for _ in 0..40 {
+        match text[high..].chars().next() {
+            Some(ch) => high += ch.len_utf8(),
+            None => break,
+        }
+    }
+    &text[low..high]
+}
+
 /// Term collector: dedupe by `(term, kind)`, keep the first span, cap the count.
 struct Collector<'a> {
     text: &'a str,
@@ -368,7 +404,12 @@ pub fn extract_terms_spanned(text: &str) -> Vec<SpannedTerm> {
         } else if literal.len() >= 9 {
             "message"
         } else {
-            "param"
+            // A bare literal inside prose is a *value*, not a name. `0x00`/`0xFF`
+            // are one signal's domain and `0x0000~0xFFFF` is a range, so neither
+            // names a parameter; `0x22` becomes a DID only where the text says
+            // DID. Unit 5 measured six `param` rows that were exactly these
+            // literals, with no name, range or owner attached.
+            continue;
         };
         collector.push(found.start(), literal, kind, &normal_hex(literal));
     }
@@ -399,6 +440,9 @@ pub fn extract_terms_spanned(text: &str) -> Vec<SpannedTerm> {
         if lower.starts_with("0x") {
             continue;
         }
+        if !model_context().is_match(context_window(text, found.start(), found.end())) {
+            continue;
+        }
         collector.push(
             found.start(),
             literal,
@@ -417,14 +461,16 @@ pub fn extract_terms_spanned(text: &str) -> Vec<SpannedTerm> {
 ///
 /// * `0x` + 2..8 hex digits: `did` when the 8 characters before it contain
 ///   `did`, `service` when they contain `服务`/`service`/`sid`, `message` for a
-///   seven-or-more-digit value (a 29-bit CAN id such as `0x18FEF100`), `param`
-///   otherwise. Canonical form is the lower-cased literal.
+///   seven-or-more-digit value (a 29-bit CAN id such as `0x18FEF100`). A bare
+///   literal that fits none of those is a *value* and is not harvested — see
+///   [`extract_terms_spanned`]. Canonical form is the lower-cased literal.
 /// * `$` + 2 hex digits: `did`, canonical `0x..` (`$22` → `0x22`).
 /// * `DID`/`did` + 1..5 decimal digits: `did`, canonical is the hex value
 ///   (`DID 34` → `0x22`), which is how a document and a diagnostic table end up
 ///   sharing one key.
 /// * A part number — two to six letters and two to six digits with a word
-///   boundary on both sides (`DH1798`): `model`, canonical upper-cased.
+///   boundary on both sides (`DH1798`), and only within 40 characters of
+///   `型号`/`料号`/`part number`/`P/N`/`model`: `model`, canonical upper-cased.
 pub fn extract_terms(text: &str) -> Vec<ExtractedTerm> {
     extract_terms_spanned(text)
         .into_iter()
@@ -516,6 +562,41 @@ mod tests {
         assert!(short
             .iter()
             .any(|term| term.term == "$22" && term.kind == "did"));
+    }
+
+    #[test]
+    fn a_part_number_needs_the_document_to_call_it_one() {
+        // Unit 5's noise, verbatim: a clamp signal, a ground label, an ingress
+        // rating and a test-report id are not model numbers.
+        for text in ["KL15 硬线唤醒", "防护等级 IP67", "见 TSR015 报告"] {
+            assert!(
+                extract_terms(text).iter().all(|term| term.kind != "model"),
+                "{text} must not yield a model"
+            );
+        }
+
+        // With the label present it is one — on the same line or within the
+        // 40-character window, because labels are often on the line above.
+        assert!(extract_terms("型号：DH1798")
+            .iter()
+            .any(|term| term.term == "DH1798" && term.kind == "model"));
+        let labelled = "part number\nXQ2200";
+        assert!(extract_terms(labelled)
+            .iter()
+            .any(|term| term.term == "XQ2200" && term.kind == "model"));
+    }
+
+    #[test]
+    fn a_bare_hex_literal_is_a_value_not_an_entry() {
+        // `0x00`/`0xFF` are one signal's domain; `0x0000~0xFFFF` is a range.
+        assert!(extract_terms("无效值 0x00 与 0xFF，范围 0x0000~0xFFFF").is_empty());
+        // A prefixed one is still a DID, and a 29-bit CAN id is still a message.
+        assert!(extract_terms("DID 0x22")
+            .iter()
+            .any(|term| term.term == "0x22" && term.kind == "did"));
+        assert!(extract_terms("报文 0x18FEF100")
+            .iter()
+            .any(|term| term.term == "0x18FEF100" && term.kind == "message"));
     }
 
     #[test]

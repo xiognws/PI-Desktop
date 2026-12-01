@@ -214,3 +214,117 @@ unit 6 (staleness: `doc → entries` rebuild), and the wiki view (3b) which is t
 human-facing half of "two views, one source". Also unmeasured: the 12000-character budget
 is still an estimate; the log line `author context assembled` carries the per-section
 chars needed to replace it with a real number.
+
+## 2026-12-01 (unit 5) — the loop is wired end to end, and the extractor meets real documents
+
+Two gaps closed first, because they made everything downstream untestable: nothing called
+`rebuild_document` (import filled the chunks and left the recipe book empty), and nothing
+outside the crate could read what had been extracted.
+
+| what | where |
+| --- | --- |
+| import → entries | `store_text` rebuilds the document it just wrote; the "same bytes, skip" branches rebuild too, so a document imported before this wiring heals on retry |
+| read routes | `GET /recipe/{contract,exemplars,rules,context}` — `contract` takes `kind`/`q`, `context` takes `tag`/`budget` and returns each section's chars/items/dropped/truncated plus the rendered prompt |
+| rebuild route | `POST /recipe/rebuild`, per-document deleted/inserted counts, idempotent (18/18 on the second pass) |
+
+Tests 103 → **108**; clippy unchanged at 21 warnings, none in the new code.
+
+**Measured on the real corpus** (`E:\02_Target\超级电容CPM\需求`, 7 files, 5 `.docx` /
+1 `.xlsx` / 1 `.pdf`, engine on 127.0.0.1, fresh data dir):
+
+| | |
+| --- | --- |
+| imported | 6 of 7 (`PDF 需要 PDF 解析器：本次安装里没有随包解释器`) |
+| text | 30 718 chars, 115 chunks |
+| contract entries | **18** — callable 0, did 0, service 0, message 0, param 6, model 12 |
+| distinct / duplicates | 15 / 3 (`KL15` ×3, `KL30` ×2 across files) |
+| spans | 18 of 18 in range, median span **4** chars |
+| `kb_exemplars` | 0 — no passing run exists, and only a passing run creates one |
+| context per tag | 315–332 chars at `budget=12000`, nothing dropped, `truncated` false |
+
+**The budget is no longer an estimate.** 315–332 chars for all five tags means the
+12 000-char budget is ~36× larger than the book and never binds; the per-tag numbers are
+task 153–170 + contract 162 (3 entries) + 0 exemplars + 0 rules. The earlier "12000 is
+still an estimate" line above is superseded by this measurement. The original ~9 KB
+projection assumed 3 exemplar scripts at ~2 KB each; it stays a projection until a project
+has passing scripts.
+
+**The finding that matters more than the budget.** Those 18 entries are not contract
+entries: `KL15`/`KL30`/`KL31` (terminal clamps), `IP67` (ingress rating), `TSR015–019`
+(test reports) are filed as `model`, and `0x00`/`0x01`/`0xFF`/`0x0000`/`0xFFFF` are byte
+values filed as `param`. Zero callables, zero DIDs. For `diag-read` the prompt's contract
+section is three of those hex bytes — worse than an empty section, because it reads as
+knowledge.
+
+Root cause, counted: `.docx`/`.xlsx` extraction emits one paragraph per table row, so
+**every row is separated by a blank line** (`| 版本号 | … |`, blank, `| V1.0 | … |`).
+`table_header` needs the header's next line to be a separator or a same-width data row, so
+no table ever opens. The corpus holds 399 pipe rows, 281 of them in multi-row blocks, and
+0 became entries. Second cause: `06-techreq…xlsx` produces clean Markdown pipes but its
+headers (`序号`, `功能项`) are not `Column::Name` synonyms, so it would be rejected even
+after the blank-line fix. With tables closed, only the identifier harvester ran — which is
+why the book is terminal names and hex bytes.
+
+Recorded as unit 5c in the design doc; it is a 1–2 day fix in the extractor, and until it
+lands the author step should be given an honestly empty contract rather than this.
+
+## 2026-12-01 (unit 5c) — the tables open, and the noise is gone
+
+Unit 5's finding was two extractor defects, not a data problem: table rows arrive
+separated by blank lines (one paragraph per row from `.docx`/`.xlsx`), and the
+requirement tables name their row with `功能项`/`序号`, which no synonym covered. Both
+are fixed, and the identifier harvester stopped treating values as names.
+
+| what | where |
+| --- | --- |
+| blank lines inside a table | `table_header`/`collect_rows` skip up to two blank lines between the header and the row that proves it is a table, and between rows; three blanks are a section break and end the block |
+| repeated header rows | a row that is itself a header ends the block and opens the next one — Word repeats the header after every page break |
+| header synonyms | `功能项`/`功能名称`/`信号名`/`信号名称`/`项目` → name; `功能说明`/`功能描述` → description; `备注` → a *note*, read only when there is no description column; `序号` → its own role, never a name |
+| value columns | a name column whose values are all bare literals (`0x00`, `12`) is not a name column, and such a row is skipped inside a mixed column |
+| `model` | a part number needs `型号`/`料号`/`part number`/`P/N`/`model` within 40 characters; `KL15`, `IP67`, `TSR015` are none of those |
+| bare hex | a `0x…` literal in prose is a value: `did`/`service` still come from the prefix, a 29-bit id is still a `message`, everything else is dropped instead of becoming a `param` |
+
+Tests 108 → **117** (9 new: blank-line tolerance, the blank-line bound, a wrong-width row
+ending the block, requirement headers, 序号-only tables, value columns, model context,
+terminal-name rejection, hex-as-value). Clippy unchanged at 21 warnings, none in the
+changed files. No old assertion was rewritten: the one fixture whose name column was a
+bare `0x22` also carried `timeout_ms`, so the span test still asserts what it did.
+
+**Re-measured** (`E:\02_Target\超级电容CPM\需求`, release build, fresh data dir,
+`POST /recipe/rebuild` twice → 49/49, idempotent):
+
+| | before | after |
+| --- | --- | --- |
+| contract entries | 18 | **49** |
+| by kind | model 12, param 6 | **callable 7, param 42**; did/service/message 0 |
+| distinct / duplicates | 15 / 3 | 45 / 4 (`uC_DOH_BUCK_EN` ×3, `uC_DIL_AFE_INT1` ×3) |
+| noise rows present | `KL15`×3, `KL30`×2, `KL31`, `IP67`, `TSR015–019`, `0x00`, `0x01`, `0x02`, `0xFF`, `0x0000`, `0xFFFF` | **none** |
+| spans that quote text | 18/18 | 49/49 |
+| context per tag | 315–332 chars (contract 162) | 405–422 chars (contract 252) |
+
+Per document: `06-techreq…xlsx` 1 → **30**, `01-cpm-0312` 1 → **8**, `07-redundant-unlock`
+0 → **7**, `02-cpm-0409` 1 → **2**, `03-cpm-v11` 6 → **2**, `04-sysfunc` 9 → **0**.
+`04-sysfunc` dropping to zero is correct: its nine old entries were `KL30`/`KL31`/hex
+bytes, and its 182 pipe rows are hardware pin tables (`引脚 | 引脚缩写 | 功能说明 | …`,
+9-column header, 13-column body) and an NVM map (`NVMIndex | Byte | 信号 | 值定义 | 大小`)
+— neither has a column this extractor is willing to call a parameter name.
+
+**What still limits the yield, counted.** Row accounting over the same chunk text (the
+same rules replayed; its entry count is exactly the engine's 49): of the corpus's 399
+pipe rows, **51** land in an accepted block, 11 are header rows, and **337 sit under no
+accepted header at all** —
+
+| why the row never became an entry | rows |
+| --- | --- |
+| `04-sysfunc.docx` pin tables and NVM map — `引脚`/`引脚缩写`/`信号` is not a name column (`引脚` table: 9-column header, 13-column body) | 182 |
+| `07-redundant-unlock.docx` door-lock option matrix — no column has a role (`门锁配置，以下三选一`) | 73 |
+| version / change-history tables in the three CPM docs — correctly refused, they are not contract tables | 49 |
+| `06-techreq…xlsx` rows split by an embedded newline | 21 |
+| real signal rows lost because a wrapped cell made a two-cell row in a three-cell table (`| uC_DOH_BUCK_FB | 充电方式切换：` …) | 12 |
+
+So the two fixes recovered everything the corpus actually expresses as a labelled row with
+a name column; the remaining ceiling is the documents. The next extractor change is
+continuation merging (join a short row into the row above it until the width matches),
+worth those 12 signal rows plus whatever a second corpus shows; after that, the real
+question is whether a hardware requirement document should feed a script-authoring
+contract book at all.

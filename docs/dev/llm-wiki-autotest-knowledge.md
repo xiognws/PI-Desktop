@@ -44,6 +44,27 @@ Why this rather than a retrieved context dump: the model is asked to **copy and
 minimally edit a working script**, not to synthesise one from fragments. The
 smaller the edit, the smaller the chance of a silent wrong copy.
 
+**Measured, not estimated (2026-12-01).** On the 7-file `超级电容CPM` requirement
+corpus the assembled context is **315–332 characters** for all five task tags at
+a 12 000-character budget (task 153–170, contract 162 for 3 entries, no exemplars
+and no rules in that project): `truncated` false, nothing dropped. The budget is
+therefore ~36× larger than the book it bounds and never binds — and that is a
+statement about extraction yield, not about a healthy book. The original ~9 KB /
+12 000 estimate assumed 3 exemplar scripts (~2 KB each) plus 3 real entries plus a
+rules page; it stays a projection until a project has passing scripts, because the
+same run extracted 18 entries from those 6 documents of which **0 were callables or
+DIDs** (see `docs/dev/llm-wiki-journal.md`, 2026-12-01 unit-5 entry). The limiting
+factor today is extraction, not budget.
+
+**Re-measured after unit 5c (2026-12-01).** The two extractor defects that run found —
+blank-line-separated table rows and the requirement-table headers (`序号`, `功能项`) —
+are fixed, and the same corpus on the same path now yields **49 entries** (callable 7,
+param 42, did/service/message/model 0) and a 405–422-character context (contract 252,
+was 162). Every entry is a labelled row with a span; none of the 18 noise rows
+(`KL15`, `IP67`, `0x00`, …) survives. The gap that remains is the corpus, not the
+extractor: it holds hardware pin tables and requirement items, no software interface
+or DID table — see §5 unit 5c.
+
 ### 2.1 Two views, one source
 
 The user-facing wiki and the machine-facing recipe book are **two renders of the same
@@ -118,7 +139,9 @@ right".
 | 3 | task-tag catalogue + fixed prompt assembly for the author step | 1–2 d | author step receives tag → entries → exemplars → rules, with no free-form searching |
 | 3b | **wiki view** in the AutoTest surface, rendered from the same records (§2.1) | 1–2 d | a page shows tables from records, its source spans, and the scripts citing it; no fact typed by a model |
 | 4 | **validator** (§4) + its unit tests | 2–3 d | a deliberately broken script is rejected with the violated entry quoted |
-| 5 | acceptance: generated-script pass rate on 20 real tasks | 1 d | first number in the journal, and a re-run procedure |
+| 5 | acceptance: wiring + real-corpus measurement | 1 d | import fills the recipe book, read/rebuild routes answer, and one real corpus yields counted entries — **done 2026-12-01**: 6/7 files imported (PDF needs the bundled interpreter), 18 entries, 0 callables, budget measured at 315–332 chars |
+| 5b | acceptance: generated-script pass rate on 20 real tasks | 1 d | first number in the journal, and a re-run procedure |
+| 5c | **extraction on real Word/Excel tables** — blank-line-separated rows and requirement-table headers (`功能项`, `序号`) — found by unit 5 | 1–2 d | the 281 rows counted in the same corpus become entries with spans — **done 2026-12-01**: tables open across blank lines, the two header gaps close, and the corpus yields 49 spanned entries (was 18, all noise). 49 of 281, not 281: wrapped rows (a cell continued on the next line) end a block, the 182-row pin/NVM tables in `04-sysfunc.docx` have no name column (`引脚`, `信号`), and repeated names dedupe. Row-continuation merging is the next step |
 | 6 | staleness: `doc → entries` reverse index, rebuild only affected entries | 1–2 d | editing a document rebuilds exactly its entries |
 
 Unit 5 before unit 6. Unit 4 can start in parallel with 2 using seeded fixtures.
