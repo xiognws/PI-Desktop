@@ -1,0 +1,16 @@
+apps/desktop/src/features/chat/composer/element-annotations-store.ts
+  h_201ed4c689ac8b 57-67,69-74
+apps/desktop/test/element-annotations-store.test.mjs
+  h_201ed4c689ac8b 1-37
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "223f95c8d4bd909b1fdda7661caa25647f06ae4d",
+  "prompts": {},
+  "humans": {
+    "h_201ed4c689ac8b": {
+      "author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
