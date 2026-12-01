@@ -468,3 +468,4 @@ Each ADR includes:
 | 0428 | [Permission profiles are named rules above the modes](0428-permission-profiles-are-named-rules.md) | Accepted |
 | 0429 | [A notebook is edited by cell, not by JSON](0429-a-notebook-is-edited-by-cell-not-by-json.md) | Accepted |
 | 0430 | [Pi's control server serves its own sessions as MCP resources](0430-the-control-server-serves-its-sessions-as-resources.md) | Accepted |
+| 0431 | [A user hook runs only when its own text has been trusted](0431-a-user-hook-runs-only-when-its-text-is-trusted.md) | Accepted |

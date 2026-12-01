@@ -2053,6 +2053,47 @@ async fn handle_request(
 
     match method {
         "visualizations.readFragment" => gen_ui::read_fragment(state, params).await,
+        // User hooks (ADR 0431). A hook is listed with its hash and whether that
+        // hash is trusted; trusting is the only way a hook ever runs, and it is
+        // keyed to the exact command text so editing it revokes the trust.
+        "hooks.list" => {
+            let st = state.lock().await;
+            let settings = st
+                .db
+                .get_setting("app")
+                .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?;
+            let set = crate::hooks::parse(settings.as_ref());
+            let trusted = crate::hooks::trusted(settings.as_ref());
+            Ok(json!({ "hooks": crate::hooks::describe(&set, &trusted) }))
+        }
+        "hooks.trust" | "hooks.untrust" => {
+            let hash = params
+                .get("hash")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .trim()
+                .to_string();
+            if hash.len() < 8 || hash.len() > 128 || !hash.chars().all(|c| c.is_ascii_hexdigit()) {
+                return Err(rpc_err(1002, "hash must be a hex digest", "INVALID_PARAMS"));
+            }
+            let mut st = state.lock().await;
+            let mut settings = st
+                .db
+                .get_setting("app")
+                .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?
+                .unwrap_or_else(|| json!({}));
+            let current = crate::hooks::trusted(Some(&settings));
+            let next: Vec<String> = if method == "hooks.trust" {
+                crate::hooks::trust_add(&current, &hash)
+            } else {
+                current.into_iter().filter(|known| known != &hash).collect()
+            };
+            settings["hooksTrusted"] = json!(next);
+            st.db
+                .set_setting("app", &settings)
+                .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?;
+            Ok(json!({ "trusted": settings["hooksTrusted"] }))
+        }
         "tools.remoteComplete" | "tools.workspaceExecute" | "tools.workspaceAbort" => {
             remote_tools::handle(state, method, params, tx).await
         }
@@ -4616,6 +4657,9 @@ async fn handle_request(
             };
 
             let outcome: Result<Value, JsonRpcError> = async {
+                // Known once the session's workspace resolves; the PostToolUse hooks
+                // at the end of this closure run in the same directory as the call.
+                let mut post_hook_root: Option<std::path::PathBuf> = None;
                 let (
                     auto_decision,
                     workspace_path,
@@ -4697,6 +4741,47 @@ async fn handle_request(
                             &p.args,
                         )
                     };
+                    // The user's own PreToolUse hooks run here: the workspace is
+                    // known, and no approval has been asked yet, so a call the
+                    // team's rule refuses never prompts anyone (ADR 0431). Only a
+                    // trusted command runs; a refusal is a tool result the model
+                    // reads, and an untrusted hook is reported, never silent.
+                    {
+                        let settings = st.db.get_setting("app").ok().flatten();
+                        let hooks = crate::hooks::parse(settings.as_ref());
+                        if !hooks.pre_tool_use.is_empty() {
+                            let trusted = crate::hooks::trusted(settings.as_ref());
+                            // The hook runs in the session's workspace when there
+                            // is one, and in the data directory otherwise.
+                            let hook_dir = std::path::PathBuf::from(
+                                ws.clone().unwrap_or_else(|| st.data_dir.to_string_lossy().into_owned()),
+                            );
+                            post_hook_root = Some(hook_dir.clone());
+                            let verdict = crate::hooks::run(
+                                &hook_dir,
+                                crate::hooks::HookEvent::PreToolUse,
+                                &hooks,
+                                &trusted,
+                                &p.tool_name,
+                                &p.session_id,
+                                &p.tool_call_id,
+                                &p.args,
+                            );
+                            if let Some(reason) = verdict.blocked.clone() {
+                                return Ok(serde_json::to_value(shell_failure_result(
+                                    &p,
+                                    "HOOK_BLOCKED",
+                                    reason,
+                                    None,
+                                    call_started,
+                                ))
+                                .unwrap_or(Value::Null));
+                            }
+                            for note in &verdict.notes {
+                                tracing::info!(target: "host_core::hooks", session = %p.session_id, "{note}");
+                            }
+                        }
+                    }
                     let mut auto = st
                         .permissions
                         .evaluate_auto_with_permission_mode_and_risk_and_path(
@@ -5359,6 +5444,50 @@ async fn handle_request(
                     }
                 };
                 result.tool_call_id = p.tool_call_id.clone();
+
+                // The user's PostToolUse hooks see the result and can only advise:
+                // the call already happened, so a warning is appended to the
+                // result the model reads rather than changing the outcome
+                // (ADR 0431).
+                {
+                    let st = state.lock().await;
+                    let settings = st.db.get_setting("app").ok().flatten();
+                    let hooks = crate::hooks::parse(settings.as_ref());
+                    if !hooks.post_tool_use.is_empty() {
+                        let trusted = crate::hooks::trusted(settings.as_ref());
+                        let hook_dir = post_hook_root.clone().unwrap_or_else(|| st.data_dir.clone());
+                        let verdict = crate::hooks::run(
+                            &hook_dir,
+                            crate::hooks::HookEvent::PostToolUse,
+                            &hooks,
+                            &trusted,
+                            &p.tool_name,
+                            &p.session_id,
+                            &p.tool_call_id,
+                            &json!({ "ok": result.ok, "content": result.content }),
+                        );
+                        drop(st);
+                        if !verdict.notes.is_empty() {
+                            let note = verdict.notes.join("
+");
+                            if !result.content.is_object() {
+                                result.content = Value::Object(serde_json::Map::new());
+                            }
+                            result
+                                .content
+                                .as_object_mut()
+                                .unwrap()
+                                .entry("note")
+                                .and_modify(|existing| {
+                                    if let Some(s) = existing.as_str() {
+                                        *existing = Value::String(format!("{s}
+{note}"));
+                                    }
+                                })
+                                .or_insert(Value::String(note));
+                        }
+                    }
+                }
 
                 // Phase 3 (session-file-occupancy-design.md): if this write
                 // landed on a file another live session also holds, tell the

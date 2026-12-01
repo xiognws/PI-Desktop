@@ -10,6 +10,7 @@ mod data_relocation;
 mod db;
 mod file_batches;
 mod file_resources;
+mod hooks;
 mod keyboard;
 mod mcp_servers;
 mod memory;
@@ -44,6 +45,8 @@ mod tool_budget;
 mod tool_packages;
 mod tools;
 mod transcripts;
+#[cfg(test)]
+mod test_temp;
 mod turn_queue;
 mod user_skills;
 mod user_subagents;
