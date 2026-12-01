@@ -1,0 +1,26 @@
+docs/adr/0425-session-file-occupancy-lease.md
+  h_201ed4c689ac8b 1-69
+crates/host-core/src/session_file_occupancy.rs
+  h_201ed4c689ac8b 1-181
+docs/dev/session-file-occupancy-design.md
+  h_201ed4c689ac8b 1-169
+crates/host-core/src/main.rs
+  h_201ed4c689ac8b 34,129-140
+crates/host-core/src/session_file_occupancy/tests.rs
+  h_201ed4c689ac8b 1-191
+docs/dev/session-file-occupancy-journal.md
+  h_201ed4c689ac8b 1-81
+crates/host-core/src/db/session_file_occupancy_test.rs
+  h_201ed4c689ac8b 7-18,23,51-70,72,75-76,79-86,88,90,94,97-101,104-111,114-115,118,120-124,127-138,140,142-150,153-154,157-160,163,165-167,169-170,173,176-182
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "2b4e41104bc2fe29fcd1262637bdfecc1459b4de",
+  "prompts": {},
+  "humans": {
+    "h_201ed4c689ac8b": {
+      "author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
