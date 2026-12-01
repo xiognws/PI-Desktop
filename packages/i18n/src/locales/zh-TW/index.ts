@@ -80,6 +80,14 @@ export const zhTW = {
     showResult: "展開結果",
     hideResult: "收起結果",
   },
+  composerEnvironment: {
+    local: "本機",
+    localTitle: "目前工作階段在本機執行",
+    remote: "遠端",
+    remoteTitle: "目前工作階段執行於 {{host}}",
+    branchTitle: "Git 分支",
+    changedFiles: "{{files}} 個檔案有變更",
+  },
   statusBar: {
     creditsUnit: "點數",
     creditsTitle: "{{provider}} 點數",

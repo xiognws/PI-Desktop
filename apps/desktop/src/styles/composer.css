@@ -184,6 +184,65 @@
   outline-offset: 3px;
 }
 
+/* Where this conversation runs — machine, project, branch — in a quiet row
+   under the shell. It is orientation, not a control surface, so it keeps the
+   muted text colour and never competes with the toolbar above it. */
+.composer-environment {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  overflow: hidden;
+  padding: 6px 8px 0;
+  color: var(--ds-text-muted);
+  font-size: var(--text-xs);
+  line-height: var(--leading-normal);
+  user-select: none;
+}
+
+.composer-environment-group {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 14px;
+}
+
+.composer-environment-right {
+  flex: 0 0 auto;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+.composer-environment-item {
+  display: inline-flex;
+  min-width: 0;
+  align-items: center;
+  gap: 4px;
+}
+
+.composer-environment-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.composer-environment-counts {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--font-mono);
+}
+
+.composer-environment-add {
+  color: var(--ds-success);
+}
+
+.composer-environment-del {
+  color: var(--ds-error);
+}
+
 .composer-input-wrap {
   position: relative;
   display: flex;

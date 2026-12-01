@@ -80,6 +80,14 @@ export const ptBR = {
     showResult: "Mostrar resultado",
     hideResult: "Ocultar resultado",
   },
+  composerEnvironment: {
+    local: "Local",
+    localTitle: "Esta conversa é executada nesta máquina",
+    remote: "Remoto",
+    remoteTitle: "Esta conversa é executada em {{host}}",
+    branchTitle: "Ramo Git",
+    changedFiles: "{{files}} arquivos alterados",
+  },
   statusBar: {
     creditsUnit: "créditos",
     creditsTitle: "Créditos do {{provider}}",

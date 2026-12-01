@@ -61,6 +61,7 @@ import { ComposerInput } from "../features/chat/composer/ComposerInput";
 import { useComposerModelMenu } from "../features/chat/composer/hooks/useComposerModelMenu";
 import { ComposerToolbar } from "../features/chat/composer/ComposerToolbar";
 import { ComposerStatus } from "../features/chat/composer/ComposerStatus";
+import { ComposerEnvironmentBar } from "../features/chat/composer/ComposerEnvironmentBar";
 
 const EMPTY_QUEUED_PROMPTS: QueuedPrompt[] = [];
 
@@ -687,6 +688,7 @@ export function Composer({
             workSessionLabel={activeSessionSummary?.title}
           />
         </div>
+        <ComposerEnvironmentBar />
       </div>
     </div>
   );

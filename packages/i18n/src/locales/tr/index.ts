@@ -80,6 +80,14 @@ export const tr = {
     showResult: "Sonucu göster",
     hideResult: "Sonucu gizle",
   },
+  composerEnvironment: {
+    local: "Yerel",
+    localTitle: "Bu görüşme bu makinede çalışıyor",
+    remote: "Uzak",
+    remoteTitle: "Bu görüşme {{host}} üzerinde çalışıyor",
+    branchTitle: "Git dalı",
+    changedFiles: "{{files}} değişen dosya",
+  },
   statusBar: {
     creditsUnit: "kredi",
     creditsTitle: "{{provider}} kredisi",

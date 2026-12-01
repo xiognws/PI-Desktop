@@ -80,6 +80,14 @@ export const es = {
     "showResult": "Mostrar resultado",
     "hideResult": "Ocultar resultado",
   },
+  composerEnvironment: {
+    local: "Local",
+    localTitle: "Esta conversación se ejecuta en este equipo",
+    remote: "Remoto",
+    remoteTitle: "Esta conversación se ejecuta en {{host}}",
+    branchTitle: "Rama de Git",
+    changedFiles: "{{files}} archivos modificados",
+  },
   statusBar: {
     creditsUnit: "créditos",
     creditsTitle: "Créditos de {{provider}}",

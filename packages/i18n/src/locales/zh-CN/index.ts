@@ -80,6 +80,14 @@ export const zhCN = {
     showResult: "展开结果",
     hideResult: "收起结果",
   },
+  composerEnvironment: {
+    local: "本地",
+    localTitle: "当前会话在本机运行",
+    remote: "远程",
+    remoteTitle: "当前会话运行在 {{host}}",
+    branchTitle: "Git 分支",
+    changedFiles: "{{files}} 个文件有改动",
+  },
   statusBar: {
     creditsUnit: "积分",
     creditsTitle: "{{provider}} 积分",

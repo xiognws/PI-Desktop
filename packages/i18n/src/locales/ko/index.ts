@@ -80,6 +80,14 @@ export const ko = {
     showResult: "결과 보기",
     hideResult: "결과 숨기기",
   },
+  composerEnvironment: {
+    local: "로컬",
+    localTitle: "이 대화는 이 컴퓨터에서 실행됩니다",
+    remote: "원격",
+    remoteTitle: "이 대화는 {{host}}에서 실행됩니다",
+    branchTitle: "Git 브랜치",
+    changedFiles: "파일 {{files}}개 변경됨",
+  },
   statusBar: {
     creditsUnit: "크레딧",
     creditsTitle: "{{provider}} 크레딧",
