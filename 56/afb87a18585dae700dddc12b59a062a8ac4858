@@ -1,0 +1,22 @@
+plugins/autotest-shell/README.md
+  h_201ed4c689ac8b 16,141-142,147-156
+plugins/autotest-shell/skills/autotest-workflow/SKILL.md
+  h_201ed4c689ac8b 50
+plugins/autotest-shell/src/author-context.ts
+  h_201ed4c689ac8b 1-144
+plugins/autotest-shell/src/tools.ts
+  h_201ed4c689ac8b 19-25,143-162,432,434-442
+plugins/autotest-shell/test/author-context.test.mjs
+  h_201ed4c689ac8b 1-297
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "56afb87a18585dae700dddc12b59a062a8ac4858",
+  "prompts": {},
+  "humans": {
+    "h_201ed4c689ac8b": {
+      "author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
