@@ -437,7 +437,7 @@ fn forgetting_a_session_drops_exactly_its_memories() {
 }
 
 #[test]
-fn recall_orders_pinned_first_and_counts_uses() {
+fn recall_orders_pinned_first_and_counts_injections() {
     let (db, _dir) = db();
     db.remember(project_memory("alpha note", "deploy detail one", "/w/pi"))
         .unwrap();
@@ -452,7 +452,20 @@ fn recall_orders_pinned_first_and_counts_uses() {
         })
         .unwrap();
     assert_eq!(hits[0].memory.title, "beta note");
-    assert_eq!(db.get_memory(&hits[0].memory.id).unwrap().use_count, 1);
+    // Recall counts injections, not uses: a memory placed into a prompt has
+    // been seen, but only an explicit read makes it *used* (§4a-1). The old
+    // assertion checked use_count here, which is the signal this change moves.
+    // Read the counter straight from the row: MemoryRecord does not surface it.
+    let (injected, used): (i64, i64) = db
+        .conn
+        .query_row(
+            "SELECT injected_count, use_count FROM memories WHERE id = ?1",
+            [&hits[0].memory.id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(injected, 1);
+    assert_eq!(used, 0);
 }
 
 #[test]

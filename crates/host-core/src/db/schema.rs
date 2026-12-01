@@ -65,6 +65,7 @@ CREATE TABLE IF NOT EXISTS memories (
   pinned        INTEGER NOT NULL DEFAULT 0 CHECK (pinned IN (0, 1)),
   content_hash  TEXT NOT NULL CHECK (length(content_hash) = 64),
   use_count     INTEGER NOT NULL DEFAULT 0 CHECK (use_count >= 0),
+  injected_count INTEGER NOT NULL DEFAULT 0 CHECK (injected_count >= 0),
   created_at    INTEGER NOT NULL,
   updated_at    INTEGER NOT NULL,
   last_used_at  INTEGER,
