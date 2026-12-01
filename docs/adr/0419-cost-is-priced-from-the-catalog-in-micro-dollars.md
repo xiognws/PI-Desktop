@@ -60,6 +60,16 @@ on the usage event.**
   catalog for every turn a session ever ran, and a cost that only exists while a
   window is open cannot be rolled up or exported.
 
+## Amendment — delegated turns are priced too
+
+A worker turn delegated by `Task` runs the same provider at the same catalog price,
+and it was built with a fresh `TurnConfig` whose `price` was left empty. That made
+the subagent report tokens and no cost — the honest answer for an unpriced model and
+the wrong one here, on exactly the turns a session spends most on. The worker config
+is now derived from the same launch payload the main-line turn uses
+(`worker_turn_config`), and a model the catalog does not price still reports no cost
+rather than `$0.00`.
+
 ## Consequences
 
 - A session on the kernel shows money in the inspector and the session rollup, and

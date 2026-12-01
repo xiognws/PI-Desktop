@@ -3397,7 +3397,7 @@ impl Sidecar {
             provider,
             tools.clone(),
             sink,
-            crate::turn::TurnConfig::new(model),
+            worker_turn_config(request, model),
         )
         .with_repeat_policy(repeat_policy_for(&tools));
         if let Some(limits) = limits {
@@ -4604,6 +4604,19 @@ fn turn_price_from(request: &Request) -> Option<crate::pricing::ModelPrice> {
     crate::pricing::ModelPrice::from_model_config(cost)
 }
 
+/// The turn config for a delegated worker (ADR 0419).
+///
+/// A worker turn spends the same money as the main-line turn — it is the same
+/// provider at the same catalog price — so leaving the price off reported tokens
+/// and no cost for exactly the work that is easiest to overspend. It is also the
+/// config a step ceiling actually reaches into, which is why the price has to be
+/// here rather than in the caller's summary.
+fn worker_turn_config(request: &Request, model: String) -> crate::turn::TurnConfig {
+    let mut config = crate::turn::TurnConfig::new(model);
+    config.price = turn_price_from(request);
+    config
+}
+
 /// Whether this turn asked for an approval reviewer.
 ///
 /// Off unless the payload says otherwise: a review is a provider request per
@@ -5801,6 +5814,38 @@ fn parse_subagent_models(
         );
     }
     models
+}
+
+#[cfg(test)]
+mod worker_pricing_tests {
+    use super::*;
+    use serde_json::json;
+
+    fn request(params: serde_json::Value) -> Request {
+        Request {
+            jsonrpc: "2.0".into(),
+            id: None,
+            method: "agent.prompt".into(),
+            params,
+        }
+    }
+
+    #[test]
+    fn a_delegated_turn_carries_the_same_price_as_the_main_line() {
+        // ADR 0419: the worker spends the session's money at the session's price,
+        // so a config without it reports tokens and no cost for the work that is
+        // easiest to overspend.
+        let priced = request(json!({
+            "provider": { "modelConfig": { "cost": { "input": 3.0, "output": 15.0 } } }
+        }));
+        let config = worker_turn_config(&priced, "gw-large".into());
+        assert!(config.price.is_some());
+        assert_eq!(config.model, "gw-large");
+
+        // A model nobody priced stays unpriced rather than free.
+        let unpriced = request(json!({ "provider": { "modelConfig": {} } }));
+        assert!(worker_turn_config(&unpriced, "local".into()).price.is_none());
+    }
 }
 
 #[cfg(test)]

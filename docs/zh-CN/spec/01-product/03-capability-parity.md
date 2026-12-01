@@ -61,7 +61,7 @@
 | G10 | 跨会话消息 | Claude 跨会话消息与会话团队、Factory 多人会话 | 检索 `crossSession` 与 `agent team` 零命中；`SessionTask` 与 RACP 已能跨会话派活，但缺任意两会话互发一条消息的原语 | 宿主消息表加投递加界面入口；约 5 至 8 天 | 中期 |
 | G11 | 脚本编排 | Claude 的动态工作流（模型写脚本编排大量子代理）、Copilot 的动态工作流 | 有 `Task`、委派链与内核 super-agent（router、worker、trigger、watchdog），但没有把编排逻辑写进脚本的形态 | 复用 super-agent 或新增运行器；约 10 天以上，需先定形态 | 先设计 |
 | G12 | MCP 深度 | Claude 的资源与 MCP 应用界面加工具检索、Codex 的工具级审批与延迟启动 | 工具与 `resources/list` 单点已有（`mcp-control.ts:1191`），缺 prompts、sampling、elicitation 与工具级审批粒度 | 协议面加权限粒度；约 5 至 7 天 | 中期 |
-| G13 | 成本价目 | Claude 与 Codex 的用量含金额、状态栏显示成本 | 有价目的模型已交付：内核从 `provider.modelConfig` 的目录价按请求计价，金额持久化在 `usage_json`（ADR 0419）。不建价目表、不做目录同步任务。委派工作者的回合目前只报 token | 剩余：按账号的费率覆盖与委派回合计价，各约 1 天 | 已交付 / 便宜 |
+| G13 | 成本价目 | Claude 与 Codex 的用量含金额、状态栏显示成本 | 已定价模型已交付：内核按 `provider.modelConfig` 里的目录价对每次请求计价，金额落在 `usage_json` 中（ADR 0419）。无价目表、无目录同步任务。被委派的 worker 回合同样按同一份启动载荷计价，子代理的花费是钱而不是 token | 剩余：按账号的费率覆盖，约一天 | 已交付 / 便宜 |
 | G14 | 页面批注 | Cursor 的设计模式、Amp 的 Portals 批注 | 已交付：`/pick` 在实时页面上开启元素拾取；每点中一个元素就往输入框追加一段上下文（选择器、盒模型、文本、样式），指令由用户自己写；拾取在多个元素之间保持开启，同一元素只算一次，单条消息上限八个；会话会记住点过的元素，消息发出后仍可再用；见 ADR 0423 | 该列表仅存于内存：重启即失，且没有按元素的批注线程/评论 | 界面类任务收益大 |
 | G15 | 调试模式 | Cursor 的调试模式（假设、插桩、复现、读日志、定点修、清插桩） | 已交付：内置 `debug` 模式（`/debug-mode`），三阶段 investigate / repair / cleanup，每阶段都以一份产物为闸门（复现、已确认的成因、清理记录）；agent 权限，工具不受限；清理闸门还会在工作区里搜索声明的 `PI_DEBUG` 标记，记录不能谎称已移除；见 ADR 0424 | 未打标记的插桩扫不到：正是这条约定让搜索成立 | 中期 |
 | G16 | 任务清单依赖图 | Claude 的 TaskCreate/Update/List/Get 带依赖、Copilot 共享 todo 协作、Factory 带验收标准的里程碑 | 已交付：条目带 `id`、`dependsOn`、`acceptance`，图会被校验（未知 id、自依赖、成环、依赖未完成却标完成一律拒绝），工具结果报告 ready/blocked，停靠面板会显示被阻塞条目的依赖和条目的验收标准（ADR 0420） | 对齐无遗留；逐条创建/更新（Claude 的 `TaskCreate` 形态）是另一次改动 | 已交付 |
