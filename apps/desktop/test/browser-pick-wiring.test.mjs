@@ -12,18 +12,35 @@ import test from "node:test";
 
 const read = (path) => readFile(new URL(path, import.meta.url), "utf8");
 
-const [protocol, view, host, ipc, pluginServices, api, commands, shellRuntime, registry] =
-  await Promise.all([
-    read("../../../packages/shared/src/protocol.ts"),
-    read("../electron/main/browser-view.ts"),
-    read("../electron/main/browser-host.ts"),
-    read("../electron/main/ipc/workspace-ipc.ts"),
-    read("../electron/main/services/plugin-services.ts"),
-    read("../src/lib/api.ts"),
-    read("../src/lib/commands.ts"),
-    read("../src/features/app/useAppShellRuntime.tsx"),
-    read("../electron/main/builtin-commands.ts"),
-  ]);
+const [
+  protocol,
+  view,
+  host,
+  ipc,
+  pluginServices,
+  api,
+  commands,
+  shellRuntime,
+  registry,
+  strip,
+  composerInput,
+  composer,
+  en,
+] = await Promise.all([
+  read("../../../packages/shared/src/protocol.ts"),
+  read("../electron/main/browser-view.ts"),
+  read("../electron/main/browser-host.ts"),
+  read("../electron/main/ipc/workspace-ipc.ts"),
+  read("../electron/main/services/plugin-services.ts"),
+  read("../src/lib/api.ts"),
+  read("../src/lib/commands.ts"),
+  read("../src/features/app/useAppShellRuntime.tsx"),
+  read("../electron/main/builtin-commands.ts"),
+  read("../src/features/chat/composer/ElementAnnotationStrip.tsx"),
+  read("../src/features/chat/composer/ComposerInput.tsx"),
+  read("../src/components/Composer.tsx"),
+  read("../../../packages/i18n/src/locales/en/index.ts"),
+]);
 
 test("the pick has its own invoke channel and its own event", () => {
   assert.match(protocol, /browserPick: "pi-desktop\/browser\/pick"/);
@@ -95,4 +112,25 @@ test("picking is reachable from the command palette", () => {
     registry,
     /\{ id: "builtin\.browser\.pick", title: "Point at an element in the browser", category: "Browser", keywords: \[[^\]]+\], source: "builtin", slash: "pick" \}/,
   );
+});
+
+test("a session keeps the element and offers it back", () => {
+  // Recorded when it is picked, so a later message can carry it again.
+  assert.match(shellRuntime, /useElementAnnotations\.getState\(\)\.record\(sessionId, annotation\)/);
+  assert.match(shellRuntime, /const sessionId = useAppStore\.getState\(\)\.activeSessionId;/);
+
+  // The strip lists what the session kept; clicking one puts its block back.
+  assert.match(strip, /elementsForSession\(state, sessionId\)/);
+  assert.match(strip, /composerDraftBridge\.insertText\(annotationPrompt\(annotation\)\)/);
+  assert.match(strip, /forget\(sessionId, annotation as Annotation\)/);
+  assert.match(strip, /clear\(sessionId\)/);
+
+  // It sits with the other above-input context, and knows the session it describes.
+  assert.match(composerInput, /<ElementAnnotationStrip sessionId=\{sessionId\} \/>/);
+  assert.match(composer, /<ComposerInput\s+imagePreview=\{draft\.imagePreview\}\s+sessionId=\{activeSessionId \?\? undefined\}/);
+
+  // Every label goes through i18n.
+  for (const key of ["title", "forget", "clear"]) {
+    assert.ok(en.includes(`        ${key}:`), `${key} label is translated`);
+  }
 });

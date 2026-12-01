@@ -1445,6 +1445,86 @@
   }
 }
 
+/* Picked elements, offered again above the input (ADR 0423). They stay after a
+   message is sent; the same element usually comes back. */
+.element-annotation-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  margin-bottom: 6px;
+}
+
+.element-annotation-chip {
+  display: inline-flex;
+  align-items: stretch;
+  max-width: min(100%, 260px);
+  border: 1px solid var(--ds-border-default);
+  border-radius: var(--radius-lg);
+  background: var(--ds-surface-raised);
+  overflow: hidden;
+}
+
+.element-annotation-insert {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  min-width: 0;
+  padding: 3px 6px;
+  border: 0;
+  background: transparent;
+  color: var(--ds-text-primary);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.element-annotation-insert:hover {
+  background: var(--ds-surface-hover);
+}
+
+.element-annotation-tag {
+  color: var(--ds-text-secondary);
+  font-family: var(--font-mono, ui-monospace, monospace);
+  flex: none;
+}
+
+.element-annotation-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono, ui-monospace, monospace);
+}
+
+.element-annotation-forget {
+  flex: none;
+  width: 20px;
+  border: 0;
+  border-left: 1px solid var(--ds-border-default);
+  background: transparent;
+  color: var(--ds-text-secondary);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.element-annotation-forget:hover {
+  background: var(--ds-surface-hover);
+  color: var(--ds-text-primary);
+}
+
+.element-annotation-clear {
+  border: 0;
+  background: transparent;
+  color: var(--ds-text-secondary);
+  font: inherit;
+  font-size: 11px;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
 .directory-reference-list {
   display: flex;
   flex-wrap: wrap;

@@ -83,3 +83,20 @@ draft:
 - **The host owns "is it armed?"** A renderer-side flag would drift from the page
   it describes, so arming is a toggle in `BrowserHost` keyed by session and tab,
   and Escape in the page clears it through the same path as the command.
+
+## Amendment — the session keeps what it pointed at
+
+Sending the message used to take the annotation with it. The element usually comes
+back — fixed, then checked, then asked about again — and by the second question the
+user was re-picking the same button. Each pick is now also recorded for its session:
+
+- **A strip above the input** lists the elements that session has pointed at, most
+  recent first. Clicking one puts its block back into the draft; `×` forgets that
+  one; the strip's own control clears the list.
+- **It lives in the composer's own store**, not the central app store: this is one
+  feature's scratch state, keyed by session, capped at twenty elements per session.
+- **It does not survive a restart.** A selector that outlives the document it was
+  generated from addresses nothing, and a stale entry in a fresh session would be a
+  trap rather than a convenience. The list is offered while the page it describes is
+  plausibly still open.
+- **Sending does not clear it**, which is the point of the amendment.

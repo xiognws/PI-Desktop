@@ -594,6 +594,7 @@ export function Composer({
           ) : null}
           <ComposerInput
             imagePreview={draft.imagePreview}
+            sessionId={activeSessionId ?? undefined}
             directoryReferences={activeFileReferences.filter((reference) => reference.kind === "directory")}
             onRemoveDirectory={draft.removeDirectoryReference}
             inputRef={ref}

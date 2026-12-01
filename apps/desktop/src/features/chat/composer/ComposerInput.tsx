@@ -10,6 +10,7 @@ import type {
 } from "react";
 import { editorSelectionRange, readEditorValue } from "./editor";
 import { ComposerImagePreview } from "./ComposerImagePreview";
+import { ElementAnnotationStrip } from "./ElementAnnotationStrip";
 import { ComposerImageHover } from "./ComposerImageHoverPreview";
 import { DirectoryReferenceCard } from "../DirectoryReferenceCard";
 import type { ComposerFileReference } from "./model";
@@ -20,6 +21,8 @@ import type { ComposerImagePreviewController } from "./hooks/useComposerImagePre
 
 export type ComposerInputProps = {
   imagePreview?: ComposerImagePreviewController;
+  /** Session whose picked elements are offered above the input (ADR 0423). */
+  sessionId?: string;
   directoryReferences?: ComposerFileReference[];
   onRemoveDirectory?: (id: string) => void;
   inputRef: RefObject<HTMLDivElement | null>;
@@ -60,6 +63,7 @@ export type ComposerInputProps = {
 /** Rich contenteditable input; draft state and async operations stay outside. */
 export function ComposerInput({
   imagePreview,
+  sessionId,
   directoryReferences = [],
   onRemoveDirectory,
   inputRef,
@@ -91,6 +95,7 @@ export function ComposerInput({
   return (
     <div className="composer-input-wrap">
       {imagePreview ? <ComposerImagePreview controller={imagePreview} /> : null}
+      <ElementAnnotationStrip sessionId={sessionId} />
       {imagePreview ? <ComposerImageHover controller={imagePreview} editorRef={inputRef} /> : null}
       {directoryReferences.length > 0 ? (
         <div className="directory-reference-list">

@@ -20,6 +20,7 @@ import { SURFACE_RAIL_WIDTH } from "../surfaces/rail-metrics";
 import { scheduledWorkspaceCache } from "../scheduled/scheduled-workspace-cache";
 import { composerSuggestion } from "../chat/composer/plugins/suggestion-bridge";
 import { composerDraftBridge } from "../chat/composer/plugins/draft-bridge";
+import { useElementAnnotations } from "../chat/composer/element-annotations-store";
 import { appendAnnotationBlock, type Annotation } from "@pi-workspace/shared";
 import { usePluginBrowseState } from "../plugins/browse-state";
 import { subscribeRemoteInteractions } from "../../lib/remote-interactions";
@@ -812,6 +813,11 @@ export function useAppShellRuntime() {
       // their selection are left exactly where they were.
       const addition = next.slice(composerDraftBridge.currentText().length);
       if (addition) composerDraftBridge.insertText(addition);
+      // The session keeps the element after the message is sent: the same button
+      // usually comes back, and a pick that forgot itself would be useless by the
+      // second question about it.
+      const sessionId = useAppStore.getState().activeSessionId;
+      if (sessionId) useElementAnnotations.getState().record(sessionId, annotation);
     });
     const offHostStatus = api.onHostStatus((status) => {
       if (status.component !== "sidecar" && (!status.ok || status.restarted)) scheduledWorkspaceCache.clear();
