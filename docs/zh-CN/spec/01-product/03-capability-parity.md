@@ -66,7 +66,7 @@
 | G15 | 调试模式 | Cursor 的调试模式（假设、插桩、复现、读日志、定点修、清插桩） | 无专门模式，但编辑、命令、后台任务与日志都有 | 提示词模式加插桩清理守卫；约 3 至 5 天 | 中期 |
 | G16 | 任务清单依赖图 | Claude 的 TaskCreate/Update/List/Get 带依赖、Copilot 共享 todo 协作、Factory 带验收标准的里程碑 | 已交付：条目带 `id`、`dependsOn`、`acceptance`，图会被校验（未知 id、自依赖、成环、依赖未完成却标完成一律拒绝），工具结果报告 ready/blocked，停靠面板会显示被阻塞条目的依赖和条目的验收标准（ADR 0420） | 对齐无遗留；逐条创建/更新（Claude 的 `TaskCreate` 形态）是另一次改动 | 已交付 |
 | G17 | 审计导出 | Codex 的工具决策事件与合规接口、Claude 的 OTel | 检索 `opentelemetry`、`otel`、`sentry` 零命中，只有内部分类日志 | 事件映射加导出器；约 5 至 8 天 | 看企业客户 |
-| G18 | 编辑后格式化 | OpenCode 在写改补丁后自动跑项目格式化器 | 工具路径上检索 `formatter`、`gofmt`、`prettier` 零命中 | 编辑后钩子加项目探测；约 2 天 | 便宜，做 |
+| G18 | 编辑后自动格式化 | OpenCode 在 write、edit、patch 之后运行项目格式化工具 | 已交付：host-core 对刚写入的文件运行项目自己配置的格式化工具（rustfmt、gofmt、prettier），围绕格式化后的文件重建响应里的 tag，并把格式化失败作为成功写入上的备注（ADR 0421） | Python 格式化器暂不在范围内，要加只是同一张探测表加一行 | 已交付 / 便宜 |
 
 ## 5. 建议顺序
 

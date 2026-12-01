@@ -428,6 +428,8 @@ pub(super) async fn run_setup(
         "Bash",
         &json!({ "command": command }),
         crate::tools::ToolExecutionOptions {
+            // The setup command writes files the project chose, not the agent.
+            format_after_edit: false,
             timeout_ms: Some(SETUP_TIMEOUT_MS),
             bash_options: Some(crate::tools::BashExecutionOptions {
                 session_id: row.session_id.clone().unwrap_or_default(),

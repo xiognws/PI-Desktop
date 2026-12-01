@@ -166,6 +166,18 @@ export function AgentBehaviorSettings({
           />
         </SettingsRow>
         <SettingsRow
+          title={t("settings.formatAfterEdit")}
+          description={t("settings.formatAfterEditDesc")}
+        >
+          <SettingsToggle
+            checked={settings.formatAfterEdit !== false}
+            label={t("settings.formatAfterEdit")}
+            onChange={() =>
+              void saveSettings({ formatAfterEdit: settings.formatAfterEdit === false })
+            }
+          />
+        </SettingsRow>
+        <SettingsRow
           title={t("settings.smartModeDelegateToSub")}
           description={t("settings.smartModeDelegateToSubDesc")}
         >

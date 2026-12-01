@@ -1881,6 +1881,8 @@ sklm: {
     smartModeTurnRouting: '簡單回合走副模型',
     smartModeTurnRoutingDesc: '關閉後每個回合都留在主模型，只保留子任務派發。',
     smartModeDelegateToSub: '子任務派給副模型',
+    formatAfterEdit: "智慧體改完檔案後自動格式化",
+    formatAfterEditDesc: "專案設有格式化工具（prettier、rustfmt、gofmt）時，對智慧體剛寫入的檔案執行它。格式化失敗不會影響寫入。",
     smartModeDelegateToSubDesc: '未指定模型的子任務在副模型上執行。',
     skillReviewProviderDesc: "回顧所使用的 Provider。除非回顧模型在別處，否則保持與目前對話一致。",
     skillReviewProviderFollow: "與目前對話相同",

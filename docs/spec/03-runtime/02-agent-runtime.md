@@ -1890,6 +1890,20 @@ a completed count never contradicts the work behind it. `in_progress` while bloc
 is allowed. The write result reports how many items are `ready` and how many are
 `blocked`, and names the first startable one.
 
+### 7.0.5 Formatting what the agent wrote
+
+After a successful `Write` or `Edit`, host-core runs the formatter the project
+configures for that file — `rustfmt` when the project has a `rustfmt.toml`, `gofmt`
+with a `go.mod`, Prettier when any Prettier config is present — and only for the
+file just written (ADR 0421). No config means no formatting; a file type with no
+formatter in the table is left alone even inside a configured repository.
+
+The response's `tag`, `header` and `bytes` describe the formatted file, because that
+is what the model's next `Edit` addresses; a formatter that changes line count would
+otherwise leave the agent holding a stale tag. A formatter that is missing, slow or
+unhappy reports `formatNote` on an otherwise successful write — the write already
+happened. The behavior is on by default and can be turned off in Settings → Agent.
+
 ### 7.1 Active tool context and on-demand loading (D185, ADR 0048)
 
 The sidecar builds one complete tool registry. By default, each provider request

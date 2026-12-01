@@ -1860,6 +1860,8 @@ export const ptBR = {
     smartModeTurnRouting: 'Route simple turns',
     smartModeTurnRoutingDesc: 'Off keeps every turn on the main model and leaves only subagent routing.',
     smartModeDelegateToSub: 'Hand subagent work to the secondary model',
+    formatAfterEdit: "Formatar os arquivos depois que o agente os edita",
+    formatAfterEditDesc: "Executa o formatador do projeto (prettier, rustfmt, gofmt) no arquivo recém-escrito, quando o projeto configura um. Uma falha nunca bloqueia a escrita.",
     smartModeDelegateToSubDesc: 'A subagent task that names no model runs on the secondary model.',
     skillReviewProviderDesc: "Provider the review runs on. Keep it on the conversation's own provider unless the review model lives somewhere else.",
     skillReviewProviderFollow: "Same as the conversation",

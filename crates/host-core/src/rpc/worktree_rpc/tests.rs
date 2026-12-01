@@ -39,6 +39,7 @@ fn tool_options(
         python_executable: None,
         python_tools_dir: None,
         output_budget: crate::tools::OutputBudgetPlan::legacy(),
+        format_after_edit: false,
     }
 }
 

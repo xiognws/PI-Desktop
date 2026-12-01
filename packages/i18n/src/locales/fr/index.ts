@@ -1883,6 +1883,8 @@ sklm: {
     "smartModeTurnRouting": 'Route simple turns',
     "smartModeTurnRoutingDesc": 'Off keeps every turn on the main model and leaves only subagent routing.',
     "smartModeDelegateToSub": 'Hand subagent work to the secondary model',
+    "formatAfterEdit": "Formater les fichiers après modification par l'agent",
+    "formatAfterEditDesc": "Exécute le formateur du projet (prettier, rustfmt, gofmt) sur le fichier qui vient d'être écrit, lorsque le projet en configure un. Un échec ne bloque jamais l'écriture.",
     "smartModeDelegateToSubDesc": 'A subagent task that names no model runs on the secondary model.',
     "skillReviewProviderDesc": "Le fournisseur sur lequel tourne la revue. Laissez celui de la conversation sauf si le modèle de revue se trouve ailleurs.",
     "skillReviewProviderFollow": "Comme la conversation",

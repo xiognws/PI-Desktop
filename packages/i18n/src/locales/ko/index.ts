@@ -1891,6 +1891,8 @@ sklm: {
     smartModeTurnRouting: 'Route simple turns',
     smartModeTurnRoutingDesc: 'Off keeps every turn on the main model and leaves only subagent routing.',
     smartModeDelegateToSub: 'Hand subagent work to the secondary model',
+    formatAfterEdit: "에이전트가 파일을 수정한 뒤 포맷",
+    formatAfterEditDesc: "프로젝트에 포맷터(prettier, rustfmt, gofmt)가 설정되어 있으면 방금 쓴 파일에 실행합니다. 포맷 실패가 쓰기를 막지는 않습니다.",
     smartModeDelegateToSubDesc: 'A subagent task that names no model runs on the secondary model.',
     skillReviewProviderDesc: "Provider the review runs on. Keep it on the conversation's own provider unless the review model lives somewhere else.",
     skillReviewProviderFollow: "Same as the conversation",

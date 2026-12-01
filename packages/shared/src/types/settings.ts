@@ -96,6 +96,13 @@ export type AppSettings = {
    */
   outputStyle?: import("../output-styles.js").OutputStyleId;
   /**
+   * Run the project's own formatter after the agent writes or edits a file
+   * (ADR 0421). Absent means on: a repository that configures a formatter means it.
+   * Only files the project has a formatter for are touched, and a formatter that
+   * fails never fails the write.
+   */
+  formatAfterEdit?: boolean;
+  /**
    * Let a reviewer decide the tool calls the approval rules leave at `ask`
    * (ADR 0415).
    *

@@ -144,7 +144,8 @@ pub(super) async fn execute_remote_tool(
         }),
     )
     .await;
-    let timeout_ms = tools::effective_timeout_ms(&p.tool_name, p.timeout_ms).unwrap_or(tools::REMOTE_TOOL_WAIT_FALLBACK_MS);
+    let timeout_ms = tools::effective_timeout_ms(&p.tool_name, p.timeout_ms)
+        .unwrap_or(tools::REMOTE_TOOL_WAIT_FALLBACK_MS);
     let outcome = tokio::select! {
         outcome = tokio::time::timeout(Duration::from_millis(timeout_ms.saturating_add(15_000)), receiver) => match outcome {
             Ok(Ok(value)) => Ok(value), _ => Err("TOOL_TIMEOUT"),
@@ -349,6 +350,8 @@ pub(super) async fn handle(
             None
         },
         allow_external_paths: false,
+        // A remote workspace has no local project to format against.
+        format_after_edit: false,
         hashline: Some(tools::HashlineContext {
             session_id: &p.session_id,
             store: &hashline,

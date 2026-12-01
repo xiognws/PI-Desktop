@@ -5168,6 +5168,14 @@ async fn handle_request(
                             timeout_ms: execution_timeout_ms,
                             bash_options,
                             allow_external_paths: external_path_permission,
+                            // The desktop's setting decides for every Write and
+                            // Edit; an explicit call-site flag can only turn it on
+                            // (ADR 0421). Read here rather than sent on the wire so
+                            // the kernel — which issues these calls — does not need
+                            // to know the user's preferences.
+                            format_after_edit: p.format_after_edit
+                                || (matches!(p.tool_name.as_str(), "Write" | "Edit")
+                                    && format_after_edit_setting(&state).await),
                             hashline: Some(hashline_ctx),
                             skills_root: skills_path.as_deref(),
                             visualization_root: visualization_path.as_deref(),
@@ -9487,6 +9495,7 @@ mod tests {
                 python_executable: None,
                 python_tools_dir: None,
                 output_budget: crate::tools::OutputBudgetPlan::legacy(),
+                format_after_edit: false,
             },
         )
         .await;
@@ -9512,6 +9521,7 @@ mod tests {
                 python_executable: None,
                 python_tools_dir: None,
                 output_budget: crate::tools::OutputBudgetPlan::legacy(),
+                format_after_edit: false,
             },
         )
         .await;
@@ -12586,5 +12596,21 @@ mod update_settings_tests {
         ] {
             assert!(validate_settings_value(&value).is_err(), "{value}");
         }
+    }
+}
+
+/// Whether the desktop asked for the project formatter to run after a write
+/// (ADR 0421). Absent means on: the only reason to look for a formatter is that the
+/// project configured one, and a user who wants the raw bytes has the setting.
+async fn format_after_edit_setting(state: &Arc<tokio::sync::Mutex<AppState>>) -> bool {
+    let guard = state.lock().await;
+    match guard.db.get_setting("app") {
+        Ok(Some(settings)) => settings
+            .get("formatAfterEdit")
+            .and_then(Value::as_bool)
+            .unwrap_or(true),
+        // A database that cannot answer is not a reason to change what the agent
+        // writes; the pre-ADR behavior is "no formatting".
+        _ => false,
     }
 }

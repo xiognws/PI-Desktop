@@ -458,3 +458,4 @@ Each ADR includes:
 | 0418 | [An output style is a prompt append, not a new prompt section](0418-output-styles-are-a-prompt-append.md) | Accepted |
 | 0419 | [Cost is priced by the kernel from the catalog, in micro-dollars](0419-cost-is-priced-from-the-catalog-in-micro-dollars.md) | Accepted |
 | 0420 | [The checklist carries a graph, not just an order](0420-the-checklist-carries-a-graph.md) | Accepted |
+| 0421 | [Run the project's formatter after a write, and never fail the write](0421-run-the-projects-formatter-after-a-write.md) | Accepted |

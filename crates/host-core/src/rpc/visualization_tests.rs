@@ -16,6 +16,7 @@ fn options(visualization_root: Option<&Path>) -> tools::ToolExecutionOptions<'_>
         python_executable: None,
         python_tools_dir: None,
         output_budget: crate::tools::OutputBudgetPlan::legacy(),
+        format_after_edit: false,
     }
 }
 

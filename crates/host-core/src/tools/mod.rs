@@ -22,10 +22,11 @@ use crate::workspace::{
 };
 
 pub mod browser_exec;
+pub mod execute_code;
 #[cfg(test)]
 mod file_lease_tests;
+pub mod formatter;
 mod grep_rg;
-pub mod execute_code;
 pub mod hashline;
 pub mod ignore_rules;
 mod image_dimensions;
@@ -850,6 +851,11 @@ pub struct ToolsExecuteParams {
     pub tool_call_id: String,
     pub tool_name: String,
     pub args: Value,
+    /// Run the project's own formatter after a successful `Write` or `Edit`
+    /// (ADR 0421). The desktop passes its setting; a caller that says nothing gets
+    /// the file exactly as written.
+    #[serde(default)]
+    pub format_after_edit: bool,
     /// Host-issued source-order binding, not a permission or resource claim.
     #[serde(default)]
     pub file_batch_ticket: Option<String>,
@@ -1130,6 +1136,10 @@ pub struct ToolExecutionOptions<'a> {
     /// Allowances this call runs under. The default (`legacy`) is the per-tool
     /// byte constants; a window-scaled plan tightens them and charges the turn.
     pub output_budget: OutputBudgetPlan,
+    /// Run the project's own formatter after a successful `Write` or `Edit`
+    /// (ADR 0421). Off unless the caller asks: a host that has no opinion leaves
+    /// the file exactly as the model wrote it.
+    pub format_after_edit: bool,
 }
 
 pub fn validate_timeout_ms(timeout_ms: Option<u64>) -> Result<(), (String, String)> {
@@ -1378,6 +1388,7 @@ pub async fn execute_tool_with_options(
             python_executable: None,
             python_tools_dir: None,
             output_budget: OutputBudgetPlan::legacy(),
+            format_after_edit: false,
         },
     )
     .await
@@ -1393,6 +1404,7 @@ async fn run_file_tool(
     allow_external_paths: bool,
     hashline: Option<&HashlineContext<'_>>,
     budget: OutputBudget,
+    format_after_edit: bool,
     lease: Option<(
         Arc<crate::tool_budget::ToolPermit>,
         Arc<crate::file_resources::FileResources>,
@@ -1460,10 +1472,105 @@ async fn run_file_tool(
                 .map_err(Into::into),
             // "Edit": the caller routes only these five file tools here.
             _ => tool_edit(workspace, roots, args, allow_external_paths, hashline),
+        }?;
+        // Formatting runs after the tool body and before the response leaves, so
+        // the `tag` the model gets describes the file as the project's formatter
+        // left it — otherwise its very next `Edit` would fail on a stale tag
+        // (ADR 0421).
+        if format_after_edit && matches!(tool_name.as_str(), "Write" | "Edit") {
+            format_written_file(
+                workspace,
+                roots,
+                args,
+                allow_external_paths,
+                hashline,
+                &mut value,
+            );
         }
+        Ok(value)
     })
     .await
     .map_err(|error| hashline::ToolError::new("INTERNAL", format!("tool task failed: {error}")))?
+}
+
+/// Run the project's formatter over a file the tool just wrote (ADR 0421).
+///
+/// The response is rebuilt rather than patched: after formatting, the file on disk
+/// is what the model's next `Edit` addresses, so `tag`, `header` and `bytes` must
+/// describe the formatted file, and the hashline store must hold it too.
+///
+/// Everything here is best-effort. A missing formatter, a slow one and an unhappy
+/// one all end as a note on a successful write — the write already happened.
+fn format_written_file(
+    workspace: Option<&Path>,
+    roots: &ContainedRoots,
+    args: &Value,
+    allow_external_paths: bool,
+    hashline: Option<&HashlineContext<'_>>,
+    value: &mut Value,
+) {
+    let Some(root) = workspace else {
+        return;
+    };
+    // A delete has nothing to format, and an external path has no project.
+    if value.get("deleted").and_then(Value::as_bool) == Some(true) {
+        return;
+    }
+    let Some(path) = args.get("path").and_then(Value::as_str) else {
+        return;
+    };
+    let Ok((resolved, _root_kind)) =
+        resolve_tool_path_with_external(root, roots, path, allow_external_paths)
+    else {
+        return;
+    };
+    let Some(plan) = formatter::detect(root, &resolved) else {
+        return;
+    };
+    let before = std::fs::read(&resolved).ok();
+    let outcome = formatter::run(&plan, root, &resolved);
+
+    match &outcome {
+        formatter::Outcome::Formatted(name) => {
+            let Ok(after) = std::fs::read(&resolved) else {
+                return;
+            };
+            if before.as_deref() == Some(after.as_slice()) {
+                return;
+            }
+            let file = hashline::normalize_file(&after);
+            let tag = hashline::tag_of_lf_text(&file.text);
+            hashline::record_write(hashline, &hashline::canonical_key(&resolved), &file, &tag);
+            let display = value
+                .get("path")
+                .and_then(Value::as_str)
+                .unwrap_or(path)
+                .to_string();
+            if let Some(object) = value.as_object_mut() {
+                object.insert("bytes".to_string(), json!(after.len()));
+                object.insert("tag".to_string(), json!(tag));
+                object.insert(
+                    "header".to_string(),
+                    json!(hashline::section_header(&display, &tag)),
+                );
+                object.insert("formatted".to_string(), json!(name));
+            }
+        }
+        formatter::Outcome::Failed { name, message } => {
+            tracing::debug!(
+                formatter = *name,
+                %message,
+                "the project formatter could not format the file"
+            );
+            if let Some(object) = value.as_object_mut() {
+                object.insert(
+                    "formatNote".to_string(),
+                    json!(format!("{name} did not format: {message}")),
+                );
+            }
+        }
+        formatter::Outcome::Unchanged(_) | formatter::Outcome::Skipped => {}
+    }
 }
 
 /// Execute a builtin tool after the host permission gate has decided whether
@@ -1497,6 +1604,7 @@ pub async fn execute_tool_with_file_lease(
         python_executable,
         python_tools_dir,
         output_budget,
+        format_after_edit,
     } = options;
     // One plan per call: the per-result share and whatever the turn has left.
     let search_budget = output_budget.resolve(BUDGET_SEARCH);
@@ -1560,6 +1668,7 @@ pub async fn execute_tool_with_file_lease(
                 allow_external_paths,
                 hashline.as_ref(),
                 search_budget,
+                format_after_edit,
                 file_lease.zip(resources),
             )
             .await
@@ -4202,6 +4311,7 @@ mod tests {
             python_executable: None,
             python_tools_dir: None,
             output_budget: plan,
+            format_after_edit: false,
         }
     }
 
@@ -4739,6 +4849,7 @@ mod tests {
                 python_executable: None,
                 python_tools_dir: None,
                 output_budget: OutputBudgetPlan::legacy(),
+                format_after_edit: false,
             },
         )
         .await;
@@ -4903,6 +5014,7 @@ mod tests {
                 python_executable: None,
                 python_tools_dir: None,
                 output_budget: OutputBudgetPlan::legacy(),
+                format_after_edit: false,
             },
         )
         .await;
@@ -4931,6 +5043,7 @@ mod tests {
                 python_executable: None,
                 python_tools_dir: None,
                 output_budget: OutputBudgetPlan::legacy(),
+                format_after_edit: false,
             },
         )
         .await;
@@ -4959,6 +5072,7 @@ mod tests {
                 python_executable: None,
                 python_tools_dir: None,
                 output_budget: OutputBudgetPlan::legacy(),
+                format_after_edit: false,
             },
         )
         .await;
@@ -4991,6 +5105,7 @@ mod tests {
                 python_executable: None,
                 python_tools_dir: None,
                 output_budget: OutputBudgetPlan::legacy(),
+                format_after_edit: false,
             },
         )
         .await;
@@ -5023,6 +5138,7 @@ mod tests {
                 python_executable: None,
                 python_tools_dir: None,
                 output_budget: OutputBudgetPlan::legacy(),
+                format_after_edit: false,
             },
         )
         .await;
@@ -5049,6 +5165,7 @@ mod tests {
                 python_executable: None,
                 python_tools_dir: None,
                 output_budget: OutputBudgetPlan::legacy(),
+                format_after_edit: false,
             },
         )
         .await;
@@ -6593,4 +6710,99 @@ mod script_file_guard_tests {
         let guard = BashScriptFile::default();
         drop(guard);
     }
+}
+
+/// A written file is formatted by the project's own tooling, and the tag the
+/// model receives describes the file as it now sits on disk (ADR 0421).
+#[tokio::test]
+async fn a_written_file_is_formatted_and_the_tag_matches_the_formatted_file() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("rustfmt.toml"), "max_width = 60\n").unwrap();
+    let unformatted = "pub fn add(left: u64, right: u64) -> u64 { left + right }\n";
+    let result = tools_execute_with_formatting(
+        dir.path(),
+        "Write",
+        &serde_json::json!({ "path": "src/lib.rs", "content": unformatted }),
+    )
+    .await;
+    assert!(result.ok, "write failed: {:?}", result.content);
+
+    let written = std::fs::read_to_string(dir.path().join("src/lib.rs")).unwrap();
+    if result.content.get("formatNote").is_some() {
+        // rustfmt is not on PATH in this environment; the write still succeeded
+        // and reported why nothing was formatted.
+        assert_eq!(written, unformatted);
+        eprintln!("skipping the format assertion: rustfmt unavailable");
+        return;
+    }
+    assert_ne!(
+        written, unformatted,
+        "the project formatter rewrote the file"
+    );
+    assert_eq!(result.content["formatted"], serde_json::json!("rustfmt"));
+
+    // The response's tag is the tag of what is on disk, so the next Edit — which
+    // is how a model continues a file — is not rejected as stale.
+    let expected = {
+        let file = hashline::normalize_file(written.as_bytes());
+        hashline::tag_of_lf_text(&file.text)
+    };
+    assert_eq!(result.content["tag"], serde_json::json!(expected));
+    assert_eq!(result.content["bytes"], serde_json::json!(written.len()));
+}
+
+/// A file with no project formatter is written byte-for-byte, and the result
+/// says nothing about formatting.
+#[tokio::test]
+async fn a_file_withouts_a_project_formatter_is_left_exactly_as_written() {
+    let dir = tempfile::tempdir().unwrap();
+    let content = "pub fn add(left: u64, right: u64) -> u64 { left + right }\n";
+    let result = tools_execute_with_formatting(
+        dir.path(),
+        "Write",
+        &serde_json::json!({ "path": "src/lib.rs", "content": content }),
+    )
+    .await;
+    assert!(result.ok);
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("src/lib.rs")).unwrap(),
+        content
+    );
+    assert!(
+        result.content.get("formatted").is_none(),
+        "{:?}",
+        result.content
+    );
+    assert!(
+        result.content.get("formatNote").is_none(),
+        "{:?}",
+        result.content
+    );
+}
+
+/// The same call with formatting on, for the tests that care about it.
+async fn tools_execute_with_formatting(
+    workspace: &Path,
+    tool_name: &str,
+    args: &Value,
+) -> ToolsExecuteResult {
+    execute_tool_with_path_access(
+        Some(workspace),
+        None,
+        tool_name,
+        args,
+        ToolExecutionOptions {
+            timeout_ms: Some(5_000),
+            bash_options: None,
+            allow_external_paths: false,
+            hashline: None,
+            skills_root: None,
+            visualization_root: None,
+            python_executable: None,
+            python_tools_dir: None,
+            output_budget: OutputBudgetPlan::legacy(),
+            format_after_edit: true,
+        },
+    )
+    .await
 }
