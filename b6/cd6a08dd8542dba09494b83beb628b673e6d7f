@@ -1,0 +1,25 @@
+apps/desktop/electron/main/ipc/session-ipc.ts
+  s_b7b29f2bdd03f8::t_a19c35208e9a1b 419-461
+apps/desktop/src/lib/api.ts
+  s_b7b29f2bdd03f8::t_aadb9619264304 2024-2034
+packages/i18n/src/locales/ko/index.ts
+  s_b7b29f2bdd03f8::t_bbf54e9ff11ec7 543-545
+packages/shared/src/protocol.ts
+  s_b7b29f2bdd03f8::t_095002a9a3a860 150-154
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "b6cd6a08dd8542dba09494b83beb628b673e6d7f",
+  "prompts": {},
+  "sessions": {
+    "s_b7b29f2bdd03f8": {
+      "agent_id": {
+        "tool": "qoder-cn",
+        "id": "e2a14d0b-47ce-431f-9e32-6ca188928d50",
+        "model": "unknown"
+      },
+      "human_author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
