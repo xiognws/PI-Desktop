@@ -1,0 +1,19 @@
+crates/host-core/src/memory.rs
+  s_b7b29f2bdd03f8::t_de420eb8881750 29,32,321,463,466,470,480,488,539-543,630,667-669,675,714,725-728,732-734,762,875-876,889,893-897,1043-1062,1077-1093,1116,1306,1352-1354
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "af8b76e8fa782144c79aef6f475d1000ef7a474e",
+  "prompts": {},
+  "sessions": {
+    "s_b7b29f2bdd03f8": {
+      "agent_id": {
+        "tool": "qoder-cn",
+        "id": "e2a14d0b-47ce-431f-9e32-6ca188928d50",
+        "model": "unknown"
+      },
+      "human_author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
