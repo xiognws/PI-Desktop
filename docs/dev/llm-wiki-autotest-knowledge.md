@@ -56,14 +56,15 @@ same run extracted 18 entries from those 6 documents of which **0 were callables
 DIDs** (see `docs/dev/llm-wiki-journal.md`, 2026-12-01 unit-5 entry). The limiting
 factor today is extraction, not budget.
 
-**Re-measured after unit 5c (2026-12-01).** The two extractor defects that run found —
-blank-line-separated table rows and the requirement-table headers (`序号`, `功能项`) —
-are fixed, and the same corpus on the same path now yields **49 entries** (callable 7,
-param 42, did/service/message/model 0) and a 405–422-character context (contract 252,
-was 162). Every entry is a labelled row with a span; none of the 18 noise rows
-(`KL15`, `IP67`, `0x00`, …) survives. The gap that remains is the corpus, not the
-extractor: it holds hardware pin tables and requirement items, no software interface
-or DID table — see §5 unit 5c.
+**Re-measured after unit 5d (2026-12-01).** The two extractor defects unit 5 found —
+blank-line-separated table rows and the requirement-table headers (`序号`, `功能项`) — are
+fixed, and so is the wrapped cell that used to end a block early. The same corpus on the
+same path now yields **55 entries** (callable 7, param 48, did/service/message/model 0)
+and a 405–422-character context (contract 252). Every entry is a labelled row with a span;
+none of the 18 noise rows (`KL15`, `IP67`, `0x00`, …) survives, and no entry's name is
+assembled by joining two lines. The gap that remains is the corpus, not the extractor: it
+holds hardware pin tables and requirement items, no software interface or DID table —
+see §5 units 5c/5d.
 
 ### 2.1 Two views, one source
 
@@ -142,6 +143,7 @@ right".
 | 5 | acceptance: wiring + real-corpus measurement | 1 d | import fills the recipe book, read/rebuild routes answer, and one real corpus yields counted entries — **done 2026-12-01**: 6/7 files imported (PDF needs the bundled interpreter), 18 entries, 0 callables, budget measured at 315–332 chars |
 | 5b | acceptance: generated-script pass rate on 20 real tasks | 1 d | first number in the journal, and a re-run procedure |
 | 5c | **extraction on real Word/Excel tables** — blank-line-separated rows and requirement-table headers (`功能项`, `序号`) — found by unit 5 | 1–2 d | the 281 rows counted in the same corpus become entries with spans — **done 2026-12-01**: tables open across blank lines, the two header gaps close, and the corpus yields 49 spanned entries (was 18, all noise). 49 of 281, not 281: wrapped rows (a cell continued on the next line) end a block, the 182-row pin/NVM tables in `04-sysfunc.docx` have no name column (`引脚`, `信号`), and repeated names dedupe. Row-continuation merging is the next step |
+| 5d | **continuation merging** — a row whose cell wrapped in Word ends the block one cell short of the header | 1 d | **done 2026-12-01**: the 6 rows behind the wrapped `uC_DOH_BUCK_FB` cell become entries (49 → 55, param 42 → 48, same 21-warning clippy, 123 tests). The other 6 wrapped rows are refused on purpose: their *name* cell is the wrapped one (`uC_AFE_SDA1` / `uC_AFE_SCL1`), and a name is never built by concatenation |
 | 6 | staleness: `doc → entries` reverse index, rebuild only affected entries | 1–2 d | editing a document rebuilds exactly its entries |
 
 Unit 5 before unit 6. Unit 4 can start in parallel with 2 using seeded fixtures.

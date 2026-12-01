@@ -578,6 +578,143 @@ struct TableRow {
 /// it would swallow the prose that follows.
 const MAX_BLANK_LINES_IN_BLOCK: usize = 2;
 
+/// Continuation lines one short row may absorb.
+///
+/// A cell that wraps in a `.docx` arrives as several paragraphs, so the row is
+/// split into a first line that ends before the closing pipe plus one or two
+/// more lines. Two is the bound: every wrapped row measured in this corpus is
+/// two continuation lines (`充电方式切换：` + `输出高：…` + `输入高阻：… | 不配置 |`),
+/// and a longer run is prose that happens to follow the table.
+const MAX_CONTINUATION_LINES: usize = 2;
+
+/// A cell that reads as the *start* of a new row rather than the tail of one: a
+/// bare sequence number (`15`), or a short marker (`1-M`, `3-E`, `A2`).
+///
+/// A row broken by a wrapped cell continues with prose or with the rest of a
+/// sentence, never with one of these.
+fn is_row_start_cell(cell: &str) -> bool {
+    let cell = cell.trim();
+    if cell.is_empty() {
+        return true;
+    }
+    if cell.chars().all(|ch| ch.is_ascii_digit()) {
+        return true;
+    }
+    cell.chars().count() <= 4
+        && cell.chars().any(|ch| ch.is_ascii_digit())
+        && cell
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_' | '.' | '/'))
+}
+
+/// A row that a wrapped cell left short of the header width, completed from the
+/// lines that follow it.
+struct CompletedRow {
+    cells: Vec<String>,
+    char_start: usize,
+    char_end: usize,
+    /// Index of the last line the row consumed.
+    last_line: usize,
+}
+
+/// Complete the short row at `at` from the lines that follow it, or `None`.
+///
+/// Every guard here exists because a wrong merge is worse than a missing row: it
+/// fuses two rows into one entry that the document never states, and the rest of
+/// the block then reads as if the fused row were real.
+///
+/// All of these must hold:
+///
+/// * the row is a pipe row that does **not** end with `|` — an unclosed row is
+///   what a wrapped cell leaves behind, while a closed short row was written
+///   short on purpose;
+/// * the incomplete cell is past the name column, so an entry's name is never
+///   built by concatenation;
+/// * the next line is not a separator, not a repeated header, and — when it is a
+///   pipe line — does not start with a sequence number or a short marker;
+/// * joining does not exceed the header width, and the result **is** the header
+///   width, so a still-short line is never promoted to a row;
+/// * at most [`MAX_CONTINUATION_LINES`] lines are absorbed.
+fn complete_row(
+    lines: &[Line<'_>],
+    at: usize,
+    header: &[String],
+    name_index: Option<usize>,
+    base: usize,
+) -> Option<CompletedRow> {
+    let width = header.len();
+    let first = &lines[at];
+    let base_cells = data_cells(first.text)?;
+    if base_cells.len() >= width {
+        return None;
+    }
+    // The name cell must already be complete: `| uC_AFE_SDA1` + `uC_AFE_SCL1 | …`
+    // is two signal names in one cell, and joining them would put a name in the
+    // book that the document never wrote.
+    if base_cells.len() <= name_index.map_or(0, |index| index + 1) {
+        return None;
+    }
+    if !is_pipe_row(first.text) || first.text.trim_end().ends_with('|') {
+        return None;
+    }
+
+    let mut text = first.text.trim().to_string();
+    let mut last = at;
+    let mut appended = 0usize;
+    while appended < MAX_CONTINUATION_LINES {
+        let Some(next) = next_non_blank(lines, last + 1) else {
+            break;
+        };
+        if next - last > MAX_BLANK_LINES_IN_BLOCK + 1 {
+            break;
+        }
+        let next_text = lines[next].text.trim();
+        if is_separator_row(next_text) {
+            break;
+        }
+        let next_cells = data_cells(next_text);
+        if let Some(cells) = &next_cells {
+            // A repeated header opens the next table; it never continues a row.
+            if *cells == header || usable_header(&header_roles(cells)) {
+                break;
+            }
+        }
+        if is_pipe_row(next_text) {
+            // A line that starts with a sequence number or a short marker is a row
+            // of its own, not the tail of the row above.
+            let starts_a_row = match next_cells.as_ref().and_then(|cells| cells.first()) {
+                Some(cell) => is_row_start_cell(cell),
+                None => true,
+            };
+            if starts_a_row {
+                break;
+            }
+        }
+        let candidate = format!("{text} {next_text}");
+        let Some(cells) = data_cells(&candidate) else {
+            break;
+        };
+        // Wider than the header means the line is a row of its own, not a tail.
+        if cells.len() > width {
+            break;
+        }
+        text = candidate;
+        last = next;
+        appended += 1;
+        if cells.len() == width {
+            let char_start = base + first.start;
+            let char_end = base + lines[last].start + lines[last].text.trim_end().chars().count();
+            return Some(CompletedRow {
+                cells,
+                char_start,
+                char_end,
+                last_line: last,
+            });
+        }
+    }
+    None
+}
+
 /// Table rows of one chunk become drafts. The block is consumed in one pass:
 /// header, optional Markdown separator, then rows of the same width — blank
 /// lines, separators and repeated headers in between are tolerated.
@@ -602,7 +739,11 @@ fn extract_tables(
             index += 1;
             continue;
         }
-        let (rows, next) = collect_rows(&lines, index + header.skip, &header.cells, base);
+        // Where the entry's name comes from, used by the continuation merge to
+        // keep a wrapped name cell from being joined into a name of its own.
+        let name_hint = roles.iter().position(|role| *role == Some(Column::Name));
+        let (rows, next) =
+            collect_rows(&lines, index + header.skip, &header.cells, name_hint, base);
         if let Some(name_index) = name_column(&roles, &rows) {
             let interface = is_interface_header(&header.cells);
             for row in &rows {
@@ -629,16 +770,25 @@ fn extract_tables(
 /// so does a row that is itself a header — Word repeats the header after every
 /// page break, and the repeat opens the next block instead of becoming a data
 /// row named `信号名`.
+///
+/// A row of a different width is not always a wrong row: a cell that wrapped in
+/// Word leaves the row short of the header width, and [`complete_row`] rebuilds
+/// it from the lines below when that is provable.
 fn collect_rows(
     lines: &[Line<'_>],
     start: usize,
     header: &[String],
+    name_index: Option<usize>,
     base: usize,
 ) -> (Vec<TableRow>, usize) {
     let width = header.len();
     let mut rows = Vec::new();
     let mut row = start;
     let mut blanks = 0usize;
+    // True once a row in this block had to be rebuilt from a wrapped cell. From
+    // then on an unclosed line is another table's wrapped header rather than a
+    // row: the block that needed the repair is wider than a single table.
+    let mut repaired = false;
     while row < lines.len() {
         let text = lines[row].text;
         if is_separator_row(text) {
@@ -656,9 +806,24 @@ fn collect_rows(
         }
         blanks = 0;
         let Some(cells) = row_cells(&lines[row], width) else {
-            break;
+            // A wrapped cell leaves the row short of the header width. Rebuild it
+            // from the lines that follow, or end the block as before.
+            let Some(completed) = complete_row(lines, row, header, name_index, base) else {
+                break;
+            };
+            rows.push(TableRow {
+                cells: completed.cells,
+                char_start: completed.char_start,
+                char_end: completed.char_end,
+            });
+            repaired = true;
+            row = completed.last_line + 1;
+            continue;
         };
         if cells == header || usable_header(&header_roles(&cells)) {
+            break;
+        }
+        if repaired && is_pipe_row(text) && !text.trim_end().ends_with('|') {
             break;
         }
         let char_start = base + lines[row].start;

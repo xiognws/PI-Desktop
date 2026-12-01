@@ -319,7 +319,7 @@ accepted header at all** —
 | `04-sysfunc.docx` pin tables and NVM map — `引脚`/`引脚缩写`/`信号` is not a name column (`引脚` table: 9-column header, 13-column body) | 182 |
 | `07-redundant-unlock.docx` door-lock option matrix — no column has a role (`门锁配置，以下三选一`) | 73 |
 | version / change-history tables in the three CPM docs — correctly refused, they are not contract tables | 49 |
-| `06-techreq…xlsx` rows split by an embedded newline | 21 |
+| `06-techreq…xlsx` rows with no accepted header above them — **corrected in unit 5d**: 17 are the `序号 / 类别 / 要求说明 / 备注` sheet, whose name column `类别` has no synonym, 3 are sheet-2 rows stranded after the chunker hard-split that sheet (the split piece starts 120 characters into the previous row and carries no header), 1 is that overlap fragment. None is an embedded newline | 21 |
 | real signal rows lost because a wrapped cell made a two-cell row in a three-cell table (`| uC_DOH_BUCK_FB | 充电方式切换：` …) | 12 |
 
 So the two fixes recovered everything the corpus actually expresses as a labelled row with
@@ -328,3 +328,57 @@ continuation merging (join a short row into the row above it until the width mat
 worth those 12 signal rows plus whatever a second corpus shows; after that, the real
 question is whether a hardware requirement document should feed a script-authoring
 contract book at all.
+
+## 2026-12-01 (unit 5d) — the wrapped cell no longer ends the table
+
+Unit 5c left twelve rows behind: a Word cell that wraps arrives as several paragraphs, so the
+row's first line stops before its closing pipe and the block ends one cell short. In all
+three CPM documents that is `| uC_DOH_BUCK_FB | 充电方式切换：` followed by two more lines
+and then the rest of the signal table.
+
+`complete_row` now rebuilds such a row from the lines below it, and refuses in every case
+it cannot prove: the row must be a pipe row that does **not** end with `|` (an unclosed row
+is what a wrap leaves behind; a closed short row was written short on purpose), the
+incomplete cell must sit past the name column, the next line must not be a separator, a
+repeated header, or a pipe line starting with a sequence number / short marker (`15`,
+`1-M`), the joined width must not exceed the header's, the result must **be** the header
+width, and at most two lines are absorbed. Once a block has been repaired, an unclosed
+full-width line ends it: `| TSR No. | FSR-ID | TSR内容` is the next table's wrapped header,
+not a row.
+
+| what | where |
+| --- | --- |
+| wrapped cell completing a short row | `complete_row` in `recipe_extract.rs`, called from `collect_rows` when `row_cells` finds a width mismatch |
+| name never assembled from two lines | a merge is refused when the shortfall reaches the name column, and a first line with no cell boundary at all (`| uC_AFE_SDA1`) is not a row start: the two signals `uC_AFE_SDA1` / `uC_AFE_SCL1` stay out of the book instead of becoming one entry called `uC_AFE_SDA1 uC_AFE_SCL1`. Forcing them in also pulls the temperature table in as parameters (`温度 / Uov_cell / Uno_cell` …) — four junk rows per document, measured |
+| span covers the whole merged segment | the merged row's span starts at its first line and ends at the last line's last character, so the quote is the three-line row verbatim |
+| xlsx in-cell newlines | already handled by the extraction layer: `single_line` in `extract.rs` joins a cell's lines with a space. Evidence — the workbook's `sharedStrings.xml` holds 5 runs containing `\r\n`, and all 5 land as one line in the stored chunk (`1.CPM核心功能，… 2.两轮解锁为解锁冗余需求`); no row is split by them |
+
+Tests 117 → **123** (6 new: a wrapped cell completed, its span covering every line, a closed
+short row not joined, more than two continuation lines refused, a wrapped name cell
+refused, a repaired block stopping at an unclosed line). Clippy unchanged at 21 warnings,
+byte-identical to the baseline file. No old assertion changed: the 49 entries unit 5c
+measured are still there, with the same quotes and the same parameters.
+
+**Re-measured** (`E:\02_Target\超级电容CPM\需求`, release build `5d655f0b…`, fresh data
+dir, port 18793, `POST /recipe/rebuild` twice → 55/55):
+
+| | unit 5c | unit 5d |
+| --- | --- | --- |
+| contract entries | 49 | **55** |
+| by kind | callable 7, param 42 | **callable 7, param 48** |
+| distinct / duplicates | 45 / 4 | 47 / 8 (`uC_DOH_BUCK_FB` ×3, `uC_IA_VBuck_OUT` ×3 are the new ones) |
+| rows inside an accepted block | 51 of 399 | **57 of 399** |
+| noise rows present (`KL15`, `KL30`, `IP67`, `0x00`, `0xFF`, …) | none | **none** |
+| names containing a space | 0 | **0** |
+| spans that quote text | 49/49 | 55/55, median 39 characters |
+| context per tag | 405–422 chars | 405–422 chars (no callable changed) |
+
+Per document: `01-cpm-0312` 8 → **10**, `02-cpm-0409` 2 → **4**, `03-cpm-v11` 2 → **4**;
+the other four documents are unchanged (xlsx 30, redundant-unlock 7, sysfunc 0, PDF
+refused). The six recovered rows are `uC_DOH_BUCK_FB` and `uC_IA_VBuck_OUT` in each of the
+three CPM documents — the row that was wrapped, and the row that used to be lost behind it.
+
+The other six wrapped rows stay out on purpose: `uC_AFE_SDA1` / `uC_AFE_SCL1` wrap inside
+the *name* cell, and behind them sit the temperature table (`温度 | Uov_cell | Uno_cell`),
+which a merge would then swallow as parameter rows. Recovering that pair needs a
+name-splitting rule (one entry per signal in the cell), not a wider merge.

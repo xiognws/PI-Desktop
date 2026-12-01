@@ -273,6 +273,160 @@ fn a_column_of_bare_literals_is_not_a_name_column() {
     assert_eq!(names, vec!["voltage"], "{doc:?}");
 }
 
+/// A table row whose *description* cell wraps in Word: the row arrives as three
+/// paragraphs and the first one stops before the closing pipe, so the row looks
+/// one cell short. The real corpus has this shape in all three CPM documents.
+const WRAPPED_CELL_TABLE: &str = "\
+| 信号名 | 描述 | 上电/唤醒默认 |
+
+| uC_DOH_BUCK_EN | 充电使能，高有效 | 0 |
+
+| uC_DOH_BUCK_FB | 充电方式切换：
+输出高：恒流充电
+输入高阻：恒压充电。 | 不配置 |
+
+| uC_IA_VBuck_OUT | 超级电容端电压监测，同时接入ADC和比较器输入端。 |  |
+
+| 信号名 | 描述 | 上电/唤醒默认 |
+
+| uC_DOH_TS | AFE唤醒信号，高有效 |  |
+";
+
+#[test]
+fn a_wrapped_cell_is_completed_from_the_lines_below_it() {
+    let doc = extract_document(&[DocChunk::new(WRAPPED_CELL_TABLE, 0)]);
+    let feedback = draft(&doc, ContractKind::Param, "uC_DOH_BUCK_FB");
+    // The whole cell, joined with a space, and no continuation left as prose.
+    assert!(
+        feedback.params[0].description.contains("充电方式切换"),
+        "{doc:?}"
+    );
+    assert!(
+        feedback.params[0].description.contains("恒流充电"),
+        "{doc:?}"
+    );
+    assert!(
+        feedback.params[0].description.contains("恒压充电"),
+        "{doc:?}"
+    );
+    assert!(!feedback.params[0].description.contains('\n'), "{doc:?}");
+    // The row that follows the repaired one is still part of the block.
+    assert!(
+        doc.iter().any(|draft| draft.name == "uC_IA_VBuck_OUT"),
+        "{doc:?}"
+    );
+    // …and the repeated header still opens the next block instead of a row.
+    assert!(doc.iter().any(|draft| draft.name == "uC_DOH_TS"), "{doc:?}");
+}
+
+#[test]
+fn a_completed_row_span_covers_every_line_it_was_built_from() {
+    let doc = extract_document(&[DocChunk::new(WRAPPED_CELL_TABLE, 0)]);
+    let feedback = draft(&doc, ContractKind::Param, "uC_DOH_BUCK_FB");
+    let quoted: String = WRAPPED_CELL_TABLE
+        .chars()
+        .skip(feedback.char_start)
+        .take(feedback.char_end - feedback.char_start)
+        .collect();
+    assert_eq!(
+        quoted,
+        "| uC_DOH_BUCK_FB | 充电方式切换：\n输出高：恒流充电\n输入高阻：恒压充电。 | 不配置 |"
+    );
+}
+
+#[test]
+fn a_closed_short_row_is_not_joined_to_the_row_below() {
+    // Both rows are short but closed, which means the missing cell was left out
+    // on purpose: this is a temperature table, not a wrapped signal row. Joining
+    // them would invent a row `温度 | Uov_cell Tamb≤60℃ | 2.8`.
+    let text = "\
+| 信号名 | 描述 | 默认 |
+
+| 温度 | Uov_cell |
+
+| Tamb≤60℃ | 2.8 |
+";
+    let doc = extract_document(&[DocChunk::new(text, 0)]);
+    assert!(
+        doc.iter().all(|draft| !draft.name.contains("温度")),
+        "a closed short row must not absorb the next row: {doc:?}"
+    );
+    assert!(
+        doc.iter().all(|draft| !draft.name.contains("Tamb")),
+        "{doc:?}"
+    );
+}
+
+#[test]
+fn more_than_two_continuation_lines_are_not_merged() {
+    // Three continuation lines is prose after the table, not a wrapped cell.
+    let text = "\
+| 信号名 | 描述 | 默认 |
+
+| broken_signal | 第一段
+第二段
+第三段
+第四段 | 0 |
+";
+    let doc = extract_document(&[DocChunk::new(text, 0)]);
+    assert!(
+        doc.is_empty(),
+        "no row may be built from four lines: {doc:?}"
+    );
+}
+
+#[test]
+fn a_wrapped_name_cell_is_not_joined_into_a_name() {
+    // `uC_AFE_SDA1` and `uC_AFE_SCL1` are two signals in one cell. Joining them
+    // would put the name `uC_AFE_SDA1 uC_AFE_SCL1` in the book, which no
+    // document writes and no script can call.
+    let text = "\
+| 信号名 | 描述 | 上电/唤醒默认 |
+
+| uC_AFE_SDA1
+uC_AFE_SCL1 | IIC总线，通过IIC总线下达均衡指令。 |  |
+";
+    let doc = extract_document(&[DocChunk::new(text, 0)]);
+    assert!(
+        doc.iter().all(|draft| !draft.name.contains(' ')),
+        "a name is never assembled from two lines: {doc:?}"
+    );
+    assert!(
+        doc.iter().all(|draft| !draft.name.contains("uC_AFE")),
+        "{doc:?}"
+    );
+}
+
+#[test]
+fn a_repaired_block_stops_at_an_unclosed_line() {
+    // `| TSR No. | FSR-ID | TSR内容` is the wrapped header of the next table. Its
+    // width happens to match, and it does not end with a pipe: once this block
+    // has been repaired, that is a sibling table, not a row.
+    let text = "\
+| 信号名 | 描述 | 上电/唤醒默认 |
+
+| uC_DOH_BUCK_EN | 充电使能，高有效 | 0 |
+
+| uC_DOH_BUCK_FB | 充电方式切换：
+输出高：恒流充电
+输入高阻：恒压充电。 | 不配置 |
+
+| uC_IA_VBuck_OUT | 超级电容端电压监测。 |  |
+
+| TSR No. | FSR-ID | TSR内容
+TSR Content | 安全等级
+";
+    let doc = extract_document(&[DocChunk::new(text, 0)]);
+    assert!(
+        doc.iter().all(|draft| !draft.name.contains("TSR")),
+        "a sibling table's wrapped header is not a row: {doc:?}"
+    );
+    assert!(
+        doc.iter().any(|draft| draft.name == "uC_IA_VBuck_OUT"),
+        "{doc:?}"
+    );
+}
+
 #[test]
 fn terminal_names_and_ratings_are_not_model_entries() {
     // The exact identifiers unit 5 found in the book: a clamp signal, a ground
