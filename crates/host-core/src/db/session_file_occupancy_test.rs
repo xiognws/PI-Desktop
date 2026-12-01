@@ -71,7 +71,7 @@ fn delete_db_files(path: &Path) {
         "{}.migrate.lock",
         path.file_name().and_then(|n| n.to_str()).unwrap_or("")
     )));
-    for backup in std::fs::read_dir(path.parent().unwrap()).into_iter().flatten() {
+    for backup in std::fs::read_dir(path.parent().unwrap()).flatten() {
         if let Some(stem) = backup.file_name().to_str() {
             if stem.starts_with(path.file_stem().and_then(|s| s.to_str()).unwrap_or(""))
                 && stem.ends_with(".bak")
