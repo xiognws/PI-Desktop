@@ -1,0 +1,67 @@
+crates/host-core/src/audit.rs
+  h_201ed4c689ac8b 39-47
+docs/adr/README.md
+  h_201ed4c689ac8b 462
+packages/shared/src/protocol.ts
+  h_201ed4c689ac8b 501-505
+docs/spec/01-product/03-capability-parity.md
+  h_201ed4c689ac8b 68
+docs/adr/0422-the-audit-export-is-a-verifiable-jsonl-file.md
+  h_201ed4c689ac8b 1-75
+apps/desktop/electron/main/ipc/register.ts
+  h_201ed4c689ac8b 19,645-646
+  h_201ed4c689ac8b 647
+docs/zh-CN/spec/01-product/03-capability-parity.md
+  h_201ed4c689ac8b 68
+docs/spec/03-runtime/02-agent-runtime.md
+  h_201ed4c689ac8b 1907-1920
+docs/zh-CN/spec/03-runtime/02-agent-runtime.md
+  h_201ed4c689ac8b 1078-1083
+apps/desktop/electron/main/ipc/audit-ipc.ts
+  h_201ed4c689ac8b 1-67
+crates/host-core/src/audit_export.rs
+  h_201ed4c689ac8b 1-375
+crates/host-core/src/rpc/audit_rpc.rs
+  h_201ed4c689ac8b 1-195
+apps/desktop/src/lib/api.ts
+  h_201ed4c689ac8b 1976-1984
+apps/desktop/test/audit-export-wiring.test.mjs
+  h_201ed4c689ac8b 1-59
+crates/host-core/src/main.rs
+  h_201ed4c689ac8b 5
+crates/host-core/src/rpc/mod.rs
+  h_201ed4c689ac8b 1,3020-3024
+  h_201ed4c689ac8b 3025
+apps/desktop/src/features/settings/pages/AboutSettings.tsx
+  h_201ed4c689ac8b 34-47,119-124
+  h_201ed4c689ac8b 125-126
+packages/i18n/src/locales/de/index.ts
+  h_201ed4c689ac8b 2300-2301
+packages/i18n/src/locales/en/index.ts
+  h_201ed4c689ac8b 2320-2321
+packages/i18n/src/locales/es/index.ts
+  h_201ed4c689ac8b 2300-2301
+packages/i18n/src/locales/fr/index.ts
+  h_201ed4c689ac8b 2300-2301
+packages/i18n/src/locales/ko/index.ts
+  h_201ed4c689ac8b 2316-2317
+packages/i18n/src/locales/pt-BR/index.ts
+  h_201ed4c689ac8b 2276-2277
+packages/i18n/src/locales/tr/index.ts
+  h_201ed4c689ac8b 2316-2317
+packages/i18n/src/locales/zh-CN/index.ts
+  h_201ed4c689ac8b 2301-2302
+packages/i18n/src/locales/zh-TW/index.ts
+  h_201ed4c689ac8b 2301-2302
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "73d3325b02a0c4fa5fed507a563e7ad7f3db7d1c",
+  "prompts": {},
+  "humans": {
+    "h_201ed4c689ac8b": {
+      "author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
