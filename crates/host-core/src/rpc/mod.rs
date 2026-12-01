@@ -51,6 +51,7 @@ use crate::providers::{self, DiscoveredModelInput, ProviderCreateInput, Provider
 use crate::review;
 use crate::scratch;
 use crate::sessions::{self, UiMessage};
+use crate::session_file_occupancy;
 use crate::state::{AppState, HOST_VERSION, PROTOCOL_VERSION};
 use crate::tools::{self, ToolsExecuteParams};
 use crate::transcripts::{self, CompactionRecord};
@@ -5011,6 +5012,59 @@ async fn handle_request(
                         return Ok(result);
                     }
                 };
+
+                // Phase 2 (session-file-occupancy-design.md): record who has the
+                // file on, for the collaboration projection. Keyed by the host
+                // file identity (dev, ino) with the resolved path display-only;
+                // it never blocks or fails the write on contention (phase 3
+                // surfaces that to the agent), so a failure is log-only.
+                if let Some(resources) = &file_resources {
+                    if let (Some((dev, ino)), Some(address)) =
+                        (resources.identity(), resources.address())
+                    {
+                        let display_path = address.to_string_lossy().into_owned();
+                        if let Some(project_path) = workspace_path.as_deref() {
+                            let occupancy_state = if resources.exclusive {
+                                session_file_occupancy::STATE_EDITING
+                            } else {
+                                session_file_occupancy::STATE_READING
+                            };
+                            let claim = {
+                                let st = state.lock().await;
+                                session_file_occupancy::claim(
+                                    &st.db,
+                                    dev,
+                                    ino,
+                                    &display_path,
+                                    project_path,
+                                    &p.session_id,
+                                    occupancy_state,
+                                    crate::db::now_ms(),
+                                )
+                            };
+                            match claim {
+                                Ok(outcome) => {
+                                    if !outcome.contending_sessions.is_empty() {
+                                        tracing::debug!(
+                                            session_id = %p.session_id,
+                                            file = %display_path,
+                                            contending = ?outcome.contending_sessions,
+                                            "occupancy claim contested"
+                                        );
+                                    }
+                                }
+                                Err(error) => {
+                                    tracing::debug!(
+                                        session_id = %p.session_id,
+                                        file = %display_path,
+                                        error = %error,
+                                        "occupancy claim failed (ignored)"
+                                    );
+                                }
+                            }
+                        }
+                    }
+                }
 
                 let ws_path = workspace_path.map(PathBuf::from);
                 tracing::debug!(tool = %p.tool_name, admission_wait_ms = tool_permit.wait_ms,
