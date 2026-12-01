@@ -247,6 +247,12 @@ impl Database {
             // keyword index, the retirement of the flat entry list, the
             // Smart-mode session column, and the session ledger.
             26..=34 => {}
+            // Every version between the chained steps' start and the current one is
+            // upgradable by that pass. Naming a fixed ceiling (it used to be 34) left
+            // each newly added version refused with "is newer than supported": a
+            // database one version behind the build could not be opened at all, and the
+            // message blamed the file instead of the missing arm.
+            version if version > 34 && version < SCHEMA_VERSION => {}
             legacy @ 1..=6 => {
                 let _ = conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);");
                 drop(conn);
@@ -364,6 +370,10 @@ impl Database {
         // kernel from the turn after it lands.
         if migrated_version == 34 {
             super::migrate_v34_to_v35(&conn, path)?;
+            // The same refresh every other step above performs. Without it the local
+            // version stays 34, so every later step is skipped, the database stops at 35
+            // and a newer build then queries columns that were never added.
+            migrated_version = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
         }
         // The session file-occupancy registry (ADR: concurrent sessions see
         // each other's file occupancy). Additive, self-expiring lease.
@@ -374,6 +384,13 @@ impl Database {
         if migrated_version == 36 {
             // The memory recall quality plan, step 2: split injection from use.
             super::migrate_v36_to_v37(&conn, path)?;
+            migrated_version = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
+        }
+        // ADR 0426: memory gains a layer, evidence chain and freshness flag so
+        // recall can read conclusions before facts. Additive; every existing row
+        // stays raw, so an upgraded profile recalls as it did before.
+        if migrated_version == 37 {
+            super::migrate_v37_to_v38(&conn, path)?;
             migrated_version = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
         }
         // A stamp is not proof of shape. The memory branch stamped v28/v29 with

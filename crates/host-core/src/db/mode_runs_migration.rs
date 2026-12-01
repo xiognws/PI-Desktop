@@ -167,7 +167,10 @@ mod tests {
 
         let db = Database::open(&path).unwrap();
         assert_eq!(version(db.conn()), SCHEMA_VERSION);
-        assert_eq!(SCHEMA_VERSION, 33);
+        // No `assert_eq!(SCHEMA_VERSION, 33)` here. The step's contract is "the chain
+        // reaches the current version", which the line above checks; pinning the constant
+        // to the number it happened to have when this test was written made every later
+        // schema bump fail here, saying nothing about whether the upgrade still worked.
         assert!(has_column(db.conn(), "sessions", "mode_snapshot_hash"));
         for table in ["mode_snapshots", "mode_runs", "mode_gate_results"] {
             assert!(has_table(db.conn(), table), "{table}");

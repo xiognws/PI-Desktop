@@ -73,6 +73,13 @@ CREATE TABLE IF NOT EXISTS memories (
   valid_from    INTEGER NOT NULL,
   valid_until   INTEGER,
   superseded_by TEXT,
+  -- ADR 0426: memory has a layer, an evidence chain and a freshness flag.
+  -- Every row starts raw; a consolidation pass promotes it.
+  layer         TEXT NOT NULL DEFAULT 'raw'
+                CHECK (layer IN ('raw', 'observation', 'mental_model')),
+  evidence_ids  TEXT,
+  proof_count   INTEGER NOT NULL DEFAULT 0 CHECK (proof_count >= 0),
+  stale         INTEGER NOT NULL DEFAULT 0 CHECK (stale IN (0, 1)),
   CHECK ((scope = 'project') = (project_path IS NOT NULL)),
   CHECK ((scope = 'session') = (session_id IS NOT NULL))
 );
@@ -80,6 +87,8 @@ CREATE INDEX IF NOT EXISTS idx_memories_dedupe
   ON memories(content_hash, scope, ifnull(project_path, ''), ifnull(session_id, ''));
 CREATE INDEX IF NOT EXISTS idx_memories_scope_created
   ON memories(scope, created_at DESC);
+CREATE INDEX IF NOT EXISTS memories_layer_scan
+  ON memories(layer, scope, superseded_by, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_memories_project_used
   ON memories(project_path, last_used_at DESC, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_memories_session_created
@@ -450,7 +459,7 @@ CREATE INDEX IF NOT EXISTS idx_plan_approvals_execution_id
 
 -- Schema v35: the session ledger (ADR 0412). What a session has already done,
 -- in its own words, kept where compaction and ageing cannot reach it.
-CREATE TABLE session_ledger (
+CREATE TABLE IF NOT EXISTS session_ledger (
   id         INTEGER PRIMARY KEY AUTOINCREMENT,
   session_id TEXT NOT NULL,
   turn_id    TEXT,
@@ -458,5 +467,5 @@ CREATE TABLE session_ledger (
   text       TEXT NOT NULL,
   created_at INTEGER NOT NULL
 );
-CREATE INDEX session_ledger_session ON session_ledger (session_id, id);
+CREATE INDEX IF NOT EXISTS session_ledger_session ON session_ledger (session_id, id);
 "#;
