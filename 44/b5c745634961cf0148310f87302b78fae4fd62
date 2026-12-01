@@ -1,0 +1,26 @@
+crates/autotest-core/src/knowledge/mod.rs
+  h_201ed4c689ac8b 19-20
+crates/autotest-core/src/knowledge/search_index.rs
+  h_201ed4c689ac8b 1-594
+crates/autotest-core/src/knowledge/segment.rs
+  h_201ed4c689ac8b 1-486
+crates/autotest-core/src/knowledge/store.rs
+  h_201ed4c689ac8b 121-123,249
+crates/autotest-core/src/main.rs
+  h_201ed4c689ac8b 47-55
+crates/autotest-core/src/workflow/knowledge_bridge.rs
+  h_201ed4c689ac8b 4-11,17,53-78,88-105,209-325
+crates/autotest-core/src/workflow/store.rs
+  h_201ed4c689ac8b 516-520
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "44b5c745634961cf0148310f87302b78fae4fd62",
+  "prompts": {},
+  "humans": {
+    "h_201ed4c689ac8b": {
+      "author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
