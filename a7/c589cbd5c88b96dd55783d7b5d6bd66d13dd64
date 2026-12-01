@@ -1,0 +1,25 @@
+apps/desktop/electron/main/ipc/hooks-ipc.ts
+  s_b7b29f2bdd03f8::t_91ba5af83f9269 1-51
+docs/spec/01-product/03-capability-parity.md
+  s_b7b29f2bdd03f8::t_59e860e0f437c1 56
+packages/i18n/src/locales/ko/index.ts
+  s_b7b29f2bdd03f8::t_17fcead855a386 1515-1523
+packages/shared/src/protocol.ts
+  s_b7b29f2bdd03f8::t_16d5fcabddd6eb 511-514
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "a7c589cbd5c88b96dd55783d7b5d6bd66d13dd64",
+  "prompts": {},
+  "sessions": {
+    "s_b7b29f2bdd03f8": {
+      "agent_id": {
+        "tool": "qoder-cn",
+        "id": "e2a14d0b-47ce-431f-9e32-6ca188928d50",
+        "model": "unknown"
+      },
+      "human_author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
