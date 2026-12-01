@@ -1023,7 +1023,11 @@ answers; `sub` takes mechanical turns and delegated work. ADR 0405.
     (`continuation-main`) — "继续会话id=…" is twenty characters and can stand for
     hundreds of calls;
   * a turn that trips a brake mid-flight (below).
-  A routed turn with nothing behind it stays cheap. The supervised turn's prompt
+  A routed turn with nothing behind it stays cheap. The stored switch is retired
+  once: a settings record written while the old default was `on` cannot be told
+  apart from a deliberate choice, so `settings.get` clears it a single time,
+  stamps that it did, and points the sessions already on a pair at the supervised
+  shape. A `true` chosen afterwards is honoured — the retirement runs once. The supervised turn's prompt
   carries the `smart_orchestrator` section: state the goal, decompose into
   checkable steps, hand the mechanical ones to the cheap half, verify each report
   before the next step, take a step over when it stalls, and never end a turn by

@@ -981,6 +981,13 @@ fn normalize_settings_value(mut value: Value) -> Value {
     value
 }
 
+/// Where the one-time routing-shape retirement records that it ran.
+const SMART_ROUTING_SHAPE_KEY: &str = "smartRoutingShape";
+
+/// Bumped when the product's default routing shape changes in a way a stored settings
+/// record cannot express. 2 = supervision with delegation, no whole-turn routing.
+const SMART_ROUTING_SHAPE: i64 = 2;
+
 fn merge_settings_value(stored: Option<Value>, incoming: Value) -> Value {
     let Value::Object(incoming) = incoming else {
         return incoming;
@@ -2598,9 +2605,51 @@ async fn handle_request(
             // deleted by a build that did not prune, an uninstalled plugin, or
             // synced bundle — is dropped here and the store is corrected, so
             // the shell never presents a default the runtime must reject.
-            if prune_unresolvable_image_bindings(&st.db, &mut settings)
+            let mut repaired = prune_unresolvable_image_bindings(&st.db, &mut settings)
+                .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?;
+            // One-time retirement of the old routing default. A stored `true` cannot be
+            // told apart from a deliberate choice, because the settings page saved the
+            // object it was shown and what it was shown was the old default — so every
+            // install that ever opened the page carries `true`, and the new default would
+            // reach nobody. The flag is cleared once, stamped, and the sessions already
+            // running on a pair are pointed at the supervised shape in the same pass. A
+            // later deliberate `true` survives: the stamp makes this run exactly once.
+            let shape = st
+                .db
+                .get_setting(SMART_ROUTING_SHAPE_KEY)
                 .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?
-            {
+                .and_then(|value| value.as_i64())
+                .unwrap_or(0);
+            if shape < SMART_ROUTING_SHAPE {
+                if let Some(object) = settings.as_object_mut() {
+                    object.insert("smartModeTurnRouting".to_string(), json!(false));
+                }
+                st.db
+                    .set_setting(SMART_ROUTING_SHAPE_KEY, &json!(SMART_ROUTING_SHAPE))
+                    .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?;
+                let pair = |key: &str| {
+                    settings
+                        .get(key)
+                        .and_then(Value::as_str)
+                        .map(str::to_string)
+                };
+                if let (Some(main_provider), Some(main_model), Some(sub_provider), Some(sub_model)) = (
+                    pair("smartModeMainProviderId"),
+                    pair("smartModeMainModelId"),
+                    pair("smartModeSubProviderId"),
+                    pair("smartModeSubModelId"),
+                ) {
+                    sessions::sync_smart_pair(
+                        &st.db,
+                        (main_provider.as_str(), main_model.as_str()),
+                        (sub_provider.as_str(), sub_model.as_str()),
+                        Some(false),
+                    )
+                    .map_err(|e| rpc_err(5000, e.to_string(), "INTERNAL"))?;
+                }
+                repaired = true;
+            }
+            if repaired {
                 st.db
                     .set_setting("app", &settings)
                     .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?;
@@ -4751,7 +4800,7 @@ async fn handle_request(
                     {
                         let settings = st.db.get_setting("app").ok().flatten();
                         let hooks = crate::hooks::parse(settings.as_ref());
-                        if !hooks.pre_tool_use.is_empty() {
+                        if !hooks.for_event(crate::hooks::HookEvent::PreToolUse).is_empty() {
                             let trusted = crate::hooks::trusted(settings.as_ref());
                             // The hook runs in the session's workspace when there
                             // is one, and in the data directory otherwise.
@@ -5455,7 +5504,7 @@ async fn handle_request(
                     let st = state.lock().await;
                     let settings = st.db.get_setting("app").ok().flatten();
                     let hooks = crate::hooks::parse(settings.as_ref());
-                    if !hooks.post_tool_use.is_empty() {
+                    if !hooks.for_event(crate::hooks::HookEvent::PostToolUse).is_empty() {
                         let trusted = crate::hooks::trusted(settings.as_ref());
                         let hook_dir = post_hook_root.clone().unwrap_or_else(|| st.data_dir.clone());
                         let verdict = crate::hooks::run(
@@ -9872,6 +9921,94 @@ mod tests {
         assert!(content.contains("temporary"), "{content}");
         assert_eq!(read.content["tag"].as_str().unwrap().len(), 4);
         assert!(!active_project.join("notes.txt").exists());
+    }
+
+    #[tokio::test]
+    async fn the_old_routing_default_is_retired_exactly_once() {
+        // The reported symptom: the product ships supervision, the settings page still
+        // says "route whole turns", and every turn keeps running unsupervised on the cheap
+        // half. A stored `true` was written by the old default, so it cannot be honoured as
+        // a choice — but it must not be overwritten forever either.
+        let data_dir = tempfile::tempdir().unwrap();
+        let mut app_state = AppState::open(data_dir.path()).unwrap();
+        app_state.handshook = true;
+        let state = Arc::new(Mutex::new(app_state));
+        let (tx, _rx) = mpsc::unbounded_channel();
+
+        {
+            let st = state.lock().await;
+            st.db
+                .set_setting(
+                    "app",
+                    &json!({
+                        "smartModeMainProviderId": "p-main",
+                        "smartModeMainModelId": "strong",
+                        "smartModeSubProviderId": "p-sub",
+                        "smartModeSubModelId": "cheap",
+                        "smartModeTurnRouting": true,
+                    }),
+                )
+                .unwrap();
+            let session =
+                crate::sessions::create_session(&st.db, Some("pair".into()), None, None, None, None)
+                    .unwrap();
+            st.db
+                .conn()
+                .execute(
+                    "UPDATE sessions SET smart_mode_json = ?2 WHERE id = ?1",
+                    rusqlite::params![
+                        session.id,
+                        json!({
+                            "main": {"providerId": "p-main", "modelId": "strong"},
+                            "sub": {"providerId": "p-sub", "modelId": "cheap"},
+                            "policy": {"turnRouting": true, "stickyMainTurns": 1},
+                        })
+                        .to_string()
+                    ],
+                )
+                .unwrap();
+        }
+
+        let settings = handle_request(state.clone(), "settings.get", json!({}), tx.clone())
+            .await
+            .unwrap();
+        assert_eq!(
+            settings["smartModeTurnRouting"], false,
+            "the stored default is retired so the shipped shape is what runs"
+        );
+
+        {
+            let st = state.lock().await;
+            let raw: String = st
+                .db
+                .conn()
+                .query_row("SELECT smart_mode_json FROM sessions LIMIT 1", [], |row| {
+                    row.get(0)
+                })
+                .unwrap();
+            let value: Value = serde_json::from_str(&raw).unwrap();
+            assert_eq!(
+                value["policy"]["turnRouting"], false,
+                "a session already on the pair follows in the same pass"
+            );
+            assert_eq!(value["policy"]["stickyMainTurns"], 1, "the rest of the policy stays");
+        }
+
+        handle_request(
+            state.clone(),
+            "settings.set",
+            json!({ "smartModeTurnRouting": true }),
+            tx.clone(),
+        )
+        .await
+        .unwrap();
+        let again = handle_request(state.clone(), "settings.get", json!({}), tx.clone())
+            .await
+            .unwrap();
+        assert_eq!(
+            again["smartModeTurnRouting"], true,
+            "a deliberate choice after the retirement is not overwritten again"
+        );
     }
 
     #[tokio::test]
