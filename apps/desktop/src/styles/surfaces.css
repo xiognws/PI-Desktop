@@ -75,17 +75,6 @@
   color: var(--ds-text-primary);
 }
 
-/* The rail's own foot: settings belongs to the client, and the column is the one
-   place every interface shares. The padding keeps it above the status bar. */
-.surface-rail-bottom {
-  margin-top: auto;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 2px;
-  padding-bottom: 38px;
-}
-
 /* The active marker is a 2px bar on the window edge, not a fill: the icon rail
    has to stay quiet next to the sidebar it sits beside. */
 .surface-rail-button.is-active::before {

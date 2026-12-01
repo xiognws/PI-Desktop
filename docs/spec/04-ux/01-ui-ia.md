@@ -34,6 +34,10 @@ destination, chat as the home surface, tools and permissions inline.
   sidebar. It is hidden during the Settings takeover, whose whole window it would
   otherwise divide. The rail's column is reserved in the chat shell's width
   budget, so the sidebar, main pane and work panel keep their existing floors.
+  The column carries interface glyphs only: client-wide actions — Settings,
+  Extensions, the theme and update chips — belong to the window's footer, which
+  every interface already shares. A second Settings entry on the rail put two
+  identical gears 40px apart in the same column.
   Each surface owns its sidebar's collapsed state: `Cmd/Ctrl+B` folds the column
   of the interface on screen — the chat sidebar or the AutoTest sidebar — and the
   AutoTest fold is remembered across surface switches and relaunches. A collapsed

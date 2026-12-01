@@ -80,6 +80,15 @@ test("the rail switches through the store and marks the active item", () => {
   assert.doesNotMatch(rail, /"autotest"/);
 });
 
+test("Settings lives in the window's footer, not on the interface rail", () => {
+  // The rail had grown its own settings gear while the footer kept one, so the
+  // window showed the same control twice, 40px apart in one column.
+  assert.doesNotMatch(rail, /IconSettings|surface-settings|nav\.settings/);
+  const statusBar = read(root, "apps", "desktop", "src", "features", "shell", "StatusBar.tsx");
+  assert.match(statusBar, /data-nav="settings"/);
+  assert.match(statusBar, /<IconSettings/);
+});
+
 test("the host mounts only the active surface, plus the home surface", () => {
   assert.match(host, /descriptor\.keepMounted \|\| descriptor\.id === active\.id/);
 });
