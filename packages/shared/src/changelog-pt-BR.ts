@@ -2,6 +2,18 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const ptBREntries: ChangelogEntry[] = [
   {
+    version: "0.22.0",
+    date: "2026-11-30",
+    highlights: [
+      "Rode uma conversa com um par de modelos (modo inteligente): turnos simples começam no modelo barato e o modelo forte supervisiona e orquestra quando o turno fica sério.",
+      "A memória agora substitui uma entrada obsoleta em vez de deixar duas versões do mesmo fato conviverem.",
+      "Mudanças de código se leem de relance: o visualizador de arquivos aplica gramáticas aos linguagens comuns, diffs são desenhados como diff e o markdown abre já renderizado.",
+      "O uso fica visível: toda requisição é cronometrada, o trabalho delegado conta no total da sessão e o gasto é resumido por fornecedor e por modelo.",
+      "Sessões longas permanecem saudáveis: a compactação é dimensionada à janela do modelo, respostas truncadas são refeitas e a sessão retoma do checkpoint onde compactou.",
+      "A revisão do sidecar não mais reporta falhas falsas de fluxo cortado, o AutoTest vira uma superfície de janela de primeira classe e o empacotamento recusa um binário kernel mais antigo que as fontes.",
+    ],
+  },
+  {
     version: "0.21.0",
     date: "2026-11-13",
     highlights: [

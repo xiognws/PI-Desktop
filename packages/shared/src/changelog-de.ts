@@ -2,6 +2,18 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const deEntries: ChangelogEntry[] = [
   {
+    version: "0.22.0",
+    date: "2026-11-30",
+    highlights: [
+      "Führe eine Unterhaltung mit einem Modellpaar (Smart-Modus): einfache Runden starten auf dem günstigen Modell, das starke Modell überwacht und orchestriert, wenn es ernst wird.",
+      "Das Gedächtnis ersetzt einen veralteten Eintrag, statt zwei Versionen derselben Tatsache nebeneinander bestehen zu lassen.",
+      "Code-Änderungen auf einen Blick: der Dateianzeiger färbt gängige Sprachen mit Grammatik, Diff-Blöcke erscheinen als Diff und Markdown öffnet gerendert.",
+      "Verbrauch ist sichtbar: jeder Request wird getaktet, delegierte Arbeit zählt in die Sitzungssumme, die Ausgabe wird nach Anbieter und Modell zusammengefasst.",
+      "Lange Sitzungen bleiben gesund: die Kompaktion ist an das Modell-Fenster dimensioniert, abgeschnittene Antworten werden erneut angefordert und die Sitzung fährt am Kontrollpunkt fort.",
+      "Die Sidecar-Prüfung meldet keine falschen Strom-Schnitt-Fehler mehr, AutoTest wird zu einer echten Fensteroberfläche und das Packaging verweigert ein älteres Kernel-Binary.",
+    ],
+  },
+  {
     version: "0.21.0",
     date: "2026-11-13",
     highlights: [

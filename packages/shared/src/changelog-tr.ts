@@ -2,6 +2,18 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const trEntries: ChangelogEntry[] = [
   {
+    version: "0.22.0",
+    date: "2026-11-30",
+    highlights: [
+      "Bir sohbeti çift modelle akıtın (akıllı mod): basit turlar ucuz modelde başlar, iş yoğunlaşınca güçlü model denetler ve yönlendirir.",
+      "Hafıza artık eskimiş bir girişi yeniyle değiştirir; aynı olgunun iki sürümü yan yana yaşamaz.",
+      "Kod değişiklikleri bir bakışta okunur: dosya görüntüleyici yaygın dillerde sözdizimi ile renklendirir, diff’leri diff olarak çizer, markdown’ı hazırlanmış açar.",
+      "Kullanım görünür: her istek zamanlanır, devredilen iş oturum toplamına eklenir, tedarikçi ve model başına harcama panelde özetlenir.",
+      "Uzun oturumlar sağlıklı kalır: sıkıştırma model penceresine göre boyutlanır, yarım kalan yanıtlar yeniden denenir, oturum sıkıştırıldığı kontrol noktasından devralınır.",
+      "Sidecar incelemesi artık sahte kesik akış hatası vermez, AutoTest birinci sınıf bir pencere yüzeyi olur ve paketleme kaynaktan eski kernel binary’sini reddeder.",
+    ],
+  },
+  {
     version: "0.21.0",
     date: "2026-11-13",
     highlights: [

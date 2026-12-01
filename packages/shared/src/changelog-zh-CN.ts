@@ -2,6 +2,18 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const zhCNEntries: ChangelogEntry[] = [
   {
+    version: "0.22.0",
+    date: "2026-11-30",
+    highlights: [
+      "智能模式支持模型对运行会话：简单回合走便宜模型，强模型在关键时刻负责监督与编排。",
+      "记忆现在会用新条目取代过期条目，而不是让同一事实的两个版本并存。",
+      "代码改动一眼可读：文件查看器为常见语言带语法高亮，diff 按 diff 渲染，markdown 默认渲染后打开。",
+      "用量一目了然：每次请求都有计时，委派的工作计入会话总量，并按供应商与模型汇总花费。",
+      "长会话更稳：压缩按模型窗口大小触发，被截断的响应自动重试，会话从压缩点断点恢复。",
+      "sidecar 审查不再误报截断流故障，AutoTest 成为一等窗口界面，打包时会拒绝比源码旧的 kernel 二进制。",
+    ],
+  },
+  {
     version: "0.21.0",
     date: "2026-11-13",
     highlights: [

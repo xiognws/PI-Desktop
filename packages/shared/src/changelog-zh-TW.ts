@@ -2,6 +2,18 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const zhTWEntries: ChangelogEntry[] = [
   {
+    version: "0.22.0",
+    date: "2026-11-30",
+    highlights: [
+      "智能模式支援以模型對執行工作階段：簡單回合走平價模型，強模型在關鍵時刻負責監督與編排。",
+      "記憶現在會用新項目取代過期項目，而不是讓同一事實的兩個版本並存。",
+      "程式碼改動一眼可讀：檔案檢視器為常見語言附語法高亮，diff 以 diff 呈現，markdown 預設先渲染再開啟。",
+      "用量一目了然：每次請求都有計時，委派的計算計入工作階段總量，並依供應商與模型彙整花費。",
+      "長工作階段更穩：壓縮依模型視窗大小觸發，被截斷的回應自動重試，工作階段從壓縮點中斷恢復。",
+      "sidecar 審查不再誤報截斷串流故障，AutoTest 成為一等級視窗介面，打包時會拒絕比來源舊的 kernel 二進位。",
+    ],
+  },
+  {
     version: "0.21.0",
     date: "2026-11-13",
     highlights: [

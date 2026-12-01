@@ -2,6 +2,18 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const esEntries: ChangelogEntry[] = [
   {
+    version: "0.22.0",
+    date: "2026-11-30",
+    highlights: [
+      "Ejecuta una conversación con un par de modelos (modo inteligente): los turnos simples arrancan con el modelo barato y el fuerte supervisa y orquesta cuando el turno se pone serio.",
+      "La memoria ahora reemplaza una entrada obsoleta en vez de dejar convivir dos versiones del mismo hecho.",
+      "Los cambios de código se leen de un vistazo: el visor de archivos aplica gramáticas a los lenguajes comunes, los diff se dibujan como diff y el markdown se abre ya renderizado.",
+      "El uso es visible: cada solicitud se cronometra, el trabajo delegado cuenta en el total de la sesión y el gasto se resume por proveedor y modelo.",
+      "Las sesiones largas siguen sanas: la compactación se dimensiona al tamaño de ventana del modelo, las respuestas truncadas se reintentan y la sesión retoma desde el checkpoint donde compactó.",
+      "La revisión del sidecar ya no reporta falsas fallas de flujo cortado, AutoTest se convierte en una superficie de ventana de primera clase y el empaquetado rechaza un kernel binario más viejo que el código.",
+    ],
+  },
+  {
     version: "0.21.0",
     date: "2026-11-13",
     highlights: [

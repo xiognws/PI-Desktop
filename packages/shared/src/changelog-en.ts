@@ -2,6 +2,18 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const enEntries: ChangelogEntry[] = [
   {
+    version: "0.22.0",
+    date: "2026-11-30",
+    highlights: [
+      "Run a conversation on a model pair in smart mode: simple turns start on the cheap model and the strong one supervises and orchestrates when the turn gets real.",
+      "Memory now supersedes a stale entry instead of letting two versions of the same fact live side by side.",
+      "Code changes read at a glance: the file viewer renders common languages with grammars, diffs render as diffs, and markdown opens pre-rendered.",
+      "Usage is visible: every request is timed, delegated work counts toward the session total, and per-provider and per-model spend is summarized in the panel.",
+      "Long sessions stay healthy: compaction is sized to the model window, truncated responses are retried, and a session resumes from the checkpoint it compacted.",
+      "The sidecar review no longer reports false cut-stream failures, the AutoTest surface runs as a first-class window surface, and packaging refuses a kernel binary older than the sources.",
+    ],
+  },
+  {
     version: "0.21.0",
     date: "2026-11-13",
     highlights: [
