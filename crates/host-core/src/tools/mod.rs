@@ -31,6 +31,7 @@ pub mod hashline;
 pub mod ignore_rules;
 mod image_dimensions;
 pub mod image_generate;
+pub mod notebook;
 #[cfg(test)]
 mod inherited_python_env_tests;
 pub mod office;
@@ -1470,7 +1471,15 @@ async fn run_file_tool(
             .map_err(Into::into),
             "Write" => tool_write(workspace, roots, args, allow_external_paths, hashline)
                 .map_err(Into::into),
-            // "Edit": the caller routes only these five file tools here.
+            "NotebookEdit" => tool_notebook_edit(
+                workspace,
+                roots,
+                args,
+                allow_external_paths,
+                hashline,
+            )
+            .map_err(Into::into),
+            // "Edit": the caller routes only these file tools here.
             _ => tool_edit(workspace, roots, args, allow_external_paths, hashline),
         }?;
         // Formatting runs after the tool body and before the response leaves, so
@@ -1654,7 +1663,7 @@ pub async fn execute_tool_with_file_lease(
         // running both would bill one prompt twice. Host-side drawing is reached
         // through the `image_generate` spelling, which the runner never sends.
         "GenerateImages" | "Computer" => Ok(serde_json::json!({ "authorized": true })),
-        "Read" | "Glob" | "Grep" | "Write" | "Edit" => {
+        "Read" | "Glob" | "Grep" | "Write" | "Edit" | "NotebookEdit" => {
             run_file_tool(
                 workspace,
                 ContainedRoots::scratch_only(scratch)
@@ -2204,6 +2213,70 @@ fn tool_write(
         "bytes": content.len(),
         "tag": tag,
         "header": hashline::section_header(&display, &tag),
+    }))
+}
+
+/// Cell-level edit of a Jupyter notebook (ADR 0429).
+///
+/// The path rules are exactly `Write`'s — workspace or a contained root, no
+/// sensitive paths, no escape through a symlink — because this writes a file. What
+/// differs is what is written: the notebook is parsed, one cell is changed, and the
+/// document is written back in nbformat's canonical shape (one-space indent), which
+/// is the same bytes Jupyter itself writes when it saves.
+fn tool_notebook_edit(
+    workspace: Option<&Path>,
+    roots: &ContainedRoots,
+    args: &Value,
+    allow_external_paths: bool,
+    hashline: Option<&HashlineContext<'_>>,
+) -> Result<Value, (String, String)> {
+    let root = require_workspace(workspace)?;
+    let path = args
+        .get("notebook_path")
+        .and_then(Value::as_str)
+        .ok_or_else(|| ("INVALID_ARGUMENT".into(), "notebook_path required".into()))?;
+    let input = notebook::parse_input(args)
+        .map_err(|message| ("INVALID_ARGUMENT".to_string(), message))?;
+    let (resolved, root_kind) =
+        resolve_tool_path_with_external(root, roots, path, allow_external_paths)
+            .map_err(|e| (e.clone(), e))?;
+    if ignore_rules::is_sensitive_path(&resolved) {
+        return Err(ignore_rules::denied_error(path));
+    }
+    let raw = std::fs::read_to_string(&resolved).map_err(|error| {
+        if error.kind() == std::io::ErrorKind::NotFound {
+            ("FILE_NOT_FOUND".to_string(), format!("File not found: {path}"))
+        } else {
+            ("TOOL_FAILED".to_string(), format!("read failed: {error}"))
+        }
+    })?;
+    let mut document: Value = serde_json::from_str(&raw).map_err(|error| {
+        (
+            "INVALID_NOTEBOOK".to_string(),
+            format!("{path} is not valid notebook JSON: {error}"),
+        )
+    })?;
+    let summary = notebook::apply(&mut document, &input)
+        .map_err(|message| ("INVALID_NOTEBOOK".to_string(), message))?;
+    let mut text = serde_json::to_string_pretty(&document)
+        .map_err(|error| ("TOOL_FAILED".to_string(), format!("serialise failed: {error}")))?;
+    text.push('\n');
+    std::fs::write(&resolved, &text)
+        .map_err(|error| ("TOOL_FAILED".to_string(), format!("write failed: {error}")))?;
+    let file = hashline::normalize_file(text.as_bytes());
+    let tag = hashline::tag_of_lf_text(&file.text);
+    let display = display_tool_path(root_kind, root, &resolved);
+    hashline::record_write(hashline, &hashline::canonical_key(&resolved), &file, &tag);
+    Ok(json!({
+        "path": display,
+        "root": root_label(root_kind),
+        "summary": summary,
+        "cells": document
+            .get("cells")
+            .and_then(Value::as_array)
+            .map(|cells| cells.len())
+            .unwrap_or(0),
+        "tag": tag,
     }))
 }
 

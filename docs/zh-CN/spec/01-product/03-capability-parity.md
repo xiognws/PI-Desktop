@@ -56,7 +56,7 @@
 | G5 | 生命周期钩子 | Claude 二十余事件乘五种处理器、Codex 十四个事件含模型请求前后并按内容哈希信任、Cursor 兼容前者 | 只有编译进内核的 `ToolHook` 策略链（`crates/agent-core/src/hooks.rs`），全仓检索 `PreToolUse`、`PostToolUse`、`SessionStart` 零命中 | 事件面加外部处理器加配置加哈希信任加权限；约 8 至 12 天，需 ADR | 暂缓 |
 | G6 | 侧问与 recap | Claude 的 /btw 与 /recap、Codex 的 /side、Factory 的 /btw | 检索 `sideQuestion` 与 `promptSuggestion` 零命中 | 绕过转录的旁路回合加回合摘要复用；约 2 至 3 天 | 便宜，做 |
 | G7 | 输出风格 | Claude 内置四种加自定义加插件分发 | 已交付：三档风格（`default`、`concise`、`explanatory`）在设置里选择，追加进已解析的自定义提示（ADR 0418）。目前还不能由插件分发风格 | 插件分发：约 1 天 | 已完成（不含插件分发） |
-| G8 | 笔记本编辑 | Claude 原生支持 ipynb 单元编辑 | 只在 `crates/agent-core/src/exec_policy.rs:239` 的工具名映射里出现过 | 单元级编辑加输出渲染；约 3 至 5 天 | 按用户需求 |
+| G8 | 笔记本编辑 | Claude 原生支持 ipynb 单元编辑 | 单元编辑已交付：`NotebookEdit` 用 id 或序号定位单元，执行 replace / insert / delete；替换代码单元会清掉描述旧源码的输出，改动未涉及的部分原样保留；见 ADR 0429 | 会话里的输出渲染与远程工作区（其文件工具白名单尚未包含新工具）仍未做；约 1 至 2 天 | 按用户需求 |
 | G9 | 结构化输出 | Codex 的 exec 输出 schema、Claude SDK 的结构化输出 | 已对 RPC 调用方交付：请求可携带 `outputSchema`；内核把最终回答当作 JSON 读取，强制执行一个具名子集（`type`、`properties`、`required`、`items`、`additionalProperties`、`enum`），点名未执行的每个关键字，回答不合格时再发一次修正请求，并把结论随回合结束事件返回；见 ADR 0427 | 桌面入口尚未做：目前的使用者是驱动 RPC 的程序 | 集成客户会要 |
 | G10 | 跨会话消息 | Claude 跨会话消息与会话团队、Factory 多人会话 | 检索 `crossSession` 与 `agent team` 零命中；`SessionTask` 与 RACP 已能跨会话派活，但缺任意两会话互发一条消息的原语 | 宿主消息表加投递加界面入口；约 5 至 8 天 | 中期 |
 | G11 | 脚本编排 | Claude 的动态工作流（模型写脚本编排大量子代理）、Copilot 的动态工作流 | 有 `Task`、委派链与内核 super-agent（router、worker、trigger、watchdog），但没有把编排逻辑写进脚本的形态 | 复用 super-agent 或新增运行器；约 10 天以上，需先定形态 | 先设计 |

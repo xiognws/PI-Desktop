@@ -466,3 +466,4 @@ Each ADR includes:
 | 0426 | [Memory has three layers; recall fetches them in order and stops early](0426-memory-layers-fetch-consolidate.md) | Proposed (extends 0371, 0393) |
 | 0427 | [A schema-constrained answer is validated, and says so](0427-a-schema-constrained-answer-is-validated.md) | Accepted |
 | 0428 | [Permission profiles are named rules above the modes](0428-permission-profiles-are-named-rules.md) | Accepted |
+| 0429 | [A notebook is edited by cell, not by JSON](0429-a-notebook-is-edited-by-cell-not-by-json.md) | Accepted |

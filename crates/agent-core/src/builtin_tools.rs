@@ -143,10 +143,13 @@ impl ShellIdentity {
 /// set is still a verb phrase under forty characters. → 6 850 with `BrowserExec`
 /// declared beside them (the set measures 6 791). → 7 300 for the web pair,
 /// `WebSearch` and `WebExtract` (the set measures 7 247). → 7 550 for
-/// `SessionSearch` (the set measures 7 528). Adding a tool is the one change
-/// allowed to raise it; buying room by deleting another tool's parameter hints
-/// is not, because those hints are what keep a model from calling wrongly.
-pub const DECLARATION_BUDGET_BYTES: usize = 7_550;
+/// `SessionSearch` (the set measures 7 528). → 7 950 for `NotebookEdit` (the set
+/// measures 7 914): its four optional arguments are what let a model address a
+/// cell by id instead of guessing, and trimming them is the failure this budget
+/// is not for. Adding a tool is the one change allowed to raise it; buying room by
+/// deleting another tool's parameter hints is not, because those hints are what
+/// keep a model from calling wrongly.
+pub const DECLARATION_BUDGET_BYTES: usize = 7_950;
 
 fn read() -> Value {
     json!({
@@ -383,6 +386,27 @@ fn edit() -> Value {
                 "new_string": {"type": "string"}
             },
             "required": ["path", "old_string", "new_string"]
+        }
+    })
+}
+
+fn notebook_edit() -> Value {
+    // Deliberately terse: the declaration set has a byte budget it is measured
+    // against, and the enums below already say what the long-form prose would.
+    json!({
+        "name": "NotebookEdit",
+        "description": "Edit a notebook cell.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "notebook_path": {"type": "string"},
+                "cell_id": {"type": "string"},
+                "cell_number": {"type": "number"},
+                "new_source": {"type": "string"},
+                "cell_type": {"type": "string", "enum": ["code", "markdown"]},
+                "edit_mode": {"type": "string", "enum": ["replace", "insert", "delete"]}
+            },
+            "required": ["notebook_path"]
         }
     })
 }
@@ -706,6 +730,9 @@ pub fn declarations(mode: SessionMode, shell: Option<&ShellIdentity>) -> Vec<Val
     if mode == SessionMode::Agent {
         tools.push(write());
         tools.push(edit());
+        // A notebook is JSON; editing it as JSON is how a notebook gets corrupted.
+        // Same Agent-mode gate as Write, for the same reason.
+        tools.push(notebook_edit());
         // Arbitrary code execution: an Agent-mode tool only. Plan and Goal
         // negotiate before touching anything, and this tool runs whatever a
         // model writes.
@@ -770,6 +797,7 @@ mod tests {
                 "AstSearch",
                 "Write",
                 "Edit",
+                "NotebookEdit",
                 "ExecuteCode",
                 "BrowserExec",
                 "WebSearch",
@@ -816,6 +844,7 @@ mod tests {
             assert!(
                 !names.iter().any(|name| name == "Write"
                     || name == "Edit"
+                    || name == "NotebookEdit"
                     || name == "ExecuteCode"
                     || name == "BrowserExec"
                     || name == "WebSearch"
