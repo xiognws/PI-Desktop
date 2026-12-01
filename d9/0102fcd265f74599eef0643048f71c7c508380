@@ -1,0 +1,14 @@
+crates/host-core/src/db/session_file_occupancy_test.rs
+  h_201ed4c689ac8b 74
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "d90102fcd265f74599eef0643048f71c7c508380",
+  "prompts": {},
+  "humans": {
+    "h_201ed4c689ac8b": {
+      "author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
