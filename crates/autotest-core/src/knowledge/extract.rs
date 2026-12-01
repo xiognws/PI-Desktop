@@ -58,6 +58,7 @@ const HTML_SUFFIXES: &[&str] = &[".html", ".htm", ".xhtml"];
 const PDF_SUFFIXES: &[&str] = &[".pdf"];
 const DOCX_SUFFIXES: &[&str] = &[".docx"];
 const XLSX_SUFFIXES: &[&str] = &[".xlsx"];
+const DBC_SUFFIXES: &[&str] = &[".dbc"];
 
 const MAX_XLSX_ROWS: usize = 4000;
 
@@ -95,6 +96,7 @@ fn supported_suffixes() -> &'static [String] {
             .chain(PDF_SUFFIXES)
             .chain(DOCX_SUFFIXES)
             .chain(XLSX_SUFFIXES)
+            .chain(DBC_SUFFIXES)
             .map(|suffix| (*suffix).to_string())
             .collect();
         all.sort();
@@ -823,6 +825,11 @@ pub fn extract_text(filename: &str, raw: &[u8]) -> Result<Extracted, String> {
         (docx_to_text(raw)?, "docx")
     } else if XLSX_SUFFIXES.contains(&suffix.as_str()) {
         (xlsx_to_text(raw)?, "xlsx")
+    } else if DBC_SUFFIXES.contains(&suffix.as_str()) {
+        // A CAN matrix: read the four shapes a contract entry needs, and render
+        // them back as the file's own lines so a span into the text quotes the
+        // source verbatim (see [`super::dbc`]).
+        (super::dbc::to_text(raw)?, "dbc")
     } else {
         let text = decode(raw)?;
         if suffix == ".json" || suffix == ".jsonl" {
@@ -969,6 +976,33 @@ mod tests {
         assert_eq!(
             extracted.text,
             "# 需求\n\n单体电压 0~5000 mV\t周期 100 ms\n\n| 信号 | 单位 |"
+        );
+    }
+
+    #[test]
+    fn dbc_is_read_as_a_can_matrix() {
+        let raw = b"BO_ 80 Srs50: 8 Vector__XXX\n \
+                    SG_ SrsCrashOutpStsChks : 3|4@0+ (1,0) [0|15] \"\" CPM\n";
+        let extracted = extract_text("Matrix.dbc", raw).expect("extract");
+        assert_eq!(extracted.format, "dbc");
+        assert!(is_supported("Matrix.dbc"));
+        assert!(
+            extracted.text.starts_with("# CAN 矩阵（DBC）：1 报文 / 1 信号"),
+            "{}",
+            extracted.text
+        );
+        // The line is kept verbatim: the span into this text is what a recipe
+        // entry quotes back.
+        assert!(extracted
+            .text
+            .contains("SG_ SrsCrashOutpStsChks : 3|4@0+ (1,0) [0|15] \"\" CPM"));
+    }
+
+    #[test]
+    fn a_dbc_without_frames_says_so() {
+        assert_eq!(
+            extract_text("empty.dbc", b"VERSION \"\"\n").unwrap_err(),
+            "DBC 文件里没有 BO_ 或 SG_ 行，无法读取 CAN 矩阵"
         );
     }
 }

@@ -56,6 +56,21 @@ same run extracted 18 entries from those 6 documents of which **0 were callables
 DIDs** (see `docs/dev/llm-wiki-journal.md`, 2026-12-01 unit-5 entry). The limiting
 factor today is extraction, not budget.
 
+**Measured on a CAN corpus (2026-12-01, unit 5e).** This corpus has interface
+data for the first time — a 872 KB diagnostic questionnaire, a 116 KB CAN matrix
+(same matrix, `.xlsx`), and that matrix again as a 24 KB `.dbc` — and it splits the
+problem in two. The table path reads the questionnaire into **47 entries**
+(callable 8, did 29, param 8, message 2, service 0) and the matrix workbook into
+**0**: the `Matrix` sheet pads every row to 351–399 cells (merged cells), so no
+block ever has a header plus rows of one width, and of the 47 questionnaire
+entries about 6 are usable — the 29 `did`s are single-byte *service* ids (`0x10`,
+`0x22`, …) harvested from prose, and the two `message`s are the sentinels
+`0x00000000` / `0xFFFFFFFF`. The same matrix as a DBC yields **106 entries**
+(message 11, param 95, did/service/callable 0), every span quoting its own frame
+or signal line verbatim. The limiting factor was the format, not the corpus: a
+CAN matrix is a database that ships a text serialization, and reading that text
+costs ~300 lines.
+
 **Re-measured after unit 5d (2026-12-01).** The two extractor defects unit 5 found —
 blank-line-separated table rows and the requirement-table headers (`序号`, `功能项`) — are
 fixed, and so is the wrapped cell that used to end a block early. The same corpus on the
@@ -144,6 +159,7 @@ right".
 | 5b | acceptance: generated-script pass rate on 20 real tasks | 1 d | first number in the journal, and a re-run procedure |
 | 5c | **extraction on real Word/Excel tables** — blank-line-separated rows and requirement-table headers (`功能项`, `序号`) — found by unit 5 | 1–2 d | the 281 rows counted in the same corpus become entries with spans — **done 2026-12-01**: tables open across blank lines, the two header gaps close, and the corpus yields 49 spanned entries (was 18, all noise). 49 of 281, not 281: wrapped rows (a cell continued on the next line) end a block, the 182-row pin/NVM tables in `04-sysfunc.docx` have no name column (`引脚`, `信号`), and repeated names dedupe. Row-continuation merging is the next step |
 | 5d | **continuation merging** — a row whose cell wrapped in Word ends the block one cell short of the header | 1 d | **done 2026-12-01**: the 6 rows behind the wrapped `uC_DOH_BUCK_FB` cell become entries (49 → 55, param 42 → 48, same 21-warning clippy, 123 tests). The other 6 wrapped rows are refused on purpose: their *name* cell is the wrapped one (`uC_AFE_SDA1` / `uC_AFE_SCL1`), and a name is never built by concatenation |
+| 5e | **CAN matrix (`.dbc`)** — the first corpus that contains interface data; the `.xlsx` matrix is a layout, the `.dbc` is the same data as text | 1–2 d | **done 2026-12-01**: `.dbc` is a supported format — `BO_` → `message`, `SG_` → `param` (bit layout, factor/offset, limits, unit), `CM_` → description, `VAL_` → value domain, each entry's span covering the file's own lines; GB18030 matrices (the real one is) decoded through the OS code page instead of refused. 138 tests, same 21 clippy warnings. Measured: DBC **106 entries** (11 message / 95 param), 106/106 spans verbatim; the same matrix as `.xlsx` yields 0, the questionnaire 47 of which ~6 usable. Known gap: the upload picker's `accept` list in `services/autotest/ui` does not offer `.dbc` yet (outside this crate) |
 | 6 | staleness: `doc → entries` reverse index, rebuild only affected entries | 1–2 d | editing a document rebuilds exactly its entries |
 
 Unit 5 before unit 6. Unit 4 can start in parallel with 2 using seeded fixtures.

@@ -14,6 +14,7 @@ use crate::state::AppState;
 
 pub mod author_context;
 pub mod chunk;
+pub mod dbc;
 pub mod extract;
 pub mod inflate;
 pub mod recipe;

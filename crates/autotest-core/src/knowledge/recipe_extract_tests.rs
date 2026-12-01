@@ -439,3 +439,210 @@ KL15 硬线唤醒；KL30 常电；KL31 接地；防护等级 IP67；详见 TSR01
     let doc = extract_document(&[DocChunk::new(text, 0)]);
     assert!(doc.is_empty(), "{doc:?}");
 }
+
+/// A DBC matrix in the shape a real project ships: a name list, two frames with
+/// signals, the comment and value sections at the end, and tool settings
+/// (`BA_DEF_`, `BA_`, `SIG_GROUP_`) that are not contract facts.
+const DBC: &str = r#"VERSION ""
+
+NS_ :
+	NS_DESC_
+	CM_
+	BA_DEF_
+	VAL_
+
+BS_:
+
+BU_: CPM
+
+BO_ 80 Srs50: 8 Vector__XXX
+ SG_ SrsCrashOutpStsChks : 3|4@0+ (1,0) [0|15] "" CPM
+ SG_ SrsCycCntr050 : 51|4@0+ (1,0) [0|15] "" CPM
+
+BO_ 419361024 ExtFrame: 8 CPM
+ SG_ CPM_Cell1Vol m0 : 7|8@1- (0.1,0) [0|25.5] "V" Vector__XXX
+
+BO_ 597 CPM255: 32 CPM
+ SG_ CPM_BoardTemp : 55|8@0+ (1,-50) [-50|205] "C" Vector__XXX
+
+CM_ BO_ 80 "碰撞报文";
+CM_ SG_ 80 SrsCrashOutpStsChks "碰撞校验信号";
+CM_ BO_ 597 "";
+VAL_ 80 SrsCrashOutpStsChks 0 "NoCrash" 1 "crash" ;
+BA_DEF_ SG_ "GenSigStartValue" FLOAT 0 2147483647;
+BA_ "GenSigStartValue" SG_ 80 SrsCrashOutpStsChks 0;
+"#;
+
+/// The rendered document, which is what the extractor and the stored chunks see.
+fn dbc_text() -> String {
+    super::dbc::to_text(DBC.as_bytes()).expect("dbc text")
+}
+
+fn slice(text: &str, start: usize, end: usize) -> String {
+    text.chars().skip(start).take(end - start).collect()
+}
+
+#[test]
+fn a_dbc_frame_becomes_a_message_with_its_raw_id() {
+    let text = dbc_text();
+    let doc = extract_document(&[DocChunk::new(text.clone(), 0)]);
+
+    let frame = draft(&doc, ContractKind::Message, "Srs50");
+    assert_eq!(frame.did, "0x50");
+    assert_eq!(frame.params[0].range, "dlc 8");
+    assert!(frame.params[0].description.contains("sender Vector__XXX"));
+
+    // A 29-bit id is stored in the form a script writes, not the decimal the
+    // file prints.
+    let extended = draft(&doc, ContractKind::Message, "ExtFrame");
+    assert_eq!(extended.did, "0x18FEF100");
+    assert!(extended.params[0].description.contains("raw id 419361024"));
+}
+
+#[test]
+fn a_dbc_signal_becomes_a_param_with_limits_and_unit() {
+    let text = dbc_text();
+    let doc = extract_document(&[DocChunk::new(text, 0)]);
+
+    let signal = draft(&doc, ContractKind::Param, "CPM_BoardTemp");
+    let param = &signal.params[0];
+    assert_eq!(param.range, "-50|205");
+    assert_eq!(param.data_type, "u8");
+    assert!(param.description.contains("unit \"C\""), "{param:?}");
+    assert!(param.description.contains("bit 55|8@0+"), "{param:?}");
+    assert!(param.description.contains("factor 1 offset -50"), "{param:?}");
+    assert!(
+        param.description.contains("message CPM255 (0x255)"),
+        "{param:?}"
+    );
+
+    // Signed and little-endian: `u`/`i` and the order token come from the line.
+    let scaled = draft(&doc, ContractKind::Param, "CPM_Cell1Vol");
+    assert_eq!(scaled.params[0].data_type, "i8");
+    assert_eq!(scaled.params[0].range, "0|25.5");
+    assert!(scaled.params[0].description.contains("bit 7|8@1-"));
+    assert!(scaled.params[0].description.contains("factor 0.1"));
+}
+
+#[test]
+fn a_dbc_comment_lands_on_the_entry_it_comments() {
+    let text = dbc_text();
+    let doc = extract_document(&[DocChunk::new(text, 0)]);
+
+    let frame = draft(&doc, ContractKind::Message, "Srs50");
+    assert!(
+        frame.params[0].description.contains("碰撞报文"),
+        "{:?}",
+        frame.params[0]
+    );
+    let signal = draft(&doc, ContractKind::Param, "SrsCrashOutpStsChks");
+    assert!(
+        signal.params[0].description.contains("碰撞校验信号"),
+        "{:?}",
+        signal.params[0]
+    );
+    // An empty comment is not an attachment: the entry keeps only what the line
+    // says, rather than a dangling separator.
+    let empty = draft(&doc, ContractKind::Message, "CPM255");
+    assert_eq!(
+        empty.params[0].description,
+        "sender CPM; raw id 597"
+    );
+}
+
+#[test]
+fn a_dbc_value_table_becomes_the_value_domain() {
+    let text = dbc_text();
+    let doc = extract_document(&[DocChunk::new(text, 0)]);
+
+    let signal = draft(&doc, ContractKind::Param, "SrsCrashOutpStsChks");
+    assert_eq!(
+        signal.params[0].range,
+        "0|15; 0=NoCrash, 1=crash"
+    );
+    // A signal without a value table keeps its bare limits.
+    let plain = draft(&doc, ContractKind::Param, "SrsCycCntr050");
+    assert_eq!(plain.params[0].range, "0|15");
+}
+
+#[test]
+fn dbc_noise_lines_are_skipped_without_an_entry_or_a_panic() {
+    // The tool settings, the name list and a line that only looks like a frame
+    // are not entries. `BA_ … SG_ 80 …` also contains two pipes once split.
+    let text = dbc_text();
+    let doc = extract_document(&[DocChunk::new(text.clone(), 0)]);
+    assert!(
+        doc.iter().all(|draft| !draft.name.contains('"')),
+        "{doc:?}"
+    );
+    assert!(
+        doc.iter()
+            .all(|draft| !draft.name.starts_with("BA_") && !draft.name.starts_with("NS_")),
+        "{doc:?}"
+    );
+    let messages = doc
+        .iter()
+        .filter(|draft| draft.kind == ContractKind::Message)
+        .count();
+    let params = doc
+        .iter()
+        .filter(|draft| draft.kind == ContractKind::Param)
+        .count();
+    assert_eq!((messages, params), (3, 4), "{doc:?}");
+
+    // A file with no frame and no signal is refused, not imported empty.
+    assert!(super::dbc::to_text(b"VERSION \"\"\n").is_err());
+}
+
+#[test]
+fn a_dbc_span_quotes_the_source_lines_verbatim() {
+    let text = dbc_text();
+    let doc = extract_document(&[DocChunk::new(text.clone(), 0)]);
+
+    // A frame span is its own `BO_` line plus the comment line that belongs to
+    // it — both verbatim from the file.
+    let frame = draft(&doc, ContractKind::Message, "Srs50");
+    assert_eq!(
+        slice(&text, frame.char_start, frame.char_end),
+        "BO_ 80 Srs50: 8 Vector__XXX\nCM_ BO_ 80 \"碰撞报文\";"
+    );
+
+    // A signal span covers its line, its comment and its value table.
+    let signal = draft(&doc, ContractKind::Param, "SrsCrashOutpStsChks");
+    assert_eq!(
+        slice(&text, signal.char_start, signal.char_end),
+        "SG_ SrsCrashOutpStsChks : 3|4@0+ (1,0) [0|15] \"\" CPM\n\
+         CM_ SG_ 80 SrsCrashOutpStsChks \"碰撞校验信号\";\n\
+         VAL_ 80 SrsCrashOutpStsChks 0 \"NoCrash\" 1 \"crash\" ;"
+    );
+
+    // Every quoted line is a line of the source file, byte for byte.
+    for draft in &doc {
+        let quoted = slice(&text, draft.char_start, draft.char_end);
+        for line in quoted.lines() {
+            assert!(
+                DBC.lines().any(|source| source.trim() == line),
+                "span quotes a line the file does not have: {line:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn dbc_offsets_survive_a_chunk_split() {
+    // The importer hands the extractor chunks with their own offsets; a frame
+    // and its signals must still quote the document, not the chunk.
+    let text = dbc_text();
+    let split = text.chars().count() / 2;
+    let first: String = text.chars().take(split).collect();
+    let second: String = text.chars().skip(split).collect();
+    let doc = extract_document(&[
+        DocChunk::new(first, 0),
+        DocChunk::new(second, split),
+    ]);
+    let frame = draft(&doc, ContractKind::Message, "CPM255");
+    assert_eq!(
+        slice(&text, frame.char_start, frame.char_end),
+        "BO_ 597 CPM255: 32 CPM"
+    );
+}
