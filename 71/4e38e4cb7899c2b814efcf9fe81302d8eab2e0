@@ -1,0 +1,23 @@
+apps/desktop/src/features/chat/composer/ComposerEnvironmentBar.tsx
+  s_b7b29f2bdd03f8::t_be24d07dd6a0e3 1-158
+apps/desktop/src/styles/composer.css
+  s_b7b29f2bdd03f8::t_e46bf3238d511b 187-245
+packages/i18n/src/locales/ko/index.ts
+  s_b7b29f2bdd03f8::t_583d63ec9cb680 83-90
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "714e38e4cb7899c2b814efcf9fe81302d8eab2e0",
+  "prompts": {},
+  "sessions": {
+    "s_b7b29f2bdd03f8": {
+      "agent_id": {
+        "tool": "qoder-cn",
+        "id": "e2a14d0b-47ce-431f-9e32-6ca188928d50",
+        "model": "unknown"
+      },
+      "human_author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
