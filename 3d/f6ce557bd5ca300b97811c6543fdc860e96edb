@@ -1,0 +1,32 @@
+apps/desktop/test/debug-mode-wiring.test.mjs
+  h_201ed4c689ac8b 57-59
+crates/host-core/src/mode_runs/artifacts.rs
+  h_201ed4c689ac8b 181-193,201-202,205-243,245-256
+crates/host-core/src/mode_runs/gates.rs
+  h_201ed4c689ac8b 147,152
+crates/host-core/src/mode_runs/snapshot.rs
+  h_201ed4c689ac8b 68-71,229-234
+crates/host-core/src/mode_runs/tests.rs
+  h_201ed4c689ac8b 625-722
+docs/adr/0424-debug-mode-is-an-order-of-work.md
+  h_201ed4c689ac8b 43-47,61-68
+packages/agent-runtime/src/mode-definitions.ts
+  h_201ed4c689ac8b 125-127
+packages/shared/src/mode-definition-parse.ts
+  h_201ed4c689ac8b 30,158-186
+packages/shared/src/mode-definition.test.ts
+  h_201ed4c689ac8b 4,193-238
+packages/shared/src/mode-definition.ts
+  h_201ed4c689ac8b 49-53,178-210
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "3df6ce557bd5ca300b97811c6543fdc860e96edb",
+  "prompts": {},
+  "humans": {
+    "h_201ed4c689ac8b": {
+      "author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
