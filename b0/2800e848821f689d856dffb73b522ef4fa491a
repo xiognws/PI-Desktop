@@ -1,0 +1,18 @@
+crates/host-core/src/db/mode_runs_migration.rs
+  h_201ed4c689ac8b 170-173
+crates/host-core/src/db/repositories.rs
+  h_201ed4c689ac8b 250-255,373-376,389-395
+crates/host-core/src/db/schema.rs
+  h_201ed4c689ac8b 76-82,90-91,462,470
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "b02800e848821f689d856dffb73b522ef4fa491a",
+  "prompts": {},
+  "humans": {
+    "h_201ed4c689ac8b": {
+      "author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
