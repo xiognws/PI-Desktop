@@ -951,6 +951,7 @@ const sidecarRuntime = createSidecarRuntime({
   disabledBuiltinSkills: runtimeDisabledBuiltinSkills,
   pluginActiveInProject,
   currentNetworkProxy,
+  resourcesPath: process.resourcesPath ?? "",
 });
 emitAgentEvent = (envelope: AgentEventEnvelope) => {
   announceSkillReview(envelope);

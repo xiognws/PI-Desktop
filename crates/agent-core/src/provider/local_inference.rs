@@ -508,7 +508,7 @@ impl Engine {
         }
 
         let prompt = LocalInferenceBackend::build_prompt(config, request);
-        let mut tokens = self.model.tokenize(&prompt, false, true);
+        let tokens = self.model.tokenize(&prompt, false, true);
         if tokens.is_empty() {
             return Err(AgentError::provider(
                 ProviderErrorKind::Fatal,

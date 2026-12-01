@@ -41,6 +41,7 @@ import type { RuntimeState } from "./context";
 import type { FinishTurn } from "./plans";
 import { formatSkillToolContent, listSkillResources, type LoadedSkillDocument } from "../skill-document";
 import { currentSystemProxyRelayUrl } from "../network-proxy";
+import { localModelSpec } from "../local-model-spec";
 import { hostUnavailable } from "../ipc/host-unavailable";
 
 export type SidecarRuntimeDependencies = {
@@ -80,6 +81,11 @@ export type SidecarRuntimeDependencies = {
   disabledBuiltinSkills: () => Promise<string[]>;
   pluginActiveInProject: (pluginId: string, projectPath: string | null | undefined) => boolean;
   currentNetworkProxy: () => any;
+  /**
+   * `<resources>` root of this install, or `''` in a plain Node process. The
+   * router's local model and the llama.cpp runtime both live under it.
+   */
+  resourcesPath: string;
 };
 
 export function createSidecarRuntime({
@@ -111,10 +117,21 @@ export function createSidecarRuntime({
   disabledBuiltinSkills,
   pluginActiveInProject,
   currentNetworkProxy,
+  resourcesPath,
 }: SidecarRuntimeDependencies): {
   emitAgentEvent: (envelope: AgentEventEnvelope) => void;
   wireSidecar: (sidecar: AgentSidecar) => void;
   startSidecar: () => Promise<void>;
+  /**
+   * Run one supervisor decision round.
+   *
+   * Every call carries the `localModel` spec, which is what lets the kernel route
+   * on the bundled model instead of its rules. `localModelSpec` returns
+   * `undefined` when this process has no `resources/` root, and the key is then
+   * omitted entirely — the kernel reads an absent spec as "no local model" and
+   * keeps its rule path, which is the behaviour a dev run had before.
+   */
+  pumpSuperAgent: (params: Record<string, unknown>) => Promise<unknown>;
 } {
   // The host-owned half of an extension command (spec 16 §8): rename, queue,
   // model binding. One instance for both runtimes — the `extensions.*` bridge
@@ -893,5 +910,18 @@ export function createSidecarRuntime({
   });
   logger.app("runtime", "info", "agent sidecar configured");
   };
-  return { emitAgentEvent, wireSidecar, startSidecar };
+
+  const pumpSuperAgent = async (
+    params: Record<string, unknown>,
+  ): Promise<unknown> => {
+    const sidecar = runtimeState.sidecar;
+    if (!sidecar) throw hostUnavailable();
+    const localModel = localModelSpec(resourcesPath);
+    return sidecar.call("superagent.pump", {
+      ...params,
+      ...(localModel ? { localModel } : {}),
+    });
+  };
+
+  return { emitAgentEvent, wireSidecar, startSidecar, pumpSuperAgent };
 }
