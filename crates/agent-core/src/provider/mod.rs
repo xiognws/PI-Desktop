@@ -13,6 +13,7 @@
 pub mod anthropic;
 pub mod google;
 pub mod http;
+pub mod local_inference;
 pub mod pacing;
 pub mod openai;
 pub mod responses;

@@ -3292,7 +3292,31 @@ impl Sidecar {
         let router = crate::super_agent::TurnRouter::new(provider.clone(), model);
         let outcome = match router.decide(&batch, &CancelToken::new()).await {
             Ok(outcome) => outcome,
-            Err(error) => return Err(RpcError::app(error.code(), error.to_string())),
+            // ADR 0417: when the local model is unavailable or fails, fall back
+            // to the rule path. The rules already ran in RoutePolicy::classify;
+            // an undecided batch means the model could not improve on them.
+            Err(error) => {
+                tracing::warn!(
+                    target: "agent_core::super_agent",
+                    %error,
+                    "router provider failed; falling back to rules"
+                );
+                let outcome = crate::super_agent::RoutedDecisions {
+                    decisions: Vec::new(),
+                    usage: Default::default(),
+                };
+                let applied = agent.apply_decisions(&batch.triggers, &outcome.decisions);
+                return Ok(json!({
+                    "batch": batch.triggers.len(),
+                    "dispatched": [],
+                    "delivered": applied.delivered,
+                    "ignored": applied.ignored,
+                    "requeued": applied.requeued,
+                    "undecided": applied.undecided,
+                    "fallback": "rules",
+                    "reason": error.to_string(),
+                }));
+            }
         };
         // Whatever the answer did not decide goes back to the queue: an answer that
         // cannot be applied is refused rather than guessed at.
@@ -3537,8 +3561,19 @@ impl Sidecar {
         Ok(json!({ "stopped": agent.stop_async(task_id) }))
     }
 
-    /// The provider a supervisor request runs on: its own, or the configured one.
+    /// The provider a supervisor request runs on: its own, the configured one,
+    /// or a local inference backend (ADR 0417).
     fn superagent_provider(&self, request: &Request) -> Result<Arc<dyn Provider>, RpcError> {
+        // ADR 0417: prefer a local inference backend when the request carries
+        // a `localModel` spec. The rule fallback in RoutePolicy::classify runs
+        // before the provider is called, so a failed local-model call degrades
+        // to rules — it never blocks the pipeline.
+        if let Some(spec) = request.params.get("localModel") {
+            if let Some(provider) = crate::provider::local_inference::from_spec(spec) {
+                return Ok(provider);
+            }
+        }
+
         match request
             .params
             .get("provider")
