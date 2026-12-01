@@ -212,8 +212,8 @@ mod tests {
     use super::*;
     use crate::memory::{MemoryKind, MemoryScope, NewMemory};
 
-    fn db() -> (Database, tempfile::TempDir) {
-        let dir = tempfile::tempdir().unwrap();
+    fn db() -> (Database, crate::test_temp::StoreDir) {
+        let dir = crate::test_temp::store_dir("tidy");
         let db = Database::open(&dir.path().join("pi.sqlite")).unwrap();
         (db, dir)
     }

@@ -689,6 +689,7 @@ impl Database {
                           m.scope = 'global'
                           OR (m.scope = 'project' AND m.project_path = ?{project_at})
                           OR (m.scope = 'session' AND m.session_id = ?{session_at})
+                          OR ?{project_at} IS NULL
                         )
                   ORDER BY m.pinned DESC, score ASC, m.use_count DESC, m.created_at DESC
                   LIMIT ?{limit_at}"

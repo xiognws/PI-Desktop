@@ -1,8 +1,8 @@
 use super::*;
 use crate::db::Database;
 
-fn db() -> (Database, tempfile::TempDir) {
-    let dir = tempfile::tempdir().unwrap();
+fn db() -> (Database, crate::test_temp::StoreDir) {
+    let dir = crate::test_temp::store_dir("memory");
     let db = Database::open(&dir.path().join("pi.sqlite")).unwrap();
     (db, dir)
 }
@@ -664,7 +664,7 @@ fn content_hash_ignores_surrounding_whitespace() {
 /// match arm here is an app that will not start on their existing data.
 #[test]
 fn opening_a_v25_database_migrates_instead_of_failing() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = crate::test_temp::store_dir("migration-v24");
     let path = dir.path().join("pi.sqlite");
     {
         let db = Database::open(&path).unwrap();
@@ -701,7 +701,7 @@ fn opening_a_v25_database_migrates_instead_of_failing() {
 #[test]
 fn opening_a_v26_database_migrates_instead_of_failing() {
     for memories_already_present in [false, true] {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::test_temp::store_dir(&format!("migration-v26-{memories_already_present}"));
         let path = dir.path().join("pi.sqlite");
         {
             let db = Database::open(&path).unwrap();
@@ -740,7 +740,7 @@ fn opening_a_v26_database_migrates_instead_of_failing() {
 /// must rebuild the index — without rewriting a single stored row.
 #[test]
 fn a_pre_v30_database_becomes_searchable_for_chinese_after_the_migration() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = crate::test_temp::store_dir("migration-v25");
     let path = dir.path().join("pi.sqlite");
     let memory_id = {
         let db = Database::open(&path).unwrap();

@@ -108,6 +108,18 @@ async fn main() -> anyhow::Result<()> {
             Ok(count) => tracing::info!(count, "installation memories in place"),
             Err(error) => tracing::warn!(error = %error, "could not seed installation memories"),
         }
+        // Recall reads the consolidated layers before raw facts, so something
+        // has to fill them while the user is not waiting on it (ADR 0426 s4).
+        // The pass needs its own connection: `Database` is neither `Clone` nor
+        // `Send`, and it must not hold the state lock while it works. SQLite
+        // serialises the writers, and the pass only touches the memory tables.
+        match crate::db::Database::open_in_dir(&data_dir) {
+            Ok(handle) => memory::start_background_pass(
+                handle,
+                std::time::Duration::from_secs(6 * 3600),
+            ),
+            Err(error) => tracing::warn!(error = %error, "consolidation pass not started"),
+        }
     }
     {
         // Sweep orphaned/stale session scratch dirs left behind by crashes or
