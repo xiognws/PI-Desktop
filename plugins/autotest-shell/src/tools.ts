@@ -16,6 +16,13 @@ import { join } from "node:path";
 import { defineTool } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 
+import {
+  authorContextFromSteps,
+  authorContextLogLine,
+  composeAuthorMessage,
+  type AuthorContext,
+} from "./author-context.ts";
+
 type RuntimeInfo = { port: number; token?: string };
 
 const FALLBACK_RUNTIME: RuntimeInfo = { port: 4000 };
@@ -131,6 +138,26 @@ function asRecord(value: unknown): Record<string, unknown> {
 
 function dataOf(payload: unknown): Record<string, unknown> {
   return asRecord(asRecord(payload).data);
+}
+
+/**
+ * The recipe book for this run's author step: cases → contract → exemplars →
+ * rules.
+ *
+ * `POST /script-author` does not carry `author_context` in its response body — the
+ * engine records it in the step payload (`crates/autotest-core/src/
+ * workflow/author_prompt.rs`) — so the run is read back once. A missing bundle is
+ * not an error: the step keeps its previous answer and the reason is logged.
+ */
+async function loadAuthorContext(projectId: string, runId: string): Promise<AuthorContext | null> {
+  try {
+    const payload = await request("GET", `/api/projects/${projectId}/workflow/runs/${runId}`);
+    return authorContextFromSteps(dataOf(payload).steps, "autotest_script_author");
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    console.warn(`[autotest] author_context unavailable project=${projectId} run_id=${runId}: ${message}`);
+    return null;
+  }
 }
 
 const PROJECT_ARG = Type.String({ description: "项目 id（前端创建项目时生成的目录名）" });
@@ -402,17 +429,17 @@ export default function (pi: RegisterApi): void {
             sdk: params.sdk ?? "pytest",
           });
           const data = dataOf(payload);
+          const authorContext = await loadAuthorContext(String(params.project_id), String(params.run_id));
           const scripts = Array.isArray(data.scripts) ? data.scripts : [];
-          return text(
-            [
-              `生成 ${String(data.script_total ?? 0)} 个脚本：`,
-              scripts
-                .map((item) => `${String(asRecord(item).name ?? "")}（${String(asRecord(item).case_type ?? "")}）`)
-                .join("\n") || "（无）",
-              "下一步：autotest_run 投递执行。",
-            ].join("\n"),
-            data,
-          );
+          const summary = [
+            `生成 ${String(data.script_total ?? 0)} 个脚本：`,
+            scripts
+              .map((item) => `${String(asRecord(item).name ?? "")}（${String(asRecord(item).case_type ?? "")}）`)
+              .join("\n") || "（无）",
+            "下一步：autotest_run 投递执行。",
+          ].join("\n");
+          if (authorContext) console.info(authorContextLogLine(String(params.project_id), authorContext));
+          return text(composeAuthorMessage(authorContext, summary), data);
         } catch (error) {
           return fail(error);
         }

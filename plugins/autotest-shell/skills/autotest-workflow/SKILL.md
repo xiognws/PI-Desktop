@@ -47,7 +47,7 @@ description: 在 Autotest 工作台上跑一条测试流水线（PRD 解析 → 
 | 2 | `autotest_case_design` | 用例数与类型分布 | — |
 | 3 | `autotest_request_confirmation` | 待确认项 | **必须停**：用例是人的资产，未经确认不得生成脚本 |
 | 4 | `autotest_case_review` | verdict + 不可测/重复明细 | `needs_fix` → 修完用例再回到 3 |
-| 5 | `autotest_script_author` | 脚本句柄 + 类型分布 | 脚本为 0 → 停，先确认用例是否为空 |
+| 5 | `autotest_script_author` | 脚本句柄 + 类型分布；引擎给出配方书时，结果**开头**是本轮的任务说明、被测件契约、已验证范例与规则页 | 脚本为 0 → 停，先确认用例是否为空 |
 | 6 | `autotest_run` | `状态 queued` + 脚本数 | 投递完**不要等**，立刻进 7 |
 | 7 | `autotest_run_status` | 执行统计 + 失败清单 | 没有 `autotest_run_result` → 等 30 秒再查一次 |
 | 8 | `autotest_log_analyze` | 错误类型 + 可疑栈帧 + 建议 | 只在有失败时调；无失败直接进 9 |

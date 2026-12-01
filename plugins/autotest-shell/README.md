@@ -13,7 +13,7 @@ is one loopback HTTP call to the local FastAPI service in
 | `autotest_prd_parse` | `POST /api/projects/{id}/workflow/prd-parse` | deterministic section split, opens a run |
 | `autotest_case_design` | `POST .../workflow/case-design` | function point × type matrix |
 | `autotest_case_review` | `POST .../workflow/case-review` | untestable / duplicate detection |
-| `autotest_script_author` | `POST .../workflow/script-author` | pytest skeleton files under the project `scripts/` dir |
+| `autotest_script_author` | `POST .../workflow/script-author` | pytest skeleton files under the project `scripts/` dir; the step's `author_context` is read back through `GET .../runs/{id}` |
 | `autotest_run` | `POST .../runs/{id}/execute` | dispatches to a background thread, returns immediately |
 | `autotest_run_status` | `GET .../runs/{id}/status` | summary view: steps, pending, execution stats, failures |
 | `autotest_log_analyze` | `POST .../workflow/log-analyze` | error type, suspect frames, suggestions |
@@ -138,7 +138,19 @@ verified by sha256 on every build.
 
 ## Tests
 
+The Python service tests:
+
 ```powershell
 $env:PYTHONPATH = "services\autotest\src;services\autotest\.deps;apps\desktop\resources\python\site-packages"
 & "apps\desktop\resources\python\runtime\python.exe" -m pytest services\autotest\tests -q
+```
+
+The plugin's own TypeScript has no package of its own (it is loaded straight into
+the agent sidecar), so its tests are plain `node --test` and need no build. They
+cover the author step's message: the engine's `author_context.prompt` goes in
+front of the tool result, and a run without one keeps the previous answer
+character for character.
+
+```powershell
+node --test plugins\autotest-shell\test\author-context.test.mjs
 ```
