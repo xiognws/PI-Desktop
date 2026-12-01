@@ -86,6 +86,12 @@ test("the injected script installs once, draws a box, and listens for Escape", (
   assert.match(PICKER_SCRIPT, /event\.key !== "Escape"/);
   assert.match(PICKER_SCRIPT, /console\.log\(PREFIX \+ JSON\.stringify/);
   assert.match(PICKER_STOP_SCRIPT, /__pi_pick_overlay__/);
+  // A pick keeps the picker armed: several elements belong to one instruction.
+  const clickHandler = PICKER_SCRIPT.slice(PICKER_SCRIPT.indexOf("const onClick"));
+  assert.doesNotMatch(clickHandler.slice(0, clickHandler.indexOf("function stop")), /stop\(\);/);
+  // Escape is still the way out.
+  const keyHandler = PICKER_SCRIPT.slice(PICKER_SCRIPT.indexOf("const onKey"));
+  assert.match(keyHandler.slice(0, keyHandler.indexOf("const onClick")), /stop\(\);/);
   // No framework, no network, no eval of page content.
   assert.doesNotMatch(PICKER_SCRIPT, /fetch\(|XMLHttpRequest|eval\(/);
 });

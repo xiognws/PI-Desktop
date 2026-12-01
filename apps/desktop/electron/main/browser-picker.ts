@@ -142,7 +142,13 @@ export const PICKER_SCRIPT = String.raw`(() => {
       url: location.href,
     };
     console.log(PREFIX + JSON.stringify({ kind: "pick", annotation }));
-    stop();
+    // Stay armed: several elements usually belong to one instruction. The overlay
+    // keeps tracking the pointer, so the next click is one gesture away; the brief
+    // colour change is the confirmation that this click landed.
+    overlay.style.borderColor = "#3ecf8e";
+    setTimeout(() => {
+      overlay.style.borderColor = "#4c8dff";
+    }, 240);
   };
 
   function stop() {

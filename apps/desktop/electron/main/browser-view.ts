@@ -342,8 +342,9 @@ export class BrowserPane {
       const message = typeof details.message === "string" ? details.message : "";
       if (!message.startsWith(PICK_PREFIX)) return;
       onPick(message);
-      // One pick per arming: leaving the mode on would keep swallowing clicks.
-      this.stopPickerListener();
+      // A pick does not disarm (ADR 0423): several elements belong to one
+      // instruction. Escape in the page reports `cancel`, which the host turns
+      // into a disarm; `stopPicker` also removes this listener.
     };
     wc.on("console-message", this.pickerListener);
     try {

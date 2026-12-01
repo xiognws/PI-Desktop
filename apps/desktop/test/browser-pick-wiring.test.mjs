@@ -30,17 +30,36 @@ test("the pick has its own invoke channel and its own event", () => {
   assert.match(protocol, /browserPicked: "pi-desktop\/browser\/event\/picked"/);
 });
 
-test("the pane injects while armed and removes the listener afterwards", () => {
+test("the pane injects while armed and keeps listening for later picks", () => {
   // The listener is attached before the injection, so a fast click cannot fall
-  // between the two, and it is removed on the first pick: one pick per arming.
+  // between the two, and it stays attached after a pick: several elements belong
+  // to one instruction. Disarming is what removes it.
   assert.match(view, /async startPicker\(onPick: \(message: string\) => void\)/);
   assert.match(view, /wc\.on\("console-message", this\.pickerListener\)/);
   assert.match(view, /if \(!message\.startsWith\(PICK_PREFIX\)\) return;/);
-  assert.match(view, /this\.stopPickerListener\(\);\s*\};/);
   assert.match(view, /executeJavaScript\(PICKER_SCRIPT, true\)/);
   assert.match(view, /executeJavaScript\(PICKER_STOP_SCRIPT, true\)/);
+  // The one place that unhooks is the disarm path.
+  assert.match(view, /private stopPickerListener\(\): void \{[\s\S]{0,220}wc\.off\("console-message", this\.pickerListener\)/);
   // Nothing may run in the page before the user asks to pick.
   assert.doesNotMatch(view, /setInterval|preload/i);
+});
+
+test("arming is a toggle owned by the host", () => {
+  // The renderer keeps no picking state, so the host has to answer "is it on?".
+  assert.match(host, /private readonly pickingPages = new Set<string>\(\);/);
+  assert.match(host, /action === "stop" \|\| this\.pickingPages\.has\(key\)/);
+  assert.match(host, /if \(armed\) this\.pickingPages\.add\(key\);/);
+  // Escape in the page disarms too, so the state cannot go stale.
+  assert.match(host, /if \(parsed\.kind === "cancel"\) \{\s*void stop\(\);/);
+});
+
+test("each pick appends to the draft instead of replacing it", () => {
+  // Two elements in one message is the common case; the user's own words stay on
+  // top and their caret is not moved to the end.
+  assert.match(shellRuntime, /appendAnnotationBlock\(composerDraftBridge\.currentText\(\), annotation\)/);
+  assert.match(shellRuntime, /const addition = next\.slice\(composerDraftBridge\.currentText\(\)\.length\);/);
+  assert.match(shellRuntime, /if \(addition\) composerDraftBridge\.insertText\(addition\);/);
 });
 
 test("the host parses the console line and relays an annotation or a cancel", () => {
@@ -67,8 +86,8 @@ test("the renderer arms the picker and hands the annotation to the composer", ()
   // The pick becomes composer context; it never sends a turn or writes the
   // transcript by itself.
   assert.match(shellRuntime, /api\.onBrowserPicked\(\(event\) => \{/);
-  assert.match(shellRuntime, /composerDraftBridge\.insertText\(annotationPrompt\(/);
-  assert.doesNotMatch(shellRuntime, /onBrowserPicked[\s\S]{0,400}api\.prompt\(/);
+  assert.match(shellRuntime, /composerDraftBridge\.insertText\(addition\)/);
+  assert.doesNotMatch(shellRuntime, /onBrowserPicked[\s\S]{0,600}api\.prompt\(/);
 });
 
 test("picking is reachable from the command palette", () => {

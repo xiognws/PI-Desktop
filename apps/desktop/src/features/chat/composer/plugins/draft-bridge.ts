@@ -125,6 +125,11 @@ export class ComposerDraftBridge {
     return this.snapshot(this.require().draft, pluginId);
   }
 
+  /** The draft as it stands, for host code that is not a plugin (ADR 0423). */
+  currentText(): string {
+    return this.require().draft.text;
+  }
+
   /** Put plain text at the caret, replacing the selection, and focus the input. */
   insertText(text: string): PluginDraftWriteResult {
     const { handle, draft } = this.require();

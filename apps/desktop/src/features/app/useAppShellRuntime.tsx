@@ -20,7 +20,7 @@ import { SURFACE_RAIL_WIDTH } from "../surfaces/rail-metrics";
 import { scheduledWorkspaceCache } from "../scheduled/scheduled-workspace-cache";
 import { composerSuggestion } from "../chat/composer/plugins/suggestion-bridge";
 import { composerDraftBridge } from "../chat/composer/plugins/draft-bridge";
-import { annotationPrompt, type Annotation } from "@pi-workspace/shared";
+import { appendAnnotationBlock, type Annotation } from "@pi-workspace/shared";
 import { usePluginBrowseState } from "../plugins/browse-state";
 import { subscribeRemoteInteractions } from "../../lib/remote-interactions";
 import { startModesSync } from "../modes/modes-sync";
@@ -801,7 +801,17 @@ export function useAppShellRuntime() {
     // draft, so the annotation is inserted here and the user writes the sentence.
     const offBrowserPicked = api.onBrowserPicked((event) => {
       if (event.kind !== "pick" || !event.annotation) return;
-      composerDraftBridge.insertText(annotationPrompt(event.annotation as Annotation));
+      const annotation = event.annotation as Annotation;
+      // Several picks usually belong to one instruction, so each one appends a
+      // block instead of replacing the draft. `appendAnnotationBlock` refuses a
+      // duplicate element and stops at the cap, where the context would crowd out
+      // the instruction itself.
+      const next = appendAnnotationBlock(composerDraftBridge.currentText(), annotation);
+      if (next === null) return;
+      // Only the appended part goes in at the caret, so the user's own text and
+      // their selection are left exactly where they were.
+      const addition = next.slice(composerDraftBridge.currentText().length);
+      if (addition) composerDraftBridge.insertText(addition);
     });
     const offHostStatus = api.onHostStatus((status) => {
       if (status.component !== "sidecar" && (!status.ok || status.restarted)) scheduledWorkspaceCache.clear();

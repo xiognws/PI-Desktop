@@ -43,9 +43,8 @@ framework, its own event handlers, and it is not ours to modify.
    the sentence.** `annotationPrompt()` produces a `<selected-element>` block that
    goes into the draft; the user's instruction is unaffected. The pick is not a
    message on its own and does not send anything.
-6. **One pick per arming.** The console listener is removed as soon as a pick or
-   a cancel arrives, so the mode cannot silently keep swallowing clicks on a page
-   the user has moved on from.
+6. **Arming lasts until the user ends it.** A pick does not disarm; Escape in the
+   page, or the command again, does. See the amendment below.
 
 The definitions live in `packages/shared/src/browser-annotation.ts` because both
 sides of the IPC boundary need the same bounds and the same prompt block: the main
@@ -65,3 +64,22 @@ process parses, the renderer formats.
 - A page that blocks `console.log` output, or a view that is mid-navigation, ends
   the mode without a pick. The renderer treats a cancel as "mode over" and tells
   the user, rather than waiting.
+
+## Amendment — several elements in one message
+
+The first version disarmed after one pick, on the theory that a second click would
+be an accident. In use the opposite is true: three broken rows in one table are
+one instruction, and `/pick` three times is three round trips that each move the
+caret. A pick now keeps the picker armed, and each one appends a block to the
+draft:
+
+- **The draft accumulates.** `appendAnnotationBlock()` puts the new block under
+  the user's text and leaves the caret where the user was, so the instruction
+  stays on top and stays the thing being read.
+- **The same element twice is one fact.** Same page and same selector means the
+  block is already there; nothing is added.
+- **Eight elements is the cap.** Past that the context crowds out the instruction
+  the context was meant to clarify, so the ninth pick changes nothing.
+- **The host owns "is it armed?"** A renderer-side flag would drift from the page
+  it describes, so arming is a toggle in `BrowserHost` keyed by session and tab,
+  and Escape in the page clears it through the same path as the command.

@@ -198,6 +198,11 @@ function captureScreenshotWithDeadline<T>(
 export class BrowserHost {
   private readonly deps: BrowserHostDeps;
   private readonly pages = new Map<string, BrowserPage>();
+  /**
+   * Pages with element picking armed, keyed by session and tab (ADR 0423). A pick
+   * does not disarm, so "is it on?" has to outlive a single pick.
+   */
+  private readonly pickingPages = new Set<string>();
   /** Tabs whose guest was evicted, keeping their place in the tab list. */
   private readonly suspended = new Map<string, SuspendedPage>();
   /** Monotonic recency cursor for guest eviction. */
@@ -578,24 +583,32 @@ export class BrowserHost {
     action: "start" | "stop",
     sessionId?: string,
     tabId?: string,
-  ): Promise<{ ok: boolean }> {
+  ): Promise<{ ok: boolean; picking: boolean }> {
     const page = this.operationPage(sessionId, tabId);
     const context = this.contextFor(page);
-    if (action === "stop") {
+    const key = `${context.sessionId ?? ""}:${context.tabId ?? ""}`;
+    const stop = async (): Promise<void> => {
+      this.pickingPages.delete(key);
       await page.pane.stopPicker();
       this.deps.onPicked?.({ kind: "cancel", ...context });
-      return { ok: true };
+    };
+    // Arming is a toggle: pressing the command again, or Escape in the page, means
+    // "I am done picking". The host owns that state so the renderer keeps none.
+    if (action === "stop" || this.pickingPages.has(key)) {
+      await stop();
+      return { ok: true, picking: false };
     }
     const armed = await page.pane.startPicker((message) => {
       const parsed = parsePick(message);
       if (!parsed) return;
       if (parsed.kind === "cancel") {
-        this.deps.onPicked?.({ kind: "cancel", ...context });
+        void stop();
         return;
       }
       this.deps.onPicked?.({ kind: "pick", annotation: parsed.annotation, ...context });
     });
-    return { ok: armed };
+    if (armed) this.pickingPages.add(key);
+    return { ok: armed, picking: armed };
   }
 
   getState(): BrowserState | null {

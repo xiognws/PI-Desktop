@@ -31,8 +31,8 @@ export async function runPaletteCommand(commandId: string): Promise<void> {
       await toggleSessionFastMode();
       break;
     case "builtin.browser.pick":
-      // Arming is the whole action: the pick arrives as an event and lands in the
-      // composer (ADR 0423).
+      // A toggle: the host owns whether picking is armed, and the pick itself
+      // arrives as an event that lands in the composer (ADR 0423).
       await api.browserPick({ action: "start" });
       break;
     case "builtin.mode.agent":

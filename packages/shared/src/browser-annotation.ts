@@ -62,6 +62,38 @@ export function annotationPrompt(annotation: Annotation, instruction = ""): stri
   return trimmed ? `${trimmed}\n\n${lines.join("\n")}` : lines.join("\n");
 }
 
+/** How many elements one message may carry before the prompt stops being a prompt. */
+export const MAX_ANNOTATIONS_PER_MESSAGE = 8;
+
+/**
+ * The draft after adding one element, or `null` when nothing should change.
+ *
+ * Two cases change nothing, and both are intentional: the same element picked
+ * twice is one fact, not two, and a message that already carries
+ * `MAX_ANNOTATIONS_PER_MESSAGE` elements is about to stop being readable — the
+ * agent reads a wall of context and misses the instruction.
+ */
+export function appendAnnotationBlock(draft: string, annotation: Annotation): string | null {
+  const block = annotationPrompt(annotation);
+  if (countAnnotationBlocks(draft) >= MAX_ANNOTATIONS_PER_MESSAGE) return null;
+  // Same URL + selector is the same element, even if it moved or was re-rendered.
+  const marker = `selector: ${annotation.selector}\n`;
+  if (draft.includes(marker)) {
+    const existing = draft.split("<selected-element").slice(1);
+    const sameUrl = existing.some(
+      (entry) => entry.includes(`url="${annotation.url}"`) && entry.includes(marker),
+    );
+    if (sameUrl) return null;
+  }
+  const trimmed = draft.replace(/\s+$/, "");
+  return trimmed ? `${trimmed}\n\n${block}` : block;
+}
+
+/** Elements already carried by a draft. */
+export function countAnnotationBlocks(draft: string): number {
+  return draft.split("<selected-element").length - 1;
+}
+
 /** Bound an incoming annotation; used by whoever parses an untrusted payload. */
 export function boundedAnnotation(annotation: Annotation): Annotation {
   const style: Record<string, string> = {};
