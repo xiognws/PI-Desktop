@@ -149,3 +149,68 @@ the knowledge page is one more React page inside the surface, not a Vue screen.
 **Next**: unit 1 — CJK tokenizer + domain dictionary + synonym table. Acceptance:
 `过压` matches `过压保护`, and `0x22` returns exactly one contract entry. Numbers go
 here.
+
+## 2026-12-01 — unit 2 lands: the recipe book exists as data
+
+Unit 1 (Chinese retrieval) shipped in `44b5c7456`. Unit 2 now gives the recipe book its
+three layers, all filled by deterministic extraction — no LLM anywhere in this path.
+
+| layer | table | filled by |
+| --- | --- | --- |
+| contract | `kb_contract_entries` (kind, name, service, did, params/returns/errors JSON) | markdown pipe tables, tab/space-aligned tables left by PDF/Word extraction, plus the identifier harvester from unit 1 |
+| exemplars | `kb_exemplars` | only scripts that have a passing execution row; `verified_at` = last pass |
+| rules | `kb_rules` | human-written, upsert by section |
+
+Every contract row carries `source_doc_id + char_start/char_end`, enforced twice: a
+`require_span()` check in code and a table `CHECK` constraint, so a test that inserts
+directly is rejected too. That is the "no span, no fact" rule from §2.1 turned into
+schema rather than convention.
+
+Four modules rather than one, split by concern (storage 600, extraction 616, ingest
+278, assembly 152) to stay under the size limit; `assemble_recipe` returns contract →
+exemplars → rules in that order and `render()` is asserted to keep the order.
+
+Measured: `cargo test -p autotest-core --locked` **84 passed** (was 69, +15), clippy
+unchanged at 21 warnings with none in the new code.
+
+Two deliberate deviations worth remembering: `kind` gained `model` because
+`DH1798`-style model numbers had no honest home in the original five kinds; and the
+four new modules carry `#[allow(dead_code)]` because nothing calls them until unit 3
+(the author step) — the comment names that caller so the allow is not permanent.
+
+Next: unit 3 — the task-tag catalogue driving a fixed prompt assembly, then unit 4, the
+validator that proves the generated script copied rather than improvised.
+
+## 2026-12-01 (afternoon) — the loop closes: context reaches the model, and the script is checked
+
+Three commits took the design from "data exists" to "the model is given the contract and
+its output is verified against it".
+
+| commit | unit | what it made true |
+| --- | --- | --- |
+| `96bd4f16c` | 3 | `build_author_context` assembles cases → task → contract → exemplars → rules under a budget, degrading in whole units only |
+| `56afb87a1` | 3b | the plugin's author tool finally reads it: message went 48 → 298 chars, the original 48 unchanged at the end |
+| `1c303c269` | 4 | the generated script is checked against the contract by code, with the entry quoted back in the repair text |
+
+Tests: 84 → 92 (unit 3) → **103** (unit 4). Clippy 21 throughout, none in new code.
+
+**The finding that changed unit 3's shape.** The Rust authoring step is deterministic
+templating — no prompt, no model call. The place where a model actually reads context is
+the plugin. So the assembled context is published on the step payload and the plugin now
+reads it back with one extra loopback GET, rather than changing the engine's HTTP
+contract for convenience. Worth remembering: this crate and the plugin split the same
+feature, and "where the prompt lives" was not where the design assumed.
+
+**Why the validator is deliberately timid.** It blanks strings and `#` comments before
+scanning, and skips anything it cannot resolve — `*args`, lambdas, snake_case helpers the
+model wrote, ambiguous duplicate entries, a contract with no callables. It reports a
+`checked` count so silence is not mistaken for success. The rule that decided this:
+a false positive teaches the model to distrust the contract, which is worse than a
+missed violation. Violations never block the write; they land in the step payload with a
+warning that carries counts by kind.
+
+**Still open.** Unit 5 (acceptance on 20 real tasks — the first number that matters),
+unit 6 (staleness: `doc → entries` rebuild), and the wiki view (3b) which is the
+human-facing half of "two views, one source". Also unmeasured: the 12000-character budget
+is still an estimate; the log line `author context assembled` carries the per-section
+chars needed to replace it with a real number.
