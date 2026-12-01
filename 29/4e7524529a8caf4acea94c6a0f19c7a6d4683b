@@ -1,0 +1,19 @@
+docs/dev/windows-shared-checkout-traps.md
+  s_b7b29f2bdd03f8::t_9ad6d4711baba1 1-109
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "294e7524529a8caf4acea94c6a0f19c7a6d4683b",
+  "prompts": {},
+  "sessions": {
+    "s_b7b29f2bdd03f8": {
+      "agent_id": {
+        "tool": "qoder-cn",
+        "id": "e2a14d0b-47ce-431f-9e32-6ca188928d50",
+        "model": "unknown"
+      },
+      "human_author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
