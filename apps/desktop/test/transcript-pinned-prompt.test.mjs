@@ -107,7 +107,7 @@ test("a pinned prompt collapses instead of covering the answer", async () => {
   const body = rule[1];
   // Three text lines plus the bubble's own vertical padding: a pasted log or a
   // long instruction used to push the whole answer under the fold.
-  assert.match(body, /max-height:\s*calc\(3em \* var\(--leading-chat\) \+ 20px\)/);
+  assert.match(body, /max-height:\s*calc\(3 \* 16px \* var\(--font-scale\) \+ 20px\)/);
   // The fade needs a clip; a bare `overflow: hidden` would grow the bubble's
   // min-content size and un-shrink every short prompt.
   assert.match(body, /overflow:\s*clip/);

@@ -35,9 +35,12 @@
 .message-row.user .message-col {
   /* `min(max-content, …)` is a definite shrink-wrap. `fit-content` includes
      the stretch size, so a descendant with `max-width: 100%` (file chips)
-     inflated the plate to the 82%/600px cap after a paste. */
-  width: min(max-content, 82%, 600px);
-  max-width: min(82%, 600px);
+     inflated the plate after a paste. Qoder lets a prompt use the whole
+     728px measure (column max 752px inside a 768px band), so the ceiling is
+     the band, not a chat-turn fraction. */
+  width: min(max-content, 100%);
+  max-width: 100%;
+  gap: 8px;
   align-items: flex-end;
 }
 
@@ -98,6 +101,14 @@
 .message-row.tool .message-col {
   width: min(100%, var(--chat-prose-max-width, 720px));
   align-items: flex-start;
+}
+
+/* Qoder's answer column: parts are 12px apart (`space-y-3`) and the text
+   edge is inset 8px (`px-2`), so the 728px band holds a 712px prose measure.
+   Tool and system rows keep their own geometry. */
+.message-row.assistant .message-col {
+  gap: 12px;
+  padding-inline: 8px;
 }
 
 /* Decision cards are soft tiles (D297): risk rides in the tint and the risk
@@ -1280,7 +1291,8 @@
 }
 
 .message-timestamp {
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
   color: var(--ds-text-muted);
   line-height: var(--leading-compact);
   white-space: nowrap;
@@ -2327,22 +2339,23 @@
   display: flex;
   width: 100%;
   min-width: 0;
-  min-height: 26px;
+  min-height: 32px;
   align-items: center;
-  gap: 5px;
+  gap: 8px;
   border-radius: var(--radius-sm);
   /* Same inline geometry as a tool row's header: the icon and label sit on the
      prose edge, while the hover fill bleeds 4px into the gutter. */
   margin: 0 -4px;
-  padding: 2px 4px;
-  color: var(--ds-text-secondary);
-  font-size: var(--text-sm-plus);
+  padding: 6px 4px;
+  color: var(--ds-text-muted);
+  font-size: var(--text-md);
+  line-height: var(--leading-code);
   text-align: left;
 }
 
 .tool-activity-header:hover {
   background: var(--ds-bg-hover);
-  color: var(--ds-text-primary);
+  color: var(--ds-text-secondary);
 }
 
 .tool-activity-icon {

@@ -6,7 +6,7 @@
  * squeezed sidebar or work panel compresses the band without rewriting the
  * preference.
  */
-export const DEFAULT_CHAT_CONTENT_MAX_WIDTH = 760;
+export const DEFAULT_CHAT_CONTENT_MAX_WIDTH = 768;
 export const MIN_CHAT_CONTENT_MAX_WIDTH = 560;
 /** Gutter kept on each side of the pane so handles and the minimap stay usable. */
 export const CHAT_CONTENT_WIDTH_GUTTER = 24;
@@ -14,8 +14,9 @@ export const CHAT_CONTENT_WIDTH_GUTTER = 24;
 export type ChatContentResizeSide = "left" | "right";
 
 /**
- * Persistable preference. Absent / invalid → default 760. Numbers below the
- * drag floor snap up; the live pane may still draw narrower than this.
+ * Persistable preference. Absent / invalid → default 768 (Qoder's transcript
+ * band). Numbers below the drag floor snap up; the live pane may still draw
+ * narrower than this.
  */
 export function resolveChatContentMaxWidth(value: unknown): number {
   const normalized = normalizeChatContentMaxWidth(value);

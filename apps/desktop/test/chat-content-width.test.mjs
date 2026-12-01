@@ -41,7 +41,7 @@ test("chat width handles are invisible at rest and show a quiet capsule on hover
 
 
 test("a squeezed pane keeps min\(100%, preferred\) and does not force 640px", () => {
-  assert.match(styles, /--chat-content-max-width:\s*760px/);
+  assert.match(styles, /--chat-content-max-width:\s*768px/);
   assert.doesNotMatch(
     styles,
     /\.app-shell\.sidebar-collapsed \.main-pane\s*\{[\s\S]*?--chat-content-max-width:\s*640px/,
@@ -55,7 +55,7 @@ test("dragging the width also scales the per-message prose width", () => {
   // The drag handler publishes the preferred width to every width consumer so
   // the message rows track the band (see applyPreferredWidth). Previously the
   // band widened while --chat-prose-max-width stayed frozen at the .main-pane
-  // default of 760px.
+  // default of 768px.
   assert.match(
     handleSource,
     /setProperty\("--chat-content-max-width",\s*px\)/,

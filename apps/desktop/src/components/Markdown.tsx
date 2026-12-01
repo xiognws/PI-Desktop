@@ -48,6 +48,7 @@ import {
   IconCircleAlert,
   IconCode,
   IconCopy,
+  IconDiff,
   IconExternal,
   IconGlobe,
   IconImage,
@@ -245,7 +246,12 @@ function CodeBlock({ code, lang, ...position }: { code: string; lang: string } &
   return (
     <div className="code-block" {...position}>
       <div className="code-block-head">
-        <span className="code-block-lang">{lang || "text"}</span>
+        <span className="code-block-head-title">
+          <span className="code-block-icon" aria-hidden>
+            <IconCode size={14} />
+          </span>
+          <span className="code-block-lang">{lang || "text"}</span>
+        </span>
         <TooltipButton
           className={`code-copy-btn ${copied ? "copied" : ""}`}
           tooltip={copied ? t("chat.copied") : t("chat.copy")}
@@ -280,7 +286,12 @@ function DiffBlock({ code, lang, ...position }: { code: string; lang: string } &
   return (
     <div className="code-block chat-diff" {...position}>
       <div className="code-block-head">
-        <span className="code-block-lang">{lang || "diff"}</span>
+        <span className="code-block-head-title">
+          <span className="code-block-icon" aria-hidden>
+            <IconDiff size={14} />
+          </span>
+          <span className="code-block-lang">{lang || "diff"}</span>
+        </span>
         <TooltipButton
           className={`code-copy-btn ${copied ? "copied" : ""}`}
           tooltip={copied ? t("chat.copied") : t("chat.copy")}

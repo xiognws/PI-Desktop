@@ -26,17 +26,43 @@ test("user turns keep a compact right-aligned plate", () => {
   )?.[1];
   assert.ok(userBubbleStyles);
   assert.match(stylesSource, /\.message-row\.user \{\s*justify-content:\s*flex-end;/);
+  // Qoder lets a prompt use the whole transcript measure instead of a
+  // chat-turn fraction; the shrink-wrap still keeps short prompts compact.
   assert.match(
     stylesSource,
-    /\.message-row\.user \.message-col \{[\s\S]*?width:\s*min\(max-content,\s*82%,\s*600px\);[\s\S]*?max-width:\s*min\(82%,\s*600px\);[\s\S]*?align-items:\s*flex-end;/,
+    /\.message-row\.user \.message-col \{[\s\S]*?width:\s*min\(max-content,\s*100%\);[\s\S]*?max-width:\s*100%;[\s\S]*?gap:\s*8px;[\s\S]*?align-items:\s*flex-end;/,
   );
   // The wrap constraint lives on the column; the bubble is max-content so a
-  // percentage chip cap cannot stretch it to the 82%/600px ceiling.
+  // percentage chip cap cannot stretch it to the band.
   assert.match(
     userBubbleStyles,
-    /width:\s*max-content;[\s\S]*?max-width:\s*100%;[\s\S]*?background:\s*color-mix\(in oklab,\s*var\(--ds-text-primary\) 8%,\s*transparent\);/,
+    /width:\s*max-content;[\s\S]*?max-width:\s*100%;[\s\S]*?background:\s*var\(--ds-bg-tertiary\);/,
   );
+  // Qoder's plate: uniform 16px squircle, 10px/13px padding, 12px/16px text.
+  assert.match(userBubbleStyles, /border-radius:\s*var\(--radius-lg\);/);
+  assert.match(userBubbleStyles, /corner-shape:\s*squircle;/);
+  assert.match(userBubbleStyles, /padding:\s*10px 13px;/);
+  assert.match(userBubbleStyles, /font-size:\s*var\(--text-sm\);/);
+  assert.doesNotMatch(userBubbleStyles, /border-bottom-right-radius/);
   assert.doesNotMatch(userBubbleStyles, /var\(--ds-accent\)/);
+});
+
+test("turn rhythm separates prompts from their replies", () => {
+  // Qoder: prompt → reply 24px, reply → next prompt 20px.
+  assert.match(
+    stylesSource,
+    /\.message-row\.user \{[^}]*?padding-top:\s*12px;[^}]*?padding-bottom:\s*12px;/,
+  );
+  assert.match(
+    stylesSource,
+    /\.message-row\.assistant \{[^}]*?padding-top:\s*12px;[^}]*?padding-bottom:\s*8px;/,
+  );
+  // Answer parts are 12px apart and inset 8px from the band (Qoder `space-y-3`
+  // + `px-2`).
+  assert.match(
+    stylesSource,
+    /\.message-row\.assistant \.message-col \{[^}]*?gap:\s*12px;[^}]*?padding-inline:\s*8px;/,
+  );
 });
 
 test("fork tools use the branch icon", () => {
@@ -173,11 +199,14 @@ test("the turn process header and nested group headers share one left edge", () 
   assert.ok(groupedBody);
   assert.match(groupedBody, /padding-inline-start:\s*12px;/);
   // Both disclosure headers use the tool-row inline geometry: content at the
-  // prose edge, fill four pixels into the gutter.
+  // prose edge, fill four pixels into the gutter. Qoder's row is 32px tall
+  // with 6px vertical padding and a 13px/20px label.
   const activityHeader = stylesSource.match(/\n\.tool-activity-header \{([^}]*)\}/)?.[1];
   assert.ok(activityHeader);
   assert.match(activityHeader, /margin:\s*0 -4px;/);
-  assert.match(activityHeader, /padding:\s*2px 4px;/);
+  assert.match(activityHeader, /padding:\s*6px 4px;/);
+  assert.match(activityHeader, /min-height:\s*32px;/);
+  assert.match(activityHeader, /font-size:\s*var\(--text-md\);/);
 });
 
 test("nested process levels keep a subtle type and colour hierarchy", () => {
@@ -369,10 +398,12 @@ test("decision and outcome cards follow the responsive transcript band", () => {
 });
 
 test("transcript density and hover actions are quiet", () => {
-  assert.match(stylesSource, /\.message-row \{[\s\S]*?padding:\s*12px 0;/);
+  // Qoder's turn rhythm: 24px prompt → reply, 20px reply → next prompt.
+  assert.match(stylesSource, /\.message-row\.user \{[\s\S]*?padding-top:\s*12px;[\s\S]*?padding-bottom:\s*12px;/);
+  assert.match(stylesSource, /\.message-row\.assistant \{[\s\S]*?padding-top:\s*12px;[\s\S]*?padding-bottom:\s*8px;/);
   assert.match(
     stylesSource,
-    /\.thread-content \{[\s\S]*?padding:\s*20px 32px calc\(var\(--composer-dock-height, 228px\) \+ 16px\);/,
+    /\.thread-content \{[\s\S]*?padding:\s*24px 20px calc\(var\(--composer-dock-height, 228px\) \+ 16px\);/,
   );
   assert.match(
     stylesSource,

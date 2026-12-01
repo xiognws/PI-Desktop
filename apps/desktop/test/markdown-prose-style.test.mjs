@@ -17,36 +17,58 @@ const shikiSource = await readFile(
   "utf8",
 );
 
-test("chat prose keeps a refined hierarchy and quieter chrome", () => {
+/*
+ * Transcript Markdown follows the Qoder conversation-body baseline
+ * (docs/implementation/qoder-transcript-baseline.md): a small heading ramp,
+ * a 16px paragraph rhythm, a rail quote, hairline content rules, a bordered
+ * table shell, and an 8px code card with a 36px header.
+ */
+test("chat prose follows the Qoder heading ramp and content rules", () => {
   assert.match(stylesSource, /\.prose-chat\s*\{/);
-  assert.match(stylesSource, /\.prose-chat h1\s*\{[\s\S]*?font-size:\s*var\(--text-xl\)/);
-  assert.match(stylesSource, /\.prose-chat h2\s*\{[\s\S]*?font-size:\s*var\(--text-lg-plus\)/);
-  // D297: a blockquote is a soft tile, not a rail; no prose block draws a stroke.
-  assert.match(stylesSource, /\.prose-chat blockquote\s*\{[^}]*background:\s*var\(--ds-tile\)/);
-  assert.doesNotMatch(stylesSource, /\.prose-chat blockquote\s*\{[^}]*border-left/);
-  assert.match(stylesSource, /\.prose-chat hr\s*\{[^}]*height:\s*0/);
-  assert.match(stylesSource, /\.prose-chat code\s*\{/);
-  // Tables carry no shell or cell rules: header is the deep tile, body rows
-  // alternate the faint tile, hover lifts a step.
-  assert.match(stylesSource, /\.prose-chat \.table-wrap\s*\{/);
-  assert.doesNotMatch(stylesSource, /\.prose-chat \.table-wrap\s*\{[^}]*border:/);
-  assert.doesNotMatch(stylesSource, /\.prose-chat th,\s*\.prose-chat td\s*\{[^}]*border-bottom/);
-  assert.match(stylesSource, /\.prose-chat th\s*\{[^}]*background:\s*var\(--ds-tile-deep\)/);
-  assert.match(stylesSource, /\.prose-chat tbody tr:nth-child\(even\) td\s*\{[^}]*background:\s*var\(--ds-tile\)/);
-  assert.match(stylesSource, /\.prose-chat tbody tr:hover td\s*\{[^}]*background:\s*var\(--ds-tile-hover\)/);
-  // Wide GFM tables stay in the transcript: full-width wrap, wrapping cells,
-  // no nowrap headers (PR #195).
+  assert.match(stylesSource, /\.prose-chat\s*\{[^}]*line-height:\s*var\(--leading-display\)/);
+  assert.match(stylesSource, /\.prose-chat h1\s*\{[^}]*font-size:\s*var\(--text-lg\)/);
+  assert.match(stylesSource, /\.prose-chat h1\s*\{[^}]*margin:\s*32px 0 12px/);
+  assert.match(stylesSource, /\.prose-chat h2\s*\{[^}]*font-size:\s*var\(--text-base\)/);
+  assert.match(stylesSource, /\.prose-chat h3\s*\{[^}]*font-size:\s*var\(--text-md\)/);
+  // Paragraphs carry 16px above every non-first sibling (Qoder `mt-4`).
+  assert.match(stylesSource, /\.prose-chat p\s*\{[^}]*margin:\s*0/);
+  assert.match(stylesSource, /\.prose-chat p:not\(:first-child\)\s*\{[^}]*margin-top:\s*16px/);
+  // The quote is Qoder's 2px brand rail, not a tile.
+  assert.match(stylesSource, /\.prose-chat blockquote\s*\{[^}]*border-left:\s*2px solid var\(--ds-accent\)/);
+  assert.match(stylesSource, /\.prose-chat blockquote\s*\{[^}]*padding-left:\s*24px/);
+  assert.match(stylesSource, /\.prose-chat hr\s*\{[^}]*margin:\s*40px 0/);
+  assert.match(stylesSource, /\.prose-chat hr\s*\{[^}]*border-top:\s*1px solid var\(--ds-border-default\)/);
+  // Links are the one brand-ink run in prose.
+  assert.match(stylesSource, /\.prose-chat a\s*\{[^}]*color:\s*var\(--ds-accent\)/);
+  assert.match(stylesSource, /\.prose-chat a\s*\{[^}]*text-decoration-line:\s*underline/);
+  // Inline code is the code-size chip with 2px/6px padding.
+  assert.match(stylesSource, /\.prose-chat code\s*\{[^}]*font-size:\s*var\(--text-md\)/);
+  assert.match(stylesSource, /\.prose-chat code\s*\{[^}]*padding:\s*2px 6px/);
+  // Tables: one 12px bordered shell, 36px header band, page-coloured cells
+  // separated by 1px rules, no zebra, no hover wash.
+  assert.match(stylesSource, /\.prose-chat \.table-wrap\s*\{[^}]*border:\s*1px solid var\(--ds-border-default\)/);
+  assert.match(stylesSource, /\.prose-chat \.table-wrap\s*\{[^}]*border-radius:\s*var\(--radius-md\)/);
+  assert.match(stylesSource, /\.prose-chat th\s*\{[^}]*height:\s*36px/);
+  assert.match(stylesSource, /\.prose-chat th\s*\{[^}]*background:\s*transparent/);
+  assert.match(stylesSource, /\.prose-chat td\s*\{[^}]*border-bottom:\s*1px solid var\(--ds-border-default\)/);
+  assert.match(stylesSource, /\.prose-chat td\s*\{[^}]*background:\s*var\(--ds-bg-primary\)/);
+  assert.match(stylesSource, /\.prose-chat tbody tr:last-child td\s*\{[^}]*border-bottom:\s*0/);
+  assert.doesNotMatch(stylesSource, /\.prose-chat tbody tr:nth-child\(even\) td/);
+  assert.doesNotMatch(stylesSource, /\.prose-chat tbody tr:hover td/);
+  // Wide GFM tables stay in the transcript: full-width wrap, wrapping cells.
   assert.match(stylesSource, /\.prose-chat \.table-wrap\s*\{[^}]*width:\s*100%/);
   assert.match(stylesSource, /\.prose-chat \.table-wrap table\s*\{[^}]*width:\s*100%/);
   assert.match(
     stylesSource,
     /\.prose-chat th,\s*\.prose-chat td\s*\{[^}]*overflow-wrap:\s*anywhere/,
   );
-  assert.doesNotMatch(stylesSource, /\.prose-chat th\s*\{[^}]*white-space:\s*nowrap/);
-  assert.match(stylesSource, /\.code-block\s*\{[^}]*border-radius:\s*var\(--radius-md-plus\)/);
-  assert.doesNotMatch(stylesSource, /\.code-block\s*\{[^}]*border:/);
-  assert.doesNotMatch(stylesSource, /\.code-block-head\s*\{[^}]*border-bottom/);
+  // Code card: Qoder's 8px corner, 36px header, 12px medium label.
+  assert.match(stylesSource, /\.code-block\s*\{[^}]*border-radius:\s*var\(--radius-xs\)/);
+  assert.match(stylesSource, /\.code-block\s*\{[^}]*margin:\s*12px 0/);
+  assert.match(stylesSource, /\.code-block-head\s*\{[^}]*min-height:\s*36px/);
+  assert.match(stylesSource, /\.code-block-lang\s*\{[^}]*font-size:\s*var\(--text-sm\)/);
   assert.match(stylesSource, /\.code-block-lang\s*\{[\s\S]*?font-family:\s*var\(--font-mono\)/);
+  assert.match(stylesSource, /\.code-block-icon\s*\{[^}]*width:\s*24px/);
   assert.match(stylesSource, /\.thinking-prose\s*\{[\s\S]*?font-size:\s*var\(--text-sm-plus\)/);
 });
 
@@ -57,6 +79,9 @@ test("markdown renderer still streams by memoized blocks", () => {
   assert.match(markdownSource, /const markdownComponents: Components =/);
   assert.match(markdownSource, /className="code-block"/);
   assert.match(markdownSource, /className="table-wrap"/);
+  // The code header carries the Qoder-style icon chip beside the language.
+  assert.match(markdownSource, /className="code-block-head-title"/);
+  assert.match(markdownSource, /className="code-block-icon"/);
 });
 
 test("markdown resolves relative file links against a base directory", () => {
@@ -98,44 +123,37 @@ test("code blocks use one-dark-pro with a single surface background", () => {
     /\.code-block pre,\s*\.code-block code,[\s\S]*?background-color:\s*transparent/,
   );
 
-  // Header is transparent (no second plate).
+  // The header band is a token fill on the editor surface, not a second plate.
   assert.match(
     stylesSource,
-    /\.code-block-head\s*\{[\s\S]*?background:\s*transparent/,
+    /\.code-block-head\s*\{[\s\S]*?background:\s*var\(--ds-code-head-bg\)/,
   );
 });
 
-test("light theme markdown uses paper-quiet surfaces", () => {
+test("light theme only re-inks the Shiki plate and its controls", () => {
   /*
-    Each pattern stays inside one rule body with `[^}]*`. An unbounded `[\s\S]*?`
-    would happily run past the closing brace and match a declaration from some
-    later rule, so a stale assertion would keep passing after the CSS moved on.
+    The prose rules now read theme-agnostic tokens (accent, border, tile,
+    text), so the light theme does not repeat them. Only the editor plate and
+    the copy control, which sit on the Shiki palette, need a light ink line.
   */
-  /*
-    The light ink mixes read `--ds-text-primary`, whose light value is the
-    #1a1c1f they used to hardcode: paint-identical, and now a contributed theme
-    can move the whole light ink tier at once (issue #341).
-  */
-  // Links keep the underline from the base rule and only soften its colour here.
-  assert.match(
+  assert.doesNotMatch(
     stylesSource,
-    /:root\[data-theme="light"\] \.prose-chat a\s*\{[^}]*text-decoration-color:\s*color-mix\(in oklab,\s*var\(--ds-text-primary\) 30%/,
+    /:root\[data-theme="light"\] \.prose-chat a\s*\{/,
   );
-  assert.match(
+  assert.doesNotMatch(
     stylesSource,
-    /:root\[data-theme="light"\] \.prose-chat code\s*\{[^}]*background:\s*color-mix\(in oklab,\s*var\(--ds-text-primary\) 6%/,
+    /:root\[data-theme="light"\] \.prose-chat code\s*\{/,
   );
-  // Blockquotes keep their muted ink in light; the tile fill comes from the
-  // theme-agnostic base rule, so the override sets colour only (D297).
-  const lightBlockquote = stylesSource.match(
-    /:root\[data-theme="light"\] \.prose-chat blockquote\s*\{[^}]*\}/,
+  assert.doesNotMatch(
+    stylesSource,
+    /:root\[data-theme="light"\] \.prose-chat blockquote\s*\{/,
   );
-  assert.ok(lightBlockquote, "light theme should still tune the blockquote ink");
-  assert.match(lightBlockquote[0], /color:\s*color-mix\(in oklab,\s*var\(--ds-text-primary\) 72%/);
-  assert.doesNotMatch(lightBlockquote[0], /border|background:/);
-  // No light-only table shell: the tiles are tokens and need no override.
   assert.doesNotMatch(
     stylesSource,
     /:root\[data-theme="light"\] \.prose-chat \.table-wrap\s*\{/,
+  );
+  assert.match(
+    stylesSource,
+    /:root\[data-theme="light"\] \.code-block \.code-copy-btn\s*\{/,
   );
 });

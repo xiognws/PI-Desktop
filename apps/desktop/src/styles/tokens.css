@@ -419,6 +419,10 @@
   --leading-chat: 1.55;
   --leading-prose: 1.6;
   --leading-row: calc(18px * var(--font-scale)); /* sidebar thread titles */
+  /* Qoder transcript rhythm: fixed line boxes that scale with the type size. */
+  --leading-code: calc(20px * var(--font-scale)); /* code, table body, small chrome */
+  --leading-caption: calc(16px * var(--font-scale)); /* user plate, table head, labels */
+  --leading-display: calc(24px * var(--font-scale)); /* prose body, h1 */
 
   --tracking-tighter: -0.03em;
   --tracking-tight: -0.02em;

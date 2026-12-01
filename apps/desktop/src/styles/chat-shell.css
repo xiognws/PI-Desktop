@@ -14,18 +14,31 @@
 .message-row.user .message-bubble {
   width: max-content;
   max-width: 100%;
-  border-radius: var(--radius-lg-plus);
-  border-bottom-right-radius: var(--radius-xs);
-  background: color-mix(in oklab, var(--ds-text-primary) 8%, transparent);
-  padding: 10px 15px;
+  /* Qoder's chat plate: a solid neutral surface (bg-tertiary) rather than a
+     translucent ink wash, so the prompt reads as a raised turn in both themes
+     and dark keeps a definite fill instead of a barely-there tint. Uniform
+     16px corner, not a tail: the transcript is a turn list, not a speech
+     bubble. `corner-shape` is Chromium 140+; the radius alone is the fallback. */
+  border-radius: var(--radius-lg);
+  corner-shape: squircle;
+  background: var(--ds-bg-tertiary);
+  padding: 10px 13px;
   color: var(--ds-text-primary);
-  font-size: var(--text-base);
-  line-height: var(--leading-chat);
+  font-size: var(--text-sm);
+  line-height: var(--leading-caption);
+}
+
+/* Turn rhythm (Qoder): prompt → reply 24px, reply → next prompt 20px. The
+   user row owns the 24px side of the first gap and the 20px side of the
+   second, so consecutive rows never need a margin trick. */
+.message-row.user {
+  padding-top: 12px;
+  padding-bottom: 12px;
 }
 
 .message-row.assistant {
-  padding-top: 6px;
-  padding-bottom: 14px;
+  padding-top: 12px;
+  padding-bottom: 8px;
 }
 
 .drag {
@@ -45,7 +58,7 @@
   flex: 1;
   flex-direction: column;
   background: var(--ds-bg-primary);
-  --chat-content-max-width: 760px;
+  --chat-content-max-width: 768px;
   --chat-composer-max-width: var(--chat-content-max-width);
   --chat-prose-max-width: var(--chat-content-max-width);
   --chat-width-transition: var(--motion-duration-normal) var(--motion-ease-out);
@@ -227,7 +240,8 @@
   still sizes to its text instead of stretching to the 82%/600px plate.
 */
 .message-row[data-pinned-prompt] .message-bubble {
-  max-height: calc(3em * var(--leading-chat) + 20px);
+  /* Three prompt lines (12px/16px) plus the plate's 10px top and bottom. */
+  max-height: calc(3 * 16px * var(--font-scale) + 20px);
   overflow: hidden;
   overflow: clip;
   overflow-clip-margin: 0;
@@ -328,8 +342,10 @@
   transition: width var(--chat-width-transition);
   /* Reserve exactly the composer's real height (+ a small gap) so the last
    * message sits just above the box instead of far below it. The variable is
-   * published by Composer.tsx from the docked composer's measured height. */
-  padding: 20px 32px calc(var(--composer-dock-height, 228px) + 16px);
+   * published by Composer.tsx from the docked composer's measured height.
+   * Inline padding is Qoder's `px-5` (20px): the 768px band holds a 728px
+   * measure. */
+  padding: 24px 20px calc(var(--composer-dock-height, 228px) + 16px);
 }
 
 /* Holds enough scroll height for the bounded first commit of a session switch to
@@ -377,7 +393,7 @@
   gap: 24px;
   box-sizing: border-box;
   width: min(100%, var(--chat-content-max-width));
-  padding: calc(var(--ds-toolbar-height) + 20px) 28px
+  padding: calc(var(--ds-toolbar-height) + 20px) 20px
     calc(var(--composer-dock-height, 228px) + 16px);
 }
 

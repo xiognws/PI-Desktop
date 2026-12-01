@@ -15,7 +15,9 @@
 .prose-chat {
   color: var(--ds-text-primary);
   font-size: var(--text-base);
-  line-height: var(--leading-prose);
+  /* Qoder's answer body is 14px/24px; the leading scales with the user's
+     global type size instead of being fixed (Pi has one --font-scale). */
+  line-height: var(--leading-display);
   overflow-wrap: break-word;
   word-break: break-word;
   text-wrap: pretty;
@@ -49,14 +51,15 @@
   margin-bottom: 0 !important;
 }
 
-/* Body rhythm: breathing room between blocks so multi-part answers read as
-   distinct thoughts, while consecutive paragraphs stay conversational. */
+/* Qoder's paragraph rhythm: no margins of its own, 16px above every
+   paragraph that is not the first child. Headings and lists carry their own
+   bottom/top space, and adjacent block margins collapse to the larger value. */
 .prose-chat p {
-  margin: 0.65em 0;
+  margin: 0;
 }
 
-.prose-chat p + p {
-  margin-top: 0.8em;
+.prose-chat p:not(:first-child) {
+  margin-top: 16px;
 }
 
 .prose-chat strong {
@@ -100,77 +103,69 @@
   margin: 0.15em 0;
 }
 
-/* Heading ramp: clear size steps without rules or boxes — hierarchy comes
-   from weight, tracking, and the space above, not from chrome. */
+/* Heading ramp (Qoder chat): an h1 is only 2px above body text and an h3 one
+   step below it. Hierarchy comes from weight, ink, and the space above, not
+   from document-scale sizes. Qoder leaves h4–h6 on its base map, so its h4
+   (15px) renders larger than h2/h3; Pi keeps the ramp monotonic instead:
+   16 / 14 / 13 / 13 / 12 / 11. */
 .prose-chat h1,
 .prose-chat h2,
 .prose-chat h3,
 .prose-chat h4,
 .prose-chat h5,
 .prose-chat h6 {
-  margin: 1.25em 0 0.45em;
+  margin: 0;
   color: var(--ds-text-primary);
   font-weight: var(--font-weight-semibold);
   letter-spacing: var(--tracking-tight);
-  line-height: var(--leading-tight);
+  line-height: var(--leading-code);
   text-wrap: balance;
 }
 
 .prose-chat h1 {
-  font-size: var(--text-xl);
+  margin: 32px 0 12px;
+  font-size: var(--text-lg);
+  line-height: var(--leading-display);
   letter-spacing: var(--tracking-tighter);
-  line-height: var(--leading-tighter);
 }
 
 .prose-chat h2 {
-  font-size: var(--text-lg-plus);
-}
-
-:root[data-theme="light"] .prose-chat h5,
-:root[data-theme="light"] .prose-chat h6 {
-  color: color-mix(in oklab, var(--ds-text-primary) 62%, transparent);
+  margin: 32px 0 8px;
+  font-size: var(--text-base);
 }
 
 .prose-chat h3 {
-  font-size: var(--text-lg);
+  margin: 24px 0 8px;
+  font-size: var(--text-md);
 }
 
 .prose-chat h4 {
-  font-size: var(--text-base-plus);
+  margin: 20px 0 4px;
+  font-size: var(--text-md);
   font-weight: var(--font-weight-medium-plus);
 }
 
-.prose-chat h5,
-.prose-chat h6 {
-  font-size: var(--text-base);
+.prose-chat h5 {
+  margin: 16px 0 4px;
+  font-size: var(--text-sm);
   color: var(--ds-text-secondary);
   font-weight: var(--font-weight-medium);
   letter-spacing: var(--tracking-normal);
 }
 
-.prose-chat h1 + *,
-.prose-chat h2 + *,
-.prose-chat h3 + *,
-.prose-chat h4 + *,
-.prose-chat h5 + *,
-.prose-chat h6 + * {
-  margin-top: 0.4em;
-}
-
-/* Consecutive headings stack tighter — the second one belongs to the same
-   section, not a new one. */
-.prose-chat h1 + h2,
-.prose-chat h2 + h3,
-.prose-chat h3 + h4,
-.prose-chat h4 + h5,
-.prose-chat h5 + h6 {
-  margin-top: 0.75em;
+.prose-chat h6 {
+  margin: 16px 0 4px;
+  font-size: var(--text-xs);
+  color: var(--ds-text-muted);
+  font-weight: var(--font-weight-medium);
+  letter-spacing: var(--tracking-wide);
+  text-transform: uppercase;
 }
 
 .prose-chat ul,
 .prose-chat ol {
-  margin: 0.65em 0;
-  padding-left: 1.4em;
+  margin: 12px 0;
+  padding-left: 24px;
 }
 
 .prose-chat ul {
@@ -183,8 +178,8 @@
 }
 
 .prose-chat li {
-  margin: 0.28em 0;
-  padding-left: 0.15em;
+  margin: 4px 0 0;
+  padding-left: 0;
 }
 
 .prose-chat li::marker {
@@ -196,17 +191,13 @@
   color: color-mix(in oklab, var(--ds-text-primary) 40%, transparent);
 }
 
-.prose-chat li > p {
-  margin: 0.25em 0;
-}
-
 .prose-chat li > ul,
 .prose-chat li > ol {
-  margin: 0.25em 0 0.3em;
+  margin: 8px 0;
 }
 
 .prose-chat .contains-task-list {
-  padding-left: 0.15em;
+  padding-left: 0;
   list-style: none;
 }
 
@@ -215,7 +206,7 @@
   display: flex;
   align-items: flex-start;
   gap: 0.45em;
-  margin: 0.28em 0;
+  margin: 4px 0 0;
   padding-left: 0;
 }
 
@@ -234,19 +225,15 @@
   min-width: 0;
 }
 
-/* Blockquote: a soft tile plus muted text (D297) — the rail is gone, and the
-   tint stays faint so long citations don't read as heavy boxes. */
+/* Qoder's citation block: a 2px brand rail, 24px inline start, italic muted
+   ink, no fill. The rail is a content rule, not app chrome (see D297 note in
+   the design system: transcript Markdown may draw Qoder's content rules). */
 .prose-chat blockquote {
-  position: relative;
-  margin: 0.85em 0;
-  padding: 0.55em 0.9em;
-  border-radius: var(--radius-md);
-  background: var(--ds-tile);
-  color: var(--ds-text-secondary);
-}
-
-:root[data-theme="light"] .prose-chat blockquote {
-  color: color-mix(in oklab, var(--ds-text-primary) 72%, transparent);
+  margin: 24px 0 12px;
+  padding-left: 24px;
+  border-left: 2px solid var(--ds-accent);
+  color: var(--ds-text-muted);
+  font-style: italic;
 }
 
 .prose-chat blockquote > :first-child {
@@ -258,46 +245,38 @@
 }
 
 .prose-chat blockquote blockquote {
-  margin: 0.5em 0;
+  margin: 12px 0;
 }
 
-/* A thematic break is pure space: no line is drawn (D297). */
+/* Qoder draws a 40px-spaced hairline here. */
 .prose-chat hr {
-  margin: 1.8em 0;
+  margin: 40px 0;
   border: 0;
+  border-top: 1px solid var(--ds-border-default);
   height: 0;
   background: none;
 }
 
-/* Links stay monochrome but are always discoverable: a soft permanent
-   underline that firms up on hover, instead of relying on color alone. */
+/* Links are the one place the brand ink appears in prose (Qoder:
+   `font-medium text-primary underline`). The permanent underline keeps them
+   discoverable without relying on colour alone. */
 .prose-chat a {
-  color: var(--ds-text-primary);
+  color: var(--ds-accent);
+  font-weight: var(--font-weight-medium);
   text-decoration-line: underline;
-  text-decoration-color: color-mix(in oklab, var(--ds-text-primary) 32%, transparent);
-  text-underline-offset: 3px;
+  text-decoration-color: color-mix(in oklab, var(--ds-accent) 55%, transparent);
+  text-underline-offset: 2px;
   text-decoration-thickness: 1px;
   transition: color var(--motion-duration-fast) var(--motion-ease-out), text-decoration-color var(--motion-duration-fast) var(--motion-ease-out);
 }
 
 .prose-chat a:hover {
-  color: var(--ds-text-primary);
-  text-decoration-color: color-mix(in oklab, var(--ds-text-primary) 85%, transparent);
+  text-decoration-color: var(--ds-accent);
 }
 
 .prose-chat a:focus-visible {
   outline-offset: 3px;
   border-radius: var(--radius-3xs);
-}
-
-/* Light only softens the permanent underline; the base rule already paints the
-   `--ds-text-primary` ink, so the colour line is not duplicated here. */
-:root[data-theme="light"] .prose-chat a {
-  text-decoration-color: color-mix(in oklab, var(--ds-text-primary) 30%, transparent);
-}
-
-:root[data-theme="light"] .prose-chat a:hover {
-  text-decoration-color: color-mix(in oklab, var(--ds-text-primary) 80%, transparent);
 }
 
 .prose-chat img,
@@ -321,33 +300,28 @@
   white-space: nowrap;
 }
 
-/* Inline code: borderless soft chip — the hairline frame used to add noise
-   around every token in dense technical answers. */
+/* Inline code: Qoder's borderless chip — code-size mono, 6px/2px padding,
+   4px corner, faint ink wash, body ink. */
 .prose-chat code {
   font-family: var(--font-mono);
-  font-size: var(--text-sm-plus);
+  font-size: var(--text-md);
   font-variant-ligatures: none;
-  background: color-mix(in oklab, var(--ds-text-primary) 7%, transparent);
-  border-radius: var(--radius-3xs);
-  padding: 0.14em 0.4em;
-  color: color-mix(in oklab, var(--ds-text-primary) 94%, var(--ds-accent-soft));
-}
-
-:root[data-theme="light"] .prose-chat code {
   background: color-mix(in oklab, var(--ds-text-primary) 6%, transparent);
-  color: var(--ds-text-primary);
+  border-radius: var(--radius-3xs);
+  padding: 2px 6px;
+  color: inherit;
 }
 
 /* Fallback for a bare <pre> that bypassed the code-block chrome */
 .prose-chat pre {
   font-family: var(--font-mono);
-  font-size: var(--text-sm-plus);
-  line-height: var(--leading-relaxed);
+  font-size: var(--text-md);
+  line-height: var(--leading-code);
   background: #282c34;
-  border-radius: var(--radius-md-plus);
-  padding: 14px 16px;
+  border-radius: var(--radius-xs);
+  padding: 12px 16px;
   overflow: auto;
-  margin: 0.85em 0;
+  margin: 12px 0;
   box-shadow: none;
   color: #abb2bf;
 }
@@ -369,61 +343,84 @@
   border-radius: 0;
 }
 
-/* GFM tables (D297): no shell, no cell rules. The header row is the deepest
-   tile, body rows alternate a faint tile, and hover lifts the row a step. */
+/* GFM tables (Qoder's MarkdownTable): one 12px rounded surface with a 1px
+   hairline, a fill-secondary header band, and page-coloured body cells
+   separated by 1px rules. No zebra striping, no hover wash. */
 .prose-chat .table-wrap {
-  margin: 0.9em 0;
+  margin: 20px 0 12px;
   max-width: 100%;
   width: 100%;
+  background: var(--ds-tile-deep);
+  border: 1px solid var(--ds-border-default);
+  border-radius: var(--radius-md);
   overflow-x: auto;
-  border-radius: var(--radius-md-plus);
+  overflow-y: hidden;
 }
 
 .prose-chat .table-wrap table {
   margin: 0;
   width: 100%;
   table-layout: auto;
-  border-collapse: collapse;
+  border-collapse: separate;
+  border-spacing: 0;
   font-size: var(--text-md);
-  line-height: var(--leading-normal);
+  line-height: var(--leading-code);
 }
 
 .prose-chat th,
 .prose-chat td {
-  padding: 9px 14px;
+  padding: 10px 16px;
   text-align: left;
   vertical-align: top;
   overflow-wrap: anywhere;
 }
 
 .prose-chat th {
+  min-width: 90px;
+  height: 36px;
+  padding-block: 0;
   font-weight: var(--font-weight-medium);
+  color: var(--ds-text-secondary);
+  background: transparent;
+  font-size: var(--text-sm);
+  line-height: var(--leading-caption);
+  white-space: nowrap;
+}
+
+.prose-chat td {
+  background: var(--ds-bg-primary);
+  border-bottom: 1px solid var(--ds-border-default);
   color: var(--ds-text-primary);
-  background: var(--ds-tile-deep);
-  font-size: var(--text-sm-plus);
-  letter-spacing: var(--tracking-wide);
 }
 
-.prose-chat tbody tr:nth-child(even) td {
-  background: var(--ds-tile);
+.prose-chat tbody tr:last-child td {
+  border-bottom: 0;
 }
 
-.prose-chat tbody tr td {
-  transition: background var(--motion-duration-fast) var(--motion-ease-out);
+.prose-chat tbody tr:first-child td:first-child {
+  border-top-left-radius: var(--radius-md);
 }
 
-.prose-chat tbody tr:hover td {
-  background: var(--ds-tile-hover);
+.prose-chat tbody tr:first-child td:last-child {
+  border-top-right-radius: var(--radius-md);
+}
+
+.prose-chat tbody tr:last-child td:first-child {
+  border-bottom-left-radius: var(--radius-md);
+}
+
+.prose-chat tbody tr:last-child td:last-child {
+  border-bottom-right-radius: var(--radius-md);
 }
 
 .prose-chat td code {
-  font-size: var(--text-sm);
+  font-size: inherit;
 }
 
 /* KaTeX display math: keep long formulas scrollable, not overflowing */
 .prose-chat .katex-display {
-  margin: 0.85em 0;
-  padding: 0.55em 0.75em;
+  margin: 12px 0;
+  padding: 10px 12px;
   overflow-x: auto;
   overflow-y: hidden;
   border-radius: var(--radius-sm);
@@ -441,8 +438,8 @@
 */
 .code-block {
   --code-block-bg: #282c34; /* one-dark-pro editor background */
-  margin: 0.9em 0;
-  border-radius: var(--radius-md-plus);
+  margin: 12px 0;
+  border-radius: var(--radius-xs);
   background: var(--code-block-bg);
   overflow: hidden;
   box-shadow: none;
@@ -460,32 +457,47 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  min-height: 32px;
-  padding: 3px 6px 3px 14px;
+  min-height: 36px;
+  padding: 3px 8px;
   /* The head is a slightly lighter band on the editor surface; no rule. */
   background: var(--ds-code-head-bg);
 }
 
-/* Shiki one-light token ink for the language rail and the copy button. */
-:root[data-theme="light"] .code-block-lang {
-  color: color-mix(in oklab, #383a42 62%, transparent);
+/* Qoder's header: a 24px icon chip, then a 12px medium label. */
+.code-block-head-title {
+  display: inline-flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
 }
 
+.code-block-icon {
+  display: inline-flex;
+  width: 24px;
+  height: 24px;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-2xs);
+  color: color-mix(in oklab, currentColor 82%, transparent);
+}
+
+/* The hover fill is ours (--ds-code-hover-bg); the ink is the Shiki token. */
 :root[data-theme="light"] .code-block .code-copy-btn {
   color: color-mix(in oklab, #383a42 62%, transparent);
   opacity: 0.9;
 }
 
-/* The hover fill is ours (--ds-code-hover-bg); the ink is the Shiki token. */
 :root[data-theme="light"] .code-block .code-copy-btn:hover {
   color: #383a42;
 }
 
 .code-block-lang {
-  color: color-mix(in oklab, #abb2bf 72%, transparent);
-  font-size: var(--text-xs-plus);
+  color: var(--ds-text-primary);
+  font-size: var(--text-sm);
   font-weight: var(--font-weight-medium);
-  letter-spacing: var(--tracking-wide);
+  line-height: var(--leading-caption);
+  letter-spacing: var(--tracking-normal);
   text-transform: lowercase;
   font-family: var(--font-mono);
   -webkit-user-select: none;
@@ -532,9 +544,9 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 28px;
-  height: 28px;
-  border-radius: var(--radius-xs);
+  width: 24px;
+  height: 24px;
+  border-radius: var(--radius-2xs);
   color: var(--ds-text-muted);
   transition: background var(--motion-duration-fast) var(--motion-ease-out), color var(--motion-duration-fast) var(--motion-ease-out), opacity var(--motion-duration-fast) var(--motion-ease-out);
   opacity: 0.75;
@@ -557,13 +569,13 @@
 
 .prose-chat .code-block pre {
   margin: 0;
-  padding: 13px 16px 15px;
+  padding: 12px 16px;
   border: 0;
   border-radius: 0;
   background: transparent !important;
   overflow-x: auto;
-  font-size: var(--text-sm-plus);
-  line-height: var(--leading-relaxed);
+  font-size: var(--text-md);
+  line-height: var(--leading-code);
   box-shadow: none;
   tab-size: 2;
   color: inherit;
@@ -573,7 +585,7 @@
   display: block;
   width: fit-content;
   min-width: 100%;
-  font-size: var(--text-sm-plus);
+  font-size: var(--text-md);
   white-space: pre;
   background: transparent !important;
   border: 0 !important;
@@ -593,9 +605,9 @@
 
 /* Mermaid diagrams keep code-card density while using a paper-like canvas. */
 .mermaid-block {
-  margin: 0.85em 0;
+  margin: 12px 0;
   overflow: hidden;
-  border-radius: var(--radius-md-plus);
+  border-radius: var(--radius-xs);
   background: var(--ds-tile);
   color: var(--ds-text-primary);
 }
@@ -605,8 +617,8 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  min-height: 32px;
-  padding: 3px 6px 3px 14px;
+  min-height: 36px;
+  padding: 3px 8px;
   background: var(--ds-tile-deep);
 }
 
@@ -739,14 +751,14 @@
 
 .prose-chat .mermaid-source {
   margin: 0;
-  padding: 13px 14px 15px;
+  padding: 12px 16px;
   border: 0;
   border-radius: 0;
   background: #282c34;
   color: #abb2bf;
   overflow: auto;
-  font-size: var(--text-sm-plus);
-  line-height: var(--leading-relaxed);
+  font-size: var(--text-md);
+  line-height: var(--leading-code);
   box-shadow: none;
 }
 
@@ -806,8 +818,4 @@
 .thinking-prose code {
   background: var(--ds-thinking-code-bg);
   color: var(--ds-text-secondary);
-}
-
-.thinking-prose blockquote {
-  background: var(--ds-tile);
 }

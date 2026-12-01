@@ -416,9 +416,9 @@ Letter-spacing tokens: `--tracking-tighter` −0.03em, `--tracking-tight` −0.0
 
 ### 5.3 Code text sizing
 
-- Code blocks and tool output: `--text-sm`/`--text-sm-plus` with `font-mono`
-- Inline code within messages: `--text-sm-plus` `font-mono`, soft text-tint background, borderless, rounded
-- Chat prose (`.prose-chat`) uses `--text-base` / `--leading-prose` for body, with a heading ramp of `text-xl` → `text-lg-plus` → `text-lg` → `text-base-plus` → `text-base` so multi-block answers stay scannable without document-scale drama. Headings carry no rules/borders (hierarchy comes from size, weight, and space above); links keep a soft permanent underline that firms up on hover instead of relying on color alone; blockquotes are a quiet 2px left rail without a background fill
+- Code blocks and tool output: `--text-md` (Qoder's 13px code size) with `font-mono`
+- Inline code within messages: `--text-md` `font-mono`, 6% ink-tint background, 2px/6px padding, 4px corner, borderless
+- Chat prose (`.prose-chat`) follows the Qoder conversation-body baseline (`docs/implementation/qoder-transcript-baseline.md`): body at `--text-base` with a `24px × --font-scale` leading, a compact heading ramp of `text-lg` (16px) → `text-base` (14px) → `text-md` (13px) → `text-md` → `text-sm` → `text-xs`, 16px above every non-first paragraph, and 12px/24px list spacing. Hierarchy comes from weight, ink, and the space above rather than document-scale sizes. Links use the accent ink with a permanent underline; blockquotes are a 2px accent rail with muted italic text; `hr` is a 1px hairline with 40px spacing; tables sit on one 12px bordered `--ds-tile-deep` shell with a 36px header band; inline code is a borderless 4px chip at code size. D297 is narrowed to app chrome: transcript Markdown may draw the content hairlines and rail Qoder uses.
 
 ### 5.4 Weight rules
 
@@ -468,13 +468,13 @@ of a desktop coding tool:
 |---|---|---|
 | `--radius-3xs` | 4px | Inline code |
 | `--radius-2xs` | 6px | Small inline chips |
-| `--radius-xs` | 8px | Compact buttons, copy buttons |
+| `--radius-xs` | 8px | Compact buttons, copy buttons, code cards |
 | `--radius-sm` | 10px | Standard buttons, inputs, menu items, tool rows, kbd |
 | `--radius-md` | 12px | Menus and compact cards |
-| `--radius-md-plus` | 14px | Cards and code blocks |
+| `--radius-md-plus` | 14px | Cards |
 | `--radius-lg` | 16px | Panels, settings cards, and the composer |
 | `--radius-lg-plus` | 18px | Large panels and dialogs |
-| `--radius-xl` | 20px | Message bubbles |
+| `--radius-xl` | 20px | Composer menus and media cards |
 | `--radius-2xl` | 24px | Composer-adjacent prominent surfaces |
 | `--radius-full` | 9999px | Pills, badges, scroll thumbs |
 | `--radius-round` | 50% | Circular buttons, avatars, dots |
@@ -890,7 +890,7 @@ model):
 - Inner scroller (`.home-scroll`) is the only vertical overflow surface for
   the hero and optional checklist
 - Stack (`.home-stack-inner`) uses content width
-  **`min(100%, var(--chat-content-max-width))`** (default 760px, D439),
+  **`min(100%, var(--chat-content-max-width))`** (default 768px, D439),
   with **`gap: 16px`** (workstation ceiling), and auto margins to center the
   column when the viewport is tall
 - The content order is **hero → optional onboarding checklist**. Task entry
@@ -1115,7 +1115,7 @@ Codex parity decisions (D034/D070) supersede any older value here.
 | Composer shell minimum | ~80px | One-line draft + toolbar padding |
 | Composer toolbar | MainChat `≥450px` | Left/right control groups stay on one row and do not shrink; mode/permission labels stay single-line and ellipsize |
 | Composer draft height | 1–7 text lines | Auto-grow; internal scroll beyond line 7 |
-| Chat message max width | 760px default band (user-resizable, min 560px) / 600px user plate | Band follows `min(pane, preferred)`; user turns stay compact |
+| Chat message max width | 768px default band (user-resizable, min 560px) / 728px user plate | Band follows `min(pane, preferred)`; a prompt may use the whole 728px measure but still shrinks to its content |
 | Window min width | 800px | Enforced by Electron for the whole app, capped to the current display work area (D635); opening the panel never changes native bounds |
 | Window min height | 560px | Enforced by Electron, capped to the current display work area (D635) |
 
@@ -1430,14 +1430,14 @@ adjacent form inputs; dense surfaces may override that metric locally.
 | Rule | Application |
 |---|---|
 | **Base padding 8px (space-2)** | Default inner padding for list items, form groups |
-| **Message gap 10px** | Between chat message rows — denser WorkBuddy-like transcript |
+| **Turn rhythm 24px / 20px** | Inside one turn (prompt → its reply) 24px; between turns (reply → next prompt) 20px — Qoder's transcript rhythm |
 | **Section gap 16px (space-4)** | Between distinct UI sections (destination pages, settings groups, page-level blocks) |
 | **Panel gap 0px** | Panels touch edge-to-edge with border-subtle separator — no gutters |
 | **Compact list rows 28px height** | Sidebar session items, settings list rows |
 | **Sidebar rhythm 1px / 2px / 8px** | Sidebar lists: 1px between rows, 2px from a group header or section label to its first row, 8px after an expanded project group and between sidebar sections (1px when the preceding group is collapsed) |
 | **Button rows 32px height** | Standard buttons |
-| **Never exceed 24px vertical gap** | Even for "breathing room" — this is a workstation |
-| **Max content width 760px default** | Chat band is user-resizable (min 560px); user plates stay compact |
+| **Never exceed 24px vertical gap** | Even for "breathing room" — this is a workstation. Applies to app chrome; transcript Markdown keeps Qoder's own 16 / 24 / 32 / 40px content rhythm |
+| **Max content width 768px default** | Chat band is user-resizable (min 560px); a prompt may fill the 728px measure |
 
 ## 14. Do / Don't
 

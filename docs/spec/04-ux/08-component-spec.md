@@ -885,7 +885,7 @@ reading surface of the workstation.
 ### 4.3 Layout
 
 - Background: bg-primary
-- Max content width: 760px default, user-resizable (D439); assistant rows follow the band. User plates stay `min(82%, 600px)`.
+- Max content width: 768px default, user-resizable (D439); assistant rows follow the band. The band's 20px side padding leaves a 728px measure; user plates may occupy it but shrink to their content (`min(max-content, 100%)`).
 - Each process, activity group, delegation card, and single tool row spans the
   conversation band. Its activity header is a full-width row with an
   ellipsizing label and trailing caret, never a content-sized chip, so it
@@ -1947,24 +1947,29 @@ Single message render — either user (plaintext) or assistant (markdown streami
 
 ### 8.3 Layout
 
-- Max content band: 760px default, user-resizable via dual edge handles
+- Max content band: 768px default, user-resizable via dual edge handles
   (D439 / ADR 0277). Assistant, tool, decision, and structured assistant-error
   rows follow the band; error cards fill their message column without a second
-  fixed width cap. User plates stay `min(82%, 600px)`.
+  fixed width cap. The band pads 20px on each side, so the readable measure is
+  728px; assistant rows additionally inset 8px, leaving a 712px prose column.
+  A user plate may fill the full 728px measure but still shrinks to its content.
 - The live band is `min(available pane, preferred)`. Collapsing the sidebar
   no longer tightens a 640px ceiling; the outer pane stays fluid and the
   width transition follows the sidebar dock.
 - Dual 12px handles sit on the band edges: invisible at rest; hover/focus
   reveals a short 2×40px capsule mixed from `--ds-text-primary` (18% dark /
   12% light). Dragging lengthens it to 56px at a slightly stronger mix.
-  Double-click resets to 760px. Arrow keys step the width; Home restores the
+  Double-click resets to 768px. Arrow keys step the width; Home restores the
   default; End fills the pane.
 
-- User: right-aligned, theme-neutral soft plate (`color-mix` on primary ink,
-  never a fixed accent tint), borderless, `radius-lg-plus` with a tighter
-  bottom-right corner, capped at `min(82%, 600px)` so short prompts read as
-  chat turns rather than full-width blocks. The plate shrinks to the
-  prompt's max-content rather than stretching to that ceiling; inline file
+- User: right-aligned, solid neutral plate (`--ds-bg-tertiary`, a definite
+  surface rather than a translucent ink wash, so the prompt reads as a raised
+  turn in both themes; never a fixed accent tint), borderless, 16px
+  `radius-lg` with `corner-shape: squircle` on every corner (Qoder's user
+  plate: 10px/13px padding, `text-sm` over a 16px line box), capped at the
+  728px measure. The plate shrinks to the prompt's max-content
+  (`width: min(max-content, 100%)`) rather than stretching to that ceiling, so
+  short prompts read as chat turns, not full-width blocks; inline file
   chips use a definite 240px name cap so a pasted file plus a short prompt
   stays compact. User body is plaintext with
   preserved hard newlines (`white-space: pre-wrap`);
@@ -2378,31 +2383,39 @@ Renderer: `apps/desktop/src/components/Markdown.tsx` + `apps/desktop/src/lib/shi
   `typescript`, `vue`, `xml`, and `yaml`. Streaming code re-tokenizes only
   changed lines by chaining GrammarState (per-line cache), so per-frame cost
   is constant regardless of block size.
-- **Code block chrome**: `.code-block` single-surface card (radius-md-plus,
-  no border since D297 — a `--ds-tile` plate; dark `#282c34`, light `#fafafa` — matching One Dark Pro /
-  One Light editor bg). Header is transparent (language tag left, copy right);
-  body `pre`/`code`/token spans have **no nested background**, so Shiki token
-  colors sit on the one card surface. Body text at text-sm-plus /
-  leading-relaxed with horizontal scroll and tab-size 2.
-- **Prose**: calmer chat density — body at text-base / leading-prose with
-  pretty wrapping; heading ramp h1 `text-xl` (no underline since D297) → h2
-  `text-lg-plus` → h3 `text-lg` → h4 `text-base-plus` → h5/h6 `text-base`
-  secondary; blockquotes are a soft `--ds-tile` plate with no rule (D297);
-  hr is pure spacing; lists use quieter markers and flex task
-  rows; inline code gets a soft gray tint and no border; tables drop cell
-  borders for a `--ds-tile-deep` header and zebra `--ds-tile` rows and wrap
-  in `.table-wrap` (rounded shell, header row, even-row wash, hover wash).
-  The wrap and table fill the transcript width; cell text wraps
+- **Code block chrome**: `.code-block` single-surface card (8px
+  `--radius-xs`, 12px block margin, no border since D297 — dark `#282c34`,
+  light `#fafafa`, matching One Dark Pro / One Light). Header is a 36px band
+  filled with `--ds-code-head-bg` (no rule), holding a 24px icon chip and a
+  `text-sm` medium mono lowercase language label on the left, a 24px copy
+  control on the right; body `pre`/`code`/token spans have **no nested
+  background**, so Shiki token colors sit on the one card surface. Body text
+  at `text-md` (13px) / 20px leading, 12px/16px padding, horizontal scroll,
+  tab-size 2.
+- **Prose**: Qoder's conversation body — `text-base` (14px) on a 24px line
+  box that scales with `--font-scale`; paragraphs have no margin of their own
+  and 16px above every non-first paragraph. Monotonic heading ramp: h1
+  `text-lg` / 32px above / 12px below, h2 `text-base` / 32 / 8, h3
+  `text-md` / 24 / 8, h4 `text-md` medium-plus / 20 / 4, h5 `text-sm`
+  secondary / 16 / 4, h6 `text-xs` uppercase muted / 16 / 4. Lists indent
+  24px with 4px item steps (nested 8px); task rows stay flex. Blockquotes
+  draw Qoder's 2px `--ds-accent` rail with 24px inline start, italic muted
+  ink and no fill; hr is a 40px-spaced `--ds-border-default` hairline.
+  Markdown content rules (heading spacing, quote rail, hr) are permitted —
+  D297 governs app chrome, not transcript content. Links are accent ink with
+  a 1px underline (2px offset), discoverable without colour alone. Inline
+  code is the borderless `text-md` mono chip: 2px/6px padding, 4px corner, 6%
+  ink wash, body ink. Tables sit in one 12px `--radius-md` shell with a 1px
+  `--ds-border-default` border on a `--ds-tile-deep` ground: a 36px
+  transparent header band in `text-sm` secondary, page-coloured body cells
+  separated by 1px bottom rules, outer body corners rounded, no zebra, no
+  hover wash. The wrap and table fill the transcript width; cell text wraps
   (`overflow-wrap: anywhere`) so many columns or long tokens do not force a
-  horizontal scrollbar. `overflow-x: auto` remains only for unbreakable
-  content.
-  Display math sits in a subtle inset plate. Thinking prose reuses the same
-  hierarchy at text-sm-plus / secondary color.
-- **Light theme**: paper-quiet surfaces — links use soft underlined ink
-  (not hard black/blue), inline code `#f2f2f2`, fenced code cards use One
-  Light `#fafafa` (no nested wash / drop shadow), blockquotes `#f6f6f6`,
-  tables on white with `#f3f3f3` header / `#fafafa` zebra. Dark fenced code
-  uses One Dark Pro `#282c34`.
+  horizontal scrollbar. Display math sits in a subtle inset plate. Thinking
+  prose reuses the same hierarchy at text-sm-plus / secondary color.
+- **Light theme**: prose reads theme-agnostic tokens, so light adds no prose
+  overrides. Only the Shiki plate (`#fafafa`, dark ink `#383a42`) and the
+  copy control's ink need a light line.
 - **Links**: plain click previews in the work panel; modified click keeps
   `target="_blank"` so main routes through `shell.openExternal` after the
   http(s)/mailto allowlist (D330); in-window navigation stays blocked.
@@ -4677,7 +4690,7 @@ Conversation overflow                    Composer draft (unsent)
 2. All interactive elements have visible focus rings (2px accent, offset 2px)
 3. Layout shell metrics (46px titlebar row, ~275/48 sidebar, 280 context,
    compact composer with 1–7-line draft growth) match spec
-4. Chat content band defaults to 760px and is user-resizable; user plates stay compact
+4. Chat content band defaults to 768px and is user-resizable; user plates may fill the 728px measure but stay compact
 5. ToolCallCard shows status, args preview, result preview, duration per [01-ui-ia.md](01-ui-ia.md) §5
 6. PermissionCard shows tool name, risk, args, and three action buttons per [03-permission-ux.md](03-permission-ux.md)
 7. Composer: Enter sends when Enter-to-send is on; when it is off, Cmd/Ctrl+Enter
