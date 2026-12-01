@@ -189,3 +189,52 @@ fn release_by_session_removes_only_that_sessions_rows() {
         assert_eq!(n, expected, "session {sid} expected {expected} row(s)");
     }
 }
+
+/// Phase 3: a write that lands on a file another live session holds must
+/// surface the advisory note to the model. This is a focused test of the
+/// note-building helper `advisory_note` driven by a real `claim` on an
+/// in-memory DB: the first session holds the claim, the second session's
+/// (would-be) write claim reports the first as a contender, and the note
+/// built from that contender list names the holding session. It deliberately
+/// does NOT drive the full `tools.execute` RPC handler — that path is the
+/// same one-liner call into `advisory_note` the handler uses, plus the
+/// `content["note"]` insertion, and the handler itself is exercised by the
+/// app's integration surface.
+#[test]
+fn phase3_contended_write_yields_advisory_note_naming_the_other_session() {
+    let db = new_db();
+    let now = now_ms();
+
+    // Session A holds an editing lease on the file.
+    claim(&db, DEV, INO, "f", PROJECT, "sess-A", STATE_EDITING, now)
+        .expect("first session claims");
+
+    // Session B now writes the same file: its claim succeeds (never blocked)
+    // and reports sess-A as the contender.
+    let outcome = claim(&db, DEV, INO, "f", PROJECT, "sess-B", STATE_EDITING, now)
+        .expect("contended claim must not fail or block");
+    assert_eq!(
+        outcome.contending_sessions,
+        vec!["sess-A".to_string()],
+        "claim reports the other holder"
+    );
+
+    let note = advisory_note(&outcome.contending_sessions)
+        .expect("a contended write yields a note");
+    assert!(
+        note.contains("sess-A"),
+        "note names the holding session, got: {note}"
+    );
+    assert!(
+        note.contains("re-read"),
+        "note tells the model to re-read before building on the change, got: {note}"
+    );
+
+    // No contention → no note: the result is unchanged.
+    let solo = claim(&db, DEV + 1, INO, "g", PROJECT, "sess-C", STATE_EDITING, now)
+        .expect("solo claim");
+    assert!(advisory_note(&solo.contending_sessions).is_none());
+
+    // A contender list of only blanks names nobody → no note.
+    assert!(advisory_note(&["  ".to_string()]).is_none());
+}

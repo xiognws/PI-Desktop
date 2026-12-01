@@ -177,5 +177,27 @@ pub fn list_for_session(db: &Database, session_id: &str, now: i64) -> Result<Vec
     )
 }
 
+/// Phase 3 (session-file-occupancy-design.md): the advisory line appended to a
+/// tool result when a write lands on a file another live session holds.
+/// `None` when there is nobody to name — an empty contender list, or only
+/// blank ids, changes nothing. Never a refusal: the write has already gone
+/// through; the note tells the model to re-read before building on the other
+/// session's change.
+pub fn advisory_note(contending: &[String]) -> Option<String> {
+    let names = contending
+        .iter()
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+        .collect::<Vec<_>>()
+        .join(", ");
+    if names.is_empty() {
+        None
+    } else {
+        Some(format!(
+            "Note: session(s) {names} are also editing this file. Your write succeeded; re-read the file before further edits if you intend to build on their change."
+        ))
+    }
+}
+
 #[cfg(test)]
 mod tests;

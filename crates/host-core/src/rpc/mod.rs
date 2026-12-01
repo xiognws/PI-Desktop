@@ -5016,8 +5016,12 @@ async fn handle_request(
                 // Phase 2 (session-file-occupancy-design.md): record who has the
                 // file on, for the collaboration projection. Keyed by the host
                 // file identity (dev, ino) with the resolved path display-only;
-                // it never blocks or fails the write on contention (phase 3
-                // surfaces that to the agent), so a failure is log-only.
+                // it never blocks or fails the write on contention. Phase 3
+                // surfaces a write-time advisory to the agent, so for an
+                // editing claim the contenders are kept for the result (reads
+                // claim too, but the note only applies to writes). A claim
+                // failure stays log-only.
+                let mut occupancy_contending: Option<Vec<String>> = None;
                 if let Some(resources) = &file_resources {
                     if let (Some((dev, ino)), Some(address)) =
                         (resources.identity(), resources.address())
@@ -5051,6 +5055,9 @@ async fn handle_request(
                                             contending = ?outcome.contending_sessions,
                                             "occupancy claim contested"
                                         );
+                                    }
+                                    if resources.exclusive {
+                                        occupancy_contending = Some(outcome.contending_sessions);
                                     }
                                 }
                                 Err(error) => {
@@ -5292,6 +5299,33 @@ async fn handle_request(
                     }
                 };
                 result.tool_call_id = p.tool_call_id.clone();
+
+                // Phase 3 (session-file-occupancy-design.md): if this write
+                // landed on a file another live session also holds, tell the
+                // model. Advisory only — the write already happened; the note
+                // is appended after the result is built. Reads never claimed
+                // in `editing`, so they never reach this point.
+                if let Some(contending) = occupancy_contending
+                    .as_deref()
+                    .filter(|c| !c.is_empty())
+                {
+                    if let Some(note) = session_file_occupancy::advisory_note(contending) {
+                        if !result.content.is_object() {
+                            result.content = Value::Object(serde_json::Map::new());
+                        }
+                        result
+                            .content
+                            .as_object_mut()
+                            .unwrap()
+                            .entry("note")
+                            .and_modify(|existing| {
+                                if let Some(s) = existing.as_str() {
+                                    *existing = Value::String(format!("{s}\n{note}"));
+                                }
+                            })
+                            .or_insert(Value::String(note));
+                    }
+                }
 
                 if let Some(pending) = pending_review {
                     if result.ok {

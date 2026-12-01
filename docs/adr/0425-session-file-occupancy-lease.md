@@ -57,11 +57,14 @@ all it does.
 - Operationally the registry is advisory: a stale row is harmless within its
   lease window, and the startup sweep removes it once the lease expires. A
   crashed session self-heals without any operator action.
-- Phase 1 landed: schema v36 migration, the `session_file_occupancy` module
-  (`claim` / `release_session` / `list_for_session` / `sweep_expired`), the
-  startup sweep, and 7 passing tests. Exposing occupancy on the ADR 0240
-  collaboration projection (phase 2) and the write-time advisory note (phase
-  3) are not built.
+- Phases 1 and 2 landed: schema v36 migration, the `session_file_occupancy`
+  module (`claim` / `release_session` / `list_for_session` / `sweep_expired`),
+  the startup sweep, the `fileOccupancy` projection on the ADR 0240
+  collaboration summary, and 7 passing registry tests. Phase 3 landed as a
+  write-time advisory: when a write lands on a file another live session
+  holds, the tool result carries a short note naming that session
+  (`session_file_occupancy::advisory_note`). The note is never a gate — the
+  write still happens, and reads are unaffected.
 
 ## Related
 
