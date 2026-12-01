@@ -149,7 +149,7 @@ impl ShellIdentity {
 /// is not for. Adding a tool is the one change allowed to raise it; buying room by
 /// deleting another tool's parameter hints is not, because those hints are what
 /// keep a model from calling wrongly.
-pub const DECLARATION_BUDGET_BYTES: usize = 7_950;
+pub const DECLARATION_BUDGET_BYTES: usize = 8_300;
 
 fn read() -> Value {
     json!({
@@ -386,6 +386,22 @@ fn edit() -> Value {
                 "new_string": {"type": "string"}
             },
             "required": ["path", "old_string", "new_string"]
+        }
+    })
+}
+
+fn send_session_message() -> Value {
+    json!({
+        "name": "SendSessionMessage",
+        "description": "Message another session.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "sessionId": {"type": "string"},
+                "content": {"type": "string"},
+                "kind": {"type": "string", "enum": ["message", "task"]}
+            },
+            "required": ["sessionId", "content"]
         }
     })
 }
@@ -733,6 +749,9 @@ pub fn declarations(mode: SessionMode, shell: Option<&ShellIdentity>) -> Vec<Val
         // A notebook is JSON; editing it as JSON is how a notebook gets corrupted.
         // Same Agent-mode gate as Write, for the same reason.
         tools.push(notebook_edit());
+        // Coordination between sessions is a write into another one, so it follows
+        // Write into Agent mode (G10).
+        tools.push(send_session_message());
         // Arbitrary code execution: an Agent-mode tool only. Plan and Goal
         // negotiate before touching anything, and this tool runs whatever a
         // model writes.
@@ -798,6 +817,7 @@ mod tests {
                 "Write",
                 "Edit",
                 "NotebookEdit",
+                "SendSessionMessage",
                 "ExecuteCode",
                 "BrowserExec",
                 "WebSearch",
@@ -845,6 +865,7 @@ mod tests {
                 !names.iter().any(|name| name == "Write"
                     || name == "Edit"
                     || name == "NotebookEdit"
+                    || name == "SendSessionMessage"
                     || name == "ExecuteCode"
                     || name == "BrowserExec"
                     || name == "WebSearch"

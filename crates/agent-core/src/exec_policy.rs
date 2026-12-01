@@ -236,7 +236,8 @@ impl ExecPolicy {
             return ToolClass::Exec;
         }
         match tool {
-            "Write" | "Edit" | "MultiEdit" | "NotebookEdit" | "patch" | "Patch" | "apply_patch"
+            "Write" | "Edit" | "MultiEdit" | "NotebookEdit" | "SendSessionMessage" | "patch"
+            | "Patch" | "apply_patch"
             | "str_replace" | "edit_file" => ToolClass::Mutating,
             // Both web tools reach a third party, so they grade as network calls:
             // `WebExtract` fetches a host the model chose, which is exactly the

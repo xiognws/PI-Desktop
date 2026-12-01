@@ -118,3 +118,24 @@ Validation: runtime unit coverage for the accepted shapes, the trust boundary,
 tool batches, provider retry, steering before and after the reply, and context
 exclusion; `pnpm test:e2e:session-completion` against the real host ledger,
 sidecar, and a local SSE provider. See E2E-SESSION-completion-notice-allows-silence.
+
+## Amendment — a person and an agent can send
+
+The original design had one sender: a trusted plugin orchestrating sessions. Two
+gaps followed from that, and both are now closed.
+
+**A person** sends from the sidebar session card, through
+`pi-desktop/session/collaboration/send`. The record is the same one the delivery
+loop already drains, so the card's own refresh shows the status change; the handler
+refuses an empty message and caps the body, and applies the native-mutation guard
+the read path already had.
+
+**An agent** sends with the `SendSessionMessage` tool: Agent mode only, graded
+mutating, executed in host-core after the same approval gate every mutating call
+passes through. Its idempotency key is the tool call id — a retried call is the same
+message, a new call is a new one — because the plugin path keys per plugin and an
+agent has none.
+
+The rules above are unchanged by both: each side must be in Agent mode, a session
+cannot message itself, and a call that cannot be validated is refused before any
+record exists.

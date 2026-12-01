@@ -5249,6 +5249,66 @@ async fn handle_request(
                 } else if scheduled_tools::recognizes(&p.tool_name) {
                     let st = state.lock().await;
                     scheduled_tools::execute(&st, &p)
+                } else if p.tool_name == "SendSessionMessage" {
+                    // A session messaging another session (G10). It writes a
+                    // host-owned record, not a file, so it runs here rather than in
+                    // the file-tool executor — and after the same approval gate
+                    // every other mutating call passes through.
+                    let target = p
+                        .args
+                        .get("sessionId")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default()
+                        .trim()
+                        .to_string();
+                    let content = p
+                        .args
+                        .get("content")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default()
+                        .to_string();
+                    let kind = p
+                        .args
+                        .get("kind")
+                        .and_then(Value::as_str)
+                        .unwrap_or("message");
+                    if target.is_empty() || content.trim().is_empty() {
+                        shell_failure_result(
+                            &p,
+                            "INVALID_ARGUMENT",
+                            "sessionId and content are required",
+                            None,
+                            call_started,
+                        )
+                    } else {
+                        let st = state.lock().await;
+                        let sent = crate::session_collaboration::send_from_agent(
+                            &st.db,
+                            &p.session_id,
+                            &target,
+                            &content,
+                            kind,
+                            &format!("tool:{}", p.tool_call_id),
+                        );
+                        drop(st);
+                        match sent {
+                            Ok(value) => tools::ToolsExecuteResult {
+                                tool_call_id: p.tool_call_id.clone(),
+                                ok: true,
+                                is_error: None,
+                                content: value,
+                                duration_ms: call_started.elapsed().as_millis() as u64,
+                                denied: None,
+                                error_code: None,
+                                command_shell_id: None,
+                            },
+                            Err(error) => {
+                                let message = error.to_string();
+                                let code = message.split(':').next().unwrap_or("TOOL_FAILED").trim().to_string();
+                                shell_failure_result(&p, &code, message, None, call_started)
+                            }
+                        }
+                    }
                 } else if let Some(remote) = remote_workspace.clone() {
                     remote_tools::execute_remote_tool(
                         &state,

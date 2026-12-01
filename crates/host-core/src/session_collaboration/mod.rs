@@ -177,6 +177,38 @@ fn spawn(db: &Database, input: &Value) -> Result<Value> {
     Ok(json!({"sessionId":created.id,"message":message}))
 }
 
+/// Send one session message from an agent's own turn (G10).
+///
+/// The plugin path needs a `pluginId` because it dedupes per plugin; an agent has
+/// no plugin, so the sender is the session and the key is the tool call — a retried
+/// tool call is the same message, and a new call is a new one.
+///
+/// Everything else is the plugin path's: the same record, the same Agent-mode
+/// requirement on both ends, the same refusal to message itself.
+pub fn send_from_agent(
+    db: &Database,
+    source: &str,
+    target: &str,
+    content: &str,
+    kind: &str,
+    idempotency_key: &str,
+) -> Result<Value> {
+    if !matches!(kind, "task" | "message") {
+        return Err(anyhow!("INVALID_ARGUMENT: invalid message kind"));
+    }
+    let input = json!({
+        "sourceSessionId": source,
+        "pluginId": "agent-core",
+        "content": content,
+        "idempotencyKey": idempotency_key,
+        "notifyOnCompletion": true,
+    });
+    let tx = db.conn().unchecked_transaction()?;
+    let message = send_record(db, &input, target, kind)?;
+    tx.commit()?;
+    Ok(json!({ "message": message }))
+}
+
 pub fn handle(db: &Database, method: &str, input: &Value) -> Result<Value> {
     match method {
         "session.collaboration.spawn" => spawn(db, input),

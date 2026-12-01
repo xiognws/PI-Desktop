@@ -449,3 +449,66 @@ fn a_claim_that_loses_the_race_returns_conflict_and_rolls_back() {
     assert_eq!(turn_count(&db, &child), 0);
     assert_eq!(get(&db, &message.id).unwrap().unwrap().status, "queued");
 }
+
+#[test]
+fn an_agent_can_message_another_agent_session() {
+    let _dir = tempfile::tempdir().unwrap();
+    let db = Database::open(&_dir.path().join("pi.sqlite")).unwrap();
+    let source = session(&db, "Orchestrator");
+    let target = session(&db, "Worker");
+
+    let sent = send_from_agent(
+        &db,
+        &source,
+        &target,
+        "Please review the change",
+        "message",
+        "tool:call-1",
+    )
+    .expect("sent");
+    let message = &sent["message"];
+    assert_eq!(message["targetSessionId"], json!(target));
+    assert_eq!(message["content"], json!("Please review the change"));
+    assert_eq!(message["kind"], json!("message"));
+
+    // A retried tool call is the same message, not a second one.
+    let again = send_from_agent(
+        &db,
+        &source,
+        &target,
+        "Please review the change",
+        "message",
+        "tool:call-1",
+    )
+    .expect("idempotent");
+    assert_eq!(again["message"]["id"], sent["message"]["id"]);
+
+    // A new call is a new message.
+    let second = send_from_agent(&db, &source, &target, "Also check CI", "message", "tool:call-2")
+        .expect("sent");
+    assert_ne!(second["message"]["id"], sent["message"]["id"]);
+}
+
+#[test]
+fn an_agent_cannot_message_itself_or_a_contract_mode_session() {
+    let _dir = tempfile::tempdir().unwrap();
+    let db = Database::open(&_dir.path().join("pi.sqlite")).unwrap();
+    let source = session(&db, "Orchestrator");
+    let itself = send_from_agent(&db, &source, &source, "hello me", "message", "tool:self");
+    assert!(itself.is_err());
+
+    let plan = sessions::create_session_with_options(
+        &db,
+        sessions::SessionCreateOptions {
+            title: Some("Planning".into()),
+            mode: Some("plan".into()),
+            permission_mode: Some("ask".into()),
+            ..Default::default()
+        },
+    )
+    .unwrap()
+    .id;
+    let denied = send_from_agent(&db, &source, &plan, "do it", "task", "tool:plan");
+    let error = denied.expect_err("a plan session never receives a session message");
+    assert!(error.to_string().contains("PERMISSION_DENIED"), "{error}");
+}
