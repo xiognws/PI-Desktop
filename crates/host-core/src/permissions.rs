@@ -180,6 +180,33 @@ impl PermissionManager {
         )
     }
 
+    /// Apply a matching profile rule to what the built-in rules decided.
+    ///
+    /// The composition is deliberately one-directional: a profile may narrow
+    /// freely — `deny` wins over any built-in allow — and may widen only where the
+    /// built-in path was not already denying. A profile that says `allow` for a
+    /// Write in Plan mode therefore still gets the contract mode's deny, which is
+    /// the whole point of keeping the allowlist above every profile (ADR 0428).
+    pub fn apply_profile_rule(
+        builtin: Option<PermissionDecision>,
+        matched: Option<&crate::permission_profiles::RuleMatch>,
+    ) -> Option<PermissionDecision> {
+        use crate::permission_profiles::RuleDecision;
+        let Some(matched) = matched else {
+            return builtin;
+        };
+        let builtin_denies = matches!(builtin, Some(PermissionDecision::Deny));
+        match matched.decision {
+            RuleDecision::Deny => Some(PermissionDecision::Deny),
+            RuleDecision::Allow if builtin_denies => Some(PermissionDecision::Deny),
+            RuleDecision::Allow => Some(PermissionDecision::AllowOnce),
+            // `ask` is "no automatic answer": the card path takes over, unless the
+            // built-in rules already denied, which no profile may undo.
+            RuleDecision::Ask if builtin_denies => Some(PermissionDecision::Deny),
+            RuleDecision::Ask => None,
+        }
+    }
+
     /// Auto-decision with an effective permission mode (D115).
     ///
     /// `permission_mode` is the already-resolved effective mode — the
@@ -970,6 +997,65 @@ mod image_generation_tests {
                 "goal",
                 "auto",
                 &grants
+            ),
+            Some(PermissionDecision::Deny)
+        );
+    }
+
+    /// A profile may narrow freely and widen only where the built-in rules were
+    /// not already denying (ADR 0428).
+    #[test]
+    fn a_profile_narrows_or_agrees_but_never_undoes_a_deny() {
+        use crate::permission_profiles::{RuleDecision, RuleMatch};
+
+        let matched = |decision| RuleMatch {
+            decision,
+            profile: "team".into(),
+            rule: 0,
+        };
+
+        // No rule speaks: the built-in answer stands, whatever it was.
+        assert_eq!(
+            PermissionManager::apply_profile_rule(Some(PermissionDecision::AllowOnce), None),
+            Some(PermissionDecision::AllowOnce)
+        );
+        assert_eq!(PermissionManager::apply_profile_rule(None, None), None);
+
+        // Deny wins over any built-in allow.
+        assert_eq!(
+            PermissionManager::apply_profile_rule(
+                Some(PermissionDecision::AllowOnce),
+                Some(&matched(RuleDecision::Deny))
+            ),
+            Some(PermissionDecision::Deny)
+        );
+
+        // An allow may upgrade a card to an automatic answer...
+        assert_eq!(
+            PermissionManager::apply_profile_rule(None, Some(&matched(RuleDecision::Allow))),
+            Some(PermissionDecision::AllowOnce)
+        );
+        // ...but never a deny: a profile cannot re-enable what Plan mode refuses.
+        assert_eq!(
+            PermissionManager::apply_profile_rule(
+                Some(PermissionDecision::Deny),
+                Some(&matched(RuleDecision::Allow))
+            ),
+            Some(PermissionDecision::Deny)
+        );
+
+        // `ask` is "no automatic answer": the card path takes over.
+        assert_eq!(
+            PermissionManager::apply_profile_rule(
+                Some(PermissionDecision::AllowOnce),
+                Some(&matched(RuleDecision::Ask))
+            ),
+            None
+        );
+        assert_eq!(
+            PermissionManager::apply_profile_rule(
+                Some(PermissionDecision::Deny),
+                Some(&matched(RuleDecision::Ask))
             ),
             Some(PermissionDecision::Deny)
         );

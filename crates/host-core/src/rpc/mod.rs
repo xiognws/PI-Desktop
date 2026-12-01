@@ -5455,7 +5455,7 @@ async fn handle_request(
                         &args,
                     )
                 };
-            let decision = st
+            let builtin = st
                 .permissions
                 .evaluate_auto_with_permission_mode_and_risk_and_path(PermissionEvaluationParams {
                     session_id,
@@ -5467,10 +5467,34 @@ async fn handle_request(
                     requires_external_path_permission: external_path_permission,
                     plan_safe_actions: plan_safe_actions.as_deref(),
                 });
+            // The active named profile, applied on top of the built-in rules (ADR
+            // 0428). It may narrow freely and widen only where the built-in path was
+            // not already denying, so the contract modes' allowlist still wins.
+            let settings = st.db.get_setting("app").ok().flatten();
+            let (profiles, active_profile) = crate::permission_profiles::load(settings.as_ref());
+            let profile_rule = active_profile
+                .as_deref()
+                .and_then(|id| {
+                    crate::permission_profiles::resolve(&profiles, id)
+                        .map(|chain| (id.to_string(), chain))
+                })
+                .and_then(|(id, chain)| {
+                    crate::permission_profiles::decide(&chain, tool_name, &args)
+                        .map(|matched| (id, matched))
+                });
+            let decision = PermissionManager::apply_profile_rule(
+                builtin,
+                profile_rule.as_ref().map(|(_, matched)| matched),
+            );
             Ok(json!({
                 "decision": decision,
                 "risk": PermissionManager::tool_risk_with_declared(tool_name, declared_risk),
-                "externalPathPermission": external_path_permission
+                "externalPathPermission": external_path_permission,
+                "profile": profile_rule.as_ref().map(|(id, matched)| json!({
+                    "id": id,
+                    "rule": matched.rule,
+                    "decision": matched.decision,
+                })),
             }))
         }
         "permissions.resolve" => {
