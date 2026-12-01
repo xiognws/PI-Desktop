@@ -1,0 +1,18 @@
+docs/dev/llm-wiki-autotest-knowledge.md
+  h_201ed4c689ac8b 1-170
+docs/dev/llm-wiki-journal.md
+  h_201ed4c689ac8b 1-151
+crates/host-core/src/tools/mod.rs
+  h_201ed4c689ac8b 1449
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "91369471cf3f74f88a3140e601cd6f51a1ba8eb6",
+  "prompts": {},
+  "humans": {
+    "h_201ed4c689ac8b": {
+      "author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
