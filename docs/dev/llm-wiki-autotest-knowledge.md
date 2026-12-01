@@ -1,0 +1,170 @@
+# Design: the AutoTest knowledge base is a recipe book for script authoring
+
+Status: decided (2026-11-30, revised same day — the purpose was clarified as
+"reference knowledge for the step that writes test scripts", which changed the
+target shape; see §6 for what that killed).
+
+## 1. What the knowledge base is for
+
+Not answering questions. Feeding `autotest_script_author`: the step that writes a
+pytest script against a real DUT. That reframes the requirement:
+
+| question answering | script authoring |
+| --- | --- |
+| paraphrase is fine | the exact signature, DID, unit, timing must be **copied verbatim** |
+| a wrong answer is a bad answer | a wrong copy is a script that **passes when it should fail** |
+| retrieval quality decides | **fidelity after retrieval** decides |
+
+The dominant failure is not "did not find it". It is "found it and rewrote it from
+memory": a renamed call, an omitted `timeout_ms`, `if result:` where the contract says
+`code == 0`. The last one compiles, runs, and passes forever.
+
+## 2. The shape: contract + exemplars + rules, all verbatim
+
+```text
+recipe book (per project)
+├── contract entries      (deterministic extraction; never LLM prose)
+│   ├── callable: name, service/DID, parameter names, types, ranges, returns, errors
+│   └── every entry carries source spans → doc:start-end
+├── exemplars             (copied from real, passing scripts)
+│   └── 2–3 complete scripts per task shape, tagged: diag-read | can-periodic |
+│       calibration-write | fault-injection | …
+└── rules                 (short, human-written)
+    ├── framework and naming conventions, assertion style, timeout/retry habits
+    └── known pitfalls ("this DID needs a 2 s cooldown")
+```
+
+Read path when authoring — assembled by code, not explored by the model:
+
+```text
+task tag → 2–3 contract entries + their exemplar scripts + the rules page → prompt
+```
+
+Why this rather than a retrieved context dump: the model is asked to **copy and
+minimally edit a working script**, not to synthesise one from fragments. The
+smaller the edit, the smaller the chance of a silent wrong copy.
+
+### 2.1 Two views, one source
+
+The user-facing wiki and the machine-facing recipe book are **two renders of the same
+records**, not two bodies of content:
+
+```text
+source documents ──extract──▶ knowledge records  (single source of truth)
+                                   │
+                    ┌──────────────┴───────────────┐
+                    ▼                              ▼
+             wiki view (people read)        recipe view (author step copies)
+             rendered + connective prose     contract text + exemplars + rules
+                    │                              │
+                    └────── same source spans ─────┘
+```
+
+| | wiki view (in the client) | recipe view (author step) |
+| --- | --- | --- |
+| content | directory tree, page, tables, source links | one contract entry verbatim + exemplar script + rules |
+| produced by | **rendered from records**; the model writes only non-factual prose | fully deterministic, no model rewriting |
+| failure cost | a user reads something inaccurate | a script that fails, or passes when it should not |
+| constraint | every fact on a page comes from a record | same records, so "what you read" and "what it copies" cannot diverge |
+
+Three rules follow, and they are the reason the wiki is allowed to exist at all:
+
+1. **Facts live in records only.** The wiki page is a projection; it must never become
+   a second source of truth. A page that cannot cite a span is a bug.
+2. **The model may write connective prose, never carriage-bearing text**: no table
+   cells, no signatures, no parameter values, no return shapes.
+3. **Every page answers "which span is this from"**, and lists the scripts that cite
+   it — so a user can see exactly what the author step will copy.
+
+This also disarms the Wikipedia objection in §6: the authoritative parts of a page are
+rendered from structured records, and only non-factual framing is generated.
+
+## 3. Retrieval: three entries, in this order
+
+| entry | mechanism | why |
+| --- | --- | --- |
+| exact identifier (`0x22`, `0x18FEF100`, `GetVinPwd`, `DH1798`) | FTS5 with a CJK-capable tokenizer + domain dictionary | lexical beats dense on identifiers (TOUC 0.650 vs 0.390; MLDR-zh 0.411 vs 0.262) |
+| task shape ("write a periodic CAN case") | **task-tag catalogue**, 10–20 tags, maintained by hand | stable, explainable, and it is how the author step actually receives work |
+| "is there something similar?" | vector | only as fallback; enabled when measured failures of the two above exceed 10% |
+
+Vector / hybrid retrieval stays deferred, and a bare RRF fusion must not ship: in
+Chinese it made results worse than the vector path alone (nDCG@10 0.543 → 0.440,
+"weakest link").
+
+## 4. The part that actually buys correctness: a validator
+
+Retrieval finds; the validator proves. After the author step emits a script, code —
+not a model — checks it:
+
+| check | rule |
+| --- | --- |
+| every callable exists | name resolves in the contract index |
+| arity and types | argument count and literal types match the entry |
+| required parameters present | no reliance on defaults the contract does not guarantee |
+| assertions reference real fields | the field exists in the documented return shape |
+| identifiers exact | DIDs/service ids appear with the documented spelling |
+| it runs | execute it against the project's harness; record pass/fail |
+
+Failures feed back as a repair prompt that quotes the violated entry verbatim. This
+is the mechanism that turns "the model read something" into "the model copied it
+right".
+
+## 5. Implementation units
+
+| # | unit | estimate | done when |
+| --- | --- | --- | --- |
+| 1 | CJK tokenizer for FTS5 (or shadow column) + domain dictionary + synonym table | 1–3 d | `过压` matches `过压保护`; `0x22` matches exactly one contract entry |
+| 2 | `kb_contract` + `kb_exemplar` + `kb_rules` tables and deterministic extractors (parameter tables, API lists) | 3–5 d | one real interface document becomes contract entries, each with spans |
+| 3 | task-tag catalogue + fixed prompt assembly for the author step | 1–2 d | author step receives tag → entries → exemplars → rules, with no free-form searching |
+| 3b | **wiki view** in the AutoTest surface, rendered from the same records (§2.1) | 1–2 d | a page shows tables from records, its source spans, and the scripts citing it; no fact typed by a model |
+| 4 | **validator** (§4) + its unit tests | 2–3 d | a deliberately broken script is rejected with the violated entry quoted |
+| 5 | acceptance: generated-script pass rate on 20 real tasks | 1 d | first number in the journal, and a re-run procedure |
+| 6 | staleness: `doc → entries` reverse index, rebuild only affected entries | 1–2 d | editing a document rebuilds exactly its entries |
+
+Unit 5 before unit 6. Unit 4 can start in parallel with 2 using seeded fixtures.
+
+## 6. What the research changed
+
+The first two drafts of this document proposed (a) compiling all documents into
+LLM-written wiki pages and reading them as a navigable wiki, then (b) a smaller
+deterministic page layer with index → page → source navigation. Evidence killed (a)
+and demoted (b) to the exemplar/rules layer only:
+
+- **Unsupervised compilation loses facts** — 53–60% catastrophic failure on blind
+  compilation; 1–2 recovery rounds restore ~80%. No reviewer here, one maintainer.
+- **It is not cheaper** — 21× query tokens in the only pre-registered comparison,
+  with no break-even point; per-document compilation is ~35k tokens, repaid on every
+  edit.
+- **Its win was cross-document synthesis**, not the single-fact exactness that script
+  authoring depends on.
+- **LLM-written body text is not trustworthy**: Wikipedia banned it in 2026-03 for
+  "virtually always" failing to source claims correctly. A wrong page becomes a
+  wrong test case here.
+
+What survived from that research and is used above: two-level index and
+metadata-first search (page/index design), "read at least one page before answering"
+discipline, the 3–4 hop navigation limit (so multi-hop knowledge is pre-compiled into
+entries rather than left to the model), and span-level provenance on every fact.
+
+## 7. Open questions
+
+- Exemplar sourcing: reuse the project's existing passing scripts, or curate by hand
+  first? Leaning: harvest from `scripts` table where a run has passed, mark
+  `verified_at`.
+- How granular is a contract entry — one callable, or one callable × one DID? The
+  DID enumeration suggests the latter for diagnostic services.
+- Validator strictness for free-form helpers the model writes (e.g. its own retry
+  wrapper): whitelist by convention, or reject anything not in the contract?
+
+## 8. Sources
+
+- Lexical vs dense, weakest-link fusion: arXiv 2508.01405v2 (MCCN-zh 0.543→0.440,
+  TOUC 0.650 vs 0.390, MLDR-zh 0.411 vs 0.262); CRUD-RAG arXiv 2401.17043v3; BEIR
+  arXiv 2104.08663.
+- FTS5 tokenizer limits: sqlite.org/fts5.html §4.3.1 / §4.3.4; CJK tokenizer
+  `wangfenjin/simple`.
+- Compilation cost/quality, navigation depth: arXiv 2605.18490, 2605.07068,
+  2605.25480, 2602.16902.
+- Anthropic contextual retrieval (−49%/−67% retrieval failure) and context
+  engineering (lightweight identifiers + tools over pre-indexing).
+- Wikipedia WP:LLM (2026-03) — no LLM-written body text.
