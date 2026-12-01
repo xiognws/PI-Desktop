@@ -198,7 +198,7 @@ onMounted(load)
 
       <!-- 上传区 -->
       <div class="mt-5 rounded-[12px] border border-line bg-surface p-6">
-        <input ref="fileInput" type="file" class="hidden" multiple accept=".pdf,.docx,.xlsx,.md,.txt" @change="onPick" />
+        <input ref="fileInput" type="file" class="hidden" multiple accept=".pdf,.docx,.xlsx,.md,.txt,.dbc" @change="onPick" />
         <div
           class="cursor-pointer rounded-[8px] border border-dashed px-6 py-10 text-center transition-colors"
           :class="dragging ? 'border-accent bg-accent-soft' : 'border-line-strong hover:border-accent'"
