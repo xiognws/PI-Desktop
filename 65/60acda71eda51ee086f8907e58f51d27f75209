@@ -1,0 +1,25 @@
+crates/agent-core/src/sidecar.rs
+  s_b7b29f2bdd03f8::t_79dea7b69e0226 3400,4607-4619,5819-5850
+docs/adr/0419-cost-is-priced-from-the-catalog-in-micro-dollars.md
+  s_b7b29f2bdd03f8::t_95e3c68d8180ab 63-72
+docs/spec/01-product/03-capability-parity.md
+  s_b7b29f2bdd03f8::t_35ccfbaf9a4625 64
+docs/zh-CN/spec/01-product/03-capability-parity.md
+  s_b7b29f2bdd03f8::t_c813d7c0b6df5d 64
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "6560acda71eda51ee086f8907e58f51d27f75209",
+  "prompts": {},
+  "sessions": {
+    "s_b7b29f2bdd03f8": {
+      "agent_id": {
+        "tool": "qoder-cn",
+        "id": "e2a14d0b-47ce-431f-9e32-6ca188928d50",
+        "model": "unknown"
+      },
+      "human_author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
