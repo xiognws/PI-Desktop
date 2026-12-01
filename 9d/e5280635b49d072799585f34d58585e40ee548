@@ -1,0 +1,49 @@
+apps/desktop/electron/autotest/workbench-theme.ts
+  s_b7b29f2bdd03f8::t_f69b1bf0ed632a 17-22,36-37,42-45,55-56,64-65,69-72,80-82
+apps/desktop/electron/test/autotest-workbench-view.test.mjs
+  s_b7b29f2bdd03f8::t_39582dd7470ed2 208
+apps/desktop/src/main.tsx
+  s_b7b29f2bdd03f8::t_f66f384fe788a5 56
+apps/desktop/test/autotest-surface-theme.test.mjs
+  s_b7b29f2bdd03f8::t_dd5656f6b234a1 59-63,66-69,74-77
+apps/desktop/test/neutral-accent.test.mjs
+  s_b7b29f2bdd03f8::t_eac4777d21458f 12,21,25,29,33,37,41
+apps/desktop/test/radius-system.test.mjs
+  s_b7b29f2bdd03f8::t_e01324ef02cc06 34-35
+apps/desktop/test/window-background-theme.test.mjs
+  s_b7b29f2bdd03f8::t_355371a89ab64c 71,82
+docs/spec/04-ux/06-settings-ia.md
+  s_b7b29f2bdd03f8::t_86b5c105fa47c0 1167,1177
+docs/spec/04-ux/07-ui-design-system.md
+  s_b7b29f2bdd03f8::t_6ef062cc2a9ba0 10,12,63,70,178-179,181-199,204-214,226,229,256,297-300,303-311,317-330,475,477,572,574,905,1309,1493,1495-1498
+docs/spec/06-delivery/04-e2e-test-plan.md
+  s_b7b29f2bdd03f8::t_a6d103cc03460f 5772-5773,11239,11241,11244-11245
+docs/spec/08-meta/decisions-log.md
+  s_b7b29f2bdd03f8::t_d619c001f21154 8748-8769
+docs/zh-CN/spec/04-ux/06-settings-ia.md
+  s_b7b29f2bdd03f8::t_fada443b4f80f7 542,552
+docs/zh-CN/spec/04-ux/07-ui-design-system.md
+  s_b7b29f2bdd03f8::t_57af62e26cacbb 13,15,149-150,152-170,175-185,198,200,259-262,265-273,279-292,432,434,507,509,531-534,536,538-539,554,711,804,810,816-817,830-831,1256,1287,1289-1292
+docs/zh-CN/spec/06-delivery/04-e2e-test-plan.md
+  s_b7b29f2bdd03f8::t_3777f6469f197b 3943,6314,6380,6444,6500,6531,6556,6572-6573,6587,6593,6610,6623,6683
+packages/shared/src/theme.test.ts
+  s_b7b29f2bdd03f8::t_9f9d712eb37ae7 13
+packages/shared/src/theme.ts
+  s_b7b29f2bdd03f8::t_ee45b0c1e9537d 30,37
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "9de5280635b49d072799585f34d58585e40ee548",
+  "prompts": {},
+  "sessions": {
+    "s_b7b29f2bdd03f8": {
+      "agent_id": {
+        "tool": "qoder-cn",
+        "id": "e2a14d0b-47ce-431f-9e32-6ca188928d50",
+        "model": "unknown"
+      },
+      "human_author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
