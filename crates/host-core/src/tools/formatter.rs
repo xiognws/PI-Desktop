@@ -8,6 +8,11 @@
 //!
 //! Three rules make this safe to do automatically:
 //!
+//! The families covered are the ones a repository almost always already
+//! configures for itself: `rustfmt`, `gofmt`, `prettier`, and for Python `ruff
+//! format` or `black`. A Python project that configures neither is left alone,
+//! exactly like the others: `black`'s own defaults are not the project's choice.
+//!
 //! * **Only a formatter the project already configures.** A missing config is not
 //!   a hint to guess — a repository with no `rustfmt.toml` and no `prettier` key is
 //!   left alone, because a formatter the user did not choose is a change the user
@@ -35,7 +40,8 @@ pub const FORMAT_TIMEOUT: Duration = Duration::from_secs(10);
 /// A formatter the project configures for this file.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Plan {
-    /// The name reported to the model and the log: `prettier`, `rustfmt`, `gofmt`.
+    /// The name reported to the model and the log: `prettier`, `rustfmt`,
+    /// `gofmt`, `ruff`, `black`.
     pub name: &'static str,
     /// Absolute path of the executable — a project-local binary when one exists,
     /// so the version that formats is the version the project installed.
@@ -121,6 +127,27 @@ pub fn detect(root: &Path, file: &Path) -> Option<Plan> {
                     });
                 }
             }
+            "py" | "pyi" => {
+                // `ruff format` first: a project that configures ruff has already
+                // chosen it, and running black on top would be a second opinion it
+                // did not ask for.
+                if configures_ruff(directory) {
+                    let program = python_binary(directory, root, "ruff");
+                    return Some(Plan {
+                        name: "ruff",
+                        program,
+                        args: vec!["format".to_string(), "--quiet".to_string()],
+                    });
+                }
+                if configures_black(directory) {
+                    let program = python_binary(directory, root, "black");
+                    return Some(Plan {
+                        name: "black",
+                        program,
+                        args: vec!["--quiet".to_string()],
+                    });
+                }
+            }
             _ => return None,
         }
         if directory == root {
@@ -163,6 +190,42 @@ fn configures_prettier(directory: &Path) -> bool {
         return false;
     };
     text.contains("\"prettier\"")
+}
+
+/// Ruff decides formatting from `ruff.toml`, `.ruff.toml`, or a `[tool.ruff]`
+/// table in `pyproject.toml`. Any of them is a deliberate choice.
+fn configures_ruff(directory: &Path) -> bool {
+    if has_file(directory, "ruff.toml") || has_file(directory, ".ruff.toml") {
+        return true;
+    }
+    read_pyproject(directory).is_some_and(|text| text.contains("[tool.ruff"))
+}
+
+/// Black decides formatting from `[tool.black]` in `pyproject.toml`. A
+/// `black` entry in `requirements.txt` is an install, not a configuration, and
+/// says nothing about how the project wants its code shaped.
+fn configures_black(directory: &Path) -> bool {
+    read_pyproject(directory).is_some_and(|text| text.contains("[tool.black"))
+}
+
+fn read_pyproject(directory: &Path) -> Option<String> {
+    std::fs::read_to_string(directory.join("pyproject.toml")).ok()
+}
+
+/// A Python tool lives either in the project's virtualenv or on `PATH`.
+fn python_binary(directory: &Path, root: &Path, name: &str) -> PathBuf {
+    for relative in [
+        format!(".venv/bin/{name}"),
+        format!("venv/bin/{name}"),
+        format!(".venv/Scripts/{name}.exe"),
+        format!("venv/Scripts/{name}.exe"),
+    ] {
+        let found = binary(directory, root, name, &relative);
+        if found.is_absolute() {
+            return found;
+        }
+    }
+    PathBuf::from(name)
 }
 
 /// Prefer the project's own binary, then the one on `PATH`.
@@ -287,6 +350,65 @@ mod tests {
             std::fs::create_dir_all(parent).expect("mkdir");
         }
         std::fs::write(path, "").expect("touch");
+    }
+
+    #[test]
+    fn a_python_project_that_configures_ruff_formats_with_ruff() {
+        let dir = scratch();
+        let root = dir.path();
+        touch(&root.join(".venv/bin/ruff"));
+        std::fs::write(root.join("pyproject.toml"), "[tool.ruff]
+line-length = 100
+")
+            .expect("pyproject");
+        let plan = detect(root, &root.join("src/app.py")).expect("plan");
+        assert_eq!(plan.name, "ruff");
+        assert_eq!(plan.args, vec!["format".to_string(), "--quiet".to_string()]);
+        // The project's own virtualenv wins over whatever is on PATH.
+        assert!(plan.program.ends_with(".venv/bin/ruff"), "{:?}", plan.program);
+    }
+
+    #[test]
+    fn a_python_project_that_configures_black_falls_back_to_black() {
+        let dir = scratch();
+        let root = dir.path();
+        std::fs::write(root.join("pyproject.toml"), "[tool.black]
+line-length = 88
+")
+            .expect("pyproject");
+        let plan = detect(root, &root.join("app.py")).expect("plan");
+        assert_eq!(plan.name, "black");
+        assert_eq!(plan.args, vec!["--quiet".to_string()]);
+        // No venv in this project, so the name resolves on PATH at run time.
+        assert_eq!(plan.program, PathBuf::from("black"));
+    }
+
+    #[test]
+    fn a_python_project_without_a_formatter_config_is_left_alone() {
+        // A requirements file is an install, not a configuration: the project has
+        // not said how it wants its Python shaped.
+        let dir = scratch();
+        let root = dir.path();
+        std::fs::write(root.join("requirements.txt"), "black==24.1.0
+").expect("requirements");
+        assert!(detect(root, &root.join("app.py")).is_none());
+    }
+
+    #[test]
+    fn ruff_wins_when_a_project_configures_both() {
+        let dir = scratch();
+        let root = dir.path();
+        std::fs::write(
+            root.join("pyproject.toml"),
+            "[tool.ruff]
+line-length = 100
+
+[tool.black]
+line-length = 88
+",
+        )
+        .expect("pyproject");
+        assert_eq!(detect(root, &root.join("app.py")).expect("plan").name, "ruff");
     }
 
     #[test]

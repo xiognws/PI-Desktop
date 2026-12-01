@@ -71,6 +71,26 @@ configures for that file, then rebuilds the response around the formatted file.*
   configuration rather than to the agent, which is where the fix belongs.
 - Formatting costs one child process per write, capped at ten seconds; a formatter
   that is slow on one file makes that one tool call slower, not the session.
-- Python is deliberately out of scope for now: `black`, `ruff format` and their
-  configs disagree about discovery, and guessing would format files nobody asked
-  for. Adding it is a row in the same table once the project's marker is clear.
+- Python is covered since the amendment below: `.py`/`.pyi` files are formatted
+  by `ruff format` when the project configures ruff, else by `black` when it
+  configures black, and left alone otherwise.
+
+## Amendment — Python joins the table, with its own marker rule
+
+Python's formatters disagree about discovery, so the rule that keeps this safe is
+the same one the other families follow, applied strictly: **a configuration is a
+configuration, an install is not.**
+
+- **The markers.** `ruff.toml`, `.ruff.toml`, or a `[tool.ruff]` table in
+  `pyproject.toml`; `[tool.black]` in `pyproject.toml`. A `black` line in
+  `requirements.txt` is an install, says nothing about how the project wants its
+  code shaped, and is deliberately not a marker — the test file pins that.
+- **Ruff wins when a project configures both**: it has already chosen ruff, and
+  running black over it would be a second opinion the project did not ask for.
+- **The interpreter decides the binary.** `.venv/bin/ruff`, `venv/bin/ruff`, or
+  the Windows `Scriptsuff.exe` equivalents inside the project come first, then
+  whatever is on `PATH`, so the version that formats is the one the project
+  installed.
+- **The flags are the quiet ones.** `ruff format --quiet` and `black --quiet`: the
+  formatter writing the file is the point, and its summary is noise on a tool
+  result that already says the write succeeded.
