@@ -54,8 +54,22 @@ export const useElementAnnotations = create<ElementAnnotationState>((set) => ({
     }),
 }));
 
+/**
+ * One empty list, shared.
+ *
+ * A selector that returns a fresh `[]` hands `useSyncExternalStore` a new snapshot on
+ * every read, so React re-renders forever and dies with "Maximum update depth exceeded"
+ * (minified #185). That is exactly what happened when this feature first shipped: the
+ * composer mounts at boot, asked for the elements of a session that had none, and got a
+ * new array each time.
+ */
+const NO_ELEMENTS: readonly Annotation[] = Object.freeze([]);
+
 /** The elements recorded for a session, most recent first. */
-export function elementsForSession(state: ElementAnnotationState, sessionId: string | undefined): Annotation[] {
-  if (!sessionId) return [];
-  return state.bySession[sessionId] ?? [];
+export function elementsForSession(
+  state: ElementAnnotationState,
+  sessionId: string | undefined,
+): Annotation[] {
+  if (!sessionId) return NO_ELEMENTS as Annotation[];
+  return (state.bySession[sessionId] ?? NO_ELEMENTS) as Annotation[];
 }
