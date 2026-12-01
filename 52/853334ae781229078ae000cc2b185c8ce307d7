@@ -1,0 +1,30 @@
+crates/autotest-core/src/knowledge/mod.rs
+  h_201ed4c689ac8b 18-21,33-38
+crates/autotest-core/src/knowledge/recipe.rs
+  h_201ed4c689ac8b 1-600
+crates/autotest-core/src/knowledge/recipe_extract.rs
+  h_201ed4c689ac8b 1-616
+crates/autotest-core/src/knowledge/recipe_extract_tests.rs
+  h_201ed4c689ac8b 1-128
+crates/autotest-core/src/knowledge/recipe_ingest.rs
+  h_201ed4c689ac8b 1-278
+crates/autotest-core/src/knowledge/recipe_pack.rs
+  h_201ed4c689ac8b 1-152
+crates/autotest-core/src/knowledge/recipe_tests.rs
+  h_201ed4c689ac8b 1-443
+crates/autotest-core/src/knowledge/segment.rs
+  h_201ed4c689ac8b 256-270,299-312,314-334,336-338,351,353-357,373,378,388-389,402-403,410-436
+crates/autotest-core/src/knowledge/store.rs
+  h_201ed4c689ac8b 124-126
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "52853334ae781229078ae000cc2b185c8ce307d7",
+  "prompts": {},
+  "humans": {
+    "h_201ed4c689ac8b": {
+      "author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
