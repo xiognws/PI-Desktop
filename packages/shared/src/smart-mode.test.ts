@@ -78,14 +78,19 @@ describe("smart mode policy normalization", () => {
 });
 
 describe("turn routing", () => {
-  it("routes by default: the cheap half serves the turn unless the user opts out", () => {
-    // Saving tokens is the default, not an option to discover: a pair whose cheap
-    // half never serves a turn is just an expensive single model. Turning routing
-    // off is the explicit choice, and it is asserted below.
-    expect(DEFAULT_SMART_POLICY.turnRouting).toBe(true);
+  it("supervises by default, and the work still goes to the cheap half", () => {
+    // The pair's documented shape: the main model holds the turn and dispatches the
+    // execution with `Task`. Whole-turn routing stays available as the cost experiment
+    // it turned out to be — an audit of one day found 70 of 93 turns on the cheap half,
+    // 29 of them aborted, and one session with thirteen unsupervised turns in a row.
+    expect(DEFAULT_SMART_POLICY.turnRouting).toBe(false);
     expect(DEFAULT_SMART_POLICY.delegateToSub).toBe(true);
-    expect(decideTurnTier(signals())).toEqual({ tier: "sub", reason: "simple-turn" });
-    expect(decideTurnTier(signals({ prompt: "重构这个模块的分层" }))).toEqual({
+    expect(decideTurnTier(signals())).toEqual({ tier: "main", reason: "smart-off" });
+
+    // With routing on, the same prompt is cheap — that switch is the experiment.
+    expect(ROUTING_ON.turnRouting).toBe(true);
+    expect(routeTurn({})).toEqual({ tier: "sub", reason: "simple-turn" });
+    expect(routeTurn({ prompt: "重构这个模块的分层" })).toEqual({
       tier: "main",
       reason: "heavy-intent",
     });
@@ -184,6 +189,25 @@ describe("turn routing", () => {
     });
   });
 
+  it("treats a continuation after real work as the middle of that work", () => {
+    // "继续会话id=…" is twenty characters and can stand for hundreds of tool calls. Every
+    // VVSP-Next turn of this shape was routed cheap today, thirteen in a row in one
+    // session, and eight of those turns were aborted.
+    expect(routeTurn({ prompt: "继续会话id=4cc6ae0a 的后面做", previousTurnSteps: 3 })).toEqual({
+      tier: "main",
+      reason: "continuation-main",
+    });
+    expect(routeTurn({ prompt: "接着做吧", previousTurnSteps: 12 })).toEqual({
+      tier: "main",
+      reason: "continuation-main",
+    });
+    // With nothing behind it there is nothing to continue: the phrase is conversation.
+    expect(routeTurn({ prompt: "继续", previousTurnSteps: 0 })).toEqual({
+      tier: "sub",
+      reason: "simple-turn",
+    });
+  });
+
   it("supervises the turn after a long one, however short the prompt is", () => {
     // The live case: "继续会话…" started a 758-step, 135-tool-error turn on the cheap
     // half. Words cannot see that; the previous turn's step count can.
@@ -191,8 +215,9 @@ describe("turn routing", () => {
       tier: "main",
       reason: "work-followup",
     });
-    // One call short of the threshold is still a follow-up, not work.
-    expect(routeTurn({ prompt: "继续", previousTurnSteps: WORK_TURN_STEPS - 1 })).toEqual({
+    // One call short of the threshold is still a follow-up, not work. The prompt here is
+    // deliberately not a continuation word, or the rule below would claim it instead.
+    expect(routeTurn({ prompt: "谢谢", previousTurnSteps: WORK_TURN_STEPS - 1 })).toEqual({
       tier: "sub",
       reason: "simple-turn",
     });
@@ -318,8 +343,8 @@ describe("the app-wide pair", () => {
       smartModeSubProviderId: "b",
       smartModeSubModelId: "b-1",
     });
-    // Unset switches keep the defaults: routing on, delegation on.
-    expect(fromSettings?.policy.turnRouting).toBe(true);
+    // Unset switches keep the defaults: supervision, delegation on.
+    expect(fromSettings?.policy.turnRouting).toBe(false);
     expect(fromSettings?.policy.delegateToSub).toBe(true);
   });
 });

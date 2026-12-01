@@ -3098,10 +3098,12 @@ async fn handle_request(
             let main = binding("main")?;
             let sub = binding("sub")?;
             let st = state.lock().await;
+            let turn_routing = params.get("turnRouting").and_then(Value::as_bool);
             let updated = sessions::sync_smart_pair(
                 &st.db,
                 (main.0.as_str(), main.1.as_str()),
                 (sub.0.as_str(), sub.1.as_str()),
+                turn_routing,
             )
             .map_err(|e| rpc_err(5000, e.to_string(), "INTERNAL"))?;
             Ok(serde_json::json!({ "updated": updated }))

@@ -116,7 +116,18 @@ export function registerSettingsIpc({
       const pair = smartPairOf(result);
       if (pair.main.providerId && pair.main.modelId && pair.sub.providerId && pair.sub.modelId) {
         try {
-          await host.call("sessions.syncSmartPair", pair);
+          await host.call("sessions.syncSmartPair", {
+            ...pair,
+            // The switch lives on the same page; sending it keeps a session from keeping
+            // the old routing shape after the user changed it.
+            ...(typeof (result as unknown as Record<string, unknown>).smartModeTurnRouting ===
+            "boolean"
+              ? {
+                  turnRouting: (result as unknown as Record<string, unknown>)
+                    .smartModeTurnRouting as boolean,
+                }
+              : {}),
+          });
           notifySessionsChanged("settings.smart-pair");
         } catch (error) {
           // The settings are already saved; failing the write now would tell the user

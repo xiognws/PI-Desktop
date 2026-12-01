@@ -968,7 +968,12 @@ answers; `sub` takes mechanical turns and delegated work. ADR 0405.
   `smartModeSubProviderId/ModelId`, `smartModeTurnRouting`, `smartModeDelegateToSub`).
   The composer's `Smart mode` entry exists only when both halves are configured,
   and writes a snapshot into `sessions.smart_mode_json`. Picking a plain model
-  clears it. A snapshot never follows later settings edits.
+  clears it. A snapshot is a concrete binding, not a copy of the settings: saving
+  the pair or the routing switch propagates to every session that runs on a pair
+  (`sessions.syncSmartPair`), so an edit applies to the next turn of a conversation
+  that is already open. Before that, an edit reached only newly created sessions
+  while the settings page showed the new pair — reported as "my change was
+  ignored".
 - **Routing.** `decideTurnTier` is deterministic and adds no request. The default
   is sub-first: the strong half is paid for a prompt that asks for judgement
   (`HEAVY_INTENT`), for a job too large to be a quick exchange
@@ -1004,12 +1009,21 @@ answers; `sub` takes mechanical turns and delegated work. ADR 0405.
 - **Sub availability.** The cheap half must be enabled, reachable (`baseUrl`),
   listed on its provider and able to sign a request. Otherwise the turn stays on
   `main` and the decision records `downgradedFrom: "sub"`.
-- **Supervision is the default; routing is on.** `turnRouting` defaults to `on`:
-  a simple, mechanical or first turn is served by the `sub` half, and a turn that
-  trips `escalateAfterToolErrors` or outgrows the prompt budget hands over to
-  `main` mid-flight. With routing switched off, every turn stays on `main`: the
-  strong model owns the turn, and the pair's `sub` binding is reached only through
-  `Task` (`delegationDefaultModel`). Its prompt
+- **Supervision is the default; routing is the experiment.** `turnRouting`
+  defaults to `off`: every turn stays on `main`, which owns it and reaches the
+  pair's `sub` binding only through `Task` (`delegationDefaultModel`). Routing
+  whole turns to the cheap half is opt-in, and the audit that settled the default
+  is the reason: 70 of 93 turns of one day on the cheap half, 29 of them aborted,
+  and one session where thirteen consecutive turns ran unsupervised because every
+  prompt was short. With routing on, a simple, mechanical or first turn is served
+  by `sub`, and these hand it back to `main`:
+  * a prompt that follows a turn of `WORK_TURN_STEPS` (40) tool calls or more
+    (`work-followup`) — the only signal that survives a three-word prompt;
+  * a prompt that says "continue" after a turn that did any work at all
+    (`continuation-main`) — "继续会话id=…" is twenty characters and can stand for
+    hundreds of calls;
+  * a turn that trips a brake mid-flight (below).
+  A routed turn with nothing behind it stays cheap. The supervised turn's prompt
   carries the `smart_orchestrator` section: state the goal, decompose into
   checkable steps, hand the mechanical ones to the cheap half, verify each report
   before the next step, take a step over when it stalls, and never end a turn by
@@ -1017,6 +1031,15 @@ answers; `sub` takes mechanical turns and delegated work. ADR 0405.
   cost experiment, because a routed turn that stalls has no supervisor: it ends
   where a turn always ends — when the model stops calling tools — and nothing
   escalates a turn that is no longer running.
+- **Brakes.** A `sub` turn hands the rest of itself to `main` on any of: two
+  consecutive tool failures (`tool-errors`), eight failures in total
+  (`tool-errors-total`), 120 model steps (`steps`), or the configured share of the
+  step budget (`budget`). The consecutive count alone was not enough: a live turn
+  recorded 135 failures with successes in between and never escalated, and another
+  spent 758 steps without handing over. The reasons are distinct in the log so
+  "stuck" and "long" stay tellable apart. Every armed turn also logs its counters
+  when it ends, because a brake that never fired and a brake that was never armed
+  look identical from the outside.
 - **In-turn escalation.** With routing on, a `sub` turn hands the rest of itself
   to `main` when it is stuck: `afterToolErrors` consecutive tool failures, or
   `afterBudgetUsed` of the step budget spent when the launch named a ceiling

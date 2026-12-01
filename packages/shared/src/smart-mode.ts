@@ -74,6 +74,11 @@ export type SmartRouteReason =
    * actually cost, and it survives in the router's own state.
    */
   | "work-followup"
+  /**
+   * The prompt says "continue" and the previous turn did real work, so this one is the
+   * middle of that work and is supervised.
+   */
+  | "continuation-main"
   /** The turn needs eyes or an image and the cheap half has them: cheap wins. */
   | "capability-sub"
   /** The turn needs eyes or an image and the cheap half has not: only the strong half can do it. */
@@ -100,6 +105,11 @@ export type SmartModePolicy = {
    * model through `Task`. Switching it on hands entire turns to the cheap model
    * instead: a cost experiment, not the intended shape, because nothing
    * supervises a cheap turn that stalls.
+   *
+   * The default was `true` while this documentation said `false`, so the shipped
+   * behaviour was the one the doc calls failed: an audit of one day found 70 of 93
+   * turns on the cheap half, 29 of them aborted, and a session where thirteen turns
+   * ran unsupervised because every prompt was short.
    */
   turnRouting: boolean;
   /** Consecutive tool failures inside a sub turn that escalate it. */
@@ -146,9 +156,10 @@ export type SmartModePolicy = {
  * switch stays for measuring that trade-off, not as a supported default.
  */
 export const DEFAULT_SMART_POLICY: SmartModePolicy = {
-  // On by default: a pair whose cheap half never serves a turn is just an
-  // expensive single model. Turning this off is the explicit choice.
-  turnRouting: true,
+  // Off by default: the main model supervises and delegates the execution through
+  // `Task`, which is the shape this feature is documented to have. The cheap half still
+  // does the work — it just does it with somebody reading the report.
+  turnRouting: false,
   escalateAfterToolErrors: 2,
   escalateAfterTotalToolErrors: 8,
   escalateAfterSteps: 120,
@@ -377,6 +388,19 @@ const HEAVY_INTENT = [
 ] as const;
 
 /**
+ * Prompts that continue existing work instead of starting a new request.
+ *
+ * These are the ones a length-based rule cannot see: "继续会话id=…" is twenty characters
+ * and costs nothing to type, and the work behind it can be hundreds of tool calls. On the
+ * live audit every VVSP-Next turn of this shape was routed `simple-turn` to the free model,
+ * including thirteen in a row in one session.
+ */
+const CONTINUATION_INTENT = [
+  "继续", "接着", "后续", "往下做", "接着做", "继续做", "做下去", "继续吧", "然后呢",
+  "continue", "carry on", "go on", "next step", "keep going", "resume",
+] as const;
+
+/**
  * Prompts that ask for a picture to be produced.
  *
  * Narrow on purpose: a word that merely mentions images ("what does this image show",
@@ -498,6 +522,11 @@ export function decideTurnTier(
   if ((signals.previousTurnSteps ?? 0) >= WORK_TURN_STEPS) {
     return degraded("work-followup");
   }
+  // "继续" is a continuation only when there is something to continue: with no work
+  // behind it, the phrase is ordinary conversation and stays cheap.
+  if ((signals.previousTurnSteps ?? 0) > 0 && containsAny(text, CONTINUATION_INTENT)) {
+    return degraded("continuation-main");
+  }
   // Everything below starts cheap. The pair's whole point is that the strong half
   // is paid for judgement, not for running commands: a small model that gets stuck
   // escalates inside the turn, which costs one hand-over instead of a strong turn
@@ -610,8 +639,8 @@ export function smartTemplateFromSettings(
     main: { providerId: mainProviderId, modelId: mainModelId },
     sub: { providerId: subProviderId, modelId: subModelId },
     policy: normalizeSmartPolicy({
-      // Unset means on: the saving is the default and the switch exists to opt out.
-      turnRouting: settings?.smartModeTurnRouting ?? true,
+      // Unset takes the policy default: supervision, with the work delegated.
+      turnRouting: settings?.smartModeTurnRouting,
       delegateToSub: settings?.smartModeDelegateToSub,
     }),
   };

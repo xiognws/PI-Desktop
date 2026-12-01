@@ -2263,7 +2263,12 @@ pub fn configure_session_full(
 /// The rest of the snapshot is preserved — a session may carry its own policy, and only
 /// the two bindings are the settings' business. A row whose JSON cannot be read is left
 /// exactly as it is: one broken snapshot must not stop the others from following.
-pub fn sync_smart_pair(db: &Database, main: (&str, &str), sub: (&str, &str)) -> Result<usize> {
+pub fn sync_smart_pair(
+    db: &Database,
+    main: (&str, &str),
+    sub: (&str, &str),
+    turn_routing: Option<bool>,
+) -> Result<usize> {
     let rows: Vec<(String, String)> = {
         let conn = db.conn();
         let mut statement = conn.prepare_cached(
@@ -2293,6 +2298,17 @@ pub fn sync_smart_pair(db: &Database, main: (&str, &str), sub: (&str, &str)) -> 
             "sub".to_string(),
             serde_json::json!({ "providerId": sub.0, "modelId": sub.1 }),
         );
+        // The switch that decides *how* the pair is used travels with the pair: it is
+        // edited on the same settings page, and a session keeping a stale value would make
+        // the switch look broken in exactly the way the pair itself did.
+        if let Some(turn_routing) = turn_routing {
+            let policy = entry
+                .entry("policy".to_string())
+                .or_insert_with(|| serde_json::json!({}));
+            if let Some(policy) = policy.as_object_mut() {
+                policy.insert("turnRouting".to_string(), serde_json::json!(turn_routing));
+            }
+        }
         db.conn()
             .prepare_cached(
                 "UPDATE sessions SET smart_mode_json = ?2, updated_at = ?3 WHERE id = ?1",
@@ -4765,7 +4781,9 @@ mod tests {
             )
             .unwrap();
 
-        let updated = sync_smart_pair(&db, ("p-new", "strong-new"), ("p-new", "cheap-new")).unwrap();
+        let updated =
+            sync_smart_pair(&db, ("p-new", "strong-new"), ("p-new", "cheap-new"), Some(false))
+                .unwrap();
         assert_eq!(updated, 1, "only the session that runs on a pair follows");
 
         let raw: String = db
@@ -4780,10 +4798,25 @@ mod tests {
         assert_eq!(value["main"]["modelId"], "strong-new");
         assert_eq!(value["sub"]["modelId"], "cheap-new");
         assert_eq!(
-            value["policy"]["turnRouting"], true,
-            "the session's own policy is not the settings' business"
+            value["policy"]["turnRouting"], false,
+            "the same settings page owns the switch, so it travels with the pair"
         );
         assert_eq!(value["templateId"], "default", "identity survives the edit");
+
+        // Without the switch in the payload the stored policy stays as it was: the pair
+        // can move without silently changing how turns are routed.
+        sync_smart_pair(&db, ("p-x", "m-x"), ("p-y", "m-y"), None).unwrap();
+        let raw: String = db
+            .conn()
+            .query_row(
+                "SELECT smart_mode_json FROM sessions WHERE id = ?1",
+                params![smart.id],
+                |row| row.get(0),
+            )
+            .unwrap();
+        let value: serde_json::Value = serde_json::from_str(&raw).unwrap();
+        assert_eq!(value["policy"]["turnRouting"], false, "left exactly as it was");
+        assert_eq!(value["sub"]["modelId"], "m-y");
 
         // A session with no pair is untouched: there is no second half to point anywhere.
         let plain_raw: Option<String> = db
