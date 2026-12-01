@@ -1,0 +1,21 @@
+apps/desktop/electron/main/mcp-control.ts
+  s_b7b29f2bdd03f8::t_19cbc5ad23baed 118-123,674-748,1259,1272-1286,1322-1390
+apps/desktop/test/mcp-resources.test.mjs
+  s_b7b29f2bdd03f8::t_3bf850c87ba217 1-102
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "56208d3544315be8c46e331d8386920f162d6a9e",
+  "prompts": {},
+  "sessions": {
+    "s_b7b29f2bdd03f8": {
+      "agent_id": {
+        "tool": "qoder-cn",
+        "id": "e2a14d0b-47ce-431f-9e32-6ca188928d50",
+        "model": "unknown"
+      },
+      "human_author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
