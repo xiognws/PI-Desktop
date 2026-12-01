@@ -77,6 +77,33 @@ function statusForStopReason(
  * here in dollars, because every reader of `MessageUsageCost` — the inspector,
  * the session rollup, the account panel — speaks dollars (ADR 0419).
  */
+/** The kernel's verdict on a schema-constrained answer (ADR 0427). */
+export type AdaptedStructured = {
+  ok: boolean;
+  value?: unknown;
+  errors: string[];
+  /** Schema keywords the kernel did not enforce; empty is the common case. */
+  unsupported: string[];
+};
+
+export function adaptKernelStructured(raw: unknown): AdaptedStructured | null {
+  if (!raw || typeof raw !== "object") return null;
+  const record = raw as Record<string, unknown>;
+  if (typeof record.ok !== "boolean") return null;
+  const errors = Array.isArray(record.errors)
+    ? record.errors.filter((entry): entry is string => typeof entry === "string")
+    : [];
+  const unsupported = Array.isArray(record.unsupported)
+    ? record.unsupported.filter((entry): entry is string => typeof entry === "string")
+    : [];
+  return {
+    ok: record.ok,
+    ...(record.value === undefined ? {} : { value: record.value }),
+    errors,
+    unsupported,
+  };
+}
+
 export function adaptKernelUsage(raw: unknown, cost?: unknown): MessageUsage | null {
   if (!isWire(raw)) return null;
   const inputTokens = count(raw.inputTokens) ?? 0;
@@ -275,7 +302,11 @@ function adaptEvent(raw: unknown, envelope: { sessionId: string }): AgentEvent |
       return { type: "turn_end" };
     case "agent_end": {
       const ids = Array.isArray(raw.messageIds) ? raw.messageIds.filter((id): id is string => typeof id === "string") : [];
-      return { type: "agent_end", messageIds: ids };
+      // A request that carried an `outputSchema` gets the kernel's verdict about
+      // its answer (ADR 0427). Absent means the turn asked for nothing in
+      // particular, which is not the same as passing.
+      const structured = adaptKernelStructured(raw.structured);
+      return { type: "agent_end", messageIds: ids, ...(structured ? { structured } : {}) };
     }
     case "message_start": {
       const message = adaptKernelMessage(raw.message);

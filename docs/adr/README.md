@@ -463,3 +463,5 @@ Each ADR includes:
 | 0423 | [A picked element is context, not a screenshot](0423-a-picked-element-is-context-not-a-screenshot.md) | Accepted |
 | 0424 | [Debug mode is an order of work, not a second tool policy](0424-debug-mode-is-an-order-of-work.md) | Accepted |
 | 0425 | [Concurrent sessions see file occupancy through a host-owned lease registry](0425-session-file-occupancy-lease.md) | Accepted |
+| 0426 | [Memory has three layers; recall fetches them in order and stops early](0426-memory-layers-fetch-consolidate.md) | Proposed (extends 0371, 0393) |
+| 0427 | [A schema-constrained answer is validated, and says so](0427-a-schema-constrained-answer-is-validated.md) | Accepted |

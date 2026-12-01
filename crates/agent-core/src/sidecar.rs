@@ -1935,6 +1935,9 @@ impl Sidecar {
                         infinite_provider_retry,
                         delegate_mechanical,
                         price: turn_price,
+                        // The background review writes one skill, not the user's
+                        // answer: a schema on the prompt says nothing about it.
+                        output_schema: None,
                     },
                     cancel,
                 )
@@ -2122,6 +2125,7 @@ impl Sidecar {
             ),
             // A summary request is billed like any other, so it is priced too.
             price: turn_price_from(request),
+            output_schema: output_schema_from(request),
         };
 
         let mut transcript: tokio::sync::MutexGuard<'_, Transcript> =
@@ -4604,6 +4608,21 @@ fn turn_price_from(request: &Request) -> Option<crate::pricing::ModelPrice> {
     crate::pricing::ModelPrice::from_model_config(cost)
 }
 
+/// The request's `outputSchema`, when it declares one (ADR 0427).
+///
+/// It has to be a JSON object: a schema is a document with keywords, and a caller
+/// that sent a string or an array sent something this validator cannot apply.
+/// A malformed schema is dropped rather than guessed at — the turn still runs, and
+/// no verdict is reported, which is the honest outcome for "I could not read the
+/// schema you gave me".
+fn output_schema_from(request: &Request) -> Option<serde_json::Value> {
+    let schema = request.params.get("outputSchema")?;
+    if !schema.is_object() {
+        return None;
+    }
+    Some(schema.clone())
+}
+
 /// The turn config for a delegated worker (ADR 0419).
 ///
 /// A worker turn spends the same money as the main-line turn — it is the same
@@ -5148,6 +5167,7 @@ async fn skill_review_pass(input: SkillReviewInput) {
         // worker of its own turn, not an orchestrator.
         delegate_mechanical: false,
         price: None,
+        output_schema: None,
     };
     let review_session_id = format!("{session_id}#skill-review");
     let review_turn_id = format!("{turn_id}#skill-review");
@@ -5323,6 +5343,7 @@ impl crate::delegate::DelegateRunner for SidecarDelegateRunner {
                 // refused to run itself.
                 delegate_mechanical: false,
                 price: None,
+                output_schema: None,
             };
             let outcome = engine
                 .run_turn(

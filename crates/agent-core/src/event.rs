@@ -45,6 +45,11 @@ pub enum AgentEvent {
     AgentEnd {
         #[serde(rename = "messageIds")]
         message_ids: Vec<String>,
+        /// The answer read against the request's `outputSchema` (ADR 0427).
+        /// Absent when the request carried no schema: a turn that asked for
+        /// nothing in particular reports nothing.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        structured: Option<crate::structured::Validation>,
     },
     TurnStart,
     Usage {

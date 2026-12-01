@@ -128,6 +128,42 @@ test("skill_review and agent_end pass through unchanged", () => {
   assert.deepEqual(end.event, { type: "agent_end", messageIds: [RECORDED.agentEnd.messageIds[0]] });
 });
 
+test("a schema-constrained answer arrives with the kernel's verdict", () => {
+  // ADR 0426: the verdict is the kernel's, about the exact text it produced.
+  const passed = adaptKernelEvent(
+    envelope({
+      ...RECORDED.agentEnd,
+      structured: { ok: true, value: { title: "plan", steps: [] }, errors: [], unsupported: [] },
+    }),
+  );
+  assert.deepEqual(passed.event.structured, {
+    ok: true,
+    value: { title: "plan", steps: [] },
+    errors: [],
+    unsupported: [],
+  });
+
+  const failed = adaptKernelEvent(
+    envelope({
+      ...RECORDED.agentEnd,
+      structured: { ok: false, errors: ["$.steps: required field is missing"], unsupported: ["$.oneOf"] },
+    }),
+  );
+  assert.equal(failed.event.structured.ok, false);
+  assert.deepEqual(failed.event.structured.errors, ["$.steps: required field is missing"]);
+  assert.deepEqual(failed.event.structured.unsupported, ["$.oneOf"]);
+
+  // No schema on the request means no verdict: absence is not a pass.
+  const plain = adaptKernelEvent(envelope(RECORDED.agentEnd));
+  assert.equal(plain.event.structured, undefined);
+
+  // A malformed verdict is dropped rather than half-translated.
+  const malformed = adaptKernelEvent(
+    envelope({ ...RECORDED.agentEnd, structured: { errors: ["x"] } }),
+  );
+  assert.equal(malformed.event.structured, undefined);
+});
+
 test("thinking parts stay separate from the answer text", () => {
   const message = adaptKernelMessage({
     id: "m1",

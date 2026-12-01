@@ -91,6 +91,9 @@ pub struct TurnConfig {
     /// The model's price, when the catalog has one. `None` reports tokens and no
     /// money — the honest answer for a model nobody priced.
     pub price: Option<crate::pricing::ModelPrice>,
+    /// JSON Schema the final answer must satisfy (ADR 0427). `None` — the default —
+    /// means the caller reads prose and nothing is validated.
+    pub output_schema: Option<serde_json::Value>,
 }
 
 impl TurnConfig {
@@ -107,6 +110,7 @@ impl TurnConfig {
             truncated_retries: crate::retry::TRUNCATED_MAX_RETRIES,
             cache: CacheRetention::default(),
             price: None,
+            output_schema: None,
         }
     }
 }
@@ -1186,11 +1190,19 @@ impl TurnEngine {
         if let Some(extensions) = &self.extensions {
             extensions.agent_end(transcript.messages()).await;
         }
+        // The request's schema, read against the answer the turn produced (ADR
+        // 0426). Computed once, here, so every caller — host event stream, RPC,
+        // headless runner — sees the same verdict about the same text.
+        let structured = config.output_schema.as_ref().and_then(|schema| {
+            let text = assistant_text(transcript)?;
+            Some(crate::structured::validate(schema, &text))
+        });
         self.emit(
             session_id,
             turn_id,
             AgentEvent::AgentEnd {
                 message_ids: added_ids.clone(),
+                structured,
             },
         );
 
