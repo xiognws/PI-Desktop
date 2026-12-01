@@ -115,6 +115,12 @@ const MAX_REQUEST_BYTES = 2 * 1024 * 1024;
 const MAX_RESULT_CHARS = 512 * 1024;
 const MAX_ARGUMENT_ITEMS = 32;
 const MAX_MCP_SESSIONS = 32;
+/// Sessions offered as resources: an external client wants the recent ones, not a
+/// history dump it has to page through.
+const MAX_RESOURCES = 50;
+/// Characters of a resource body. Reading a session is the same bounded read the
+/// `pi_session_get` tool already promises.
+const MAX_RESOURCE_CHARS = 64 * 1024;
 const SHUTDOWN_CLOSE_MS = 1_000;
 const GENERIC_ARGUMENT_SHAPE =
   "renderer IPC arguments; use the corresponding pi_* tool when available";
@@ -665,6 +671,81 @@ function rpcError(id: JsonRpcId, code: number, message: string, data?: unknown):
   return { jsonrpc: "2.0", id, error: { code, message, ...(data === undefined ? {} : { data }) } };
 }
 
+/// A resource Pi serves to an external MCP client (ADR 0430).
+export type PiResourceRef = { kind: "session" | "project"; id: string };
+
+/** `pi://session/<id>` and `pi://project/<path>`, with the id percent-encoded. */
+export function resourceUriFor(kind: PiResourceRef["kind"], id: string): string {
+  return `pi://${kind}/${encodeURIComponent(id)}`;
+}
+
+/**
+ * Read a resource URI back.
+ *
+ * Anything else — another scheme, an unknown kind, an empty id — is `null`, which
+ * the server answers with an invalid-params error. Guessing a target from a
+ * malformed URI is how a client ends up reading a session it did not ask for.
+ */
+export function parseResourceUri(uri: unknown): PiResourceRef | null {
+  if (typeof uri !== "string") return null;
+  const match = /^pi:\/\/(session|project)\/(.+)$/.exec(uri.trim());
+  if (!match) return null;
+  const id = decodeURIComponent(match[2]);
+  if (!id.trim()) return null;
+  return { kind: match[1] as PiResourceRef["kind"], id };
+}
+
+/** The list entry for a session, as MCP resources describe themselves. */
+export function sessionResource(entry: { id: string; title?: string; updatedAt?: number }): {
+  uri: string;
+  name: string;
+  description: string;
+  mimeType: string;
+} {
+  return {
+    uri: resourceUriFor("session", entry.id),
+    name: entry.title?.trim() || entry.id,
+    description: "Session transcript (Markdown), newest last.",
+    mimeType: "text/markdown",
+  };
+}
+
+/**
+ * A session as one Markdown document: the messages the client would otherwise have
+ * to page through with `pi_session_get`.
+ *
+ * Bounded like every other MCP result: a 4 000-message session is not something a
+ * client should receive in one response, so the head is dropped and the omission is
+ * stated rather than silent.
+ */
+export function renderSessionResource(session: unknown, limit = MAX_RESOURCE_CHARS): string {
+  const record = (session ?? {}) as Record<string, unknown>;
+  const title = typeof record.title === "string" && record.title.trim() ? record.title : "(untitled)";
+  const id = typeof record.id === "string" ? record.id : "";
+  const lines: string[] = [`# ${title}`, "", `session: ${id}`];
+  if (typeof record.updatedAt === "number") {
+    lines.push(`updated: ${new Date(record.updatedAt).toISOString()}`);
+  }
+  lines.push("", "---", "");
+  const messages = Array.isArray(record.messages) ? record.messages : [];
+  for (const message of messages) {
+    const entry = (message ?? {}) as Record<string, unknown>;
+    const role = typeof entry.role === "string" ? entry.role : "message";
+    const parts = Array.isArray(entry.parts) ? entry.parts : [];
+    const text = parts
+      .map((part) => (part && typeof part === "object" && typeof (part as { text?: unknown }).text === "string"
+        ? (part as { text: string }).text
+        : ""))
+      .filter(Boolean)
+      .join("\n");
+    lines.push(`## ${role}`, "", text || "_(no text)_", "");
+  }
+  const body = lines.join("\n");
+  if (body.length <= limit) return body;
+  const kept = body.slice(-limit);
+  return `_(earlier messages omitted: ${body.length - limit} characters)_\n\n${kept}`;
+}
+
 export function isLoopbackBindHost(host: string): boolean {
   const normalized = host.trim().toLowerCase();
   if (normalized === "::1") return true;
@@ -1175,7 +1256,7 @@ export class McpControlServer {
       return {
         response: response(id, {
           protocolVersion: negotiateMcpProtocolVersion(params.protocolVersion),
-          capabilities: { tools: { listChanged: false } },
+          capabilities: { tools: { listChanged: false }, resources: { listChanged: false } },
           serverInfo: { name: this.serverName, version: this.version },
           instructions:
             "Local Pi-Workspace control plane. Named tools cover project/session/Agent/workspace. Dangerous operations, including session/configure permissionMode, require confirm=true. confirm is an agent acknowledgement, not a desktop user prompt. Poll pi_session_get or pi_agent_status for turn progress; this server does not stream SSE.",
@@ -1188,7 +1269,21 @@ export class McpControlServer {
     if (method === "tools/list") {
       return { response: response(id, { tools: this.toolsList.map(({ execute: _execute, ...tool }) => tool) }) };
     }
-    if (method === "resources/list") return { response: response(id, { resources: [] }) };
+    if (method === "resources/list") {
+      return { response: response(id, await this.listResources()) };
+    }
+    if (method === "resources/read") {
+      const ref = parseResourceUri(params.uri);
+      if (!ref) {
+        return { response: rpcError(id, -32602, "resources/read needs a pi://session/<id> or pi://project/<path> uri") };
+      }
+      try {
+        return { response: response(id, await this.readResource(ref)) };
+      } catch (error) {
+        const details = errorInfo(error);
+        return { response: rpcError(id, -32602, details.message ?? "resource not readable", details) };
+      }
+    }
     if (method === "tools/call") {
       const name = typeof params.name === "string" ? params.name : "";
       const input = params.arguments ?? {};
@@ -1222,6 +1317,75 @@ export class McpControlServer {
     if (method === "logging/setLevel") return { response: response(id, {}) };
     if (!method) return { response: rpcError(id, -32600, "method is required") };
     return { response: rpcError(id, -32601, `method not found: ${method}`) };
+  }
+
+  /**
+   * What an external client can read: the sessions this installation has, newest
+   * first, bounded. A project is offered once it is open — an external client has
+   * no way to discover arbitrary directories, and it should not.
+   */
+  private async listResources(): Promise<{ resources: ReturnType<typeof sessionResource>[] }> {
+    const sessionList = this.operationById.get("session/list");
+    if (!sessionList) return { resources: [] };
+    try {
+      const listed = await this.invokeOperation(sessionList, []);
+      const entries = Array.isArray(listed)
+        ? listed
+        : Array.isArray((listed as { sessions?: unknown })?.sessions)
+          ? ((listed as { sessions: unknown[] }).sessions)
+          : [];
+      const resources = entries
+        .map((entry) => (entry ?? {}) as Record<string, unknown>)
+        .filter((entry) => typeof entry.id === "string")
+        .slice(0, MAX_RESOURCES)
+        .map((entry) => sessionResource({
+          id: entry.id as string,
+          ...(typeof entry.title === "string" ? { title: entry.title } : {}),
+          ...(typeof entry.updatedAt === "number" ? { updatedAt: entry.updatedAt } : {}),
+        }));
+      return { resources };
+    } catch {
+      // A resource list that cannot be built is empty, not an error: the client
+      // still has tools, and failing the call would hide them behind one listing.
+      return { resources: [] };
+    }
+  }
+
+  /** Read one resource as the text the client renders. */
+  private async readResource(ref: PiResourceRef): Promise<{
+    contents: { uri: string; mimeType: string; text: string }[];
+  }> {
+    if (ref.kind === "session") {
+      const operation = this.operationById.get("session/get");
+      if (!operation) throw Object.assign(new Error("session/get is not available"), { code: "NOT_FOUND" });
+      const detail = await this.invokeOperation(operation, [
+        { id: ref.id, messageLimit: 200, contentLimit: MAX_RESOURCE_CHARS },
+      ]);
+      const session = (detail as { session?: unknown })?.session ?? detail;
+      return {
+        contents: [{
+          uri: resourceUriFor("session", ref.id),
+          mimeType: "text/markdown",
+          text: renderSessionResource(session),
+        }],
+      };
+    }
+    const operation = this.operationById.get("project/list");
+    if (!operation) throw Object.assign(new Error("project/list is not available"), { code: "NOT_FOUND" });
+    const projects = await this.invokeOperation(operation, []);
+    const entries = Array.isArray(projects) ? projects : [];
+    const match = entries.find((entry) => {
+      const record = (entry ?? {}) as Record<string, unknown>;
+      return record.path === ref.id || record.id === ref.id;
+    });
+    if (!match) throw Object.assign(new Error(`no project at ${ref.id}`), { code: "NOT_FOUND" });
+    return {
+      contents: [{
+        uri: resourceUriFor("project", ref.id),
+        mimeType: "application/json",
+        text: JSON.stringify(match, null, 2).slice(0, MAX_RESOURCE_CHARS),
+      }],
+    };
   }
 
   private buildTools(): McpTool[] {

@@ -60,7 +60,7 @@
 | G9 | 结构化输出 | Codex 的 exec 输出 schema、Claude SDK 的结构化输出 | 已对 RPC 调用方交付：请求可携带 `outputSchema`；内核把最终回答当作 JSON 读取，强制执行一个具名子集（`type`、`properties`、`required`、`items`、`additionalProperties`、`enum`），点名未执行的每个关键字，回答不合格时再发一次修正请求，并把结论随回合结束事件返回；见 ADR 0427 | 桌面入口尚未做：目前的使用者是驱动 RPC 的程序 | 集成客户会要 |
 | G10 | 跨会话消息 | Claude 跨会话消息与会话团队、Factory 多人会话 | 检索 `crossSession` 与 `agent team` 零命中；`SessionTask` 与 RACP 已能跨会话派活，但缺任意两会话互发一条消息的原语 | 宿主消息表加投递加界面入口；约 5 至 8 天 | 中期 |
 | G11 | 脚本编排 | Claude 的动态工作流（模型写脚本编排大量子代理）、Copilot 的动态工作流 | 有 `Task`、委派链与内核 super-agent（router、worker、trigger、watchdog），但没有把编排逻辑写进脚本的形态 | 复用 super-agent 或新增运行器；约 10 天以上，需先定形态 | 先设计 |
-| G12 | MCP 深度 | Claude 的资源与 MCP 应用界面加工具检索、Codex 的工具级审批与延迟启动 | 工具与 `resources/list` 单点已有（`mcp-control.ts:1191`），缺 prompts、sampling、elicitation 与工具级审批粒度 | 协议面加权限粒度；约 5 至 7 天 | 中期 |
+| G12 | MCP 深度 | Claude 的资源与 MCP 应用界面加工具检索、Codex 的工具级审批与延迟启动 | 资源已交付：控制服务声明该能力并提供 `pi://session/<id>`（Markdown 转录）与 `pi://project/<path>`（JSON），有界且只读；畸形 URI 直接拒绝而非猜测；见 ADR 0430 | prompts、sampling、elicitation 与逐工具审批粒度仍未做；约 3 至 5 天 | 中期 |
 | G13 | 成本价目 | Claude 与 Codex 的用量含金额、状态栏显示成本 | 已定价模型已交付：内核按 `provider.modelConfig` 里的目录价对每次请求计价，金额落在 `usage_json` 中（ADR 0419）。无价目表、无目录同步任务。被委派的 worker 回合同样按同一份启动载荷计价，子代理的花费是钱而不是 token | 剩余：按账号的费率覆盖，约一天 | 已交付 / 便宜 |
 | G14 | 页面批注 | Cursor 的设计模式、Amp 的 Portals 批注 | 已交付：`/pick` 在实时页面上开启元素拾取；每点中一个元素就往输入框追加一段上下文（选择器、盒模型、文本、样式），指令由用户自己写；拾取在多个元素之间保持开启，同一元素只算一次，单条消息上限八个；会话会记住点过的元素，消息发出后仍可再用；见 ADR 0423 | 该列表仅存于内存：重启即失，且没有按元素的批注线程/评论 | 界面类任务收益大 |
 | G15 | 调试模式 | Cursor 的调试模式（假设、插桩、复现、读日志、定点修、清插桩） | 已交付：内置 `debug` 模式（`/debug-mode`），三阶段 investigate / repair / cleanup，每阶段都以一份产物为闸门（复现、已确认的成因、清理记录）；agent 权限，工具不受限；清理闸门还会在工作区里搜索声明的 `PI_DEBUG` 标记，记录不能谎称已移除；见 ADR 0424 | 未打标记的插桩扫不到：正是这条约定让搜索成立 | 中期 |
