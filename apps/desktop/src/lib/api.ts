@@ -1,4 +1,5 @@
 import type { ReviewContextLines, ReviewContextResult, ReviewTurnsPage, ReviewChangesPage } from "@pi-workspace/shared";
+import type { UserHookRow } from "@pi-workspace/shared";
 type ClipboardDirectoryPaste = {
   items: Array<{ kind: "directory"; path: string; name: string } | { kind: "file"; name: string }>;
   token: string | null;
@@ -1982,6 +1983,21 @@ export const api = {
       | { ok: true; path: string; records: number; bytes: number; sha256: string }
       | { ok: false; reason: "canceled" }
     >(IPC.invoke.auditExport),
+  /**
+   * The user's own tool hooks (ADR 0431): each one's event, matcher, command, its
+   * SHA-256, and whether that digest is trusted. Reading this never runs a hook.
+   */
+  listHooks: () =>
+    invoke<{ hooks: UserHookRow[] }>(IPC.invoke.hooksList),
+  /**
+   * Trust one hook, by digest. The host compares the digest of the hook's own text
+   * against this list, so granting it here cannot make a different command run.
+   */
+  trustHook: (hash: string) =>
+    invoke<{ trusted?: string[] }>(IPC.invoke.hooksTrust, hash),
+  /** Withdraw that trust; the hook stays configured and stops running. */
+  untrustHook: (hash: string) =>
+    invoke<{ trusted?: string[] }>(IPC.invoke.hooksUntrust, hash),
   /** Open the handbook this build shipped with (About panel). */
   /** What the next launch would play as its boot animation (D679). */
   startupAnimationStatus: () =>

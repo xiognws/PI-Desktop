@@ -3960,3 +3960,18 @@
   gap: 0.5rem;
   width: 100%;
 }
+
+/* Settings → Agent → Tool hooks (ADR 0431). The command is shown in a monospace
+   line because it is code the user wrote, and a trust switch nobody can read the
+   subject of is a switch people flip blindly. */
+.settings-user-hook-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.settings-user-hook-danger {
+  color: var(--ds-danger-text, #d64545);
+}

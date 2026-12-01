@@ -115,6 +115,8 @@ dispatches.
 1. Session-level events (`SessionStart`, `Stop`, `PreCompact`) once the runtime
    exposes them as a bus rather than as call sites.
 2. Webhook handlers: the same trust model, a URL instead of a command.
-3. A settings panel that lists hooks with a trust switch, so granting trust does
-   not require calling the RPC by hand.
+3. ~~A settings panel that lists hooks with a trust switch.~~ Done: Settings →
+   Agent → Tool hooks lists each hook with its command, its digest and one switch
+   (`apps/desktop/src/features/settings/user-hooks/UserHooksSection.tsx`). A hook
+   that cannot be listed is reported as a failure, never as an empty list.
 4. Argument rewriting from a trusted hook, with the audit trail it needs.

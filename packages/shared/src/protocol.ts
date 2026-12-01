@@ -508,6 +508,10 @@ export const IPC = {
      * artifact is opt-in and lives where its owner says, unlike the support bundle.
      */
     auditExport: "pi-desktop/audit/export",
+    /** User hooks: what is configured, and the trust switch (ADR 0431). */
+    hooksList: "pi-desktop/hooks/list",
+    hooksTrust: "pi-desktop/hooks/trust",
+    hooksUntrust: "pi-desktop/hooks/untrust",
     /** Open the shipped user handbook, or reveal it when it has no Markdown handler. */
     manualOpen: "pi-desktop/manual/open",
     pythonStatus: "pi-desktop/python/status",

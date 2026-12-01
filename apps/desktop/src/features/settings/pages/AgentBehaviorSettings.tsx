@@ -12,6 +12,7 @@ import { useTranslation } from "react-i18next";
 import { Input, SegmentedControl, SettingsToggle } from "../../../components/ui";
 import { SettingsMenuSelect } from "../../../components/settings/SettingsMenuSelect";
 import { StreamRulesSettings } from "../stream-rules/StreamRulesSettings";
+import { UserHooksSection } from "../user-hooks/UserHooksSection";
 import { GoalBudgetSettingsRow } from "../../modes/GoalBudgetSettingsRow";
 import { CommandShellRow, SettingsCard, SettingsRow } from "../primitives";
 import { useAppStore } from "../../../stores/app-store";
@@ -282,6 +283,10 @@ export function AgentBehaviorSettings({
       </SettingsCard>
 
       <StreamRulesSettings settings={settings} saveSettings={saveSettings} />
+
+      {/* A hook runs a command this user wrote around every matching tool call, so
+          the switch that trusts it belongs next to the other execution decisions. */}
+      <UserHooksSection />
     </div>
   );
 }
