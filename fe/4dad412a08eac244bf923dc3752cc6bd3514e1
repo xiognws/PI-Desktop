@@ -1,0 +1,23 @@
+crates/host-core/src/rpc/mod.rs
+  s_b7b29f2bdd03f8::t_9a07f85e9726c3 5019-5024,5059-5061,5303-5329
+crates/host-core/src/session_file_occupancy/tests.rs
+  s_b7b29f2bdd03f8::t_49e9b92fbdf4e5 192-240
+docs/adr/0425-session-file-occupancy-lease.md
+  s_b7b29f2bdd03f8::t_2161a10afa8975 60-67
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "fe4dad412a08eac244bf923dc3752cc6bd3514e1",
+  "prompts": {},
+  "sessions": {
+    "s_b7b29f2bdd03f8": {
+      "agent_id": {
+        "tool": "qoder-cn",
+        "id": "e2a14d0b-47ce-431f-9e32-6ca188928d50",
+        "model": "unknown"
+      },
+      "human_author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
