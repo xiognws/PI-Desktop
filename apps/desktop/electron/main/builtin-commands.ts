@@ -18,6 +18,7 @@ export const BUILTIN_COMMANDS: BuiltinCommandDef[] = [
   { id: "builtin.mode.agent", title: "Switch to Agent mode", category: "Session", keywords: ["mode", "agent"], source: "builtin", slash: "agent-mode" },
   { id: "builtin.mode.plan", title: "Switch to Plan mode", category: "Session", keywords: ["mode", "plan", "planning"], source: "builtin", slash: "plan-mode" },
   { id: "builtin.mode.goal", title: "Switch to Goal mode", category: "Session", keywords: ["mode", "goal", "objective", "autonomous"], source: "builtin", slash: "goal-mode" },
+  { id: "builtin.mode.debug", title: "Switch to Debug mode", category: "Session", keywords: ["mode", "debug", "bug", "reproduce", "diagnose", "investigate"], source: "builtin", slash: "debug-mode" },
   { id: "builtin.session.fast", title: "Toggle Fast mode", category: "Session", keywords: ["fast", "speed", "priority", "service tier"], source: "builtin", slash: "fast" },
   { id: "builtin.browser.pick", title: "Point at an element in the browser", category: "Browser", keywords: ["pick", "element", "select", "browser", "annotate", "inspect"], source: "builtin", slash: "pick" },
 ];

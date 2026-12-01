@@ -1,5 +1,5 @@
 /** Shared public types grouped by the owning application domain. */
-export type BuiltinMode = "plan" | "goal" | "agent";
+export type BuiltinMode = "plan" | "goal" | "agent" | "debug";
 
 /**
  * A session operating mode id: a builtin, or a user mode definition id
@@ -15,6 +15,7 @@ const MODE_ID_PATTERN = /^[a-z][a-z0-9-]{0,39}$/;
 export function normalizeMode(value: unknown, fallback: Mode = "agent"): Mode {
   if (value === "agent") return "agent";
   if (value === "goal") return "goal";
+  if (value === "debug") return "debug";
   if (value === "plan" || value === "chat") return "plan";
   if (typeof value === "string" && MODE_ID_PATTERN.test(value)) return value;
   return fallback;

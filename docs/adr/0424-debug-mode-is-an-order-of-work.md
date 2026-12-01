@@ -1,0 +1,68 @@
+# ADR 0424 — Debug mode is an order of work, not a second tool policy
+
+- **Status:** Accepted
+- **Date:** 2026-12-01
+- **Supersedes:** —
+- **Related:** G15 in `docs/spec/01-product/03-capability-parity.md`, ADR mode-definitions
+
+## Context
+
+Debugging is the one workflow where the agent's default shape works against it.
+Asked to "fix this bug", an agent reads the code, forms a plausible story, edits
+the place that looks wrong, and reports success — without ever having seen the
+failure. When the story was wrong the change is already in the tree, and the next
+turn starts from a worse position than the first one.
+
+The capability ledger lists three pieces of parity here: a dedicated mode, a
+prompt discipline, and an instrumentation-cleanup guard. What the product already
+has is the machinery: a staged-mode engine (`mode-definitions`) with artifacts,
+required headings and exit gates, and the full tool set under `agent` permission.
+
+## Decision
+
+**A builtin `debug` mode, expressed as a mode document with three stages and three
+artifacts — no new permission level, no new tools, no new engine.**
+
+| Stage | Artifact (`requiredHeadings`) | Gate to advance |
+| --- | --- | --- |
+| `investigate` | `repro` — Symptom, Reproduction, Observed | the artifact exists with those sections |
+| `repair` | `cause` — Hypothesis, Confirmed by, Root cause, Change, Regression test | same |
+| `cleanup` | `cleanup` — Instrumentation added, Instrumentation removed, Verification | same |
+
+The artifacts are what make the order real rather than advisory:
+
+1. **A reproduction that must exist before a cause can be claimed.** The exit gate
+   of `investigate` is the `repro` artifact, so the run cannot reach `repair`
+   without one.
+2. **A cause that must name its confirming observation.** `Confirmed by` is a
+   required heading, and the stage prompt requires the instrumentation that
+   produced it to be named by file and marker. A story that was never observed
+   does not fill that section honestly.
+3. **A cleanup record that has to account for every temporary change.**
+   `Instrumentation added` and `Instrumentation removed` are separate headings, so
+   the run cannot finish by saying nothing was instrumented — and a point listed as
+   added but not removed fails the prompt's own instruction and leaves the run
+   visibly unfinished.
+
+Permission stays `agent`: debugging needs the shell, the editor and the browser.
+Only the order of work changes, plus a system prompt that states it.
+
+The mode is reachable as `/debug-mode`, on the same path as the other mode aliases
+(the active session switches; from the empty home it sets the next session's
+default).
+
+## Consequences
+
+- No architecture change: this is a mode document, so it also serves as a worked
+  example of the staged-mode engine for anyone writing their own mode.
+- The cleanup guard is **artifact-enforced, not scan-enforced**: the run cannot
+  complete without recording what was removed, but the host does not grep the tree
+  for leftover debug prints. A content scan would need a portable definition of
+  "instrumentation" across the agent's own shell, and a wrong scan either blocks
+  legitimate code or passes silently. Recorded as not done rather than claimed.
+- Debug runs leave three Markdown files under `.pi/debug/`, one per stage; they are
+  the run's memory across a compaction and its evidence afterwards.
+- The mode is not a contract mode: it does not need approval to execute, and it is
+  not read-only. Switching to `plan` mid-debug stays a normal mode switch.
+- `BuiltinMode` gained `debug`, so persisted modes and `normalizeMode` accept it;
+  sessions created before this change are unaffected.

@@ -37,12 +37,9 @@ export async function runPaletteCommand(commandId: string): Promise<void> {
       break;
     case "builtin.mode.agent":
     case "builtin.mode.plan":
-    case "builtin.mode.goal": {
-      const mode: Mode = commandId.endsWith("plan")
-        ? "plan"
-        : commandId.endsWith("goal")
-          ? "goal"
-          : "agent";
+    case "builtin.mode.goal":
+    case "builtin.mode.debug": {
+      const mode: Mode = commandId.slice("builtin.mode.".length);
       const activeSession = store.activeSessionId
         ? store.sessions.find((session) => session.id === store.activeSessionId)
         : undefined;

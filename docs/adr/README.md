@@ -461,3 +461,4 @@ Each ADR includes:
 | 0421 | [Run the project's formatter after a write, and never fail the write](0421-run-the-projects-formatter-after-a-write.md) | Accepted |
 | 0422 | [The audit export is a verifiable JSONL file](0422-the-audit-export-is-a-verifiable-jsonl-file.md) | Accepted |
 | 0423 | [A picked element is context, not a screenshot](0423-a-picked-element-is-context-not-a-screenshot.md) | Accepted |
+| 0424 | [Debug mode is an order of work, not a second tool policy](0424-debug-mode-is-an-order-of-work.md) | Accepted |

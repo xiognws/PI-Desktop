@@ -255,9 +255,16 @@ export function createHostRuntime({
             // call when it is missing (legacy callers). The plugin-runtime
             // uses the mode to enforce plan-safe action restrictions
             // (ADR 0211).
-            let sessionMode: "agent" | "plan" | "goal" | undefined;
+            let sessionMode: "agent" | "plan" | "goal" | "debug" | undefined;
             const normalizedMode = typeof q.mode === "string" ? q.mode : undefined;
-            if (normalizedMode === "agent" || normalizedMode === "plan" || normalizedMode === "goal") {
+            if (
+              normalizedMode === "agent" ||
+              normalizedMode === "plan" ||
+              normalizedMode === "goal" ||
+              // Debug mode runs at agent permission (ADR 0424); mapping it to
+              // plan here would silently withhold plugin tools from it.
+              normalizedMode === "debug"
+            ) {
               sessionMode = normalizedMode;
             } else if (normalizedMode) {
               // A user-defined mode id: host-core reports its tool policy as
@@ -284,7 +291,10 @@ export function createHostRuntime({
                 const session = detail?.session;
                 if (
                   !sessionMode &&
-                  (session?.mode === "agent" || session?.mode === "plan" || session?.mode === "goal")
+                  (session?.mode === "agent" ||
+                    session?.mode === "plan" ||
+                    session?.mode === "goal" ||
+                    session?.mode === "debug")
                 ) {
                   sessionMode = session.mode;
                 } else if (typeof session?.mode === "string" && session.mode) {

@@ -20,6 +20,7 @@ const coreIds = [
   "builtin.mode.agent",
   "builtin.mode.plan",
   "builtin.mode.goal",
+  "builtin.mode.debug",
   "builtin.session.fast",
   "builtin.browser.pick",
 ];
@@ -33,6 +34,7 @@ const coreAliases = [
   "agent-mode",
   "plan-mode",
   "goal-mode",
+  "debug-mode",
   "fast",
   "pick",
 ];
@@ -54,7 +56,7 @@ const removedIds = [
   "builtin.app.toggleDevtools",
 ];
 
-test("builtin registry exposes exactly the ten core commands and aliases", () => {
+test("builtin registry exposes exactly the eleven core commands and aliases", () => {
   const ids = [...registry.matchAll(/\bid: "([^"]+)"/g)].map((match) => match[1]);
   const aliases = [...registry.matchAll(/slash: "([^"]+)"/g)].map((match) => match[1]);
 

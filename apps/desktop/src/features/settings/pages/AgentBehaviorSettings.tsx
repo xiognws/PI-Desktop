@@ -46,6 +46,7 @@ export function AgentBehaviorSettings({
               { value: "agent", label: t("settings.modeAgent") },
               { value: "plan", label: t("settings.modePlan") },
               { value: "goal", label: t("settings.modeGoal") },
+              { value: "debug", label: t("settings.modeDebug") },
             ]}
             label={t("settings.mode")}
             role="group"

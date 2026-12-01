@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { BUILTIN_MODE_IDS } from "@pi-workspace/shared";
 import {
   builtinModeDefinition,
   builtinModeSource,
@@ -7,7 +8,12 @@ import {
   parseStrictModeYaml,
   type UserModeDocument,
 } from "./mode-definitions.js";
-import { AGENT_MODE_SYSTEM_PROMPT, GOAL_WORK_STAGE_PROMPT, PLAN_MODE_SYSTEM_PROMPT } from "./mode-prompts.js";
+import {
+  AGENT_MODE_SYSTEM_PROMPT,
+  DEBUG_MODE_SYSTEM_PROMPT,
+  GOAL_WORK_STAGE_PROMPT,
+  PLAN_MODE_SYSTEM_PROMPT,
+} from "./mode-prompts.js";
 
 function userDocument(dirName: string, source: string, templates: Record<string, string> = {}): UserModeDocument {
   return { dirName, filePath: `/home/user/.pi/modes/${dirName}/mode.md`, source, templates };
@@ -59,8 +65,9 @@ describe("loadModeDefinitions", () => {
       ["agent", "builtin", false, true],
       ["plan", "builtin", false, true],
       ["goal", "builtin", true, true],
+      ["debug", "builtin", true, true],
     ]);
-    const [agent, plan, goal] = result.definitions;
+    const [agent, plan, goal, debug] = result.definitions;
     expect(agent).toMatchObject({ id: "agent", permission: "agent", prompt: AGENT_MODE_SYSTEM_PROMPT, stages: [] });
     expect(plan).toMatchObject({ id: "plan", permission: "contract", prompt: PLAN_MODE_SYSTEM_PROMPT, stages: [] });
     expect(goal).toMatchObject({
@@ -81,6 +88,30 @@ describe("loadModeDefinitions", () => {
     }]);
   });
 
+  it("gives the debug mode the three artifacts its stages gate on", () => {
+    // ADR 0424: the order of work is enforced by the artifacts, so the gate of
+    // each stage has to point at the artifact that stage is supposed to produce.
+    const debug = builtinModeDefinition("debug");
+    expect(debug).toBeDefined();
+    if (!debug) return;
+
+    expect(debug).toMatchObject({ id: "debug", label: "Debug", permission: "agent" });
+    expect(debug.prompt).toBe(DEBUG_MODE_SYSTEM_PROMPT);
+    expect(debug.artifacts.map((artifact) => artifact.id)).toEqual(["repro", "cause", "cleanup"]);
+    expect(debug.stages.map((stage) => [stage.id, stage.exit[0]?.kind, "artifact" in (stage.exit[0] ?? {}) ? (stage.exit[0] as { artifact: string }).artifact : null]))
+      .toEqual([
+        ["investigate", "require", "repro"],
+        ["repair", "require", "cause"],
+        ["cleanup", "require", "cleanup"],
+      ]);
+    // Every stage keeps the full tool set: debugging needs the shell and the editor.
+    expect(debug.stages.every((stage) => stage.permission === "agent" && stage.loop)).toBe(true);
+    // The cleanup stage is the last one and carries the guard.
+    expect(debug.stages.at(-1)?.id).toBe("cleanup");
+    expect(debug.artifacts.find((artifact) => artifact.id === "cleanup")?.requiredHeadings)
+      .toEqual(["Instrumentation added", "Instrumentation removed", "Verification"]);
+  });
+
   it("loads valid user modes after the builtins, resolving templates", () => {
     const result = loadModeDefinitions({
       userDocuments: [
@@ -89,8 +120,8 @@ describe("loadModeDefinitions", () => {
       ],
     });
 
-    expect(result.catalog.map((entry) => entry.id)).toEqual(["agent", "plan", "goal", "reviewer", "release"]);
-    expect(result.catalog[3]).toEqual({
+    expect(result.catalog.map((entry) => entry.id)).toEqual(["agent", "plan", "goal", "debug", "reviewer", "release"]);
+    expect(result.catalog[4]).toEqual({
       id: "reviewer",
       label: "Reviewer",
       description: "Review without changing anything",
@@ -125,7 +156,7 @@ describe("loadModeDefinitions", () => {
       ],
     });
 
-    expect(result.definitions.map((definition) => definition.id)).toEqual(["agent", "plan", "goal", "reviewer"]);
+    expect(result.definitions.map((definition) => definition.id)).toEqual(["agent", "plan", "goal", "debug", "reviewer"]);
     expect(result.catalog.find((entry) => entry.id === "broken")).toMatchObject({ available: false, source: "user" });
     expect(result.catalog.find((entry) => entry.id === "missing-template")).toMatchObject({ available: false });
     const broken = result.diagnostics.find((diagnostic) => diagnostic.modeId === "broken");
@@ -156,6 +187,7 @@ describe("loadModeDefinitions", () => {
       ["agent", "builtin"],
       ["plan", "builtin"],
       ["goal", "builtin"],
+      ["debug", "builtin"],
     ]);
     expect(result.definitions[0].permission).toBe("agent");
     expect(result.definitions[1].permission).toBe("contract");
@@ -182,7 +214,7 @@ describe("loadModeDefinitions", () => {
 
     const many = Array.from({ length: MAX_USER_MODES + 1 }, (_, index) => userDocument(`mode-${index}`, "Body\n"));
     const capped = loadModeDefinitions({ userDocuments: many });
-    expect(capped.definitions).toHaveLength(3 + MAX_USER_MODES);
+    expect(capped.definitions).toHaveLength(BUILTIN_MODE_IDS.length + MAX_USER_MODES);
     expect(capped.catalog.at(-1)).toMatchObject({ id: `mode-${MAX_USER_MODES}`, available: false });
   });
 

@@ -39,6 +39,7 @@ export const MODE_LABEL_KEYS: Record<BuiltinMode, string> = {
   agent: "settings.modeAgent",
   plan: "settings.modePlan",
   goal: "settings.modeGoal",
+  debug: "settings.modeDebug",
 };
 
 export { PERMISSION_MODE_I18N_KEYS } from "../../../lib/permission-mode-labels.ts";

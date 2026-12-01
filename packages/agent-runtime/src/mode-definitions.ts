@@ -26,6 +26,10 @@ import {
   AGENT_MODE_SYSTEM_PROMPT,
   GOAL_MODE_SYSTEM_PROMPT,
   GOAL_WORK_STAGE_PROMPT,
+  DEBUG_MODE_SYSTEM_PROMPT,
+  DEBUG_INVESTIGATE_STAGE_PROMPT,
+  DEBUG_REPAIR_STAGE_PROMPT,
+  DEBUG_CLEANUP_STAGE_PROMPT,
   PLAN_MODE_SYSTEM_PROMPT,
 } from "./mode-prompts.js";
 
@@ -98,6 +102,51 @@ ${indentBlock(GOAL_WORK_STAGE_PROMPT, 6)}
 ---
 
 ${GOAL_MODE_SYSTEM_PROMPT}
+`,
+  // ADR 0424: debugging is an order of work, not a second tool policy. Three
+  // artifacts make the order real: a reproduction that must exist before a cause
+  // can be claimed, a cause that must be confirmed by an observation, and a
+  // cleanup record that names every temporary change and proves it is gone.
+  debug: `---
+name: debug
+label: Debug
+description: Reproduce the failure, confirm the cause, then fix it and leave no instrumentation behind
+permission: agent
+artifacts:
+  repro:
+    path: ".pi/debug/{{run.id}}-repro.md"
+    requiredHeadings: [Symptom, Reproduction, Observed]
+  cause:
+    path: ".pi/debug/{{run.id}}-cause.md"
+    requiredHeadings: [Hypothesis, Confirmed by, Root cause, Change, Regression test]
+  cleanup:
+    path: ".pi/debug/{{run.id}}-cleanup.md"
+    requiredHeadings: [Instrumentation added, Instrumentation removed, Verification]
+stages:
+  investigate:
+    permission: agent
+    loop: true
+    prompt: |
+${indentBlock(DEBUG_INVESTIGATE_STAGE_PROMPT, 6)}
+    exit:
+      - require: artifact:repro
+  repair:
+    permission: agent
+    loop: true
+    prompt: |
+${indentBlock(DEBUG_REPAIR_STAGE_PROMPT, 6)}
+    exit:
+      - require: artifact:cause
+  cleanup:
+    permission: agent
+    loop: true
+    prompt: |
+${indentBlock(DEBUG_CLEANUP_STAGE_PROMPT, 6)}
+    exit:
+      - require: artifact:cleanup
+---
+
+${DEBUG_MODE_SYSTEM_PROMPT}
 `,
 };
 
