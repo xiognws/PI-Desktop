@@ -1,0 +1,21 @@
+crates/agent-core/src/structured.rs
+  s_b7b29f2bdd03f8::t_74391af90f2d74 24-54
+crates/agent-core/src/turn.rs
+  s_b7b29f2bdd03f8::t_22738332bcad72 505-507,972-992
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "8cd6de1f4802d0c88e30e1f85e1ba84957eab1df",
+  "prompts": {},
+  "sessions": {
+    "s_b7b29f2bdd03f8": {
+      "agent_id": {
+        "tool": "qoder-cn",
+        "id": "e2a14d0b-47ce-431f-9e32-6ca188928d50",
+        "model": "unknown"
+      },
+      "human_author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
