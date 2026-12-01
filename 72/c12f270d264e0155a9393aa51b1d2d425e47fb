@@ -1,0 +1,38 @@
+apps/desktop/electron/main/browser-host.ts
+  h_201ed4c689ac8b 201-205,586,589-591,594-599,605,610-611
+apps/desktop/electron/main/browser-picker.ts
+  h_201ed4c689ac8b 145-151
+apps/desktop/electron/main/browser-view.ts
+  h_201ed4c689ac8b 345-347
+apps/desktop/src/features/app/useAppShellRuntime.tsx
+  h_201ed4c689ac8b 23,804-814
+apps/desktop/src/features/chat/composer/plugins/draft-bridge.ts
+  h_201ed4c689ac8b 128-132
+apps/desktop/src/lib/commands.ts
+  h_201ed4c689ac8b 34-35
+apps/desktop/test/browser-pick-wiring.test.mjs
+  h_201ed4c689ac8b 33,35-36,42-43,48-64,89-90
+apps/desktop/test/browser-picker.test.mjs
+  h_201ed4c689ac8b 89-94
+docs/adr/0423-a-picked-element-is-context-not-a-screenshot.md
+  h_201ed4c689ac8b 46-47,67-85
+docs/spec/01-product/03-capability-parity.md
+  h_201ed4c689ac8b 65
+docs/zh-CN/spec/01-product/03-capability-parity.md
+  h_201ed4c689ac8b 65
+packages/shared/src/browser-annotation.test.ts
+  h_201ed4c689ac8b 1-58
+packages/shared/src/browser-annotation.ts
+  h_201ed4c689ac8b 65-96
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "72c12f270d264e0155a9393aa51b1d2d425e47fb",
+  "prompts": {},
+  "humans": {
+    "h_201ed4c689ac8b": {
+      "author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
