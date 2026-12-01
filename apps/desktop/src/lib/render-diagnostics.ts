@@ -34,9 +34,46 @@ const MAX_SAMPLES = 128;
 const samples: RenderDiagnosticSample[] = [];
 let sequence = 0;
 
+// One-off troubleshooting switch for production builds. The samples it
+// unlocks are content-free (durations, lengths, counts, reasons) and carry
+// no user data, so leaving it on is only a small per-phase overhead. It is
+// read once at module load and cached; `enable()` / `disable()` flip it at
+// runtime. It can also be turned on without a rebuild via the
+// `pi-desktop:render-diagnostics` localStorage key (any value other than
+// "0" / "false") or by calling `enable()` from the console.
+const RENDER_DIAGNOSTICS_STORAGE_KEY = "pi-desktop:render-diagnostics";
+
+function readsStorageSwitch(): boolean {
+  if (typeof localStorage === "undefined") return false;
+  try {
+    const value = localStorage.getItem(RENDER_DIAGNOSTICS_STORAGE_KEY);
+    return value !== null && value !== "0" && value !== "false";
+  } catch {
+    return false;
+  }
+}
+
+// Cached at module load so `enabled()` stays a plain boolean read.
+let runtimeEnabled =
+  typeof import.meta.env !== "undefined" &&
+  (import.meta.env.DEV || import.meta.env.MODE === "test")
+    ? true
+    : readsStorageSwitch();
+
 function enabled(): boolean {
-  return typeof import.meta.env !== "undefined" &&
-    (import.meta.env.DEV || import.meta.env.MODE === "test");
+  return runtimeEnabled;
+}
+
+function setRuntimeEnabled(value: boolean): void {
+  runtimeEnabled = value;
+}
+
+export function enableRenderDiagnostics(): void {
+  setRuntimeEnabled(true);
+}
+
+export function disableRenderDiagnostics(): void {
+  setRuntimeEnabled(false);
 }
 
 function append(sample: RenderDiagnosticSample): void {
@@ -95,13 +132,17 @@ declare global {
     __piDesktopRenderDiagnostics?: {
       clear: typeof clearRenderDiagnosticSamples;
       read: typeof readRenderDiagnosticSamples;
+      enable: typeof enableRenderDiagnostics;
+      disable: typeof disableRenderDiagnostics;
     };
   }
 }
 
-if (enabled() && typeof window !== "undefined") {
+if (typeof window !== "undefined") {
   window.__piDesktopRenderDiagnostics = {
     clear: clearRenderDiagnosticSamples,
     read: readRenderDiagnosticSamples,
+    enable: enableRenderDiagnostics,
+    disable: disableRenderDiagnostics,
   };
 }
