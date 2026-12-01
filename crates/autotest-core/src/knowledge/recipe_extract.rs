@@ -1,0 +1,616 @@
+//! Deterministic extraction of the recipe book's contract entries.
+//!
+//! No model, no network, no re-reading the source file: the input is the text a
+//! document was already extracted to, plus the chunk boundaries the importer
+//! computed. Everything here is a pure function of that text, so the same bytes
+//! always produce the same entries — which is the property that lets the author
+//! step copy a signature verbatim instead of re-deriving it.
+//!
+//! Two extractors run per document, in this order:
+//!
+//! 1. **Tables** — a Markdown pipe table, or a column-aligned table left behind
+//!    by a PDF/Word extraction (tab or two-or-more-space separated). The header
+//!    row is mapped onto column roles through a bilingual synonym table, and the
+//!    rows become contract entries whose span is the row's own line.
+//! 2. **Identifiers** — [`super::segment::extract_terms_spanned`] applied to the
+//!    prose, so `DID 0x22` and `0x18FEF100` also land as entries with a span.
+//!
+//! A table row wins over the identifier pass for the same `(kind, name)`: the
+//! row span is more useful to quote than the bare literal it contains.
+//!
+//! Unit 3 of the design (§5) is the first caller; until it lands the tests are
+//! the only ones, so `dead_code` is off for the module.
+#![allow(dead_code)]
+
+use std::sync::OnceLock;
+
+use regex::Regex;
+
+use super::recipe::ContractKind;
+use super::segment;
+
+/// Bound on the entries one document may contribute. An interface document is
+/// tens of rows; a hex dump would be thousands, and the recipe book is not a
+/// transcript.
+pub const MAX_DRAFTS_PER_DOCUMENT: usize = 512;
+
+/// A document chunk: its text, plus the code-point offset of that text inside
+/// the document. The importer knows these offsets; a caller that only has the
+/// chunk sequence accumulates them (see [`super::recipe_ingest::rebuild_document`]).
+#[derive(Debug, Clone)]
+pub struct DocChunk {
+    pub content: String,
+    pub char_start: usize,
+}
+
+impl DocChunk {
+    pub fn new(content: impl Into<String>, char_start: usize) -> Self {
+        Self {
+            content: content.into(),
+            char_start,
+        }
+    }
+}
+
+/// One parameter of a callable, in the shape the author step copies.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ParamDraft {
+    pub name: String,
+    pub data_type: String,
+    pub range: String,
+    pub description: String,
+}
+
+impl ParamDraft {
+    fn empty(name: impl Into<String>) -> Self {
+        Self {
+            name: name.into(),
+            data_type: String::new(),
+            range: String::new(),
+            description: String::new(),
+        }
+    }
+
+    fn is_empty(&self) -> bool {
+        self.data_type.is_empty() && self.range.is_empty() && self.description.is_empty()
+    }
+}
+
+/// One extracted contract entry, still unattached to a document id.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ContractDraft {
+    pub kind: ContractKind,
+    pub name: String,
+    pub service: String,
+    pub did: String,
+    pub params: Vec<ParamDraft>,
+    pub returns: Vec<String>,
+    pub errors: Vec<String>,
+    pub char_start: usize,
+    pub char_end: usize,
+}
+
+impl ContractDraft {
+    fn new(kind: ContractKind, name: String) -> Self {
+        Self {
+            kind,
+            name,
+            service: String::new(),
+            did: String::new(),
+            params: Vec::new(),
+            returns: Vec::new(),
+            errors: Vec::new(),
+            char_start: 0,
+            char_end: 0,
+        }
+    }
+
+    /// The `doc:start-end` label the recipe view quotes back.
+    pub fn span_label(&self, doc_id: &str) -> String {
+        format!("{}:{}-{}", doc_id, self.char_start, self.char_end)
+    }
+}
+
+/// What a header cell means. `Ignore` is "a column we recognise as noise"
+/// (序号, 备注编号, …) — kept so a table is not rejected for having one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Column {
+    Name,
+    Type,
+    Range,
+    Desc,
+    Returns,
+    Errors,
+    Service,
+    Did,
+}
+
+/// Header-cell synonyms, most specific first: the first entry whose text the
+/// normalised header *contains* wins, so `返回类型` is `Returns` and not `Type`.
+///
+/// Both languages are listed because the real documents mix them inside one
+/// table (`| Name | 类型 | 取值范围 | Description |`).
+const COLUMN_SYNONYMS: &[(&str, Column)] = &[
+    // Returns before Type: 返回类型 contains 类型.
+    ("返回值", Column::Returns),
+    ("返回类型", Column::Returns),
+    ("返回结果", Column::Returns),
+    ("返回数据", Column::Returns),
+    ("返回", Column::Returns),
+    ("应答", Column::Returns),
+    ("returnvalue", Column::Returns),
+    ("returns", Column::Returns),
+    ("return", Column::Returns),
+    ("response", Column::Returns),
+    // Errors before Type/Desc: 错误码/错误信息 are neither.
+    ("错误码", Column::Errors),
+    ("错误信息", Column::Errors),
+    ("错误描述", Column::Errors),
+    ("否定响应", Column::Errors),
+    ("错误", Column::Errors),
+    ("异常码", Column::Errors),
+    ("异常", Column::Errors),
+    ("errorcode", Column::Errors),
+    ("errors", Column::Errors),
+    ("error", Column::Errors),
+    ("nrc", Column::Errors),
+    // Description before Name: 参数说明 contains 参数.
+    ("参数说明", Column::Desc),
+    ("参数描述", Column::Desc),
+    ("字段说明", Column::Desc),
+    ("含义", Column::Desc),
+    ("说明", Column::Desc),
+    ("描述", Column::Desc),
+    ("释义", Column::Desc),
+    ("备注", Column::Desc),
+    ("用途", Column::Desc),
+    ("description", Column::Desc),
+    ("desc", Column::Desc),
+    ("meaning", Column::Desc),
+    ("comment", Column::Desc),
+    ("note", Column::Desc),
+    // Range.
+    ("取值范围", Column::Range),
+    ("取值域", Column::Range),
+    ("允许值", Column::Range),
+    ("可选值", Column::Range),
+    ("枚举值", Column::Range),
+    ("范围", Column::Range),
+    ("值域", Column::Range),
+    ("取值", Column::Range),
+    ("枚举", Column::Range),
+    ("range", Column::Range),
+    ("domain", Column::Range),
+    ("values", Column::Range),
+    ("value", Column::Range),
+    ("enum", Column::Range),
+    // Type.
+    ("数据类型", Column::Type),
+    ("参数类型", Column::Type),
+    ("类型", Column::Type),
+    ("datatype", Column::Type),
+    ("type", Column::Type),
+    // Service / DID before Name: 服务名 and DID 数据标识符 are identifiers.
+    ("服务标识", Column::Service),
+    ("服务id", Column::Service),
+    ("服务名", Column::Service),
+    ("服务", Column::Service),
+    ("serviceid", Column::Service),
+    ("service", Column::Service),
+    ("sid", Column::Service),
+    ("数据标识符", Column::Did),
+    ("数据标识", Column::Did),
+    ("标识符", Column::Did),
+    ("did", Column::Did),
+    // Name last: 参数名/字段/接口/name.
+    ("参数名称", Column::Name),
+    ("参数名", Column::Name),
+    ("接口名称", Column::Name),
+    ("接口名", Column::Name),
+    ("字段名称", Column::Name),
+    ("字段名", Column::Name),
+    ("参数", Column::Name),
+    ("名称", Column::Name),
+    ("字段", Column::Name),
+    ("接口", Column::Name),
+    ("方法", Column::Name),
+    ("函数", Column::Name),
+    ("命令", Column::Name),
+    ("用例", Column::Name),
+    ("parametername", Column::Name),
+    ("parameter", Column::Name),
+    ("param", Column::Name),
+    ("name", Column::Name),
+    ("field", Column::Name),
+    ("api", Column::Name),
+    ("method", Column::Name),
+    ("function", Column::Name),
+    ("command", Column::Name),
+    ("key", Column::Name),
+];
+
+/// Header text that marks a table as an interface list rather than a parameter
+/// list: its name column names callables, so a non-identifier name is `callable`.
+const INTERFACE_MARKERS: &[&str] = &[
+    "接口", "方法", "函数", "命令", "服务", "callable", "api", "method", "function", "command",
+    "service", "cmd",
+];
+
+fn wide_space_re() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        // Column alignment in an extracted PDF/Word table: a tab run, or two or
+        // more spaces. Two spaces is the threshold because prose and single
+        // spaces between Chinese words must not become column breaks.
+        Regex::new(r"[ \u{3000}]{2,}|\t+").expect("column separator regex")
+    })
+}
+
+/// `**参数名**` → `参数名`: cells and headers keep Markdown emphasis out of the
+/// dictionary lookup.
+fn clean_cell(cell: &str) -> String {
+    cell.trim()
+        .trim_matches(['`', '*', '"', '\''])
+        .trim()
+        .to_string()
+}
+
+fn normalize_header(header: &str) -> String {
+    clean_cell(header)
+        .chars()
+        .filter(|ch| !ch.is_whitespace() && *ch != '*' && *ch != '`')
+        .collect::<String>()
+        .to_lowercase()
+}
+
+fn column_role(header: &str) -> Option<Column> {
+    let key = normalize_header(header);
+    if key.is_empty() {
+        return None;
+    }
+    for (synonym, role) in COLUMN_SYNONYMS {
+        if key == *synonym {
+            return Some(*role);
+        }
+    }
+    for (synonym, role) in COLUMN_SYNONYMS {
+        if key.contains(synonym) {
+            return Some(*role);
+        }
+    }
+    None
+}
+
+fn header_roles(headers: &[String]) -> Vec<Option<Column>> {
+    headers.iter().map(|header| column_role(header)).collect()
+}
+
+/// A header is usable when it names at least one `Name` column and at least one
+/// other recognised role. That pair is what separates a parameter table from a
+/// prose line that happens to contain a double space.
+///
+/// More than one `Name` column is allowed because an interface table says
+/// `接口名` *and* `参数`; the first one is the entry's name (see [`cell_at`]).
+fn usable_header(roles: &[Option<Column>]) -> bool {
+    let names = roles
+        .iter()
+        .filter(|role| **role == Some(Column::Name))
+        .count();
+    let others = roles
+        .iter()
+        .filter(|role| matches!(role, Some(column) if *column != Column::Name))
+        .count();
+    names >= 1 && others >= 1
+}
+
+fn is_interface_header(headers: &[String]) -> bool {
+    let joined = headers
+        .iter()
+        .map(|header| normalize_header(header))
+        .collect::<Vec<_>>()
+        .join(" ");
+    INTERFACE_MARKERS
+        .iter()
+        .any(|marker| joined.contains(marker))
+}
+
+fn is_pipe_row(line: &str) -> bool {
+    // A table copied out of a PDF often loses the leading and trailing pipe:
+    // `Name | 类型 | 取值` is still a row. Two pipes is the threshold — one pipe
+    // in prose is a separator, two is a shape.
+    line.trim().matches('|').count() >= 2
+}
+
+fn is_separator_row(line: &str) -> bool {
+    let trimmed = line.trim();
+    trimmed.contains('|')
+        && trimmed.contains('-')
+        && trimmed
+            .chars()
+            .all(|ch| matches!(ch, '|' | '-' | ':' | ' ') || ch == '\u{3000}')
+}
+
+fn split_pipe(line: &str) -> Vec<String> {
+    let trimmed = line.trim();
+    let trimmed = trimmed.strip_prefix('|').unwrap_or(trimmed);
+    let trimmed = trimmed.strip_suffix('|').unwrap_or(trimmed);
+    trimmed.split('|').map(clean_cell).collect()
+}
+
+fn split_columns(line: &str) -> Option<Vec<String>> {
+    if !line.contains('\t') && !wide_space_re().is_match(line) {
+        return None;
+    }
+    let cells: Vec<String> = wide_space_re()
+        .split(line.trim())
+        .map(clean_cell)
+        .filter(|cell| !cell.is_empty())
+        .collect();
+    if cells.len() >= 2 {
+        Some(cells)
+    } else {
+        None
+    }
+}
+
+/// A line with the code-point offset of its first character.
+struct Line<'a> {
+    text: &'a str,
+    start: usize,
+}
+
+fn lines_with_offsets(content: &str) -> Vec<Line<'_>> {
+    let mut out = Vec::new();
+    let mut offset = 0usize;
+    for line in content.split('\n') {
+        let text = line.trim_end_matches('\r');
+        out.push(Line {
+            text,
+            start: offset,
+        });
+        offset += line.chars().count() + 1;
+    }
+    out
+}
+
+fn cell_at(cells: &[String], roles: &[Option<Column>], wanted: Column) -> String {
+    roles
+        .iter()
+        .position(|role| *role == Some(wanted))
+        .and_then(|index| cells.get(index))
+        .map(|cell| cell.trim().to_string())
+        .unwrap_or_default()
+}
+
+fn split_list(cell: &str) -> Vec<String> {
+    cell.split([',', '，', ';', '；', '、', '/'])
+        .map(|item| item.trim().to_string())
+        .filter(|item| !item.is_empty())
+        .collect()
+}
+
+/// The kind an identifier-shaped name carries, using the unit-1 rules. `None`
+/// means "not an identifier", so the table's own shape decides the kind.
+fn identifier_kind(cell: &str) -> Option<ContractKind> {
+    let term = segment::extract_terms(cell).into_iter().next()?;
+    ContractKind::from_term_kind(&term.kind)
+}
+
+fn row_draft(
+    roles: &[Option<Column>],
+    cells: &[String],
+    interface: bool,
+    char_start: usize,
+    char_end: usize,
+) -> Option<ContractDraft> {
+    let name = cell_at(cells, roles, Column::Name);
+    if name.is_empty() {
+        return None;
+    }
+    let kind = identifier_kind(&name).unwrap_or(if interface {
+        ContractKind::Callable
+    } else {
+        ContractKind::Param
+    });
+    let mut draft = ContractDraft::new(kind, name.clone());
+    draft.service = cell_at(cells, roles, Column::Service);
+    draft.did = cell_at(cells, roles, Column::Did);
+    if kind == ContractKind::Service && draft.service.is_empty() {
+        draft.service = name.clone();
+    }
+    if kind == ContractKind::Did && draft.did.is_empty() {
+        draft.did = name.clone();
+    }
+    let mut param = ParamDraft::empty(name);
+    param.data_type = cell_at(cells, roles, Column::Type);
+    param.range = cell_at(cells, roles, Column::Range);
+    param.description = cell_at(cells, roles, Column::Desc);
+    if !param.is_empty() {
+        draft.params.push(param);
+    }
+    draft.returns = split_list(&cell_at(cells, roles, Column::Returns));
+    draft.errors = split_list(&cell_at(cells, roles, Column::Errors));
+    draft.char_start = char_start;
+    draft.char_end = char_end;
+    Some(draft)
+}
+
+fn push_unique(
+    out: &mut Vec<ContractDraft>,
+    seen: &mut Vec<(ContractKind, String)>,
+    draft: ContractDraft,
+) {
+    if out.len() >= MAX_DRAFTS_PER_DOCUMENT {
+        return;
+    }
+    let key = (draft.kind, draft.name.to_lowercase());
+    if seen.contains(&key) {
+        return;
+    }
+    seen.push(key);
+    out.push(draft);
+}
+
+/// Table rows of one chunk become drafts. The block is consumed in one pass:
+/// header, optional Markdown separator, then rows of the same width.
+fn extract_tables(
+    content: &str,
+    base: usize,
+    out: &mut Vec<ContractDraft>,
+    seen: &mut Vec<(ContractKind, String)>,
+) {
+    let lines = lines_with_offsets(content);
+    let mut index = 0usize;
+    while index < lines.len() {
+        let header = match table_header(&lines, index) {
+            Some(header) => header,
+            None => {
+                index += 1;
+                continue;
+            }
+        };
+        let roles = header_roles(&header.cells);
+        if !usable_header(&roles) {
+            index += 1;
+            continue;
+        }
+        let interface = is_interface_header(&header.cells);
+        let width = header.cells.len();
+        let mut row = index + header.skip;
+        while row < lines.len() {
+            if is_separator_row(lines[row].text) {
+                row += 1;
+                continue;
+            }
+            let Some(cells) = row_cells(&lines[row], width) else {
+                break;
+            };
+            let start = base + lines[row].start;
+            let end = start + lines[row].text.trim_end().chars().count();
+            if end > start {
+                if let Some(draft) = row_draft(&roles, &cells, interface, start, end) {
+                    push_unique(out, seen, draft);
+                }
+            }
+            row += 1;
+        }
+        index = row.max(index + 1);
+    }
+}
+
+struct TableHeader {
+    cells: Vec<String>,
+    skip: usize,
+}
+
+fn table_header(lines: &[Line<'_>], index: usize) -> Option<TableHeader> {
+    let line = &lines[index];
+    if is_pipe_row(line.text) && index + 1 < lines.len() && is_separator_row(lines[index + 1].text)
+    {
+        let cells = split_pipe(line.text);
+        return Some(TableHeader { cells, skip: 2 });
+    }
+    if is_separator_row(line.text) {
+        return None;
+    }
+    if index + 1 >= lines.len() {
+        return None;
+    }
+    let cells = data_cells(line.text)?;
+    // The next line has to look like a body row of the same width, otherwise a
+    // prose line with double spaces would open a one-row table.
+    let next = data_cells(lines[index + 1].text)?;
+    if next.len() != cells.len() {
+        return None;
+    }
+    Some(TableHeader { cells, skip: 1 })
+}
+
+/// Cells of any table line, whatever its shape.
+fn data_cells(line: &str) -> Option<Vec<String>> {
+    if is_pipe_row(line) {
+        Some(split_pipe(line))
+    } else {
+        split_columns(line)
+    }
+}
+
+fn row_cells(line: &Line<'_>, width: usize) -> Option<Vec<String>> {
+    let cells = data_cells(line.text)?;
+    if cells.len() == width {
+        Some(cells)
+    } else {
+        None
+    }
+}
+
+/// Identifiers in the prose become entries too, with the span of the literal.
+///
+/// Deduped by name, not by kind: a document that writes `DID 0x22` once and bare
+/// `0x22` afterwards names one DID, so the second occurrence must not add a
+/// second row. When the same name is seen again under a *more specific* kind
+/// (`did` before `param`), the more specific one wins — a bare hex value earlier
+/// in the text must not demote the documented kind to `param`.
+fn extract_identifiers(
+    content: &str,
+    base: usize,
+    out: &mut Vec<ContractDraft>,
+    table_seen: &[(ContractKind, String)],
+    slots: &mut Vec<(String, usize)>,
+) {
+    for term in segment::extract_terms_spanned(content) {
+        let Some(kind) = ContractKind::from_term_kind(&term.kind) else {
+            continue;
+        };
+        let name = term.canonical.clone();
+        let key = name.to_lowercase();
+        if table_seen
+            .iter()
+            .any(|(seen_kind, seen_name)| *seen_kind == kind && *seen_name == key)
+        {
+            continue;
+        }
+        let mut draft = ContractDraft::new(kind, name);
+        draft.char_start = base + term.char_start;
+        draft.char_end = base + term.char_end;
+        match kind {
+            ContractKind::Did => draft.did = term.canonical.clone(),
+            ContractKind::Service => draft.service = term.canonical.clone(),
+            _ => {}
+        }
+        if let Some(&(_, index)) = slots.iter().find(|(slot, _)| *slot == key) {
+            if let Some(existing) = out.get(index) {
+                if draft.kind.rank() < existing.kind.rank() {
+                    out[index] = draft;
+                }
+            }
+            continue;
+        }
+        if out.len() >= MAX_DRAFTS_PER_DOCUMENT {
+            continue;
+        }
+        slots.push((key, out.len()));
+        out.push(draft);
+    }
+}
+
+/// Every contract entry the document text supports, in a stable order: tables
+/// first (document order), then identifiers (chunk order, first occurrence).
+pub fn extract_document(chunks: &[DocChunk]) -> Vec<ContractDraft> {
+    let mut out = Vec::new();
+    let mut table_seen: Vec<(ContractKind, String)> = Vec::new();
+    for chunk in chunks {
+        extract_tables(&chunk.content, chunk.char_start, &mut out, &mut table_seen);
+    }
+    let mut slots: Vec<(String, usize)> = Vec::new();
+    for chunk in chunks {
+        extract_identifiers(
+            &chunk.content,
+            chunk.char_start,
+            &mut out,
+            &table_seen,
+            &mut slots,
+        );
+    }
+    out
+}

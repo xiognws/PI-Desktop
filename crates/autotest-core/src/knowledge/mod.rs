@@ -15,6 +15,10 @@ use crate::state::AppState;
 pub mod chunk;
 pub mod extract;
 pub mod inflate;
+pub mod recipe;
+pub mod recipe_extract;
+pub mod recipe_ingest;
+pub mod recipe_pack;
 pub mod routes;
 pub mod search_index;
 pub mod segment;
@@ -25,6 +29,12 @@ pub mod zip;
 
 #[cfg(test)]
 pub mod office_fixtures;
+
+#[cfg(test)]
+mod recipe_extract_tests;
+
+#[cfg(test)]
+mod recipe_tests;
 
 /// Mount under `/api/projects/{project_id}/knowledge`.
 pub fn routes() -> Router<Arc<AppState>> {

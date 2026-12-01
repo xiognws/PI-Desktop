@@ -121,6 +121,9 @@ pub fn ensure_knowledge_tables(conn: &Connection) -> ApiResult<()> {
     // The CJK bigram shadow index and the vocabulary tables. Additive: an old
     // database keeps its rows and gets the new columns plus a one-pass backfill.
     super::search_index::ensure(conn)?;
+    // The recipe book's three tables. Created here, written by the deterministic
+    // extractors, read by the author step; an old database simply gains them.
+    super::recipe::ensure(conn)?;
     backfill_sha(conn, 200)?;
     Ok(())
 }

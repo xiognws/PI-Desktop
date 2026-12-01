@@ -253,6 +253,21 @@ pub struct ExtractedTerm {
     pub canonical: String,
 }
 
+/// A harvested term plus the code-point span it was found at.
+///
+/// The recipe book has to quote a document back (`doc:start-end`), and off-by-one
+/// in a span is a quoted contract entry that no longer reads as the source did.
+/// Offsets are therefore code points, the same unit every other knowledge column
+/// uses (see [`super::text::char_len`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SpannedTerm {
+    pub term: String,
+    pub kind: String,
+    pub canonical: String,
+    pub char_start: usize,
+    pub char_end: usize,
+}
+
 /// Bound on the terms one chunk may contribute; a table of hex dumps would
 /// otherwise fill the dictionary with noise.
 pub const MAX_TERMS_PER_TEXT: usize = 256;
@@ -281,29 +296,47 @@ fn model_name() -> &'static Regex {
     })
 }
 
-fn record(
-    out: &mut Vec<ExtractedTerm>,
-    seen: &mut HashSet<(String, String)>,
-    term: &str,
-    kind: &str,
-    canonical: &str,
-) {
-    if out.len() >= MAX_TERMS_PER_TEXT {
-        return;
+/// Term collector: dedupe by `(term, kind)`, keep the first span, cap the count.
+struct Collector<'a> {
+    text: &'a str,
+    out: Vec<SpannedTerm>,
+    seen: HashSet<(String, String)>,
+}
+
+impl<'a> Collector<'a> {
+    fn new(text: &'a str) -> Self {
+        Self {
+            text,
+            out: Vec::new(),
+            seen: HashSet::new(),
+        }
     }
-    let term = term.trim();
-    let canonical = canonical.trim();
-    if term.is_empty() || canonical.is_empty() || term.chars().count() > 24 {
-        return;
+
+    fn push(&mut self, byte_start: usize, term: &str, kind: &str, canonical: &str) {
+        if self.out.len() >= MAX_TERMS_PER_TEXT {
+            return;
+        }
+        let trimmed = term.trim();
+        let canonical = canonical.trim();
+        if trimmed.is_empty() || canonical.is_empty() || trimmed.chars().count() > 24 {
+            return;
+        }
+        if !self.seen.insert((trimmed.to_string(), kind.to_string())) {
+            return;
+        }
+        let char_start = self.text[..byte_start].chars().count();
+        self.out.push(SpannedTerm {
+            term: trimmed.to_string(),
+            kind: kind.to_string(),
+            canonical: canonical.to_string(),
+            char_start,
+            char_end: char_start + trimmed.chars().count(),
+        });
     }
-    if !seen.insert((term.to_string(), kind.to_string())) {
-        return;
+
+    fn finish(self) -> Vec<SpannedTerm> {
+        self.out
     }
-    out.push(ExtractedTerm {
-        term: term.to_string(),
-        kind: kind.to_string(),
-        canonical: canonical.to_string(),
-    });
 }
 
 fn normal_hex(text: &str) -> String {
@@ -313,6 +346,68 @@ fn normal_hex(text: &str) -> String {
         .or_else(|| digits.strip_prefix("0X"))
         .unwrap_or(digits);
     format!("0x{}", digits.to_ascii_lowercase())
+}
+
+/// Harvest exact identifiers with the code-point span each one came from.
+///
+/// Same rules as [`extract_terms`] — the first rule that fits decides the kind,
+/// so `DID 0x22` lands as `did` and not as a bare hex value — and deduped the
+/// same way: one entry per `(term, kind)`, at its first occurrence.
+pub fn extract_terms_spanned(text: &str) -> Vec<SpannedTerm> {
+    let mut collector = Collector::new(text);
+
+    for found in hex_literal().find_iter(text) {
+        let literal = found.as_str();
+        let reversed: String = text[..found.start()].chars().rev().take(8).collect();
+        let before = reversed.chars().rev().collect::<String>().to_lowercase();
+        let kind = if before.contains("did") {
+            "did"
+        } else if before.contains("服务") || before.contains("service") || before.contains("sid")
+        {
+            "service"
+        } else if literal.len() >= 9 {
+            "message"
+        } else {
+            "param"
+        };
+        collector.push(found.start(), literal, kind, &normal_hex(literal));
+    }
+
+    for found in short_hex().find_iter(text) {
+        let literal = found.as_str();
+        collector.push(found.start(), literal, "did", &normal_hex(literal));
+    }
+
+    for captures in did_decimal().captures_iter(text) {
+        let Some(digits) = captures.get(1) else {
+            continue;
+        };
+        let Ok(value) = digits.as_str().parse::<u32>() else {
+            continue;
+        };
+        collector.push(
+            digits.start(),
+            digits.as_str(),
+            "did",
+            &format!("0x{value:02x}"),
+        );
+    }
+
+    for found in model_name().find_iter(text) {
+        let literal = found.as_str();
+        let lower = literal.to_lowercase();
+        if lower.starts_with("0x") {
+            continue;
+        }
+        collector.push(
+            found.start(),
+            literal,
+            "model",
+            &literal.to_ascii_uppercase(),
+        );
+    }
+
+    collector.finish()
 }
 
 /// Harvest exact identifiers from a document chunk.
@@ -331,63 +426,14 @@ fn normal_hex(text: &str) -> String {
 /// * A part number — two to six letters and two to six digits with a word
 ///   boundary on both sides (`DH1798`): `model`, canonical upper-cased.
 pub fn extract_terms(text: &str) -> Vec<ExtractedTerm> {
-    let mut out: Vec<ExtractedTerm> = Vec::new();
-    let mut seen: HashSet<(String, String)> = HashSet::new();
-
-    for found in hex_literal().find_iter(text) {
-        let literal = found.as_str();
-        let reversed: String = text[..found.start()].chars().rev().take(8).collect();
-        let before = reversed.chars().rev().collect::<String>().to_lowercase();
-        let kind = if before.contains("did") {
-            "did"
-        } else if before.contains("服务") || before.contains("service") || before.contains("sid")
-        {
-            "service"
-        } else if literal.len() >= 9 {
-            "message"
-        } else {
-            "param"
-        };
-        record(&mut out, &mut seen, literal, kind, &normal_hex(literal));
-    }
-
-    for found in short_hex().find_iter(text) {
-        let literal = found.as_str();
-        record(&mut out, &mut seen, literal, "did", &normal_hex(literal));
-    }
-
-    for captures in did_decimal().captures_iter(text) {
-        let Some(digits) = captures.get(1) else {
-            continue;
-        };
-        let Ok(value) = digits.as_str().parse::<u32>() else {
-            continue;
-        };
-        record(
-            &mut out,
-            &mut seen,
-            digits.as_str(),
-            "did",
-            &format!("0x{value:02x}"),
-        );
-    }
-
-    for found in model_name().find_iter(text) {
-        let literal = found.as_str();
-        let lower = literal.to_lowercase();
-        if lower.starts_with("0x") {
-            continue;
-        }
-        record(
-            &mut out,
-            &mut seen,
-            literal,
-            "model",
-            &literal.to_ascii_uppercase(),
-        );
-    }
-
-    out
+    extract_terms_spanned(text)
+        .into_iter()
+        .map(|term| ExtractedTerm {
+            term: term.term,
+            kind: term.kind,
+            canonical: term.canonical,
+        })
+        .collect()
 }
 
 #[cfg(test)]
