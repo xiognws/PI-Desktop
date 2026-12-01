@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Policy-Sync: 2026-11-20.1
+Policy-Sync: 2026-11-30.1
 
 Mandatory rules for AI coding agents working in Pi-Workspace.
 
@@ -1017,7 +1017,34 @@ not actually executed.
 
 ---
 
-## 19. Maintaining This File
+## 19. Version bumps and release notes
+
+Every build that produces an artifact bumps the smallest segment of the **JavaScript
+/ Electron** version (`0.22.0` → `0.22.1`) and adds one release note for that version.
+
+The Rust workspace version (`Cargo.toml`) is moved only at a release boundary, not on
+every build. Reason, measured: the version string is compiled into `host-core`,
+`pi-autotest` and the agent kernel, so changing it invalidates those binaries and
+costs a full rebuild (13 minutes for `host-core` alone on the reference machine). The
+build is identified by the JS version **plus the hash of the packaged executable**,
+which the packaging step already prints and verifies.
+
+* Bump `package.json` (root and every workspace JS package that mirrors it) in the
+  same commit as the change being built.
+* Add the user-facing line to the in-app changelog — `packages/shared/src/changelog-en.ts`
+  plus every shipped locale file, same version set and highlight count (ADR 0009).
+  That catalog is what the app shows as "what's new"; it is the user-visible record.
+* Create `docs/releases/v<version>.md` from `docs/releases/TEMPLATE.md` in that
+  commit: what changed, what it affects, how it was verified, and the `exe` sha256 the
+  packaging step reported. The changelog answers "what is new", this note answers
+  "which build is this" — neither replaces the other.
+* Move the Rust workspace version at a release boundary, and say so in that note.
+* Never reuse a version that already has a release note.
+* A docs-only change that is never built does not bump.
+* Release notes are not commit messages: they say what a user of that build gets,
+  not which files moved.
+
+## 20. Maintaining This File
 
 * Only add rules that are repo-wide, durable, not trivially inferable
   from code, and prevent a real class of mistake.

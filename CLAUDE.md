@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-Policy-Sync: 2026-11-20.1
+Policy-Sync: 2026-11-30.1
 
 Instructions for Claude Code CLI and Claude Cowork on Pi-Workspace.
 
@@ -44,6 +44,20 @@ the side's helper (`runtime_tmp_dir`/`download_scratch_path` in host-core,
 `temp_dir()`/`tmpdir()`; create lazily, delete after use, and clean up leftovers
 on the next start. Test fixtures may still use the platform temp directory.
 Gate: `pnpm check:runtime-temp`.
+### Version bumps and release notes
+
+Every build that produces an artifact bumps the smallest segment of the **JS/Electron**
+version (`0.22.0` → `0.22.1`) in the same commit as the change, and adds
+`docs/releases/v<version>.md` from `docs/releases/TEMPLATE.md` — including the `exe`
+sha256 the packaging step reports — and the user-facing line goes into the in-app
+changelog (`packages/shared/src/changelog-*.ts`, ADR 0009): the changelog answers
+"what is new", the note answers "which build is this". The Rust workspace version (`Cargo.toml`) moves
+only at a release boundary: it is compiled into `host-core`, `pi-autotest` and the
+agent kernel, so bumping it forces a full Rust rebuild (13 minutes for `host-core`
+alone). A build is identified by JS version + executable hash, not by renumbering
+everything. Never reuse a version that already has a note; a docs-only change that is
+never built does not bump. Gate: none — review the diff.
+
 ### Work directly on `main`
 
 Every request uses:
