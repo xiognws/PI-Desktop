@@ -1,0 +1,106 @@
+apps/desktop/electron/autotest/service.ts
+  h_201ed4c689ac8b 17,20-23,33,218-222,224-228
+apps/desktop/electron/main/bootstrap/app-activation.ts
+  h_201ed4c689ac8b 19-24
+apps/desktop/electron/main/bootstrap/app-lifecycle.ts
+  h_201ed4c689ac8b 81-86,120,261-267
+apps/desktop/electron/main/bootstrap/launcher.ts
+  h_201ed4c689ac8b 45-50,89,331-336,338,399-400
+apps/desktop/electron/main/bootstrap/startup.ts
+  h_201ed4c689ac8b 84-90,203,273-283,435-441,516-520,546-554
+apps/desktop/electron/main/entry.ts
+  h_201ed4c689ac8b 1-2,14-22,37-41
+apps/desktop/electron/main/index.ts
+  h_201ed4c689ac8b 63-68,216-220,248-288,418,652,707,1363
+apps/desktop/electron/main/installation.ts
+  h_201ed4c689ac8b 10,12-13,21-23,70-88
+apps/desktop/electron/main/ipc/audit-ipc.ts
+  h_201ed4c689ac8b 1-67
+apps/desktop/electron/main/ipc/register.ts
+  h_201ed4c689ac8b 19,645-647
+apps/desktop/electron/main/logger.ts
+  h_201ed4c689ac8b 90-99,261,275,288-294
+apps/desktop/electron/main/runtime/instance.ts
+  h_201ed4c689ac8b 1-314
+apps/desktop/electron/main/runtime/lifecycle.ts
+  h_201ed4c689ac8b 31,253-261,283-284,292-293
+apps/desktop/electron/main/services/plugin-services.ts
+  h_201ed4c689ac8b 100-105,134,232-235
+apps/desktop/electron/main/storage/bootstrap.ts
+  h_201ed4c689ac8b 13-17,37-38,43-53,71,151-153
+apps/desktop/electron/main/storage/maintenance-lock.ts
+  h_201ed4c689ac8b 1-115
+apps/desktop/electron/test/autotest-service.test.mjs
+  h_201ed4c689ac8b 153,158-163
+apps/desktop/electron/test/instance-runtime.test.mjs
+  h_201ed4c689ac8b 1-307
+apps/desktop/src/features/settings/pages/AboutSettings.tsx
+  h_201ed4c689ac8b 34-47,119-126
+apps/desktop/src/lib/api.ts
+  h_201ed4c689ac8b 1976-1984
+apps/desktop/test/audit-export-wiring.test.mjs
+  h_201ed4c689ac8b 1-59
+apps/desktop/test/development-profile.test.mjs
+  h_201ed4c689ac8b 136,144-146,154
+apps/desktop/test/e2e/trusted-extensions/drive.mjs
+  h_201ed4c689ac8b 2,314-325,327,333
+apps/desktop/test/logger-routing.test.mjs
+  h_201ed4c689ac8b 67,69-72,76,84,92,99,176,236,240
+apps/desktop/test/single-instance.test.mjs
+  h_201ed4c689ac8b 50,80,95-103,109-112,117,125-133,136-142,144,158,160-163,171,173,177,181-183,186-193,195-197,200,203,219-221
+crates/host-core/src/audit.rs
+  h_201ed4c689ac8b 39-47
+crates/host-core/src/audit_export.rs
+  h_201ed4c689ac8b 1-375
+crates/host-core/src/db.rs
+  h_201ed4c689ac8b 10,19-20,33,63-64
+crates/host-core/src/db/migration_lock.rs
+  h_201ed4c689ac8b 1-87
+crates/host-core/src/db/repositories.rs
+  h_201ed4c689ac8b 130-147,368-378
+crates/host-core/src/main.rs
+  h_201ed4c689ac8b 5,34,129-140
+crates/host-core/src/rpc/audit_rpc.rs
+  h_201ed4c689ac8b 1-195
+crates/host-core/src/rpc/mod.rs
+  h_201ed4c689ac8b 1,3020-3025
+docs/adr/0422-the-audit-export-is-a-verifiable-jsonl-file.md
+  h_201ed4c689ac8b 1-75
+docs/adr/README.md
+  h_201ed4c689ac8b 462
+docs/spec/01-product/03-capability-parity.md
+  h_201ed4c689ac8b 68
+docs/spec/03-runtime/02-agent-runtime.md
+  h_201ed4c689ac8b 1907-1920
+docs/spec/03-runtime/07-process-model.md
+  h_201ed4c689ac8b 26-51,55-56
+docs/zh-CN/spec/01-product/03-capability-parity.md
+  h_201ed4c689ac8b 68
+docs/zh-CN/spec/03-runtime/02-agent-runtime.md
+  h_201ed4c689ac8b 1078-1083
+docs/zh-CN/spec/03-runtime/07-process-model.md
+  h_201ed4c689ac8b 29-46,49-50
+packages/shared/src/protocol.ts
+  h_201ed4c689ac8b 501-505
+plugins/autotest-shell/README.md
+  h_201ed4c689ac8b 127-130,133-136
+plugins/autotest-shell/src/tools.ts
+  h_201ed4c689ac8b 8-10,13,29-37,39-42,44-79
+scripts/e2e-regenerate-quit.mjs
+  h_201ed4c689ac8b 4,126-130,133-139
+scripts/e2e-scheduled-quit-cancel.mjs
+  h_201ed4c689ac8b 90
+scripts/e2e-three-column-layout.mjs
+  h_201ed4c689ac8b 24,1990-1996
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "e5f7f691ecf06a2993b4f8b2e9880c08b2ee785f",
+  "prompts": {},
+  "humans": {
+    "h_201ed4c689ac8b": {
+      "author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
