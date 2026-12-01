@@ -1,0 +1,20 @@
+crates/host-core/src/tools/formatter.rs
+  h_201ed4c689ac8b 11-15,43-44,130-150,195-230,355-413
+docs/adr/0421-run-the-projects-formatter-after-a-write.md
+  h_201ed4c689ac8b 74-96
+docs/spec/01-product/03-capability-parity.md
+  h_201ed4c689ac8b 69
+docs/zh-CN/spec/01-product/03-capability-parity.md
+  h_201ed4c689ac8b 69
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "a1a17d7eec234ab0024088c08b2219d4485ff111",
+  "prompts": {},
+  "humans": {
+    "h_201ed4c689ac8b": {
+      "author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
