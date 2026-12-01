@@ -624,6 +624,11 @@ export const de = {
       "updated": "Checkliste aktualisiert",
       "updating": "Checkliste wird aktualisiert",
       "waitingOn": "Wartet auf {{items}}",
+      "elementAnnotations": {
+        "title": "Elemente, auf die du gezeigt hast",
+        "forget": "{{element}} vergessen",
+        "clear": "Leeren",
+      },
       "expand": "Checkliste ausklappen",
       "collapse": "Checkliste einklappen",
       "status": { "pending": "Offen", "in_progress": "In Bearbeitung", "completed": "Erledigt", "cancelled": "Abgebrochen" }

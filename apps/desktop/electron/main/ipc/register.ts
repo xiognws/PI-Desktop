@@ -348,6 +348,7 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     applyKeepAwakeWhileRunning,
     applyUpdatePreference: (preference) => updater.setPreference(preference),
     resolveEffectiveCommandShell,
+    notifySessionsChanged: (reason) => sendToRenderer(IPC.event.sessionsChanged, { reason }),
   });
   registerConfigSyncIpc({
     registrar,

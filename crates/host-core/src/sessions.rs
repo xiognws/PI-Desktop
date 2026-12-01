@@ -2252,6 +2252,56 @@ pub fn configure_session_full(
     Ok(get_session(db, id)?.map(|detail| detail.summary))
 }
 
+/// Point every session that runs on a pair at the pair the settings now name.
+///
+/// A session's pair is a snapshot so a turn always has a concrete binding, but the
+/// *source of truth* is the settings: editing the pair there is a global action and has to
+/// behave like one. Before this, five live sessions kept running the previous pair while
+/// the settings page showed the new one, which reads as "my change was ignored".
+///
+/// The rest of the snapshot is preserved — a session may carry its own policy, and only
+/// the two bindings are the settings' business. A row whose JSON cannot be read is left
+/// exactly as it is: one broken snapshot must not stop the others from following.
+pub fn sync_smart_pair(db: &Database, main: (&str, &str), sub: (&str, &str)) -> Result<usize> {
+    let rows: Vec<(String, String)> = {
+        let conn = db.conn();
+        let mut statement = conn.prepare_cached(
+            "SELECT id, smart_mode_json FROM sessions
+             WHERE smart_mode_json IS NOT NULL AND deleted_at IS NULL",
+        )?;
+        let mut rows = statement.query([])?;
+        let mut collected = Vec::new();
+        while let Some(row) = rows.next()? {
+            collected.push((row.get::<_, String>(0)?, row.get::<_, String>(1)?));
+        }
+        collected
+    };
+    let mut updated = 0usize;
+    for (id, raw) in rows {
+        let Ok(mut value) = serde_json::from_str::<serde_json::Value>(&raw) else {
+            continue;
+        };
+        let Some(entry) = value.as_object_mut() else {
+            continue;
+        };
+        entry.insert(
+            "main".to_string(),
+            serde_json::json!({ "providerId": main.0, "modelId": main.1 }),
+        );
+        entry.insert(
+            "sub".to_string(),
+            serde_json::json!({ "providerId": sub.0, "modelId": sub.1 }),
+        );
+        db.conn()
+            .prepare_cached(
+                "UPDATE sessions SET smart_mode_json = ?2, updated_at = ?3 WHERE id = ?1",
+            )?
+            .execute(params![id, value.to_string(), now_ms()])?;
+        updated += 1;
+    }
+    Ok(updated)
+}
+
 pub fn delete_session(db: &Database, id: &str) -> Result<bool> {
     let n = db
         .conn()
@@ -4680,6 +4730,59 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("pi-desktop-test-{}", Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         Database::open(&dir.join("test.sqlite")).unwrap()
+    }
+
+    #[test]
+    fn a_pair_edit_in_settings_reaches_every_smart_session() {
+        // The reported bug: the settings page showed the new pair, five sessions kept the
+        // old one, and nothing anywhere said so.
+        let db = test_db();
+        let smart = create_session(&db, Some("pair".into()), None, None, None, None).unwrap();
+        let plain = create_session(&db, Some("single".into()), None, None, None, None).unwrap();
+        let original = serde_json::json!({
+            "main": {"providerId": "p-old", "modelId": "strong-old"},
+            "sub": {"providerId": "p-old", "modelId": "cheap-old"},
+            "policy": {"turnRouting": true, "stickyMainTurns": 1},
+            "templateId": "default",
+        })
+        .to_string();
+        db.conn()
+            .execute(
+                "UPDATE sessions SET smart_mode_json = ?2 WHERE id = ?1",
+                params![smart.id, original],
+            )
+            .unwrap();
+
+        let updated = sync_smart_pair(&db, ("p-new", "strong-new"), ("p-new", "cheap-new")).unwrap();
+        assert_eq!(updated, 1, "only the session that runs on a pair follows");
+
+        let raw: String = db
+            .conn()
+            .query_row(
+                "SELECT smart_mode_json FROM sessions WHERE id = ?1",
+                params![smart.id],
+                |row| row.get(0),
+            )
+            .unwrap();
+        let value: serde_json::Value = serde_json::from_str(&raw).unwrap();
+        assert_eq!(value["main"]["modelId"], "strong-new");
+        assert_eq!(value["sub"]["modelId"], "cheap-new");
+        assert_eq!(
+            value["policy"]["turnRouting"], true,
+            "the session's own policy is not the settings' business"
+        );
+        assert_eq!(value["templateId"], "default", "identity survives the edit");
+
+        // A session with no pair is untouched: there is no second half to point anywhere.
+        let plain_raw: Option<String> = db
+            .conn()
+            .query_row(
+                "SELECT smart_mode_json FROM sessions WHERE id = ?1",
+                params![plain.id],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert!(plain_raw.is_none());
     }
 
     #[test]

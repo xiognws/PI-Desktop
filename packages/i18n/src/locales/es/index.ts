@@ -624,6 +624,11 @@ export const es = {
       "updated": "Lista actualizada",
       "updating": "Actualizando lista",
       "waitingOn": "Esperando a {{items}}",
+      "elementAnnotations": {
+        "title": "Elementos que señalaste",
+        "forget": "Olvidar {{element}}",
+        "clear": "Vaciar",
+      },
       "expand": "Expandir lista de tareas",
       "collapse": "Contraer lista de tareas",
       "status": { "pending": "Pendiente", "in_progress": "En curso", "completed": "Completada", "cancelled": "Cancelada" }

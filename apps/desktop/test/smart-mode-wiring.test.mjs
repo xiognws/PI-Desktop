@@ -12,7 +12,7 @@ import test from "node:test";
 
 const read = (path) => readFile(new URL(path, import.meta.url), "utf8");
 
-const [launch, prompt, ipc, router, picker, list, hook, composer] = await Promise.all([
+const [launch, prompt, ipc, router, picker, list, hook, composer, settingsIpc, register] = await Promise.all([
   read("../electron/main/runtime/session-launch.ts"),
   read("../electron/main/kernel/kernel-prompt.ts"),
   read("../electron/main/ipc/agent-ipc.ts"),
@@ -21,6 +21,8 @@ const [launch, prompt, ipc, router, picker, list, hook, composer] = await Promis
   read("../src/features/chat/composer/ComposerModelList.tsx"),
   read("../src/features/chat/composer/hooks/useComposerModelMenu.ts"),
   read("../src/components/Composer.tsx"),
+  read("../electron/main/ipc/settings-ipc.ts"),
+  read("../electron/main/ipc/register.ts"),
 ]);
 
 test("a turn's tier is decided before the launch resolves its binding", () => {
@@ -77,4 +79,15 @@ test("the chip names the mode rather than one of its models", () => {
   // A pair may cross providers, so the row carries both labels.
   assert.match(composer, /mainProvider: providerLabelOf\(smartTemplate\.main\.providerId\)/);
   assert.match(composer, /subProvider: providerLabelOf\(smartTemplate\.sub\.providerId\)/);
+});
+
+test("editing the pair in settings reaches the sessions that already run on it", () => {
+  // The bug the user hit: the settings page showed the new pair, the session kept the old
+  // one, because a session's pair is a snapshot and nothing synced it. The settings write
+  // now compares the four keys and pushes the pair to every smart session.
+  assert.match(settingsIpc, /SMART_PAIR_KEYS/);
+  assert.match(settingsIpc, /sessions\.syncSmartPair/);
+  assert.match(settingsIpc, /notifySessionsChanged\(/);
+  // Wired, not merely declared: the shell hears about it so the list repaints.
+  assert.match(register, /notifySessionsChanged: \(reason\) => sendToRenderer\(IPC\.event\.sessionsChanged/);
 });

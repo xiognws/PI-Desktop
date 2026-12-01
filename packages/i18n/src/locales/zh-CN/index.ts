@@ -626,6 +626,11 @@ export const zhCN = {
       updated: "清单已更新",
       updating: "正在更新清单",
       waitingOn: "等待 {{items}}",
+      elementAnnotations: {
+        title: "你点选过的元素",
+        forget: "忘记 {{element}}",
+        clear: "清空",
+      },
       expand: "展开任务清单",
       collapse: "收起任务清单",
       status: { pending: "待办", in_progress: "进行中", completed: "已完成", cancelled: "已取消" },

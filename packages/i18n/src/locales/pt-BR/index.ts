@@ -623,6 +623,11 @@ export const ptBR = {
       updated: "Checklist atualizado",
       updating: "Atualizando checklist",
       waitingOn: "Aguardando {{items}}",
+      elementAnnotations: {
+        title: "Elementos que você apontou",
+        forget: "Esquecer {{element}}",
+        clear: "Limpar",
+      },
       expand: "Expandir checklist",
       collapse: "Recolher checklist",
       status: { pending: "Pendente", in_progress: "Em andamento", completed: "Concluído", cancelled: "Cancelado" },

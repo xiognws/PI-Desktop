@@ -633,6 +633,11 @@ export const tr = {
       updated: "Kontrol listesi güncellendi",
       updating: "Kontrol listesi güncelleniyor",
       waitingOn: "{{items}} bekleniyor",
+      elementAnnotations: {
+        title: "İşaret ettiğin öğeler",
+        forget: "{{element}} öğesini unut",
+        clear: "Temizle",
+      },
       expand: "Kontrol listesini genişlet",
       collapse: "Kontrol listesini daralt",
       status: { pending: "Bekliyor", in_progress: "Devam ediyor", completed: "Tamamlandı", cancelled: "İptal edildi" },

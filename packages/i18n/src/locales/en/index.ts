@@ -631,6 +631,11 @@ export const en = {
       updated: "Checklist updated",
       updating: "Updating checklist",
       waitingOn: "Waiting on {{items}}",
+      elementAnnotations: {
+        title: "Elements you pointed at",
+        forget: "Forget {{element}}",
+        clear: "Clear",
+      },
       expand: "Expand checklist",
       collapse: "Collapse checklist",
       status: {

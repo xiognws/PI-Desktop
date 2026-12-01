@@ -3032,6 +3032,38 @@ async fn handle_request(
             todos::get_from(&st, session_id)
         }
 
+        "sessions.syncSmartPair" => {
+            // The settings page is the one place a pair is edited for everyone; a
+            // session keeps a snapshot only so that a turn has a concrete binding.
+            let binding = |key: &str| -> Result<(String, String), JsonRpcError> {
+                let entry = params
+                    .get(key)
+                    .ok_or_else(|| rpc_err(1002, format!("{key} required"), "INVALID_PARAMS"))?;
+                let provider = entry
+                    .get("providerId")
+                    .and_then(|v| v.as_str())
+                    .ok_or_else(|| {
+                        rpc_err(1002, format!("{key}.providerId required"), "INVALID_PARAMS")
+                    })?;
+                let model = entry
+                    .get("modelId")
+                    .and_then(|v| v.as_str())
+                    .ok_or_else(|| {
+                        rpc_err(1002, format!("{key}.modelId required"), "INVALID_PARAMS")
+                    })?;
+                Ok((provider.to_string(), model.to_string()))
+            };
+            let main = binding("main")?;
+            let sub = binding("sub")?;
+            let st = state.lock().await;
+            let updated = sessions::sync_smart_pair(
+                &st.db,
+                (main.0.as_str(), main.1.as_str()),
+                (sub.0.as_str(), sub.1.as_str()),
+            )
+            .map_err(|e| rpc_err(5000, e.to_string(), "INTERNAL"))?;
+            Ok(serde_json::json!({ "updated": updated }))
+        }
         "session.configure" => {
             let id = params
                 .get("id")
@@ -6101,12 +6133,9 @@ async fn handle_request(
             // report, plus where it came from. A project library lives in the
             // project and is not reported here; the automatic pass never
             // curates one.
-            let root = crate::agent_capabilities::capability_dir(
-                CapabilityLevel::Global,
-                None,
-                "skills",
-            )
-            .map_err(skill_err)?;
+            let root =
+                crate::agent_capabilities::capability_dir(CapabilityLevel::Global, None, "skills")
+                    .map_err(skill_err)?;
             Ok(json!({ "report": report, "root": root.to_string_lossy() }))
         }
         "skills.restore" => {
@@ -6968,7 +6997,10 @@ mod tests {
         let root = report["root"].as_str().unwrap_or_default().to_string();
         let report = &report["report"];
         assert_eq!(report["dryRun"], json!(true));
-        assert!(root.ends_with("skills"), "expected the skills root, got {root}");
+        assert!(
+            root.ends_with("skills"),
+            "expected the skills root, got {root}"
+        );
 
         assert_eq!(report["archived"], json!([]));
         let entry = report["entries"]
