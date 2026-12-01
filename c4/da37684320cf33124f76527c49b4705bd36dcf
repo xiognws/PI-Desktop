@@ -1,0 +1,18 @@
+crates/agent-core/src/provider/local_inference.rs
+  h_201ed4c689ac8b 1-644
+crates/agent-core/src/provider/mod.rs
+  h_201ed4c689ac8b 16
+crates/agent-core/src/sidecar.rs
+  h_201ed4c689ac8b 3295-3319,3564-3565,3567-3576
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "c4da37684320cf33124f76527c49b4705bd36dcf",
+  "prompts": {},
+  "humans": {
+    "h_201ed4c689ac8b": {
+      "author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
