@@ -1,3 +1,4 @@
+mod audit_rpc;
 mod background_jobs;
 mod computer_rpc;
 mod config_sync_rpc;
@@ -3015,6 +3016,12 @@ async fn handle_request(
                     .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?,
             )?;
             Ok(json!({ "session": session }))
+        }
+        "audit.export" => {
+            // A compliance file is written where the user says, so the call needs a
+            // destination and nothing else: filters are optional (ADR 0422).
+            let st = state.lock().await;
+            audit_rpc::export_from(&st.db, &params)
         }
         "todos.get" => {
             let session_id = params

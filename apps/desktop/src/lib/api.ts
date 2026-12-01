@@ -1973,6 +1973,15 @@ export const api = {
       | { ok: true; path: string; files: number; bytes: number }
       | { ok: false; reason: "canceled" }
     >(IPC.invoke.diagnosticsExport),
+  /**
+   * Write the audit log where the user picks (ADR 0422). `ok: false` with reason
+   * `canceled` means the save dialog was dismissed, not that anything failed.
+   */
+  exportAudit: () =>
+    invoke<
+      | { ok: true; path: string; records: number; bytes: number; sha256: string }
+      | { ok: false; reason: "canceled" }
+    >(IPC.invoke.auditExport),
   /** Open the handbook this build shipped with (About panel). */
   /** What the next launch would play as its boot animation (D679). */
   startupAnimationStatus: () =>

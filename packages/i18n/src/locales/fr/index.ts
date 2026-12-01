@@ -2297,6 +2297,8 @@ sklm: {
     "openManual": "Ouvrir le manuel",
     "diagnosticsExport": "Exporter le diagnostic",
     "diagnosticsExportDesc": "Un zip avec la version, la plateforme, les dernières lignes du journal et le volume de cette installation. Il ne contient aucune conversation : vous pouvez le joindre à un signalement.",
+    "auditExport": "Exporter le journal d'audit",
+    "auditExportDesc": "Écrit les événements liés à la sécurité — approbations, changements de permissions, décisions d'outils — en JSON Lines, avec un SHA-256 des enregistrements sur la dernière ligne.",
     "diagnosticsExportDone": "Enregistré dans {{path}}",
     "diagnosticsExportFailed": "Échec de l’export : {{error}}",
     "developer": "Développeur",

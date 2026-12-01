@@ -36,6 +36,15 @@ fn append_to(
     Ok(())
 }
 
+/// Redact a payload on its way out of the process (ADR 0422).
+///
+/// Rows are redacted when they are written; an export runs the same rules again
+/// because the file leaves the machine, and a rule that improves later should
+/// apply to what ships, not only to what arrives.
+pub fn redact_for_export(value: Value) -> Value {
+    redact_value(value)
+}
+
 fn redact_value(value: Value) -> Value {
     redact_value_internal(value, 0)
 }

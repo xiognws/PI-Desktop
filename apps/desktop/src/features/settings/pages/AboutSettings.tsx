@@ -31,6 +31,20 @@ export function AboutSettings({
    * it was. Only a written file or a thrown error changes what is on screen, so
    * the row never claims something happened that did not.
    */
+  const exportAudit = async () => {
+    setExporting(true);
+    setExportError(null);
+    setSavedPath(null);
+    try {
+      const result = await api.exportAudit();
+      if (result.ok) setSavedPath(result.path);
+    } catch (error) {
+      setExportError(error instanceof Error ? error.message : String(error));
+    } finally {
+      setExporting(false);
+    }
+  };
+
   const exportBundle = async () => {
     setExporting(true);
     setExportError(null);
@@ -100,6 +114,14 @@ export function AboutSettings({
             onClick={() => void exportBundle()}
           >
             {t("settings.diagnosticsExport")}
+          </Button>
+        </SettingsRow>
+        <SettingsRow
+          title={t("settings.auditExport")}
+          description={t("settings.auditExportDesc")}
+        >
+          <Button variant="secondary" disabled={exporting} onClick={() => void exportAudit()}>
+            {t("settings.auditExport")}
           </Button>
         </SettingsRow>
         {exportError ? (

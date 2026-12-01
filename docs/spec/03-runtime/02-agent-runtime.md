@@ -1904,6 +1904,20 @@ otherwise leave the agent holding a stale tag. A formatter that is missing, slow
 unhappy reports `formatNote` on an otherwise successful write — the write already
 happened. The behavior is on by default and can be turned off in Settings → Agent.
 
+### 7.0.6 Exporting the audit record
+
+`audit.export` writes the `audit_log` rows to a JSON Lines file at an absolute path
+the user chose (ADR 0422). The file starts with a header naming the export time and
+the filters, continues with one `pi.audit/1` record per line in `(ts, id)` order, and
+ends with a footer carrying the record count and the SHA-256 of the record lines —
+the header and footer are excluded from that hash, and the footer says so. Payloads
+are redacted again on the way out and dropped above 16 KiB. The write goes to
+`<name>.partial` and is renamed on success, so a reader never sees a partial export
+and a failure leaves the previous file intact.
+
+Settings → About offers the same call behind a destination picker; a dismissed dialog
+is `canceled`, not a failure.
+
 ### 7.1 Active tool context and on-demand loading (D185, ADR 0048)
 
 The sidecar builds one complete tool registry. By default, each provider request

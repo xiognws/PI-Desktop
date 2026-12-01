@@ -2273,6 +2273,8 @@ export const ptBR = {
     openManual: "Abrir manual",
     diagnosticsExport: "Exportar diagnóstico",
     diagnosticsExportDesc: "Um zip com a versão, a plataforma, as últimas linhas do log e quanto esta instalação guarda. Não há conteúdo de conversa, então é seguro anexar a um relato.",
+    auditExport: "Exportar o registro de auditoria",
+    auditExportDesc: "Grava os eventos relevantes para a segurança — aprovações, mudanças de permissão, decisões de ferramentas — como JSON Lines, com um SHA-256 dos registros na última linha.",
     diagnosticsExportDone: "Salvo em {{path}}",
     diagnosticsExportFailed: "Falha ao exportar: {{error}}",
     developer: "Desenvolvedor",

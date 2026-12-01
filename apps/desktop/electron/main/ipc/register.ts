@@ -16,6 +16,7 @@ import type { AutotestService } from "../../autotest/service";
 import type { AutotestWorkbenchView } from "../../autotest/workbench-view";
 import { registerToolPackagesIpc } from "./tool-packages-ipc";
 import { registerWidgetsIpc } from "./widgets-ipc";
+import { registerAuditIpc } from "./audit-ipc";
 import { registerDiagnosticsIpc } from "./diagnostics-ipc";
 import { registerManualIpc } from "./manual-ipc";
 import { registerPythonIpc } from "./python-ipc";
@@ -640,6 +641,9 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     getMainWindow,
     getHost,
   });
+
+  // Settings → About → audit export: the same destination picker, a different file.
+  registerAuditIpc({ registrar, stripWinLongPrefix, getMainWindow, getHost });
 
   registerManualIpc({ registrar, stripWinLongPrefix });
 

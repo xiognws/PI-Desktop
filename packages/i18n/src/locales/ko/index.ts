@@ -2313,6 +2313,8 @@ sklm: {
     openManual: "설명서 열기",
     diagnosticsExport: "진단 내보내기",
     diagnosticsExportDesc: "버전, 플랫폼, 최근 로그 줄, 이 설치가 보관 중인 데이터 규모를 담은 zip 파일입니다. 대화 내용은 들어 있지 않으므로 문제 신고에 그대로 첨부해도 됩니다.",
+    auditExport: "감사 로그 내보내기",
+    auditExportDesc: "보안과 관련된 기록(승인, 권한 변경, 도구 결정)을 JSON Lines로 기록하고 마지막 줄에 해당 기록의 SHA-256을 남깁니다.",
     diagnosticsExportDone: "{{path}}에 저장했습니다",
     diagnosticsExportFailed: "내보내기 실패: {{error}}",
     developer: "개발자",

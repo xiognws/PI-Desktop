@@ -2297,6 +2297,8 @@ sklm: {
     "openManual": "Abrir manual",
     "diagnosticsExport": "Exportar diagnóstico",
     "diagnosticsExportDesc": "Un zip con la versión, la plataforma, las últimas líneas del registro y cuánto guarda esta instalación. No contiene conversaciones, así que se puede adjuntar a un informe sin riesgo.",
+    "auditExport": "Exportar el registro de auditoría",
+    "auditExportDesc": "Escribe los eventos relevantes para la seguridad — aprobaciones, cambios de permisos, decisiones de herramientas — como JSON Lines, con un SHA-256 de los registros en la última línea.",
     "diagnosticsExportDone": "Guardado en {{path}}",
     "diagnosticsExportFailed": "Error al exportar: {{error}}",
     "developer": "Desarrollador",

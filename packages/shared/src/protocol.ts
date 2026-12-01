@@ -498,6 +498,11 @@ export const IPC = {
     logOpenFolder: "pi-desktop/log/openFolder",
     /** Save a support bundle: version, log tail and counts, no conversation content. */
     diagnosticsExport: "pi-desktop/diagnostics/export",
+    /**
+     * Write the audit log to a file the user chooses (ADR 0422). A compliance
+     * artifact is opt-in and lives where its owner says, unlike the support bundle.
+     */
+    auditExport: "pi-desktop/audit/export",
     /** Open the shipped user handbook, or reveal it when it has no Markdown handler. */
     manualOpen: "pi-desktop/manual/open",
     pythonStatus: "pi-desktop/python/status",

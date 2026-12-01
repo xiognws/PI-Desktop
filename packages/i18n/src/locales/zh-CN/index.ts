@@ -2298,6 +2298,8 @@ sklm: {
     openManual: "打开手册",
     diagnosticsExport: "导出诊断包",
     diagnosticsExportDesc: "一个 zip：版本、平台、最近的日志行，以及本机数据的规模。里面没有任何对话内容，可以直接附在问题反馈里。",
+    auditExport: "导出审计日志",
+    auditExportDesc: "把与安全相关的记录（审批、权限变更、工具决策）写成 JSON Lines，最后一行为这些记录的 SHA-256。",
     diagnosticsExportDone: "已保存到 {{path}}",
     diagnosticsExportFailed: "导出失败：{{error}}",
     developer: "开发者",

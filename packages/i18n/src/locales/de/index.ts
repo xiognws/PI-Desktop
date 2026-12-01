@@ -2297,6 +2297,8 @@ sklm: {
     "openManual": "Handbuch öffnen",
     "diagnosticsExport": "Diagnose exportieren",
     "diagnosticsExportDesc": "Eine Zip-Datei mit Version, Plattform, den letzten Protokollzeilen und dem Umfang dieser Installation. Es sind keine Gesprächsinhalte darin, sie lässt sich also gefahrlos an eine Meldung anhängen.",
+    "auditExport": "Audit-Protokoll exportieren",
+    "auditExportDesc": "Schreibt die sicherheitsrelevanten Ereignisse – Freigaben, Rechteänderungen, Werkzeugentscheidungen – als JSON Lines, mit einer SHA-256 der Datensätze in der letzten Zeile.",
     "diagnosticsExportDone": "Gespeichert unter {{path}}",
     "diagnosticsExportFailed": "Export fehlgeschlagen: {{error}}",
     "developer": "Entwickler",

@@ -2313,6 +2313,8 @@ sklm: {
     openManual: "Kılavuzu aç",
     diagnosticsExport: "Tanılama paketini dışa aktar",
     diagnosticsExportDesc: "Sürüm, platform, son günlük satırları ve bu kurulumun ne kadar veri tuttuğunu içeren tek bir zip. İçinde konuşma içeriği yok, bu yüzden bir bildirime eklemek güvenlidir.",
+    auditExport: "Denetim kaydını dışa aktar",
+    auditExportDesc: "Güvenlikle ilgili olayları — onaylar, izin değişiklikleri, araç kararları — JSON Lines olarak yazar ve son satıra bu kayıtların SHA-256 özetini koyar.",
     diagnosticsExportDone: "{{path}} konumuna kaydedildi",
     diagnosticsExportFailed: "Dışa aktarma başarısız: {{error}}",
     developer: "Geliştirici",

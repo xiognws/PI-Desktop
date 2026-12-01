@@ -2317,6 +2317,8 @@ sklm: {
     openManual: "Open handbook",
     diagnosticsExport: "Export diagnostics",
     diagnosticsExportDesc: "One zip with the version, platform, recent log lines and how much this installation holds. There is no conversation content in it, so it is safe to attach to a report.",
+    auditExport: "Export audit log",
+    auditExportDesc: "Writes the security-relevant record — approvals, permission changes, tool decisions — as JSON Lines with a SHA-256 of the records in the last line.",
     diagnosticsExportDone: "Saved to {{path}}",
     diagnosticsExportFailed: "Export failed: {{error}}",
     developer: "Developer",
