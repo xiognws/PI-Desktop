@@ -1,0 +1,34 @@
+apps/desktop/src/components/Composer.tsx
+  h_201ed4c689ac8b 597
+apps/desktop/src/features/app/useAppShellRuntime.tsx
+  h_201ed4c689ac8b 23,816-820
+apps/desktop/src/features/chat/composer/ComposerInput.tsx
+  h_201ed4c689ac8b 13,24-25,66,98
+apps/desktop/src/features/chat/composer/ElementAnnotationStrip.tsx
+  h_201ed4c689ac8b 1-52
+apps/desktop/src/features/chat/composer/element-annotations-store.ts
+  h_201ed4c689ac8b 1-61
+apps/desktop/src/styles/composer.css
+  h_201ed4c689ac8b 1448-1527
+apps/desktop/test/browser-pick-wiring.test.mjs
+  h_201ed4c689ac8b 15-43,116-136
+apps/desktop/test/element-annotations.test.mjs
+  h_201ed4c689ac8b 1-75
+docs/adr/0423-a-picked-element-is-context-not-a-screenshot.md
+  h_201ed4c689ac8b 86-102
+docs/spec/01-product/03-capability-parity.md
+  h_201ed4c689ac8b 65
+docs/zh-CN/spec/01-product/03-capability-parity.md
+  h_201ed4c689ac8b 65
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "bd41ec1f281fb811eabcba5fad4586783147a328",
+  "prompts": {},
+  "humans": {
+    "h_201ed4c689ac8b": {
+      "author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
