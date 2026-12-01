@@ -1510,7 +1510,7 @@ sklm: {
     userHooksFailed: "無法讀取 hook：{{message}}",
     userHooksUntrusted: "未受信任",
     userHooksTrusted: "已受信任",
-    userHooksTrustLabel: "信任 hook {{command}}",
+    userHooksTrustLabel: "信任 hook {{action}}",
     userHooksTrustNote: "只有當 hook 自身文字的雜湊受信任時它才會執行。修改指令會改變雜湊，hook 隨即停止，直到你信任新的文字。hook 不受沙箱限制：它以你的權限執行。",
     execution: "執行",
     appearanceSubtitle: "主題、語言、字型，以及對話周圍的介面元素。",

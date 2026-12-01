@@ -1513,7 +1513,7 @@ sklm: {
     "userHooksFailed": "Impossible de lire les hooks : {{message}}",
     "userHooksUntrusted": "non approuvé",
     "userHooksTrusted": "approuvé",
-    "userHooksTrustLabel": "Approuver le hook {{command}}",
+    "userHooksTrustLabel": "Approuver le hook {{action}}",
     "userHooksTrustNote": "Un hook ne s'exécute que tant que le hachage de son propre texte est approuvé. Modifier la commande change le hachage et le hook s'arrête jusqu'à ce que vous approuviez le nouveau texte. Les hooks ne sont pas isolés : ils s'exécutent avec vos privilèges.",
     "execution": "Exécution",
     "appearanceSubtitle": "Thème, langue, police et l'interface autour de vos conversations.",

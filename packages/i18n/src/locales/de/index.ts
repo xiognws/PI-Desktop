@@ -1513,7 +1513,7 @@ sklm: {
     "userHooksFailed": "Hooks konnten nicht gelesen werden: {{message}}",
     "userHooksUntrusted": "nicht vertraut",
     "userHooksTrusted": "vertraut",
-    "userHooksTrustLabel": "Dem Hook {{command}} vertrauen",
+    "userHooksTrustLabel": "Dem Hook {{action}} vertrauen",
     "userHooksTrustNote": "Ein Hook läuft nur, solange der Hash seines eigenen Textes vertraut ist. Eine geänderte Befehlszeile ändert den Hash, und der Hook pausiert, bis du dem neuen Text vertraust. Hooks sind nicht sandboxed: sie laufen mit deinen Rechten.",
     "execution": "Ausführung",
     "appearanceSubtitle": "Thema, Sprache, Schrift und die Oberfläche um Ihre Unterhaltungen.",

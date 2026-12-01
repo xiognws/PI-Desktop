@@ -469,3 +469,4 @@ Each ADR includes:
 | 0429 | [A notebook is edited by cell, not by JSON](0429-a-notebook-is-edited-by-cell-not-by-json.md) | Accepted |
 | 0430 | [Pi's control server serves its own sessions as MCP resources](0430-the-control-server-serves-its-sessions-as-resources.md) | Accepted |
 | 0431 | [A user hook runs only when its own text has been trusted](0431-a-user-hook-runs-only-when-its-text-is-trusted.md) | Accepted |
+| 0432 | [Session events, webhooks and rewrites stay inside one trust model](0432-session-events-webhooks-and-rewrites-share-one-trust-model.md) | Accepted |

@@ -66,14 +66,14 @@ export function UserHooksSection() {
         <SettingsRow
           key={row.hash}
           title={`${row.event} · ${row.matcher || "*"}`}
-          description={`${row.command} · ${shortHookHash(row.hash)}`}
+          description={`${row.action} · ${shortHookHash(row.hash)}`}
         >
           <label className="settings-user-hook-toggle">
             <input
               type="checkbox"
               checked={row.trusted}
               disabled={pending === row.hash}
-              aria-label={t("settings.userHooksTrustLabel", { command: row.command })}
+              aria-label={t("settings.userHooksTrustLabel", { action: row.action })}
               onChange={() => void toggle(row)}
             />
             <span>

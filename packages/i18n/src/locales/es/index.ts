@@ -1513,7 +1513,7 @@ sklm: {
     "userHooksFailed": "No se pudieron leer los hooks: {{message}}",
     "userHooksUntrusted": "sin confianza",
     "userHooksTrusted": "con confianza",
-    "userHooksTrustLabel": "Confiar en el hook {{command}}",
+    "userHooksTrustLabel": "Confiar en el hook {{action}}",
     "userHooksTrustNote": "Un hook solo se ejecuta mientras el hash de su propio texto sea de confianza. Editar el comando cambia el hash y el hook se detiene hasta que confíes en el texto nuevo. Los hooks no están en sandbox: se ejecutan con tus privilegios.",
     "execution": "Ejecución",
     "appearanceSubtitle": "Tema, idioma, tipografía y la interfaz que rodea tus conversaciones.",

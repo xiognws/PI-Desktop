@@ -10,7 +10,10 @@ export type UserHookRow = {
   event: "PreToolUse" | "PostToolUse";
   /** Tool names the hook applies to; `*` or empty matches every tool. */
   matcher: string;
-  command: string;
+  /** Whether the hook runs a command or POSTs to an endpoint. */
+  kind: "command" | "webhook";
+  /** The command text, or the URL. What the trust covers, verbatim. */
+  action: string;
   /** SHA-256 of `<event>|<matcher>|<command>`, hex. */
   hash: string;
   /** Whether this digest is in the trusted list. An untrusted hook never runs. */

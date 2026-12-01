@@ -1519,7 +1519,7 @@ sklm: {
     userHooksFailed: "Kancalar okunamadı: {{message}}",
     userHooksUntrusted: "güvenilir değil",
     userHooksTrusted: "güvenilir",
-    userHooksTrustLabel: "{{command}} kancasına güven",
+    userHooksTrustLabel: "{{action}} kancasına güven",
     userHooksTrustNote: "Bir kanca yalnızca kendi metninin karması güvenilir olduğu sürece çalışır. Komutu düzenlemek karmayı değiştirir ve yeni metne güvenene kadar kanca durur. Kancalar sanal alanda değildir: sizin yetkilerinizle çalışırlar.",
     execution: "Yürütme",
     appearanceSubtitle: "Tema, dil, yazı tipi ve sohbetlerinizi çevreleyen arayüz.",

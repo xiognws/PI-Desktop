@@ -1484,6 +1484,45 @@ fn resolve_tool_workspace(
 /// inside another root of the same host-owned project group may use that root
 /// as its containment base; arbitrary external paths still follow the normal
 /// permission flow and never become group roots implicitly.
+/// Run the user's hooks for a session-level event (ADR 0432).
+///
+/// Returns the verdict; a blocked verdict is the caller's to act on, because only
+/// the caller knows whether there is still anything to refuse. The state lock is
+/// taken to snapshot settings and released before the hooks run: a hook is a child
+/// process or an HTTP call, and holding the lock across one stalls every other
+/// request for its duration.
+async fn emit_session_hooks(
+    state: &Arc<Mutex<AppState>>,
+    session_id: &str,
+    event: crate::hooks::HookEvent,
+    subject: &str,
+    payload: Value,
+) -> crate::hooks::HookVerdict {
+    let (settings, root) = {
+        let st = state.lock().await;
+        let settings = st.db.get_setting("app").ok().flatten();
+        let root = resolve_tool_workspace(&st, session_id)
+            .ok()
+            .flatten()
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| st.data_dir.clone());
+        (settings, root)
+    };
+    let hooks = crate::hooks::parse(settings.as_ref());
+    if hooks.for_event(event).is_empty() {
+        return crate::hooks::HookVerdict::default();
+    }
+    let trusted = crate::hooks::trusted(settings.as_ref());
+    let verdict = crate::hooks::observe(
+        &root, event, &hooks, &trusted, subject, session_id, subject, &payload,
+    )
+    .await;
+    for note in &verdict.notes {
+        tracing::info!(target: "host_core::hooks", session = session_id, "{note}");
+    }
+    verdict
+}
+
 fn resolve_tool_workspace_for_call(
     state: &AppState,
     session_id: &str,
@@ -3372,6 +3411,23 @@ async fn handle_request(
                     .ok_or_else(|| rpc_err(1002, "compaction required", "INVALID_PARAMS"))?,
             )
             .map_err(|e| rpc_err(1002, e.to_string(), "INVALID_PARAMS"))?;
+            // PreCompact runs before the summary is stored, so a hook still sees
+            // the session as it was and can refuse to let the transcript be
+            // replaced (ADR 0432).
+            let verdict = emit_session_hooks(
+                &state,
+                session_id,
+                crate::hooks::HookEvent::PreCompact,
+                session_id,
+                json!({
+                    "tokensBefore": compaction.tokens_before,
+                    "summaryChars": compaction.summary.chars().count(),
+                }),
+            )
+            .await;
+            if let Some(reason) = verdict.blocked {
+                return Err(rpc_err(1009, reason, "HOOK_BLOCKED"));
+            }
             let st = state.lock().await;
             sessions::append_compaction(&st.db, session_id, &compaction)
                 .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?;
@@ -3807,6 +3863,33 @@ async fn handle_request(
                 None => sessions::begin_turn(&st.db, session_id, provider, model),
             }
             .map_err(session_collaboration_rpc_err)?;
+            // SessionStart is the first turn beginning, not every turn: a hook that
+            // posts "we started" five times per conversation is a hook nobody keeps.
+            let first_turn = st
+                .db
+                .conn()
+                .query_row(
+                    "SELECT NOT EXISTS(SELECT 1 FROM turns WHERE session_id = ?1 AND id != ?2)",
+                    rusqlite::params![session_id, turn_id],
+                    |row| row.get::<_, i64>(0),
+                )
+                .unwrap_or(0)
+                == 1;
+            let mode = sessions::session_mode(&st.db, session_id)
+                .ok()
+                .flatten()
+                .unwrap_or_else(|| "agent".to_string());
+            drop(st);
+            if first_turn {
+                let _ = emit_session_hooks(
+                    &state,
+                    session_id,
+                    crate::hooks::HookEvent::SessionStart,
+                    &mode,
+                    json!({ "turnId": turn_id }),
+                )
+                .await;
+            }
             Ok(json!({ "turnId": turn_id }))
         }
         "session.recordUsage" => {
@@ -3858,6 +3941,31 @@ async fn handle_request(
             }
             if let Some(recovered) = result.recovered {
                 response["recovered"] = json!(recovered);
+            }
+            let session_id = params
+                .get("sessionId")
+                .and_then(Value::as_str)
+                .map(str::to_string)
+                .or_else(|| {
+                    st.db
+                        .conn()
+                        .query_row(
+                            "SELECT session_id FROM turns WHERE id = ?1",
+                            rusqlite::params![turn_id],
+                            |row| row.get::<_, String>(0),
+                        )
+                        .ok()
+                });
+            drop(st);
+            if let Some(session_id) = session_id {
+                let _ = emit_session_hooks(
+                    &state,
+                    &session_id,
+                    crate::hooks::HookEvent::Stop,
+                    status,
+                    json!({ "turnId": turn_id, "status": status }),
+                )
+                .await;
             }
             Ok(response)
         }
@@ -4575,7 +4683,7 @@ async fn handle_request(
         }
         "tools.execute" => {
             let call_started = std::time::Instant::now();
-            let p: ToolsExecuteParams = serde_json::from_value(params.clone())
+            let mut p: ToolsExecuteParams = serde_json::from_value(params.clone())
                 .map_err(|e| rpc_err(1002, e.to_string(), "INVALID_PARAMS"))?;
             let _pending_file_call = if let Some(ticket) = p.file_batch_ticket.as_deref() {
                 Some(
@@ -4818,6 +4926,12 @@ async fn handle_request(
                                 &p.tool_call_id,
                                 &p.args,
                             );
+                            // A rewrite lands here, before the permission decision
+                            // below, so the gate and the path checks see the
+                            // arguments that will actually run (ADR 0432).
+                            if let Some(rewritten) = verdict.rewrite.clone() {
+                                p.args = rewritten;
+                            }
                             if let Some(reason) = verdict.blocked.clone() {
                                 return Ok(serde_json::to_value(shell_failure_result(
                                     &p,

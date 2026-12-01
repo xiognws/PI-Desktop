@@ -1519,7 +1519,7 @@ sklm: {
     userHooksFailed: "훅을 읽을 수 없습니다: {{message}}",
     userHooksUntrusted: "신뢰되지 않음",
     userHooksTrusted: "신뢰됨",
-    userHooksTrustLabel: "{{command}} 훅 신뢰",
+    userHooksTrustLabel: "{{action}} 훅 신뢰",
     userHooksTrustNote: "훅은 자신의 텍스트 해시가 신뢰될 때만 실행됩니다. 명령을 수정하면 해시가 바뀌고, 새 텍스트를 신뢰할 때까지 훅이 멈춥니다. 훅은 샌드박스되지 않으며 사용자의 권한으로 실행됩니다.",
     execution: "실행",
     appearanceSubtitle: "테마, 언어, 글꼴, 그리고 대화를 둘러싼 화면 요소.",

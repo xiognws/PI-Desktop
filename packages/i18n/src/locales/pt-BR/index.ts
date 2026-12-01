@@ -1497,7 +1497,7 @@ export const ptBR = {
     userHooksFailed: "Não foi possível ler os hooks: {{message}}",
     userHooksUntrusted: "não confiável",
     userHooksTrusted: "confiável",
-    userHooksTrustLabel: "Confiar no hook {{command}}",
+    userHooksTrustLabel: "Confiar no hook {{action}}",
     userHooksTrustNote: "Um hook só é executado enquanto o hash do próprio texto for confiável. Editar o comando muda o hash e o hook para até você confiar no novo texto. Hooks não têm sandbox: rodam com os seus privilégios.",
     execution: "Execução",
     appearanceSubtitle: "Tema, idioma, tipografia e a interface em volta das suas conversas.",

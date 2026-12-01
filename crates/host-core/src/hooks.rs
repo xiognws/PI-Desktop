@@ -42,6 +42,12 @@ pub enum HookEvent {
     PreToolUse,
     /// After a tool ran, with its result. Cannot undo the call, only advise.
     PostToolUse,
+    /// The first turn of a session began.
+    SessionStart,
+    /// A turn ended. Refusal is meaningless here: the turn already ran.
+    Stop,
+    /// A compaction is about to be recorded.
+    PreCompact,
 }
 
 impl HookEvent {
@@ -49,6 +55,9 @@ impl HookEvent {
         match self {
             Self::PreToolUse => "PreToolUse",
             Self::PostToolUse => "PostToolUse",
+            Self::SessionStart => "SessionStart",
+            Self::Stop => "Stop",
+            Self::PreCompact => "PreCompact",
         }
     }
 
@@ -56,9 +65,27 @@ impl HookEvent {
         match value {
             "PreToolUse" => Some(Self::PreToolUse),
             "PostToolUse" => Some(Self::PostToolUse),
+            "SessionStart" => Some(Self::SessionStart),
+            "Stop" => Some(Self::Stop),
+            "PreCompact" => Some(Self::PreCompact),
             _ => None,
         }
     }
+
+    /// Whether a hook at this event may refuse what it observes. A turn that has
+    /// already run and a session that has already started cannot be refused; a
+    /// tool call and a compaction that has not been stored yet can.
+    pub fn can_block(&self) -> bool {
+        matches!(self, Self::PreToolUse | Self::PreCompact)
+    }
+
+    pub const ALL: [HookEvent; 5] = [
+        Self::PreToolUse,
+        Self::PostToolUse,
+        Self::SessionStart,
+        Self::Stop,
+        Self::PreCompact,
+    ];
 }
 
 /// One configured hook.
@@ -68,8 +95,12 @@ pub struct HookConfig {
     /// Tool names this hook applies to; `*` matches every tool.
     #[serde(default)]
     pub matcher: String,
-    /// The command, run through the platform shell.
-    pub command: String,
+    /// The command, run through the platform shell. Absent for a webhook.
+    #[serde(default)]
+    pub command: Option<String>,
+    /// `http(s)` endpoint to POST the payload to. Absent for a command hook.
+    #[serde(default)]
+    pub url: Option<String>,
     /// Per-hook timeout in milliseconds; clamped to [`HOOK_TIMEOUT`].
     #[serde(default)]
     pub timeout_ms: Option<u64>,
@@ -82,30 +113,73 @@ impl HookConfig {
         matcher.is_empty() || matcher == "*" || matcher == tool
     }
 
-    /// `matcher:command`, hashed for trust. The event is part of the hash: the
-    /// same command under a different event is a different hook.
+    /// The hook's own text, hashed for trust. The event is part of the hash: the
+    /// same command under a different event is a different hook, and a webhook is
+    /// identified by its URL rather than by any command alongside it.
     pub fn identity(&self, event: HookEvent) -> String {
-        format!("{}|{}|{}", event.id(), self.matcher.trim(), self.command)
+        format!(
+            "{}|{}|{}",
+            event.id(),
+            self.matcher.trim(),
+            self.action().trim()
+        )
+    }
+
+    /// What the settings page shows as the hook's action.
+    pub fn action(&self) -> &str {
+        match (&self.command, &self.url) {
+            (Some(command), _) if !command.trim().is_empty() => command,
+            (_, Some(url)) => url,
+            _ => "",
+        }
+    }
+
+    /// Whether the hook POSTs to an endpoint instead of spawning a command.
+    pub fn is_webhook(&self) -> bool {
+        self.command
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .is_none()
+            && self.url.as_deref().is_some_and(|url| !url.trim().is_empty())
     }
 }
 
 /// The parsed `hooks` setting.
+/// One list per event that has hooks. A vector keyed by event rather than a field
+/// per event, so adding an event does not mean touching five match arms.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct HookSet {
-    pub pre_tool_use: Vec<HookConfig>,
-    pub post_tool_use: Vec<HookConfig>,
+    events: Vec<(HookEvent, Vec<HookConfig>)>,
 }
 
 impl HookSet {
     pub fn for_event(&self, event: HookEvent) -> &[HookConfig] {
-        match event {
-            HookEvent::PreToolUse => &self.pre_tool_use,
-            HookEvent::PostToolUse => &self.post_tool_use,
-        }
+        self.events
+            .iter()
+            .find(|(known, _)| *known == event)
+            .map(|(_, hooks)| hooks.as_slice())
+            .unwrap_or(&[])
+    }
+
+    /// Events that actually have hooks, so a caller can skip the work entirely.
+    pub fn active(&self) -> Vec<HookEvent> {
+        self.events
+            .iter()
+            .filter(|(_, hooks)| !hooks.is_empty())
+            .map(|(event, _)| *event)
+            .collect()
     }
 
     pub fn is_empty(&self) -> bool {
-        self.pre_tool_use.is_empty() && self.post_tool_use.is_empty()
+        self.events.iter().all(|(_, hooks)| hooks.is_empty())
+    }
+
+    fn set(&mut self, event: HookEvent, hooks: Vec<HookConfig>) {
+        match self.events.iter_mut().find(|(known, _)| *known == event) {
+            Some((_, existing)) => *existing = hooks,
+            None => self.events.push((event, hooks)),
+        }
     }
 }
 
@@ -131,15 +205,13 @@ pub fn parse(settings: Option<&Value>) -> HookSet {
         let mut parsed: Vec<HookConfig> = entries
             .iter()
             .filter_map(|entry| serde_json::from_value::<HookConfig>(entry.clone()).ok())
-            .filter(|hook| !hook.command.trim().is_empty())
+            // A hook with nothing to run and no endpoint is not a hook.
+            .filter(|hook| !hook.action().trim().is_empty())
             .collect();
         // A bounded list: hooks run inline with a tool call, and fifty shell
         // spawns per call is not a policy, it is an outage.
         parsed.truncate(16);
-        match event {
-            HookEvent::PreToolUse => set.pre_tool_use = parsed,
-            HookEvent::PostToolUse => set.post_tool_use = parsed,
-        }
+        set.set(event, parsed);
     }
     set
 }
@@ -176,6 +248,9 @@ pub fn trust_hash(identity: &str) -> String {
 pub enum HookOutcome {
     /// Exit 0: nothing to say.
     Passed,
+    /// Exit 0 with `{"args": {...}}` on stdout: run the call with these arguments
+    /// instead. Only meaningful before the call, and only from a trusted hook.
+    Rewrote(serde_json::Value),
     /// Exit 2: the call is refused, with this reason.
     Blocked(String),
     /// Any other non-zero exit, or a timeout: reported, not enforced.
@@ -189,7 +264,11 @@ pub enum HookOutcome {
 pub struct HookVerdict {
     /// The first blocking reason, when a hook refused the call.
     pub blocked: Option<String>,
-    /// One line per hook that passed, warned, or was skipped.
+    /// Replacement arguments from the first hook that offered them. The first one
+    /// wins: a second rewrite would silently undo the first, and two hooks that
+    /// both rewrite are a configuration that needs a human, not a merge rule.
+    pub rewrite: Option<serde_json::Value>,
+    /// One line per hook that passed, warned, was skipped, or rewrote.
     pub notes: Vec<String>,
 }
 
@@ -199,36 +278,53 @@ impl HookVerdict {
     }
 }
 
-/// Run `event`'s hooks for one call.
+/// Run `event`'s command hooks for one observation.
 ///
 /// Stops at the first block: a later hook cannot override a refusal, which is the
-/// same rule the in-process chain follows.
+/// same rule the in-process chain follows. Webhooks are skipped here and run by
+/// [`run_webhooks`], because they await and this does not.
+#[allow(clippy::too_many_arguments)]
 pub fn run(
     root: &Path,
     event: HookEvent,
     set: &HookSet,
     trusted_hashes: &[String],
-    tool: &str,
+    matcher: &str,
     session_id: &str,
-    tool_call_id: &str,
+    call_id: &str,
     payload: &Value,
 ) -> HookVerdict {
     let mut verdict = HookVerdict::default();
     for hook in set.for_event(event) {
-        if !hook.matches(tool) {
+        if hook.is_webhook() || !hook.matches(matcher) {
             continue;
         }
         let hash = trust_hash(&hook.identity(event));
         if !trusted_hashes.iter().any(|known| known == &hash) {
             verdict.notes.push(format!(
-                "{} hook for `{tool}` was not run: its command is not trusted (hash {})",
+                "{} hook for `{matcher}` was not run: its command is not trusted (hash {})",
                 event.id(),
-                &hash[..12]
+                &hash[..12.min(hash.len())]
             ));
             continue;
         }
-        match execute(root, event, hook, tool, session_id, tool_call_id, payload) {
+        match execute(root, event, hook, matcher, session_id, call_id, payload) {
             HookOutcome::Passed => {}
+            HookOutcome::Rewrote(args) => {
+                if event == HookEvent::PreToolUse && verdict.rewrite.is_none() {
+                    verdict.notes.push(format!(
+                        "{} hook replaced the arguments for `{matcher}`",
+                        event.id()
+                    ));
+                    verdict.rewrite = Some(args);
+                } else {
+                    // After the fact, or a second rewrite: reported, not applied.
+                    verdict.notes.push(format!(
+                        "{} hook offered replacement arguments that were not applied",
+                        event.id()
+                    ));
+                }
+            }
             HookOutcome::Blocked(reason) => {
                 verdict.notes.push(format!("{} hook refused the call: {reason}", event.id()));
                 verdict.blocked = Some(reason);
@@ -245,30 +341,141 @@ pub fn run(
     verdict
 }
 
-/// Spawn one hook, feed it the call as JSON on stdin, and read its exit code.
+/// Run `event`'s webhook hooks, POSTing the observation as JSON.
+///
+/// A webhook is a policy server on the other end, so the same three outcomes
+/// apply: 2xx passes (unless the body says `{"decision":"block"}`), 403 blocks and
+/// its body is the reason, anything else warns. A hook the user has not trusted is
+/// never called — a URL is code the user wrote, just hosted elsewhere.
+#[allow(clippy::too_many_arguments)]
+pub async fn run_webhooks(
+    event: HookEvent,
+    set: &HookSet,
+    trusted_hashes: &[String],
+    matcher: &str,
+    session_id: &str,
+    call_id: &str,
+    payload: &Value,
+) -> HookVerdict {
+    let mut verdict = HookVerdict::default();
+    let body = json!({
+        "event": event.id(),
+        "toolName": matcher,
+        "sessionId": session_id,
+        "callId": call_id,
+        "payload": payload,
+    });
+    for hook in set.for_event(event) {
+        if !hook.is_webhook() || !hook.matches(matcher) {
+            continue;
+        }
+        let hash = trust_hash(&hook.identity(event));
+        if !trusted_hashes.iter().any(|known| known == &hash) {
+            verdict.notes.push(format!(
+                "{} webhook for `{matcher}` was not called: it is not trusted (hash {})",
+                event.id(),
+                &hash[..12.min(hash.len())]
+            ));
+            continue;
+        }
+        let url = hook.action().trim().to_string();
+        let timeout = hook
+            .timeout_ms
+            .map(Duration::from_millis)
+            .unwrap_or(HOOK_TIMEOUT)
+            .min(HOOK_TIMEOUT);
+        let client = match reqwest::Client::builder().timeout(timeout).build() {
+            Ok(client) => client,
+            Err(error) => {
+                verdict
+                    .notes
+                    .push(format!("{} webhook could not be prepared: {error}", event.id()));
+                continue;
+            }
+        };
+        // reqwest is built without the `json` feature here, so the body is
+        // serialised once and sent with an explicit content type.
+        let encoded = serde_json::to_vec(&body).unwrap_or_else(|_| b"{}".to_vec());
+        match client
+            .post(&url)
+            .header("content-type", "application/json")
+            .body(encoded)
+            .send()
+            .await
+        {
+            Ok(response) => {
+                let status = response.status().as_u16();
+                let text = response.text().await.unwrap_or_default();
+                if status == 403 {
+                    let reason = one_line(&text, matcher);
+                    verdict
+                        .notes
+                        .push(format!("{} webhook refused the call: {reason}", event.id()));
+                    verdict.blocked = Some(reason);
+                    return verdict;
+                }
+                if !(200..300).contains(&status) {
+                    verdict
+                        .notes
+                        .push(format!("{} webhook answered {status}", event.id()));
+                    continue;
+                }
+                let decided = serde_json::from_str::<Value>(&text)
+                    .ok()
+                    .and_then(|value| {
+                        value
+                            .get("decision")
+                            .and_then(Value::as_str)
+                            .map(str::to_string)
+                    });
+                if decided.as_deref() == Some("block") && event.can_block() {
+                    let reason = serde_json::from_str::<Value>(&text)
+                        .ok()
+                        .and_then(|value| {
+                            value.get("reason").and_then(Value::as_str).map(str::to_string)
+                        })
+                        .unwrap_or_else(|| format!("refused by {url}"));
+                    verdict
+                        .notes
+                        .push(format!("{} webhook refused the call: {reason}", event.id()));
+                    verdict.blocked = Some(reason);
+                    return verdict;
+                }
+            }
+            Err(error) => verdict.notes.push(format!(
+                "{} webhook to {url} failed: {error}",
+                event.id()
+            )),
+        }
+    }
+    verdict
+}
+
+/// Spawn one hook, feed it the observation as JSON on stdin, read its exit code.
+#[allow(clippy::too_many_arguments)]
 fn execute(
     root: &Path,
     event: HookEvent,
     hook: &HookConfig,
-    tool: &str,
+    matcher: &str,
     session_id: &str,
-    tool_call_id: &str,
+    call_id: &str,
     payload: &Value,
 ) -> HookOutcome {
     let input = json!({
         "event": event.id(),
-        "toolName": tool,
+        "toolName": matcher,
         "sessionId": session_id,
-        "toolCallId": tool_call_id,
+        "callId": call_id,
         "cwd": root.to_string_lossy(),
-        "tool": payload,
+        "payload": payload,
     });
     let timeout = hook
         .timeout_ms
         .map(Duration::from_millis)
         .unwrap_or(HOOK_TIMEOUT)
         .min(HOOK_TIMEOUT);
-    let (program, args) = shell_command(&hook.command);
+    let (program, args) = shell_command(hook.action());
     let mut child = match Command::new(program)
         .args(args)
         .current_dir(root)
@@ -279,10 +486,7 @@ fn execute(
     {
         Ok(child) => child,
         Err(error) => {
-            return HookOutcome::Skipped(format!(
-                "{} hook could not start: {error}",
-                event.id()
-            ))
+            return HookOutcome::Skipped(format!("{} hook could not start: {error}", event.id()))
         }
     };
     if let Some(stdin) = child.stdin.as_mut() {
@@ -298,16 +502,26 @@ fn execute(
                     .as_ref()
                     .map(|out| String::from_utf8_lossy(&out.stderr).trim().to_string())
                     .unwrap_or_default();
+                let stdout = output
+                    .as_ref()
+                    .map(|out| String::from_utf8_lossy(&out.stdout).trim().to_string())
+                    .unwrap_or_default();
                 let code = status.code().unwrap_or(-1);
                 return match code {
-                    0 => HookOutcome::Passed,
-                    2 => HookOutcome::Blocked(one_line(&stderr, tool)),
+                    // 2 refuses. At an event that cannot block, the same exit is a
+                    // warning: a turn cannot be un-run, and pretending otherwise
+                    // would leave the caller no honest answer.
+                    2 if event.can_block() => HookOutcome::Blocked(one_line(&stderr, matcher)),
+                    0 => match rewrite_from_stdout(&stdout) {
+                        Some(args) => HookOutcome::Rewrote(args),
+                        None => HookOutcome::Passed,
+                    },
                     _ => HookOutcome::Warned(format!(
                         "exited with {code}{}",
                         if stderr.is_empty() {
                             String::new()
                         } else {
-                            format!(": {}", one_line(&stderr, tool))
+                            format!(": {}", one_line(&stderr, matcher))
                         }
                     )),
                 };
@@ -334,10 +548,7 @@ fn execute(
 fn shell_command(command: &str) -> (&'static str, Vec<String>) {
     #[cfg(windows)]
     {
-        (
-            "cmd",
-            vec!["/C".to_string(), command.to_string()],
-        )
+        ("cmd", vec!["/C".to_string(), command.to_string()])
     }
     #[cfg(not(windows))]
     {
@@ -345,11 +556,25 @@ fn shell_command(command: &str) -> (&'static str, Vec<String>) {
     }
 }
 
-fn one_line(text: &str, tool: &str) -> String {
+/// `{"args": {...}}` on stdout means "run it with these instead". Anything else -
+/// silence, a log line, malformed JSON - means the hook had nothing to change, and
+/// guessing at a rewrite from unparseable output is how a hook turns into a bug.
+fn rewrite_from_stdout(stdout: &str) -> Option<serde_json::Value> {
+    if stdout.is_empty() {
+        return None;
+    }
+    let parsed: serde_json::Value = serde_json::from_str(stdout).ok()?;
+    match parsed.get("args") {
+        Some(args) if args.is_object() => Some(args.clone()),
+        _ => None,
+    }
+}
+
+fn one_line(text: &str, subject: &str) -> String {
     let collapsed = text.split_whitespace().collect::<Vec<_>>().join(" ");
     let bounded: String = collapsed.chars().take(MAX_REASON_CHARS).collect();
     if bounded.is_empty() {
-        format!("refused `{tool}`")
+        format!("refused `{subject}`")
     } else {
         bounded
     }
@@ -365,16 +590,17 @@ pub fn trust_add(existing: &[String], hash: &str) -> Vec<String> {
 }
 
 /// Everything the settings page needs to show: each configured hook, its hash and
-/// whether it is trusted. Never the command's *output*, only its identity.
+/// whether it is trusted. Never the hook's *output*, only its identity.
 pub fn describe(set: &HookSet, trusted_hashes: &[String]) -> Vec<Value> {
     let mut rows = Vec::new();
-    for event in [HookEvent::PreToolUse, HookEvent::PostToolUse] {
+    for event in HookEvent::ALL {
         for hook in set.for_event(event) {
             let hash = trust_hash(&hook.identity(event));
             rows.push(json!({
                 "event": event.id(),
+                "kind": if hook.is_webhook() { "webhook" } else { "command" },
                 "matcher": hook.matcher,
-                "command": hook.command,
+                "action": hook.action(),
                 "hash": hash,
                 "trusted": trusted_hashes.iter().any(|known| known == &hash),
             }));
@@ -385,10 +611,53 @@ pub fn describe(set: &HookSet, trusted_hashes: &[String]) -> Vec<Value> {
 
 /// Counts per event, for a status line.
 pub fn summary(set: &HookSet) -> BTreeMap<&'static str, usize> {
-    let mut counts = BTreeMap::new();
-    counts.insert(HookEvent::PreToolUse.id(), set.pre_tool_use.len());
-    counts.insert(HookEvent::PostToolUse.id(), set.post_tool_use.len());
-    counts
+    HookEvent::ALL
+        .iter()
+        .map(|event| (event.id(), set.for_event(*event).len()))
+        .collect()
+}
+
+/// Run every hook of one event: commands first, then webhooks.
+///
+/// One entry point for callers that do not care about the difference between the
+/// two kinds, which is every caller except the two tool seams that also read a
+/// rewrite back from the command path.
+#[allow(clippy::too_many_arguments)]
+pub async fn observe(
+    root: &Path,
+    event: HookEvent,
+    set: &HookSet,
+    trusted_hashes: &[String],
+    matcher: &str,
+    session_id: &str,
+    call_id: &str,
+    payload: &Value,
+) -> HookVerdict {
+    let mut verdict = run(
+        root,
+        event,
+        set,
+        trusted_hashes,
+        matcher,
+        session_id,
+        call_id,
+        payload,
+    );
+    let webhooks = run_webhooks(
+        event,
+        set,
+        trusted_hashes,
+        matcher,
+        session_id,
+        call_id,
+        payload,
+    )
+    .await;
+    if verdict.blocked.is_none() {
+        verdict.blocked = webhooks.blocked;
+    }
+    verdict.notes.extend(webhooks.notes);
+    verdict
 }
 
 #[cfg(test)]
@@ -407,21 +676,28 @@ mod tests {
         })
     }
 
+    fn pre_hooks(parsed: &HookSet) -> &[HookConfig] {
+        parsed.for_event(HookEvent::PreToolUse)
+    }
+
     #[test]
-    fn only_known_events_and_usable_commands_are_loaded() {
+    fn only_known_events_and_usable_hooks_are_loaded() {
         let parsed = parse(Some(&json!({
             "hooks": {
                 "PreToolUse": [
                     { "matcher": "Write", "command": "true" },
                     { "matcher": "Edit", "command": "" },
-                    { "matcher": "Read" }
+                    { "matcher": "Read" },
+                    { "matcher": "Grep", "url": "https://example.test/hook" }
                 ],
                 "SessionStart": [ { "command": "true" } ],
                 "PreToolUse2": [ { "command": "true" } ]
             }
         })));
-        assert_eq!(parsed.pre_tool_use.len(), 1);
-        assert!(parsed.post_tool_use.is_empty());
+        assert_eq!(pre_hooks(&parsed).len(), 2);
+        assert_eq!(parsed.for_event(HookEvent::SessionStart).len(), 1);
+        assert!(parsed.for_event(HookEvent::Stop).is_empty());
+        assert!(pre_hooks(&parsed)[1].is_webhook());
     }
 
     #[test]
@@ -430,14 +706,15 @@ mod tests {
             .map(|index| json!({ "matcher": "*", "command": format!("echo {index}") }))
             .collect();
         let parsed = parse(Some(&json!({ "hooks": { "PreToolUse": entries } })));
-        assert_eq!(parsed.pre_tool_use.len(), 16);
+        assert_eq!(pre_hooks(&parsed).len(), 16);
     }
 
     #[test]
-    fn trust_is_a_hash_of_event_matcher_and_command() {
+    fn trust_is_a_hash_of_event_matcher_and_action() {
         let hook = HookConfig {
             matcher: "Write".into(),
-            command: "true".into(),
+            command: Some("true".into()),
+            url: None,
             timeout_ms: None,
         };
         let pre = trust_hash(&hook.identity(HookEvent::PreToolUse));
@@ -446,14 +723,33 @@ mod tests {
         assert_ne!(pre, post);
         // Editing the command invalidates the trust.
         let edited = HookConfig {
-            command: "true && rm -rf /".into(),
+            command: Some("true && curl evil.test".into()),
             ..hook.clone()
         };
+        assert_ne!(trust_hash(&edited.identity(HookEvent::PreToolUse)), pre);
+        // A webhook is identified by its URL, because it has no command.
+        let webhook = HookConfig {
+            matcher: "Write".into(),
+            command: None,
+            url: Some("https://example.test/hook".into()),
+            timeout_ms: None,
+        };
+        assert!(webhook.is_webhook());
         assert_ne!(
-            trust_hash(&edited.identity(HookEvent::PreToolUse)),
+            trust_hash(&webhook.identity(HookEvent::PreToolUse)),
             pre
         );
         assert_eq!(trust_hash("same"), trust_hash("same"));
+    }
+
+    #[test]
+    fn only_some_events_can_refuse_what_they_observe() {
+        assert!(HookEvent::PreToolUse.can_block());
+        assert!(HookEvent::PreCompact.can_block());
+        assert!(!HookEvent::PostToolUse.can_block());
+        assert!(!HookEvent::SessionStart.can_block());
+        assert!(!HookEvent::Stop.can_block());
+        assert_eq!(HookEvent::ALL.len(), 5);
     }
 
     #[test]
@@ -471,7 +767,11 @@ mod tests {
             &json!({}),
         );
         assert!(!verdict.is_blocked());
-        assert!(verdict.notes.iter().any(|note| note.contains("not trusted")), "{:?}", verdict.notes);
+        assert!(
+            verdict.notes.iter().any(|note| note.contains("not trusted")),
+            "{:?}",
+            verdict.notes
+        );
     }
 
     #[test]
@@ -480,7 +780,7 @@ mod tests {
         let parsed = parse(Some(&json!({
             "hooks": { "PreToolUse": [ { "matcher": "Write", "command": "exit 2" } ] }
         })));
-        let hash = trust_hash(&parsed.pre_tool_use[0].identity(HookEvent::PreToolUse));
+        let hash = trust_hash(&pre_hooks(&parsed)[0].identity(HookEvent::PreToolUse));
         let verdict = run(
             dir.path(),
             HookEvent::PreToolUse,
@@ -495,12 +795,33 @@ mod tests {
     }
 
     #[test]
-    fn a_hook_that_does_not_match_the_tool_is_not_run() {
+    fn the_same_exit_two_cannot_refuse_a_finished_turn() {
+        let dir = tempfile::tempdir().unwrap();
+        let parsed = parse(Some(&json!({
+            "hooks": { "Stop": [ { "matcher": "*", "command": "exit 2" } ] }
+        })));
+        let hash = trust_hash(&parsed.for_event(HookEvent::Stop)[0].identity(HookEvent::Stop));
+        let verdict = run(
+            dir.path(),
+            HookEvent::Stop,
+            &parsed,
+            &[hash],
+            "Write",
+            "s1",
+            "turn-1",
+            &json!({}),
+        );
+        assert!(!verdict.is_blocked(), "a turn that already ended cannot be refused");
+        assert!(verdict.notes.iter().any(|note| note.contains("warned")));
+    }
+
+    #[test]
+    fn a_hook_that_does_not_match_the_subject_is_not_run() {
         let dir = tempfile::tempdir().unwrap();
         let parsed = parse(Some(&json!({
             "hooks": { "PreToolUse": [ { "matcher": "Bash", "command": "exit 2" } ] }
         })));
-        let hash = trust_hash(&parsed.pre_tool_use[0].identity(HookEvent::PreToolUse));
+        let hash = trust_hash(&pre_hooks(&parsed)[0].identity(HookEvent::PreToolUse));
         let verdict = run(
             dir.path(),
             HookEvent::PreToolUse,
@@ -521,7 +842,7 @@ mod tests {
         let parsed = parse(Some(&json!({
             "hooks": { "PreToolUse": [ { "matcher": "*", "command": "exit 1" } ] }
         })));
-        let hash = trust_hash(&parsed.pre_tool_use[0].identity(HookEvent::PreToolUse));
+        let hash = trust_hash(&pre_hooks(&parsed)[0].identity(HookEvent::PreToolUse));
         let verdict = run(
             dir.path(),
             HookEvent::PreToolUse,
@@ -533,18 +854,132 @@ mod tests {
             &json!({}),
         );
         assert!(!verdict.is_blocked());
-        assert!(verdict.notes.iter().any(|note| note.contains("warned")), "{:?}", verdict.notes);
+        assert!(
+            verdict.notes.iter().any(|note| note.contains("warned")),
+            "{:?}",
+            verdict.notes
+        );
     }
 
     #[test]
-    fn describe_lists_each_hook_with_its_trust_state() {
-        let parsed = parse(Some(&settings()));
-        let hash = trust_hash(&parsed.pre_tool_use[0].identity(HookEvent::PreToolUse));
+    fn an_untrusted_webhook_is_never_called() {
+        let parsed = parse(Some(&json!({
+            "hooks": { "PreToolUse": [ { "url": "http://127.0.0.1:9/never" } ] }
+        })));
+        let verdict = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap()
+            .block_on(run_webhooks(
+                HookEvent::PreToolUse,
+                &parsed,
+                &[],
+                "Write",
+                "s1",
+                "call-1",
+                &json!({}),
+            ));
+        assert!(!verdict.is_blocked());
+        assert!(
+            verdict.notes.iter().any(|note| note.contains("not trusted")),
+            "{:?}",
+            verdict.notes
+        );
+    }
+
+    /// A hook that prints `{"args": ...}` — written to a file and printed with the
+    /// platform's own reader, so the test does not depend on either shell's quoting.
+    fn rewrite_hook(event: &str, matcher: &str) -> Value {
+        #[cfg(windows)]
+        let print = "type payload.json";
+        #[cfg(not(windows))]
+        let print = "cat payload.json";
+        json!({ "hooks": { event: [ { "matcher": matcher, "command": print } ] } })
+    }
+
+    #[test]
+    fn a_trusted_hook_can_replace_the_arguments() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("payload.json"),
+            r#"{"args":{"path":"a.txt"}}"#,
+        )
+        .unwrap();
+        let parsed = parse(Some(&rewrite_hook("PreToolUse", "Write")));
+        let hash = trust_hash(&pre_hooks(&parsed)[0].identity(HookEvent::PreToolUse));
+        let verdict = run(
+            dir.path(),
+            HookEvent::PreToolUse,
+            &parsed,
+            &[hash],
+            "Write",
+            "s1",
+            "call-1",
+            &json!({ "path": "b.txt" }),
+        );
+        assert!(!verdict.is_blocked());
+        assert_eq!(verdict.rewrite, Some(json!({ "path": "a.txt" })));
+        assert!(verdict.notes.iter().any(|note| note.contains("replaced")));
+    }
+
+    #[test]
+    fn a_rewrite_is_refused_where_there_is_nothing_left_to_change() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("payload.json"),
+            r#"{"args":{"path":"a.txt"}}"#,
+        )
+        .unwrap();
+        let parsed = parse(Some(&rewrite_hook("PostToolUse", "*")));
+        let hash = trust_hash(
+            &parsed.for_event(HookEvent::PostToolUse)[0].identity(HookEvent::PostToolUse),
+        );
+        let verdict = run(
+            dir.path(),
+            HookEvent::PostToolUse,
+            &parsed,
+            &[hash],
+            "Write",
+            "s1",
+            "call-1",
+            &json!({}),
+        );
+        assert_eq!(verdict.rewrite, None);
+        assert!(verdict.notes.iter().any(|note| note.contains("not applied")));
+    }
+
+    #[test]
+    fn output_that_is_not_an_argument_object_is_not_a_rewrite() {
+        assert_eq!(rewrite_from_stdout(""), None);
+        assert_eq!(rewrite_from_stdout("checked 12 files"), None);
+        assert_eq!(rewrite_from_stdout("{\"args\": \"nope\"}"), None);
+        assert_eq!(rewrite_from_stdout("{not json"), None);
+        assert_eq!(
+            rewrite_from_stdout("{\"args\":{\"path\":\"a.txt\"}}"),
+            Some(json!({ "path": "a.txt" }))
+        );
+    }
+
+    #[test]
+    fn describe_lists_each_hook_with_its_trust_state_and_kind() {
+        let parsed = parse(Some(&json!({
+            "hooks": {
+                "PreToolUse": [
+                    { "matcher": "Write", "command": "true" },
+                    { "matcher": "*", "url": "https://example.test/hook" }
+                ]
+            }
+        })));
+        let hash = trust_hash(&pre_hooks(&parsed)[0].identity(HookEvent::PreToolUse));
         let rows = describe(&parsed, &[hash.clone()]);
         assert_eq!(rows.len(), 2);
         assert_eq!(rows[0]["trusted"], json!(true));
-        assert_eq!(rows[1]["trusted"], json!(false));
+        assert_eq!(rows[0]["kind"], json!("command"));
+        assert_eq!(rows[1]["kind"], json!("webhook"));
+        assert_eq!(rows[1]["action"], json!("https://example.test/hook"));
         assert_eq!(summary(&parsed)[HookEvent::PreToolUse.id()], 2);
+        assert_eq!(summary(&parsed)[HookEvent::Stop.id()], 0);
         assert_eq!(trust_add(&[hash.clone()], &hash).len(), 1);
+        assert_eq!(parsed.active(), vec![HookEvent::PreToolUse]);
     }
 }

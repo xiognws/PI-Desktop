@@ -67,7 +67,7 @@ test("the renderer lists, trusts and untrusts through the API", () => {
 
 test("the section shows the command, the digest and one switch", () => {
   assert.match(section, /api\.listHooks\(\)/);
-  assert.match(section, /description=\{`\$\{row\.command\} · \$\{shortHookHash\(row\.hash\)\}`\}/);
+  assert.match(section, /description=\{`\$\{row\.action\} · \$\{shortHookHash\(row\.hash\)\}`\}/);
   assert.match(section, /checked=\{row\.trusted\}/);
   // Trusting and untrusting are the only two writes, and the row's state picks one.
   assert.match(section, /if \(row\.trusted\) await api\.untrustHook\(row\.hash\);/);
@@ -98,7 +98,9 @@ test("every shipped locale can explain the switch", async () => {
 test("the host is the side that decides, and it decides on the text", () => {
   // Trust is compared against a hash of the hook's own identity, not a name.
   assert.match(hostHooks, /pub fn trust_hash\(identity: &str\) -> String/);
-  assert.match(hostHooks, /format!\("\{\}\|\{\}\|\{\}", event\.id\(\), self\.matcher\.trim\(\), self\.command\)/);
+  // The identity is the event, the matcher and the action — a command or a URL,
+  // never the hook's position in the settings file.
+  assert.match(hostHooks, /self\.matcher\.trim\(\),\s*self\.action\(\)\.trim\(\)/);
   assert.match(hostHooks, /if !trusted_hashes\.iter\(\)\.any\(\|known\| known == &hash\)/);
 });
 

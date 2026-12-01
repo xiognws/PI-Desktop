@@ -1523,7 +1523,7 @@ sklm: {
     userHooksFailed: "Hooks could not be read: {{message}}",
     userHooksUntrusted: "not trusted",
     userHooksTrusted: "trusted",
-    userHooksTrustLabel: "Trust the hook {{command}}",
+    userHooksTrustLabel: "Trust the hook {{action}}",
     userHooksTrustNote: "A hook runs only while the hash of its own text is trusted. Editing the command changes the hash, and the hook stops until you trust the new text. Hooks are not sandboxed: they run with your privileges.",
     execution: "Execution",
     appearanceSubtitle: "Theme, language, type, and the chrome around your conversations.",
