@@ -1,0 +1,35 @@
+apps/desktop/electron/main/kernel/kernel-adapter.ts
+  s_b7b29f2bdd03f8::t_3a67bdfaff8a53 80-106,305-309
+crates/agent-core/src/event.rs
+  s_b7b29f2bdd03f8::t_2de7f6e7b233e1 48-52
+crates/agent-core/src/lib.rs
+  s_b7b29f2bdd03f8::t_43c66b492e3464 69
+crates/agent-core/src/sidecar.rs
+  s_b7b29f2bdd03f8::t_0b1eb7cf34c3cf 1938-1940,2128,4611-4625,5170,5346
+crates/agent-core/src/structured.rs
+  s_b7b29f2bdd03f8::t_769e9e60481279 1-365
+docs/adr/0427-a-schema-constrained-answer-is-validated.md
+  s_b7b29f2bdd03f8::t_f2cecd9723463f 1-60
+docs/adr/README.md
+  s_b7b29f2bdd03f8::t_ec32cbc274f958 466-467
+docs/spec/01-product/03-capability-parity.md
+  s_b7b29f2bdd03f8::t_b1ceee08c821e6 60
+docs/zh-CN/spec/01-product/03-capability-parity.md
+  s_b7b29f2bdd03f8::t_62d07806724503 60
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "0e850c0733896f7a19414ea90c025c6e00dec891",
+  "prompts": {},
+  "sessions": {
+    "s_b7b29f2bdd03f8": {
+      "agent_id": {
+        "tool": "qoder-cn",
+        "id": "e2a14d0b-47ce-431f-9e32-6ca188928d50",
+        "model": "unknown"
+      },
+      "human_author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
