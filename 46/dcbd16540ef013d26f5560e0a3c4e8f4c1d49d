@@ -1,0 +1,23 @@
+crates/autotest-core/src/knowledge/recipe_extract.rs
+  s_b7b29f2bdd03f8::t_08aea4e9a6f022 581-717,742-746,773-776,781,788-791,809-821,826-828
+docs/dev/llm-wiki-autotest-knowledge.md
+  s_b7b29f2bdd03f8::t_40ee03686708a8 59-67,146
+docs/dev/llm-wiki-journal.md
+  s_b7b29f2bdd03f8::t_050436bfa13640 322,331-384
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "46dcbd16540ef013d26f5560e0a3c4e8f4c1d49d",
+  "prompts": {},
+  "sessions": {
+    "s_b7b29f2bdd03f8": {
+      "agent_id": {
+        "tool": "qoder-cn",
+        "id": "e2a14d0b-47ce-431f-9e32-6ca188928d50",
+        "model": "unknown"
+      },
+      "human_author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
