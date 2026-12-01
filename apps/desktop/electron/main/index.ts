@@ -89,6 +89,7 @@ import { MainProcessState } from "./bootstrap/main-state";
 import { registerApplicationActivation } from "./bootstrap/app-activation";
 import { createHostRuntime } from "./runtime/host";
 import { createSidecarRuntime } from "./runtime/sidecar";
+import { createSuperAgentBridge } from "./super-agent-bridge";
 import { createEventPersistence } from "./runtime/event-persistence";
 import { catalogs, resolveLocale } from "@pi-workspace/i18n";
 import { createPlanRuntime } from "./runtime/plans";
@@ -953,6 +954,21 @@ const sidecarRuntime = createSidecarRuntime({
   currentNetworkProxy,
   resourcesPath: process.resourcesPath ?? "",
 });
+
+// The Super Agent bridge: the TS-side event source for the in-process local
+// router (ADR 0417, Route A). Declared before `emitAgentEvent` is assigned
+// because that closure references it, and before the sidecar exists because it
+// must observe turns from the start; it stays a no-op until `configure()` runs
+// once the sidecar is up (see `afterSidecarReady` below).
+const superAgentBridge = createSuperAgentBridge({
+  calls: {
+    configureSuperAgent: sidecarRuntime.configureSuperAgent,
+    submitSuperAgentTrigger: sidecarRuntime.submitSuperAgentTrigger,
+    pumpSuperAgent: sidecarRuntime.pumpSuperAgent,
+  },
+  log: (level, message, extra) => logger.app("runtime", level, message, extra),
+});
+
 emitAgentEvent = (envelope: AgentEventEnvelope) => {
   announceSkillReview(envelope);
   // The router only reads what is already on the wire: a tool call, a reply, a
@@ -960,6 +976,9 @@ emitAgentEvent = (envelope: AgentEventEnvelope) => {
   // no second copy of the event stream.
   smartRouting.observeEvent(envelope);
   sidecarRuntime.emitAgentEvent(envelope);
+  // The Super Agent router observes the same stream (no second subscription).
+  // It is a no-op until configured at startup, and only acts on `turn_end`.
+  superAgentBridge.observe(envelope);
 };
 const { startSidecar } = sidecarRuntime;
 
@@ -1005,6 +1024,12 @@ runtimeLifecycle = createRuntimeLifecycle({
   refreshUserMcp,
   isQuitting: () => mainState.quitting,
   getDisplayLocale: () => applicationAppearanceState.updaterLocale,
+  afterSidecarReady: () => {
+    // The router session only needs `configure` once the sidecar is live.
+    // `configure()` is idempotent and swallows its own errors, so this is safe
+    // to call on every (re)start.
+    void superAgentBridge.configure();
+  },
 });
 const { bootHostStatus, bootBackends } = runtimeLifecycle;
 

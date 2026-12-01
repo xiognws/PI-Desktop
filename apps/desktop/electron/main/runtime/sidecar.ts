@@ -132,6 +132,17 @@ export function createSidecarRuntime({
    * keeps its rule path, which is the behaviour a dev run had before.
    */
   pumpSuperAgent: (params: Record<string, unknown>) => Promise<unknown>;
+  /**
+   * Create (or reconfigure) the long-lived router session. Must be called once
+   * before any `superagent.trigger` / `superagent.pump` for the same id,
+   * otherwise the kernel refuses the call with a `SuperAgentNotFound` error.
+   */
+  configureSuperAgent: (sessionId: string, params?: Record<string, unknown>) => Promise<unknown>;
+  /**
+   * Submit one environment event to the router's queue. Cheap and local; the
+   * actual decision happens on the next `superagent.pump`.
+   */
+  submitSuperAgentTrigger: (trigger: Record<string, unknown>) => Promise<unknown>;
 } {
   // The host-owned half of an extension command (spec 16 §8): rename, queue,
   // model binding. One instance for both runtimes — the `extensions.*` bridge
@@ -923,5 +934,29 @@ export function createSidecarRuntime({
     });
   };
 
-  return { emitAgentEvent, wireSidecar, startSidecar, pumpSuperAgent };
+  const configureSuperAgent = async (
+    sessionId: string,
+    params?: Record<string, unknown>,
+  ): Promise<unknown> => {
+    const sidecar = runtimeState.sidecar;
+    if (!sidecar) throw hostUnavailable();
+    return sidecar.call("superagent.configure", { sessionId, ...(params ?? {}) });
+  };
+
+  const submitSuperAgentTrigger = async (
+    trigger: Record<string, unknown>,
+  ): Promise<unknown> => {
+    const sidecar = runtimeState.sidecar;
+    if (!sidecar) throw hostUnavailable();
+    return sidecar.call("superagent.trigger", { trigger });
+  };
+
+  return {
+    emitAgentEvent,
+    wireSidecar,
+    startSidecar,
+    pumpSuperAgent,
+    configureSuperAgent,
+    submitSuperAgentTrigger,
+  };
 }

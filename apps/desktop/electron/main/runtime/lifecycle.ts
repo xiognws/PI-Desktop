@@ -63,6 +63,12 @@ export type RuntimeLifecycleDependencies = {
    * a host is (re)started.
    */
   getDisplayLocale: () => string;
+  /**
+   * Run once the sidecar is up (and again after each sidecar restart). Used to
+   * (re)configure state that depends on a live sidecar — e.g. the Super Agent
+   * router session. Must never throw: a failure here is logged, not fatal.
+   */
+  afterSidecarReady?: () => void;
 };
 
 export function createRuntimeLifecycle({
@@ -80,6 +86,7 @@ export function createRuntimeLifecycle({
   refreshUserMcp,
   isQuitting,
   getDisplayLocale,
+  afterSidecarReady,
 }: RuntimeLifecycleDependencies): {
   superviseRestart: (kind: RestartKind) => Promise<void>;
   bootHostStatus: (bootError: unknown) => HostStatusEvent;
@@ -359,6 +366,20 @@ export function createRuntimeLifecycle({
       await applyNetworkProxyFromAppSettings({ mode: "system" });
     }
     await startSidecar();
+
+    // The router session is a sidecar-side object; (re)create it now that the
+    // sidecar is live. `configure` is idempotent on the kernel side, and this
+    // also runs again after any sidecar restart, so the session is never left
+    // dangling. A failure here is logged, not fatal.
+    if (afterSidecarReady) {
+      try {
+        afterSidecarReady();
+      } catch (error) {
+        logger.app("lifecycle", "warn", "afterSidecarReady hook failed", {
+          data: String(error),
+        });
+      }
+    }
 
     // Keep plugin host services wired to live workspace / app metadata.
     plugins.setServices({

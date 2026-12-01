@@ -243,6 +243,40 @@ cold model load; steady-state (warm) is the ~2.5 s class.
    - Out of scope here: a separate concern (semantic search vs. the 64M
      generator). Tracked as follow-up; do not conflate with this ADR.
 
+## The driver: what actually triggers a decision
+
+The kernel owns the whole decision (`superagent.pump`: router prompt, local
+model, rule fallback, worker dispatch). What it never had is the thing that
+puts work in front of it — a trigger. Until 2026-12-01 no TypeScript code called
+`superagent.configure`, `superagent.trigger` or `superagent.pump` at all, so the
+router was reachable over RPC and inert in the product.
+
+P0 therefore needs an **event source**, and the source is a product decision
+rather than an implementation detail:
+
+- **Chosen: the main session's own `turn_end`.** It is the one signal the app
+  already produces on every completed turn, it costs no new transport, and it
+  exercises the full path (trigger → router prompt → local model → decision log)
+  on data we actually have. `apps/desktop/electron/main/super-agent-bridge.ts`
+  turns each `turn_end` into a `SourceKind::Chat` trigger and drives one pump,
+  so the loop is event-driven: no trigger, no model call, no idle cost.
+- **Deferred: real CI / PR / mail adapters.** These are the semantically correct
+  sources for a background supervisor, but no such event reaches this app yet.
+  Building an adapter before the loop is proven would be inventing a transport
+  first and testing it second.
+- **Rejected: a periodic pump on a timer.** It would make the router busy on
+  every interval regardless of whether anything happened, and it hides the
+  absence of an event source instead of surfacing it.
+
+The trigger text is deliberately terse (`session=… turn=… event=turn_end fp=…`):
+the router prompt carries a 6k-token cap and a small model's context, so the
+bridge summarises rather than forwards. The `fp` field is a short hash of
+`(sessionId, turnId, ts)` so two turns stay distinguishable in the decision log.
+
+The bridge is constructed before the sidecar exists, observes the event stream
+immediately, and stays a no-op until `afterSidecarReady` configures the router
+session — which also re-runs after a sidecar restart.
+
 ## Follow-up specs
 
 - `docs/spec/03-runtime/11-provider-model-system.md` — document the
