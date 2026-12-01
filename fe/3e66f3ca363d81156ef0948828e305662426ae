@@ -1,0 +1,15 @@
+docs/releases/v0.22.0.md
+  h_201ed4c689ac8b 1-7,10-63
+  h_201ed4c689ac8b 8-9
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "fe3e66f3ca363d81156ef0948828e305662426ae",
+  "prompts": {},
+  "humans": {
+    "h_201ed4c689ac8b": {
+      "author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
