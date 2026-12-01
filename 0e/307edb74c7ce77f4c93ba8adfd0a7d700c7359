@@ -1,0 +1,40 @@
+apps/desktop/electron/main/ipc/register.ts
+  h_201ed4c689ac8b 351
+apps/desktop/electron/main/ipc/settings-ipc.ts
+  h_201ed4c689ac8b 34-60,80,105-108,110-128
+apps/desktop/test/smart-mode-wiring.test.mjs
+  h_201ed4c689ac8b 15,24-25,83-93
+crates/host-core/src/rpc/mod.rs
+  h_201ed4c689ac8b 3035-3066,6136-6138,7000-7003
+crates/host-core/src/sessions.rs
+  h_201ed4c689ac8b 2255-2304,4735-4787
+packages/i18n/src/locales/de/index.ts
+  h_201ed4c689ac8b 627-631
+packages/i18n/src/locales/en/index.ts
+  h_201ed4c689ac8b 634-638
+packages/i18n/src/locales/es/index.ts
+  h_201ed4c689ac8b 627-631
+packages/i18n/src/locales/fr/index.ts
+  h_201ed4c689ac8b 627-631
+packages/i18n/src/locales/ko/index.ts
+  h_201ed4c689ac8b 636-640
+packages/i18n/src/locales/pt-BR/index.ts
+  h_201ed4c689ac8b 626-630
+packages/i18n/src/locales/tr/index.ts
+  h_201ed4c689ac8b 636-640
+packages/i18n/src/locales/zh-CN/index.ts
+  h_201ed4c689ac8b 629-633
+packages/i18n/src/locales/zh-TW/index.ts
+  h_201ed4c689ac8b 629-633
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "0e307edb74c7ce77f4c93ba8adfd0a7d700c7359",
+  "prompts": {},
+  "humans": {
+    "h_201ed4c689ac8b": {
+      "author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
