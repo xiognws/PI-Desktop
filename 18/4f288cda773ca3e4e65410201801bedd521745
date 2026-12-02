@@ -1,0 +1,20 @@
+apps/desktop/electron/main/providers/in-app-providers.ts
+  h_201ed4c689ac8b 10-17,70-84,118-121,175-183,302-326,341-342,432,479-481,495,498-499,540-563,575,642-648,664-673,676-677,680-693,696-697,702-728,754,771-797,800-801,831-832,872,875-878,905-980,1011-1019,1024,1027,1036-1038,1044-1046,1058-1066,1075,1078-1083,1091,1097-1098,1107-1108,1110,1120,1123,1133
+apps/desktop/test/in-app-providers.test.mjs
+  h_201ed4c689ac8b 207-212,215,228-231,239,249,255-265,804-958
+docs/spec/03-runtime/11-provider-model-system.md
+  h_201ed4c689ac8b 595-599,604-607,625-637,643-645,731
+docs/zh-CN/spec/03-runtime/11-provider-model-system.md
+  h_201ed4c689ac8b 470-472,475-477,479-485,489-490,557
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "184f288cda773ca3e4e65410201801bedd521745",
+  "prompts": {},
+  "humans": {
+    "h_201ed4c689ac8b": {
+      "author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
