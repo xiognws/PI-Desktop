@@ -1,0 +1,18 @@
+AGENTS.md
+  h_201ed4c689ac8b 3,301-306
+CLAUDE.md
+  h_201ed4c689ac8b 3
+docs/dev/git-push-from-this-network.md
+  h_201ed4c689ac8b 1-74
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "b1ba290d8688aeff3eb7b1d07c1d5574cc1b0b39",
+  "prompts": {},
+  "humans": {
+    "h_201ed4c689ac8b": {
+      "author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
