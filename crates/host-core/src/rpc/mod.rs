@@ -2200,6 +2200,38 @@ async fn handle_request(
         // it was given: order, substitution, fan-out width and agent count are real,
         // and nothing is spent (ADR 0433). It is how a document is inspected before
         // anyone runs it for real.
+        // The plan a runtime executes. Parsing and order stay in the host, so the
+        // runtime is handed names and sources rather than a language to interpret.
+        "workflows.plan" => {
+            let id = params
+                .get("id")
+                .and_then(Value::as_str)
+                .ok_or_else(|| rpc_err(1002, "id required", "INVALID_PARAMS"))?;
+            let st = state.lock().await;
+            let workspace = match params.get("workspacePath").and_then(Value::as_str) {
+                Some(path) => Some(path.to_string()),
+                None => params
+                    .get("sessionId")
+                    .and_then(Value::as_str)
+                    .map(|session_id| resolve_tool_workspace(&st, session_id))
+                    .transpose()?
+                    .flatten(),
+            }
+            .ok_or_else(|| {
+                rpc_err(1002, "workspacePath or sessionId required", "INVALID_PARAMS")
+            })?;
+            drop(st);
+            let workflow = crate::workflows::load(std::path::Path::new(&workspace), id)
+                .map_err(|error| rpc_err(1002, error.to_string(), "INVALID_ARGUMENT"))?;
+            let problems = crate::workflows::validate(&workflow);
+            if !problems.is_empty() {
+                return Ok(json!({ "ok": false, "problems": problems }));
+            }
+            Ok(json!({
+                "ok": true,
+                "plan": crate::workflows::plan(&workflow),
+            }))
+        }
         "workflows.dryRun" => {
             let id = params
                 .get("id")

@@ -22,7 +22,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{anyhow, Result};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{json, Value};
 
 /// Most steps one document may declare.
 pub const MAX_STEPS: usize = 32;
@@ -449,6 +449,75 @@ pub fn list(workspace: &Path) -> Vec<Value> {
         }
     }
     rows
+}
+
+/// The execution plan a runtime executes: order, templates, and where each
+/// placeholder's value comes from.
+///
+/// Parsing stays here — the runtime is handed a list of names and their sources,
+/// never a template it has to interpret. That keeps one implementation of the
+/// `{{...}}` language, which is the only way "validated" and "executed" can mean
+/// the same thing.
+pub fn plan(workflow: &Workflow) -> Value {
+    let order = topological_order(workflow).unwrap_or_default();
+    let inputs: BTreeSet<&str> = workflow
+        .inputs
+        .iter()
+        .map(|input| input.name.as_str())
+        .collect();
+    let steps: Vec<Value> = order
+        .iter()
+        .filter_map(|id| workflow.steps.iter().find(|step| &step.id == id))
+        .map(|step| {
+            let (over, binding, concurrency, body) = match &step.body {
+                StepBody::Delegate(body) => (Vec::new(), None, 1usize, body),
+                StepBody::FanOut {
+                    over,
+                    r#as,
+                    max_concurrency,
+                    body,
+                } => (
+                    over.clone(),
+                    Some(r#as.clone()),
+                    max_concurrency.unwrap_or(over.len()).max(1),
+                    body,
+                ),
+            };
+            let bindings: Vec<Value> = placeholders(&step.body)
+                .into_iter()
+                .map(|name| {
+                    if inputs.contains(name.as_str()) {
+                        json!({ "name": name, "source": "input" })
+                    } else if let Some(bound) = binding.as_deref() {
+                        if bound == name {
+                            return json!({ "name": name, "source": "fanOut" });
+                        }
+                        json!({ "name": name, "source": "step", "step": name })
+                    } else {
+                        json!({ "name": name, "source": "step", "step": name })
+                    }
+                })
+                .collect();
+            json!({
+                "id": step.id,
+                "after": step.after,
+                "kind": if over.is_empty() { "delegate" } else { "fanOut" },
+                "template": body.prompt,
+                "model": body.model,
+                "over": over,
+                "binding": binding,
+                "maxConcurrency": concurrency,
+                "bindings": bindings,
+            })
+        })
+        .collect();
+    json!({
+        "id": workflow.id,
+        "order": order,
+        "steps": steps,
+        "maxAgents": workflow.limits.max_agents(),
+        "maxSteps": workflow.limits.max_steps(),
+    })
 }
 
 /// Load the document named by `id` in `workspace`.

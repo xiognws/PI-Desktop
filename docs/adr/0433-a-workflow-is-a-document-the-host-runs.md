@@ -133,9 +133,19 @@ implementation the reference-before-you-write rule forbids.
    substitution, bounded fan-out, agent budget, failure propagation, and one record
    per step (`workflows/runner.rs`). `workflows.dryRun` drives it with a delegate
    that echoes the prompt, so a plan's order, substitution and subagent count are
-   real and nothing is spent. **Not** done: binding that seam to the super-agent for
-   a real run, and the sessions-panel view — that is slice 3.
-3. **A real delegate and `RunWorkflow`**, bound to the super-agent's worker path,
-   plus a settings toggle for whether a session may start workflows at all.
+   real and nothing is spent.
+3. **Plan handoff and the runtime executor.** Done: `workflows.plan` returns the
+   order, each step's template and — for every placeholder — where its value comes
+   from, so the runtime is handed names and sources rather than a `{{...}}` language
+   to interpret; `packages/agent-runtime/src/workflows.ts` executes that plan with a
+   delegate the session binds, with bounded fan-out, budget refusal, skipped
+   dependents and one record per step. **Not** done: the `RunWorkflow` tool itself,
+   and the sessions-panel view.
+4. **The `RunWorkflow` tool.** It needs the session runtime's `Task` delegation
+   seam, which today is ~400 lines inside the tool's own execute closure
+   (`runtime.ts`). The product decision is made — the model **may** start a workflow
+   — so what remains is the extraction: a `startDelegation(call)` method both the
+   `Task` tool and the workflow executor call. That is a behaviour-preserving
+   refactor of a hotspot and is deliberately its own change.
 4. **Resume.** A run that died mid-way continues from its step states instead of
    starting over.
