@@ -1,0 +1,27 @@
+crates/autotest-core/src/knowledge/recipe.rs
+  s_b7b29f2bdd03f8::t_359aec9e06c7e0 323-326
+crates/autotest-core/src/knowledge/recipe_ingest.rs
+  s_b7b29f2bdd03f8::t_57e34abf792c61 15,17,211,213-225,228-229,232-233,235-247,249-253,256-268,296-322
+crates/autotest-core/src/knowledge/recipe_routes_tests.rs
+  s_b7b29f2bdd03f8::t_3a059d5d8eadd5 284-374
+crates/autotest-core/src/knowledge/recipe_tests.rs
+  s_b7b29f2bdd03f8::t_fa94bdaa4ee041 16-17,517-631
+crates/autotest-core/src/knowledge/routes.rs
+  s_b7b29f2bdd03f8::t_d7980e24f06c03 202-213,257-295,958-1061
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "0146011570f3c375ba6b3d9e70f851606ed3177a",
+  "prompts": {},
+  "sessions": {
+    "s_b7b29f2bdd03f8": {
+      "agent_id": {
+        "tool": "qoder-cn",
+        "id": "e2a14d0b-47ce-431f-9e32-6ca188928d50",
+        "model": "unknown"
+      },
+      "human_author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
