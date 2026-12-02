@@ -18,6 +18,7 @@ import { registerToolPackagesIpc } from "./tool-packages-ipc";
 import { registerWidgetsIpc } from "./widgets-ipc";
 import { registerAuditIpc } from "./audit-ipc";
 import { registerHooksIpc } from "./hooks-ipc";
+import { registerWorkflowsIpc } from "./workflows-ipc";
 import { registerDiagnosticsIpc } from "./diagnostics-ipc";
 import { registerManualIpc } from "./manual-ipc";
 import { registerPythonIpc } from "./python-ipc";
@@ -649,6 +650,9 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
 
   // Settings → Agent → hooks: listing them and granting trust, never running one.
   registerHooksIpc({ registrar, getHost });
+
+  // Settings → Agent → workflow runs: a read-only view of what ran.
+  registerWorkflowsIpc({ registrar, getHost });
 
   registerManualIpc({ registrar, stripWinLongPrefix });
 

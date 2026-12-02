@@ -13,6 +13,7 @@ import { Input, SegmentedControl, SettingsToggle } from "../../../components/ui"
 import { SettingsMenuSelect } from "../../../components/settings/SettingsMenuSelect";
 import { StreamRulesSettings } from "../stream-rules/StreamRulesSettings";
 import { UserHooksSection } from "../user-hooks/UserHooksSection";
+import { WorkflowRunsSection } from "../workflow-runs/WorkflowRunsSection";
 import { GoalBudgetSettingsRow } from "../../modes/GoalBudgetSettingsRow";
 import { CommandShellRow, SettingsCard, SettingsRow } from "../primitives";
 import { useAppStore } from "../../../stores/app-store";
@@ -287,6 +288,10 @@ export function AgentBehaviorSettings({
       {/* A hook runs a command this user wrote around every matching tool call, so
           the switch that trusts it belongs next to the other execution decisions. */}
       <UserHooksSection />
+
+      {/* A workflow run is over by the time anyone looks, so this is the record of
+          what ran and which step stopped it. */}
+      <WorkflowRunsSection />
     </div>
   );
 }

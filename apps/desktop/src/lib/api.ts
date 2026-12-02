@@ -1,5 +1,6 @@
 import type { ReviewContextLines, ReviewContextResult, ReviewTurnsPage, ReviewChangesPage } from "@pi-workspace/shared";
 import type { UserHookRow } from "@pi-workspace/shared";
+import type { WorkflowRunRow } from "@pi-workspace/shared";
 type ClipboardDirectoryPaste = {
   items: Array<{ kind: "directory"; path: string; name: string } | { kind: "file"; name: string }>;
   token: string | null;
@@ -1998,6 +1999,12 @@ export const api = {
   /** Withdraw that trust; the hook stays configured and stops running. */
   untrustHook: (hash: string) =>
     invoke<{ trusted?: string[] }>(IPC.invoke.hooksUntrust, hash),
+  /**
+   * Recorded workflow runs, newest first (ADR 0433). Read-only: a run belongs to
+   * the turn that executed it, and nothing in the shell writes one.
+   */
+  listWorkflowRuns: () =>
+    invoke<{ runs: WorkflowRunRow[] }>(IPC.invoke.workflowsRunsList),
   /** Open the handbook this build shipped with (About panel). */
   /** What the next launch would play as its boot animation (D679). */
   startupAnimationStatus: () =>

@@ -512,6 +512,8 @@ export const IPC = {
     hooksList: "pi-desktop/hooks/list",
     hooksTrust: "pi-desktop/hooks/trust",
     hooksUntrust: "pi-desktop/hooks/untrust",
+    /** Recorded workflow runs, newest first (ADR 0433). */
+    workflowsRunsList: "pi-desktop/workflows/runs",
     /** Open the shipped user handbook, or reveal it when it has no Markdown handler. */
     manualOpen: "pi-desktop/manual/open",
     pythonStatus: "pi-desktop/python/status",

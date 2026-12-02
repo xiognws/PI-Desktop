@@ -12,6 +12,7 @@ import { useTranslation } from "react-i18next";
 import { shortHookHash } from "@pi-workspace/shared";
 import type { UserHookRow } from "@pi-workspace/shared";
 import { api } from "../../../lib/api";
+import { Checkbox } from "../../../components/ui";
 import { SettingsCard, SettingsRow } from "../primitives";
 
 export function UserHooksSection() {
@@ -68,18 +69,18 @@ export function UserHooksSection() {
           title={`${row.event} · ${row.matcher || "*"}`}
           description={`${row.action} · ${shortHookHash(row.hash)}`}
         >
-          <label className="settings-user-hook-toggle">
-            <input
-              type="checkbox"
-              checked={row.trusted}
-              disabled={pending === row.hash}
-              aria-label={t("settings.userHooksTrustLabel", { action: row.action })}
-              onChange={() => void toggle(row)}
-            />
-            <span>
-              {row.trusted ? t("settings.userHooksTrusted") : t("settings.userHooksUntrusted")}
-            </span>
-          </label>
+          <Checkbox
+            className="settings-user-hook-toggle"
+            checked={row.trusted}
+            disabled={pending === row.hash}
+            label={
+              row.trusted
+                ? t("settings.userHooksTrusted")
+                : t("settings.userHooksUntrusted")
+            }
+            aria-label={t("settings.userHooksTrustLabel", { action: row.action })}
+            onChange={() => void toggle(row)}
+          />
         </SettingsRow>
       ))}
       <p className="settings-card-caption">{t("settings.userHooksTrustNote")}</p>
