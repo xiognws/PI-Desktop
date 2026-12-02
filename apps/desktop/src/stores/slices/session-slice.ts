@@ -6,6 +6,7 @@ import type {
   ProposalKind,
   SessionDetail,
   SessionSummary,
+  SmartModeSnapshot,
   UiMessage,
 } from "@pi-workspace/shared";
 import {
@@ -879,7 +880,26 @@ export function createSessionSlice({
 
     configureActiveSession: async (config) => {
       const sessionId = get().activeSessionId;
+      // A real model pick (provider/model given or a smart-mode selection)
+      // is remembered on the new-task draft too: the draft branch below
+      // returns before any session exists, so the recent-model memory must be
+      // updated here, from the *previous* draft state, before `set` runs.
       if (!sessionId) {
+        const draft = get().draftConfiguration;
+        if (
+          (config.providerId !== undefined ||
+            config.modelId !== undefined ||
+            config.smartMode !== undefined) &&
+          (config.providerId ?? draft?.providerId) &&
+          (config.modelId ?? draft?.modelId)
+        ) {
+          get().rememberModel({
+            providerId: config.providerId ?? draft?.providerId,
+            modelId: config.modelId ?? draft?.modelId,
+            smartMode:
+              config.smartMode !== undefined ? config.smartMode : draft?.smartMode ?? null,
+          });
+        }
         set((state) => ({
           draftConfiguration: {
             mode: config.mode,
@@ -887,6 +907,12 @@ export function createSessionSlice({
             providerId:
               config.providerId ?? state.draftConfiguration?.providerId,
             modelId: config.modelId ?? state.draftConfiguration?.modelId,
+            // A smart-mode pick (including `smartMode: null`) resets the pair,
+            // otherwise the previous draft's pair survives a model switch.
+            smartMode:
+              config.smartMode !== undefined
+                ? config.smartMode
+                : state.draftConfiguration?.smartMode,
             permissionMode:
               config.permissionMode ?? state.draftConfiguration?.permissionMode,
             fastMode: config.fastMode ?? state.draftConfiguration?.fastMode,
@@ -896,12 +922,25 @@ export function createSessionSlice({
       }
       if (!sessionAllows(get().sessions.find((session) => session.id === sessionId), "canConfigureModel")) return;
       if (get().pendingPlans[sessionId]?.status === "pending") return;
-      if (config?.providerId !== undefined || config?.modelId !== undefined) {
+      if (
+        config?.providerId !== undefined ||
+        config?.modelId !== undefined ||
+        config?.smartMode !== undefined
+      ) {
         const current = get().sessions.find((session) => session.id === sessionId);
-        get().rememberModel({
-          providerId: config.providerId ?? current?.providerId ?? undefined,
-          modelId: config.modelId ?? current?.modelId ?? undefined,
-        });
+        if (
+          (config.providerId ?? current?.providerId) &&
+          (config.modelId ?? current?.modelId)
+        ) {
+          get().rememberModel({
+            providerId: config.providerId ?? current?.providerId!,
+            modelId: config.modelId ?? current?.modelId!,
+            smartMode:
+              config.smartMode !== undefined
+                ? config.smartMode
+                : current?.smartMode ?? null,
+          });
+        }
       }
       if (
         get().runningSessions[sessionId] ||

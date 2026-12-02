@@ -1,5 +1,6 @@
 /** Resolve the provider/model a session should keep after first selection. */
 import type { RecentModel } from "./recent-models";
+import type { SmartModeSnapshot } from "@pi-workspace/shared";
 
 export type SessionModelRef = {
   providerId?: string;
@@ -56,7 +57,7 @@ export function inheritedSessionModelBinding({
   settings?: SessionModelSettings | null;
   providers: readonly SessionModelProvider[];
   recentModels?: readonly RecentModel[];
-}): SessionModelRef {
+}): SessionModelRef & { smartMode?: SmartModeSnapshot | null } {
   if (draft?.providerId && draft.modelId) {
     return { providerId: draft.providerId, modelId: draft.modelId };
   }
@@ -68,9 +69,15 @@ export function inheritedSessionModelBinding({
   const legacy = settings?.defaultProviderId && settings.defaultModelId
     ? [{ providerId: settings.defaultProviderId, modelId: settings.defaultModelId }]
     : [];
-  const inherited = [...recentModels, ...legacy, ...fallbackCandidates].find(entry =>
+  const inherited: RecentModel | undefined = [...recentModels, ...legacy, ...fallbackCandidates].find(entry =>
     availableRecentModels([entry], providers, settings).length > 0,
   );
+  // Smart mode is carried only when the selection came straight from the most
+  // recent available entry (the composer's last pick). Inheriting through the
+  // settings/provider-default fallbacks means no smart pair was selected last.
+  const fromMostRecent =
+    recentModels.length > 0 &&
+    inherited === recentModels[0];
   const providerId = draft?.providerId ?? inherited?.providerId;
   const provider = providers.find((item) => item.id === providerId);
   const modelId =
@@ -81,6 +88,10 @@ export function inheritedSessionModelBinding({
   return {
     ...(providerId ? { providerId } : {}),
     ...(modelId ? { modelId } : {}),
+    // Only carry the smart-mode pair when it was actually inherited from the
+    // most recent selection; otherwise omit it so the main-process default
+    // (or a plain single-model session) applies.
+    ...(fromMostRecent && inherited!.smartMode ? { smartMode: inherited!.smartMode } : {}),
   };
 }
 

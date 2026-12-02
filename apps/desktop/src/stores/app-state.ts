@@ -28,6 +28,7 @@ import type {
   SessionSummary,
   SessionThinkingLevel,
   SessionTodoSnapshot,
+  SmartModeSnapshot,
   SurfaceId,
   UiMessage,
 } from "@pi-workspace/shared";
@@ -117,6 +118,8 @@ export type DraftSessionConfiguration = {
   permissionMode?: PermissionMode;
   /** Session `/fast` switch carried into the created session (ADR 0334). */
   fastMode?: boolean;
+  /** Smart-mode pair carried into the created session (optional). */
+  smartMode?: SmartModeSnapshot | null;
 };
 
 
@@ -251,7 +254,11 @@ export type AppState = {
   sessionCompactions: Record<string, (ContextCompactionMark & { summary?: string })[]>;
   providers: ProviderPublic[];
   recentModels: RecentModel[];
-  rememberModel: (model: { providerId?: string; modelId?: string }) => void;
+  rememberModel: (model: {
+    providerId?: string;
+    modelId?: string;
+    smartMode?: SmartModeSnapshot | null;
+  }) => void;
   /** Discovered model lists per provider id (composer model menu). */
   providerModels: Record<string, ModelInfo[]>;
   workspace?: ProjectWorkspace | null;
