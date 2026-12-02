@@ -2196,6 +2196,58 @@ async fn handle_request(
                     rpc_err(1002, message, &code)
                 })
         }
+        // A dry run executes the plan with a delegate that answers with the prompt
+        // it was given: order, substitution, fan-out width and agent count are real,
+        // and nothing is spent (ADR 0433). It is how a document is inspected before
+        // anyone runs it for real.
+        "workflows.dryRun" => {
+            let id = params
+                .get("id")
+                .and_then(Value::as_str)
+                .ok_or_else(|| rpc_err(1002, "id required", "INVALID_PARAMS"))?
+                .to_string();
+            let inputs: std::collections::BTreeMap<String, Value> = params
+                .get("inputs")
+                .and_then(Value::as_object)
+                .map(|map| {
+                    map.iter()
+                        .map(|(key, value)| (key.clone(), value.clone()))
+                        .collect()
+                })
+                .unwrap_or_default();
+            let st = state.lock().await;
+            let workspace = match params.get("workspacePath").and_then(Value::as_str) {
+                Some(path) => Some(path.to_string()),
+                None => params
+                    .get("sessionId")
+                    .and_then(Value::as_str)
+                    .map(|session_id| resolve_tool_workspace(&st, session_id))
+                    .transpose()?
+                    .flatten(),
+            }
+            .ok_or_else(|| rpc_err(1002, "workspacePath or sessionId required", "INVALID_PARAMS"))?;
+            drop(st);
+
+            let workflow = crate::workflows::load(std::path::Path::new(&workspace), &id)
+                .map_err(|error| rpc_err(1002, error.to_string(), "INVALID_ARGUMENT"))?;
+            let problems = crate::workflows::validate(&workflow);
+            if !problems.is_empty() {
+                return Ok(json!({ "ok": false, "problems": problems }));
+            }
+            let delegate = std::sync::Arc::new(crate::workflows::runner::EchoDelegate::default());
+            let record = crate::workflows::runner::execute(&workflow, &inputs, delegate.clone())
+                .await
+                .map_err(|error| rpc_err(1000, error.to_string(), "INTERNAL"))?;
+            Ok(json!({
+                "ok": record.ok,
+                "run": record,
+                "prompts": delegate
+                    .calls()
+                    .into_iter()
+                    .map(|call| json!({ "step": call.step, "prompt": call.prompt }))
+                    .collect::<Vec<_>>(),
+            }))
+        }
         "tools.remoteComplete" | "tools.workspaceExecute" | "tools.workspaceAbort" => {
             remote_tools::handle(state, method, params, tx).await
         }

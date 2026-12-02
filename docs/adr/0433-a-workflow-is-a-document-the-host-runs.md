@@ -127,11 +127,15 @@ implementation the reference-before-you-write rule forbids.
 
 ## Delivery slices
 
-1. **Document, validation, discovery.** `.pi/workflows/*.json` parsing with the rules
-   above, `workflows.list` / `workflows.validate`, tests. *(this change)*
-2. **Runner.** Execute `delegate` and `fanOut` through the super-agent, record step
-   states, surface the run in the sessions panel.
-3. **`RunWorkflow` tool** for the model, plus a settings toggle for whether a
-   session may start workflows at all.
+1. **Document, validation, discovery.** Done: `.pi/workflows/*.json` parsing with the
+   rules above, `workflows.list` / `workflows.validate`.
+2. **Runner.** Done as an executor with a [`Delegate`] seam: order, `{{...}}`
+   substitution, bounded fan-out, agent budget, failure propagation, and one record
+   per step (`workflows/runner.rs`). `workflows.dryRun` drives it with a delegate
+   that echoes the prompt, so a plan's order, substitution and subagent count are
+   real and nothing is spent. **Not** done: binding that seam to the super-agent for
+   a real run, and the sessions-panel view — that is slice 3.
+3. **A real delegate and `RunWorkflow`**, bound to the super-agent's worker path,
+   plus a settings toggle for whether a session may start workflows at all.
 4. **Resume.** A run that died mid-way continues from its step states instead of
    starting over.

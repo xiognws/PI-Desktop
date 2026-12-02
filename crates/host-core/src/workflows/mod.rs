@@ -15,6 +15,8 @@
 //! Every problem is collected rather than thrown on first sight: a person fixing a
 //! document wants the whole list.
 
+pub mod runner;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
@@ -449,25 +451,27 @@ pub fn list(workspace: &Path) -> Vec<Value> {
     rows
 }
 
-/// Validate the document named by `id` in `workspace`, for the RPC surface.
-pub fn validate_in_workspace(workspace: &Path, id: &str) -> Result<Value> {
-    // The id becomes a file name, so it is checked before it is joined: a
-    // separator or `..` would otherwise read a file outside the folder.
+/// Load the document named by `id` in `workspace`.
+///
+/// The id becomes a file name, so it is checked before it is joined: a separator
+/// or `..` would otherwise read a file outside the folder.
+pub fn load(workspace: &Path, id: &str) -> Result<Workflow> {
     if id.is_empty()
         || id.contains('/')
         || id.contains(std::path::MAIN_SEPARATOR)
         || id.contains("..")
-        || !id.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+        || !id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
     {
         return Err(anyhow!(
             "INVALID_ARGUMENT: workflow id escapes the workflow folder"
         ));
     }
-    let dir = workspace.join(WORKFLOW_DIR);
-    let path = dir.join(format!("{id}.json"));
+    let path = workspace.join(WORKFLOW_DIR).join(format!("{id}.json"));
     let text =
         std::fs::read_to_string(&path).map_err(|error| anyhow!("WORKFLOW_NOT_FOUND: {error}"))?;
-    let workflow = parse(&text).map_err(|problems| {
+    parse(&text).map_err(|problems| {
         anyhow!(
             "INVALID_ARGUMENT: {}",
             problems
@@ -476,7 +480,12 @@ pub fn validate_in_workspace(workspace: &Path, id: &str) -> Result<Value> {
                 .collect::<Vec<_>>()
                 .join("; ")
         )
-    })?;
+    })
+}
+
+/// Validate the document named by `id` in `workspace`, for the RPC surface.
+pub fn validate_in_workspace(workspace: &Path, id: &str) -> Result<Value> {
+    let workflow = load(workspace, id)?;
     let problems = validate(&workflow);
     Ok(serde_json::json!({
         "id": workflow.id,
@@ -570,7 +579,9 @@ mod tests {
                 .any(|problem| problem.contains("`d` runs at or after")),
             "{problems:?}"
         );
-        assert!(!problems.iter().any(|problem| problem.contains("{{target}}")));
+        assert!(!problems
+            .iter()
+            .any(|problem| problem.contains("{{target}}")));
         assert!(!problems.iter().any(|problem| problem.contains("{{a}}")));
     }
 
