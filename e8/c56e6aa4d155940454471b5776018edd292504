@@ -1,0 +1,29 @@
+Cargo.toml
+  s_b7b29f2bdd03f8::t_adfff408982fe3 2
+crates/sandbox-probe/Cargo.toml
+  s_b7b29f2bdd03f8::t_1b328c565dfd47 1-28
+crates/sandbox-probe/src/appcontainer.rs
+  s_b7b29f2bdd03f8::t_541289824f2a35 1-392
+crates/sandbox-probe/src/cases.rs
+  s_b7b29f2bdd03f8::t_a392a7d4df4993 1-328
+crates/sandbox-probe/src/win.rs
+  s_b7b29f2bdd03f8::t_30f20087dc5130 1-505
+docs/adr/0434-the-os-contains-a-tool-call.md
+  s_b7b29f2bdd03f8::t_4dafdacdcc1236 1-212
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "e8c56e6aa4d155940454471b5776018edd292504",
+  "prompts": {},
+  "sessions": {
+    "s_b7b29f2bdd03f8": {
+      "agent_id": {
+        "tool": "qoder-cn",
+        "id": "e2a14d0b-47ce-431f-9e32-6ca188928d50",
+        "model": "unknown"
+      },
+      "human_author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
