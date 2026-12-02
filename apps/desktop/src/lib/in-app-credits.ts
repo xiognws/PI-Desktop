@@ -280,3 +280,22 @@ export function inAppProviderSurfaceFor(
   if (!providerId) return undefined;
   return providers.find((provider) => provider.providerId === providerId);
 }
+
+/**
+ * The surface that owns the balance for a session.
+ *
+ * A balance belongs to the gateway account, not to a model: a session routed by
+ * smart mode carries no provider id of its own, yet the turn it produces may still
+ * be answered by an in-app model and charged to that account. So the session's own
+ * provider wins when it resolves, and otherwise the in-app provider does — which is
+ * unambiguous while one gateway is shipped, and deliberately ambiguous (hidden)
+ * once there are several, rather than guessing which account to show.
+ */
+export function creditsSurfaceFor(
+  providers: InAppProviderSurface[],
+  providerId: string | undefined,
+): InAppProviderSurface | undefined {
+  const direct = inAppProviderSurfaceFor(providers, providerId);
+  if (direct) return direct;
+  return providers.length === 1 ? providers[0] : undefined;
+}

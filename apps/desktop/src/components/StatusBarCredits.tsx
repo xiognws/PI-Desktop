@@ -4,7 +4,7 @@ import { useAppStore } from "../stores/app-store";
 import { inheritedSessionModelBinding } from "../lib/session-model";
 import {
   creditsVisibility,
-  inAppProviderSurfaceFor,
+  creditsSurfaceFor,
   resetInAppProviderCaches,
   shouldPollCredits,
   useInAppProviderCredits,
@@ -174,7 +174,7 @@ export function StatusBarCredits() {
   useEffect(() => {
     refreshInAppProviderSurfaces();
   }, [providerCount]);
-  const surface = inAppProviderSurfaceFor(surfaces, binding.providerId);
+  const surface = creditsSurfaceFor(surfaces, binding.providerId);
 
   // The gateway registers its row after the window has already loaded its
   // provider list, so the model picker would keep hiding the new provider until
