@@ -13,10 +13,13 @@
  * a visual glitch, it is a blank pane or a ghost of the old page.
  */
 
-import { AUTOTEST_OVERVIEW_VIEW } from "../pipeline";
+import { AUTOTEST_OVERVIEW_VIEW, AUTOTEST_WIKI_VIEW } from "../pipeline";
 
 /** The views whose first React page has replaced them. */
-export const NATIVE_AUTOTEST_VIEWS: ReadonlySet<string> = new Set([AUTOTEST_OVERVIEW_VIEW]);
+export const NATIVE_AUTOTEST_VIEWS: ReadonlySet<string> = new Set([
+  AUTOTEST_OVERVIEW_VIEW,
+  AUTOTEST_WIKI_VIEW,
+]);
 
 /** True when the route is drawn by the client instead of the workbench. */
 export function isNativeAutotestView(view: string): boolean {

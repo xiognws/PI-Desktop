@@ -79,7 +79,10 @@ test("a native view detaches the workbench instead of stacking on it", () => {
 test("the shell asks the one decision and renders the page for a native route", () => {
   assert.match(shell, /const visible = shouldAttachWorkbench\(\{ active, overlaysOpen, view \}\)/);
   assert.match(shell, /const native = isNativeAutotestView\(view\)/);
-  assert.match(shell, /native \? \(\s*<PipelineOverviewPage/);
+  // More than one native page shares the pane now, so the shell picks between
+  // them by route; the overview is what every other native route renders.
+  assert.match(shell, /native \? \(\s*\n\s*view === /);
+  assert.match(shell, /<PipelineOverviewPage/);
   // Detaching is what keeps the two layers apart; a branch that skips it shows
   // the Vue page over the React one.
   assert.match(shell, /if \(!visible\) \{\s*void api\.autotestWorkbenchDetach\(\)/);

@@ -6,8 +6,9 @@ import { IconChevronRight, IconSidebar } from "../../../components/icons";
 import { api } from "../../../lib/api";
 import { useAppStore } from "../../../stores/app-store";
 import type { SurfaceShellProps } from "../registry";
-import { AUTOTEST_OVERVIEW_VIEW, AUTOTEST_PIPELINE } from "./pipeline";
+import { AUTOTEST_OVERVIEW_VIEW, AUTOTEST_PIPELINE, AUTOTEST_WIKI_VIEW } from "./pipeline";
 import { PipelineOverviewPage } from "./native/PipelineOverviewPage";
+import { KnowledgePage } from "./native/KnowledgePage";
 import { isNativeAutotestView, shouldAttachWorkbench } from "./native/native-views";
 
 /**
@@ -352,6 +353,21 @@ export function AutoTestSurfaceShell({ overlaysOpen, runtime }: SurfaceShellProp
                     >
                       <span>{t("autotest.overview.nav")}</span>
                     </button>
+                    {/* The recipe book sits beside the overview because it is the
+                        same kind of view: not a stage of the run, but a reading of
+                        the project — what the author step will copy. */}
+                    <button
+                      type="button"
+                      className={cx("autotest-nav-item", view === AUTOTEST_WIKI_VIEW && "is-active")}
+                      data-nav="autotest-nav-wiki"
+                      aria-current={view === AUTOTEST_WIKI_VIEW ? "page" : undefined}
+                      aria-disabled={projectId ? undefined : true}
+                      onClick={() =>
+                        projectId && void go(`/project/${projectId}/${AUTOTEST_WIKI_VIEW}`)
+                      }
+                    >
+                      <span>{t("autotest.wiki.nav")}</span>
+                    </button>
                   </div>
                   <div className="autotest-nav-group">
                     {AUTOTEST_PIPELINE.map((item) => (
@@ -413,11 +429,15 @@ export function AutoTestSurfaceShell({ overlaysOpen, runtime }: SurfaceShellProp
             // A native route draws itself here; the workbench view is detached
             // for it (`visible` is false), so nothing is layered underneath.
             native ? (
-              <PipelineOverviewPage
-                port={service.port}
-                projectId={projectId}
-                onOpen={(target) => void go(`/project/${projectId}/${target}`)}
-              />
+              view === AUTOTEST_WIKI_VIEW ? (
+                <KnowledgePage port={service.port} projectId={projectId} />
+              ) : (
+                <PipelineOverviewPage
+                  port={service.port}
+                  projectId={projectId}
+                  onOpen={(target) => void go(`/project/${projectId}/${target}`)}
+                />
+              )
             ) : null
           ) : (
             <div className="autotest-pane-placeholder" role="status">
