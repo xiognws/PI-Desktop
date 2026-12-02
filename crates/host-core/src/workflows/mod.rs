@@ -15,6 +15,7 @@
 //! Every problem is collected rather than thrown on first sight: a person fixing a
 //! document wants the whole list.
 
+pub mod runs;
 pub mod runner;
 
 use std::collections::{BTreeMap, BTreeSet};

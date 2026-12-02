@@ -190,6 +190,51 @@ describe("runWorkflowPlan", () => {
     expect(peak).toBeLessThanOrEqual(2);
   });
 
+  it("does not pay for steps an earlier attempt completed, and still uses their output", async () => {
+    const { calls, delegate } = recorder();
+    const record = await runWorkflowPlan(
+      plan([
+        step({
+          id: "read",
+          template: "Look at {{target}}",
+          bindings: [{ name: "target", source: "input" }],
+        }),
+        step({
+          id: "report",
+          after: ["read"],
+          template: "Summarise: {{read}}",
+          bindings: [{ name: "read", source: "step", step: "read" }],
+        }),
+      ]),
+      { target: "a.ts" },
+      delegate,
+      { completed: { read: "the remembered file" } },
+    );
+
+    expect(record.ok).toBe(true);
+    // Only the step that had not been done ran.
+    expect(calls.map((call) => call.prompt)).toEqual(["Summarise: the remembered file"]);
+    expect(record.steps[0]).toMatchObject({ id: "read", state: "completed", agents: 0 });
+    expect(record.agentsUsed).toBe(1);
+  });
+
+  it("reports every settling step so a run can be recorded as it goes", async () => {
+    const seen: string[] = [];
+    await runWorkflowPlan(
+      plan([
+        step({ id: "a", template: "one" }),
+        step({ id: "b", after: ["a"], template: "two" }),
+      ]),
+      {},
+      async (request) => {
+        if (request.step === "b") throw new Error("nope");
+        return "ok";
+      },
+      { onStep: (record) => void seen.push(`${record.id}:${record.state}`) },
+    );
+    expect(seen).toEqual(["a:completed", "b:failed"]);
+  });
+
   it("fails a step whose placeholder has no value instead of rendering blank", async () => {
     await expect(
       runWorkflowPlan(

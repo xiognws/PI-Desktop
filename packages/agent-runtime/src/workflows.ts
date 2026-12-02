@@ -69,6 +69,18 @@ export type WorkflowRunRecord = {
   agentsUsed: number;
 };
 
+/** What a resumed run starts from, and where each step's outcome is reported. */
+export type WorkflowRunOptions = {
+  /**
+   * Outputs of steps an earlier attempt completed, keyed by step id. They are not
+   * run again, and they still substitute into later steps — that is what makes a
+   * resume cheaper than a restart rather than merely shorter.
+   */
+  completed?: Record<string, string>;
+  /** Called after each step settles, so the host can write the run record. */
+  onStep?: (record: WorkflowStepRecord) => void | Promise<void>;
+};
+
 /** One subagent request. */
 export type WorkflowDelegateRequest = {
   step: string;
@@ -119,6 +131,7 @@ export async function runWorkflowPlan(
   plan: WorkflowPlan,
   inputs: Record<string, string>,
   delegate: WorkflowDelegate,
+  options: WorkflowRunOptions = {},
 ): Promise<WorkflowRunRecord> {
   const steps = plan.order
     .map((id) => plan.steps.find((step) => step.id === id))
@@ -130,15 +143,26 @@ export async function runWorkflowPlan(
   let agentsUsed = 0;
 
   for (const step of steps) {
+    // A step an earlier attempt completed is not run again, and its remembered
+    // output still feeds the steps that come after it.
+    const remembered = options.completed?.[step.id];
+    if (remembered !== undefined) {
+      outputs.set(step.id, remembered);
+      records.push({ id: step.id, state: "completed", agents: 0, output: remembered });
+      continue;
+    }
+
     const dependency = step.after.find((id) => failed.has(id));
     if (dependency) {
       failed.add(step.id);
-      records.push({
+      const skipped: WorkflowStepRecord = {
         id: step.id,
         state: "skipped",
         agents: 0,
         error: `\`${dependency}\` did not complete`,
-      });
+      };
+      records.push(skipped);
+      await options.onStep?.(skipped);
       continue;
     }
 
@@ -163,7 +187,14 @@ export async function runWorkflowPlan(
         });
         agentsUsed += 1;
         outputs.set(step.id, text);
-        records.push({ id: step.id, state: "completed", agents: 1, output: text });
+        const done: WorkflowStepRecord = {
+          id: step.id,
+          state: "completed",
+          agents: 1,
+          output: text,
+        };
+        records.push(done);
+        await options.onStep?.(done);
         continue;
       }
 
@@ -214,16 +245,25 @@ export async function runWorkflowPlan(
       }
       const joined = texts.join("\n\n");
       outputs.set(step.id, joined);
-      records.push({
+      const fanned: WorkflowStepRecord = {
         id: step.id,
         state: "completed",
         agents: step.over.length,
         output: joined,
-      });
+      };
+      records.push(fanned);
+      await options.onStep?.(fanned);
     } catch (caught) {
       const message = caught instanceof Error ? caught.message : String(caught);
       failed.add(step.id);
-      records.push({ id: step.id, state: "failed", agents: 0, error: message });
+      const broke: WorkflowStepRecord = {
+        id: step.id,
+        state: "failed",
+        agents: 0,
+        error: message,
+      };
+      records.push(broke);
+      await options.onStep?.(broke);
     }
   }
 

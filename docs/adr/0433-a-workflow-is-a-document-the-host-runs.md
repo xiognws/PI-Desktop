@@ -148,6 +148,20 @@ implementation the reference-before-you-write rule forbids.
    catalog, for the same measured reason delegation is: a capability the model has
    to go looking for is one it will not use. A step's report is what the next step
    reads, which is what makes `after` mean something.
-5. **The sessions-panel view and resume-after-crash.** Not started.
+5. **Run records and resume.** Done on the host side: a run is one JSON file under
+   `<dataDir>/workflow-runs/`, written atomically after each step
+   (`workflows/runs.rs`); `workflows.run.begin` opens or reopens a run and returns
+   the steps already completed **with their outputs**, so a resumed run neither pays
+   for them again nor loses what they produced; `workflows.run.step` records one
+   step's outcome. Only `completed` is skipped on resume — a `failed` or `skipped`
+   step is retried, because the usual reason to resume is that the failure was
+   transient. A run file that cannot be parsed is reported, never deleted: a run
+   record is evidence.
+6. **The run panel.** Done: Settings → Agent → Workflow runs lists recorded runs
+   with their document, time, step count, and the step that stopped them, plus a
+   visible badge for a record that cannot be parsed (`workflowsRunsList`). It is
+   read-only: the shell never starts, edits or deletes a run, because a run belongs
+   to the turn that executed it. Cancelling a run from the panel is not built — that
+   needs a wider delegation-control change.
 4. **Resume.** A run that died mid-way continues from its step states instead of
    starting over.

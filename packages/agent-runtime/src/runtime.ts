@@ -6402,6 +6402,12 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
         id: Type.String({
           description: "Workflow id: the `.pi/workflows/<id>.json` file name.",
         }),
+        runId: Type.Optional(
+          Type.String({
+            description:
+              "Resume this run instead of starting one: steps it already completed are not paid for again.",
+          }),
+        ),
         agent: Type.Optional(
           Type.String({
             description: `Subagent that runs every step: ${names.join(", ")}. Defaults to the first one.`,
@@ -6474,6 +6480,40 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
       return this.subagentToolError(toolCallId, `Workflow \`${id}\` is invalid: ${problems}`);
     }
 
+    // The run record is opened before the first delegation, so a crash on step one
+    // still leaves something behind that says the run existed. Resuming passes the
+    // recorded outputs back in and those steps are not run again.
+    const resumeId =
+      isRecord(params) && typeof params.runId === "string" ? params.runId.trim() : "";
+    let runId = "";
+    let completed: Record<string, string> = {};
+    try {
+      const begun = await this.host.call<{
+        runId?: string;
+        outputs?: Record<string, string>;
+      }>("workflows.run.begin", {
+        sessionId: this.sessionId,
+        workflowId: planned.plan.id,
+        inputs,
+        ...(resumeId ? { runId: resumeId } : {}),
+      });
+      runId = typeof begun?.runId === "string" ? begun.runId : "";
+      completed =
+        begun && typeof begun.outputs === "object" && begun.outputs !== null
+          ? begun.outputs
+          : {};
+    } catch (error) {
+      // A run that cannot be recorded still deserves to execute: losing the record
+      // is bad, refusing to do the work because of it is worse.
+      const message = error instanceof Error ? error.message : String(error);
+      if (resumeId) {
+        return this.subagentToolError(
+          toolCallId,
+          `Run \`${resumeId}\` could not be reopened: ${message}`,
+        );
+      }
+    }
+
     // Each step is a delegation; its report is what the next step reads, which is
     // what makes the document's `after` mean something.
     let index = 0;
@@ -6506,7 +6546,42 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
         await delegation.completion;
         return delegation.result?.report ?? "";
       },
+      {
+        completed,
+        onStep: async (step) => {
+          if (!runId) return;
+          try {
+            await this.host.call("workflows.run.step", {
+              runId,
+              stepId: step.id,
+              state: step.state,
+              agents: step.agents,
+              ...(step.output !== undefined ? { output: step.output } : {}),
+              ...(step.error !== undefined ? { error: step.error } : {}),
+              ...(step.state === "failed" ? { failedStep: step.id } : {}),
+            });
+          } catch {
+            // The step mattered, the bookkeeping did not: a failed write must not
+            // change what the workflow did or what the model is told.
+          }
+        },
+      },
     );
+
+    if (runId) {
+      try {
+        await this.host.call("workflows.run.step", {
+          runId,
+          stepId: record.failedStep ?? record.steps.at(-1)?.id ?? "run",
+          state: record.failedStep ? "failed" : "completed",
+          agents: 0,
+          finished: true,
+          ...(record.failedStep ? { failedStep: record.failedStep } : {}),
+        });
+      } catch {
+        // Same rule as above.
+      }
+    }
 
     const summary = record.steps.map((step) => {
       const mark = step.state === "completed" ? "ok" : step.state;
@@ -6520,6 +6595,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
             record.ok
               ? `Workflow \`${record.workflowId}\` completed. ${record.agentsUsed} subagents ran.`
               : `Workflow \`${record.workflowId}\` stopped at step \`${record.failedStep ?? "?"}\`.`,
+            runId ? `Run: ${runId}` : "",
             ...summary,
           ].join("\n"),
         },

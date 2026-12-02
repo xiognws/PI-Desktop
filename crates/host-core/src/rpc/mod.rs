@@ -2202,6 +2202,150 @@ async fn handle_request(
         // anyone runs it for real.
         // The plan a runtime executes. Parsing and order stay in the host, so the
         // runtime is handed names and sources rather than a language to interpret.
+        // Run records (ADR 0433). A run is a file per run, written after each step,
+        // so a run that died mid-way can resume at the first step that is not
+        // completed instead of paying for the completed ones again.
+        "workflows.runs.list" => {
+            let st = state.lock().await;
+            let root = st.data_dir.join(crate::workflows::runs::RUN_DIR);
+            drop(st);
+            Ok(json!({ "runs": crate::workflows::runs::list(&root) }))
+        }
+        "workflows.runs.get" => {
+            let run_id = params
+                .get("runId")
+                .and_then(Value::as_str)
+                .ok_or_else(|| rpc_err(1002, "runId required", "INVALID_PARAMS"))?;
+            let st = state.lock().await;
+            let root = st.data_dir.join(crate::workflows::runs::RUN_DIR);
+            drop(st);
+            let run = crate::workflows::runs::load(&root, run_id).map_err(|error| {
+                let message = error.to_string();
+                let code = message
+                    .split(':')
+                    .next()
+                    .unwrap_or("INTERNAL")
+                    .trim()
+                    .to_string();
+                rpc_err(1002, message, &code)
+            })?;
+            Ok(json!({
+                "run": run,
+                "completed": run.completed_steps(),
+            }))
+        }
+        "workflows.run.begin" => {
+            let session_id = params
+                .get("sessionId")
+                .and_then(Value::as_str)
+                .ok_or_else(|| rpc_err(1002, "sessionId required", "INVALID_PARAMS"))?;
+            let workflow_id = params
+                .get("workflowId")
+                .and_then(Value::as_str)
+                .ok_or_else(|| rpc_err(1002, "workflowId required", "INVALID_PARAMS"))?;
+            let inputs = params.get("inputs").cloned().unwrap_or(Value::Null);
+            let st = state.lock().await;
+            let root = st.data_dir.join(crate::workflows::runs::RUN_DIR);
+            drop(st);
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|value| value.as_millis() as i64)
+                .unwrap_or(0);
+            // Resuming reuses the named run; starting fresh mints one.
+            let resume_id = params
+                .get("runId")
+                .and_then(Value::as_str)
+                .map(str::to_string);
+            let run = match resume_id {
+                Some(run_id) => crate::workflows::runs::load(&root, &run_id).map_err(|error| {
+                    rpc_err(1002, error.to_string(), "RUN_NOT_FOUND")
+                })?,
+                None => {
+                    let run = crate::workflows::runs::RunState {
+                        run_id: crate::workflows::runs::new_run_id(
+                            now,
+                            (now as u32) % 1000,
+                        ),
+                        workflow_id: workflow_id.to_string(),
+                        session_id: session_id.to_string(),
+                        inputs,
+                        steps: Vec::new(),
+                        started_at: now,
+                        updated_at: now,
+                        finished: false,
+                        failed_step: None,
+                    };
+                    crate::workflows::runs::save(&root, &run)
+                        .map_err(|error| rpc_err(1000, error.to_string(), "INTERNAL"))?;
+                    run
+                }
+            };
+            let completed = run.completed_steps();
+            let outputs: serde_json::Map<String, Value> = completed
+                .iter()
+                .filter_map(|step| {
+                    run.output_of(step)
+                        .map(|output| (step.clone(), Value::String(output)))
+                })
+                .collect();
+            Ok(json!({
+                "runId": run.run_id,
+                "completed": completed,
+                "outputs": Value::Object(outputs),
+                "finished": run.finished,
+            }))
+        }
+        "workflows.run.step" => {
+            let run_id = params
+                .get("runId")
+                .and_then(Value::as_str)
+                .ok_or_else(|| rpc_err(1002, "runId required", "INVALID_PARAMS"))?;
+            let step_id = params
+                .get("stepId")
+                .and_then(Value::as_str)
+                .ok_or_else(|| rpc_err(1002, "stepId required", "INVALID_PARAMS"))?;
+            let state_name = params
+                .get("state")
+                .and_then(Value::as_str)
+                .unwrap_or("running");
+            if !matches!(state_name, "pending" | "running" | "completed" | "failed" | "skipped") {
+                return Err(rpc_err(1002, "unknown step state", "INVALID_PARAMS"));
+            }
+            let st = state.lock().await;
+            let root = st.data_dir.join(crate::workflows::runs::RUN_DIR);
+            drop(st);
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|value| value.as_millis() as i64)
+                .unwrap_or(0);
+            let record = crate::workflows::runs::StepRecord {
+                id: step_id.to_string(),
+                state: state_name.to_string(),
+                agents: params.get("agents").and_then(Value::as_u64).unwrap_or(0) as usize,
+                output: params
+                    .get("output")
+                    .and_then(Value::as_str)
+                    .map(str::to_string),
+                error: params
+                    .get("error")
+                    .and_then(Value::as_str)
+                    .map(str::to_string),
+                updated_at: now,
+            };
+            crate::workflows::runs::record_step(
+                &root,
+                run_id,
+                record,
+                params
+                    .get("failedStep")
+                    .and_then(Value::as_str)
+                    .map(str::to_string),
+                params.get("finished").and_then(Value::as_bool).unwrap_or(false),
+                now,
+            )
+            .map_err(|error| rpc_err(1002, error.to_string(), "RUN_UNREADABLE"))?;
+            Ok(json!({ "ok": true }))
+        }
         "workflows.plan" => {
             let id = params
                 .get("id")

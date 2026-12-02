@@ -27,7 +27,7 @@ use anyhow::{anyhow, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::{topological_order, DelegateBody, StepBody, Workflow};
+use super::{topological_order, StepBody, Workflow};
 
 /// One subagent request, as the runner understands it.
 #[derive(Debug, Clone, PartialEq, Eq)]
