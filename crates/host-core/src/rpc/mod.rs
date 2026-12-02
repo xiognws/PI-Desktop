@@ -2140,6 +2140,62 @@ async fn handle_request(
                 .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?;
             Ok(json!({ "trusted": settings["hooksTrusted"] }))
         }
+        // Workflow documents (ADR 0433). Listing and validating are read-only: a
+        // document is inspected before it is ever run, and a broken one is reported
+        // with its path rather than skipped.
+        "workflows.list" => {
+            let st = state.lock().await;
+            // A workspace is named outright, or derived from a session the caller
+            // is already looking at. There is no "current project" to guess from.
+            let workspace = match params.get("workspacePath").and_then(Value::as_str) {
+                Some(path) => Some(path.to_string()),
+                None => params
+                    .get("sessionId")
+                    .and_then(Value::as_str)
+                    .map(|session_id| resolve_tool_workspace(&st, session_id))
+                    .transpose()?
+                    .flatten(),
+            };
+            let Some(workspace) = workspace else {
+                return Ok(json!({ "workflows": [], "workspace": Value::Null }));
+            };
+            Ok(json!({
+                "workspace": workspace,
+                "workflows": crate::workflows::list(std::path::Path::new(&workspace)),
+            }))
+        }
+        "workflows.validate" => {
+            let id = params
+                .get("id")
+                .and_then(Value::as_str)
+                .ok_or_else(|| rpc_err(1002, "id required", "INVALID_PARAMS"))?;
+            let st = state.lock().await;
+            let workspace = match params.get("workspacePath").and_then(Value::as_str) {
+                Some(path) => Some(path.to_string()),
+                None => params
+                    .get("sessionId")
+                    .and_then(Value::as_str)
+                    .map(|session_id| resolve_tool_workspace(&st, session_id))
+                    .transpose()?
+                    .flatten(),
+            }
+            .ok_or_else(|| rpc_err(1002, "workspacePath or sessionId required", "INVALID_PARAMS"))?;
+            drop(st);
+            crate::workflows::validate_in_workspace(std::path::Path::new(&workspace), id)
+                .map_err(|error| {
+                    // `ANYHOW: rest` carries the code the module chose, so a missing
+                    // document and a bad one are distinguishable to the caller.
+                    let message = error.to_string();
+                    let code = message
+                        .split(':')
+                        .next()
+                        .unwrap_or("INTERNAL")
+                        .trim()
+                        .to_string();
+                    let code = if code == "INTERNAL" { "INTERNAL".to_string() } else { code };
+                    rpc_err(1002, message, &code)
+                })
+        }
         "tools.remoteComplete" | "tools.workspaceExecute" | "tools.workspaceAbort" => {
             remote_tools::handle(state, method, params, tx).await
         }
