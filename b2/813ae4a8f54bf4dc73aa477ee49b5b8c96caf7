@@ -1,0 +1,31 @@
+crates/host-core/src/rpc/mod.rs
+  s_b7b29f2bdd03f8::t_55e73964b58cc5 2205-2348
+crates/host-core/src/workflows/mod.rs
+  s_b7b29f2bdd03f8::t_f27f38e1c50ea3 18
+crates/host-core/src/workflows/runner.rs
+  s_b7b29f2bdd03f8::t_7b2833f57669c5 30
+crates/host-core/src/workflows/runs.rs
+  s_b7b29f2bdd03f8::t_970cef0ea22b8c 1-380
+docs/adr/0433-a-workflow-is-a-document-the-host-runs.md
+  s_b7b29f2bdd03f8::t_f2a9b07a3bdf60 151-165
+packages/agent-runtime/src/workflows.test.ts
+  s_b7b29f2bdd03f8::t_0577f2e48d3a3e 193-237
+packages/agent-runtime/src/workflows.ts
+  s_b7b29f2bdd03f8::t_7ae08e813ac24e 72-83,134,146-154,158,163-165,190-197,248,253-255,259-266
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "b2813ae4a8f54bf4dc73aa477ee49b5b8c96caf7",
+  "prompts": {},
+  "sessions": {
+    "s_b7b29f2bdd03f8": {
+      "agent_id": {
+        "tool": "qoder-cn",
+        "id": "e2a14d0b-47ce-431f-9e32-6ca188928d50",
+        "model": "unknown"
+      },
+      "human_author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
