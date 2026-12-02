@@ -224,6 +224,13 @@ const COLUMN_SYNONYMS: &[(&str, Column)] = &[
     ("功能项", Column::Name),
     ("信号名称", Column::Name),
     ("信号名", Column::Name),
+    // A requirement sheet writes its row label under 类别 (`序号 | 类别 |
+    // 要求说明 | 备注`), and a signal table writes the signal name under a bare
+    // 信号 column with 名称 left implicit. Both name the entry; every other
+    // synonym above still wins for its own spelling because exact matches are
+    // tried before containment (`信号描述` is a Description, not a Name).
+    ("信号", Column::Name),
+    ("类别", Column::Name),
     ("项目", Column::Name),
     ("参数名", Column::Name),
     ("接口名称", Column::Name),
@@ -308,7 +315,36 @@ fn column_role(header: &str) -> Option<Column> {
 }
 
 fn header_roles(headers: &[String]) -> Vec<Option<Column>> {
-    headers.iter().map(|header| column_role(header)).collect()
+    headers
+        .iter()
+        .map(|header| {
+            if is_header_label(header) {
+                column_role(header)
+            } else {
+                None
+            }
+        })
+        .collect()
+}
+
+/// A header cell is a label, never a sentence.
+///
+/// [`COLUMN_SYNONYMS`] now contains 类别, a word forms use for a *row* label as
+/// well (`| 内容类 | 类别 | 描述诊断的总体所属范围，… |`). Without this rule that
+/// legend line reads as a header — 类别 names the entry, 描述 is its description
+/// — and the twenty rows under it become parameters named 子类/显示码/….
+///
+/// A real header cell is a short label (`上电/唤醒默认`, `额定电流（A） 12V`,
+/// `取值 范围`); a sentence is not. The bound is 24 characters, and clause
+/// punctuation means the cell is a sentence.
+const MAX_HEADER_CELL_CHARS: usize = 24;
+
+fn is_header_label(cell: &str) -> bool {
+    let cell = clean_cell(cell);
+    cell.chars().count() <= MAX_HEADER_CELL_CHARS
+        && !cell
+            .chars()
+            .any(|ch| matches!(ch, '。' | '；' | '！' | '？' | '，' | ','))
 }
 
 /// A header is usable when it names at least one `Name` column and at least one
@@ -512,13 +548,13 @@ fn description_at(cells: &[String], roles: &[Option<Column>]) -> String {
 
 fn row_draft(
     roles: &[Option<Column>],
-    name_index: usize,
+    name: &str,
     cells: &[String],
     interface: bool,
     char_start: usize,
     char_end: usize,
 ) -> Option<ContractDraft> {
-    let name = cells.get(name_index)?.trim().to_string();
+    let name = name.trim().to_string();
     if name.is_empty() || is_value_cell(&name) || is_filler_cell(&name) {
         return None;
     }
@@ -571,6 +607,9 @@ struct TableRow {
     cells: Vec<String>,
     char_start: usize,
     char_end: usize,
+    /// Names the row states when its name cell listed several (`uC_AFE_SDA1` +
+    /// `uC_AFE_SCL1`); empty for an ordinary row.
+    names: Vec<String>,
 }
 
 /// Blank lines a table may contain between two rows.
@@ -619,6 +658,34 @@ struct CompletedRow {
     char_end: usize,
     /// Index of the last line the row consumed.
     last_line: usize,
+    /// The entry names this row states, when its *name* cell was the wrapped
+    /// one. Empty means "the cell at the name column is the name".
+    names: Vec<String>,
+}
+
+/// A single whitespace-free identifier: `uC_AFE_SDA1`, `KL15`, `V2.1`.
+///
+/// Used only to decide whether a name cell that spanned two lines is a list of
+/// names (`uC_AFE_SDA1` + `uC_AFE_SCL1`) or something that must not become an
+/// entry. A token that is prose, a number or a lone character is refused, and a
+/// refused row produces no entry at all — a missing row is recoverable, a name
+/// the document never wrote is not.
+fn is_identifier_token(text: &str) -> bool {
+    let mut chars = text.chars();
+    let Some(first) = chars.next() else {
+        return false;
+    };
+    if !(first.is_ascii_alphabetic() || first == '_') {
+        return false;
+    }
+    let mut length = 1usize;
+    for ch in chars {
+        if !(ch.is_ascii_alphanumeric() || matches!(ch, '_' | '.' | '-')) {
+            return false;
+        }
+        length += 1;
+    }
+    length >= 3
 }
 
 /// Complete the short row at `at` from the lines that follow it, or `None`.
@@ -713,10 +780,91 @@ fn complete_row(
                 char_start,
                 char_end,
                 last_line: last,
+                names: Vec::new(),
             });
         }
     }
     None
+}
+
+/// Complete a row whose **name cell** is the wrapped one, or `None`.
+///
+/// The real shape (three CPM documents, one row each):
+///
+/// ```text
+/// | uC_AFE_SDA1
+/// uC_AFE_SCL1 | IIC总线，通过IIC总线下达均衡指令。 |  |
+/// ```
+///
+/// The first line has one pipe and therefore no cell boundary at all; the line
+/// below finishes the row. Joining the two lines *as one name* would put
+/// `uC_AFE_SDA1 uC_AFE_SCL1` in the book — a name no document writes, and the
+/// failure unit 5d measured. So the branch splits the reconstructed cell into
+/// tokens and emits one entry per token, each with the row's own span.
+///
+/// Every guard defaults to "no row"; the block then ends exactly as before.
+///
+/// * the wrapped line carries **only** the first fragment — it starts with `|`,
+///   holds no second `|`, and the fragment is itself an identifier;
+/// * the name column is the first one (a fragment cannot skip earlier cells);
+/// * the next non-blank line is a **closed** pipe row of exactly the header
+///   width (an unclosed or wider line is a row of its own, not this row's tail);
+/// * that line does not start with a sequence number, is not a repeated header;
+/// * every token in the reconstructed cell is an identifier — otherwise the
+///   whole row is dropped instead of being turned into a name.
+fn complete_name_row(
+    lines: &[Line<'_>],
+    at: usize,
+    header: &[String],
+    name_index: Option<usize>,
+    base: usize,
+) -> Option<CompletedRow> {
+    if name_index != Some(0) {
+        return None;
+    }
+    let width = header.len();
+    let first = &lines[at];
+    let text = first.text.trim();
+    if !text.starts_with('|') || text.trim_end().ends_with('|') || is_separator_row(text) {
+        return None;
+    }
+    let fragment = text.trim_start_matches('|').trim();
+    if !is_identifier_token(fragment) {
+        return None;
+    }
+    let next = next_non_blank(lines, at + 1)?;
+    if next - at > MAX_BLANK_LINES_IN_BLOCK + 1 {
+        return None;
+    }
+    let next_text = lines[next].text.trim();
+    if is_separator_row(next_text) || !is_pipe_row(next_text) || !next_text.ends_with('|') {
+        return None;
+    }
+    let next_cells = split_pipe(next_text);
+    if next_cells.len() != width {
+        return None;
+    }
+    if next_cells == header || usable_header(&header_roles(&next_cells)) {
+        return None;
+    }
+    let tail_name = next_cells.first()?;
+    if is_row_start_cell(tail_name) || !is_identifier_token(tail_name) {
+        return None;
+    }
+    // Both halves were checked above, so the cell is a list of names and this
+    // row states one entry per name.
+    let names = vec![fragment.to_string(), tail_name.clone()];
+    let mut cells = next_cells;
+    cells[0] = names.join(" ");
+    let char_start = base + first.start;
+    let char_end = base + lines[next].start + next_text.chars().count();
+    Some(CompletedRow {
+        cells,
+        char_start,
+        char_end,
+        last_line: next,
+        names,
+    })
 }
 
 /// Table rows of one chunk become drafts. The block is consumed in one pass:
@@ -759,15 +907,28 @@ fn extract_tables(
         if let Some(name_index) = name_column(&roles, &rows) {
             let interface = is_interface_header(&header.cells);
             for row in &rows {
-                if let Some(draft) = row_draft(
-                    &roles,
-                    name_index,
-                    &row.cells,
-                    interface,
-                    row.char_start,
-                    row.char_end,
-                ) {
-                    push_unique(out, seen, draft);
+                // One row, one name — unless the name cell itself listed several
+                // names, in which case the row states one entry per name and all
+                // of them quote the same row.
+                let names: Vec<&str> = if row.names.is_empty() {
+                    row.cells
+                        .get(name_index)
+                        .map(|cell| vec![cell.as_str()])
+                        .unwrap_or_default()
+                } else {
+                    row.names.iter().map(String::as_str).collect()
+                };
+                for name in names {
+                    if let Some(draft) = row_draft(
+                        &roles,
+                        name,
+                        &row.cells,
+                        interface,
+                        row.char_start,
+                        row.char_end,
+                    ) {
+                        push_unique(out, seen, draft);
+                    }
                 }
             }
         }
@@ -819,17 +980,31 @@ fn collect_rows(
         blanks = 0;
         let Some(cells) = row_cells(&lines[row], width) else {
             // A wrapped cell leaves the row short of the header width. Rebuild it
-            // from the lines that follow, or end the block as before.
-            let Some(completed) = complete_row(lines, row, header, name_index, base) else {
+            // from the lines that follow, or end the block as before. The second
+            // branch is the name cell wrapping onto a line of its own.
+            let Some(completed) = complete_row(lines, row, header, name_index, base)
+                .or_else(|| complete_name_row(lines, row, header, name_index, base))
+            else {
                 break;
             };
             rows.push(TableRow {
                 cells: completed.cells,
                 char_start: completed.char_start,
                 char_end: completed.char_end,
+                names: completed.names.clone(),
             });
             repaired = true;
             row = completed.last_line + 1;
+            // A name cell that wrapped means the text no longer proves where this
+            // table ends: in all three CPM documents the very next rows are the
+            // *temperature* table (`| 温度 | Uov_cell | Uno_cell |`), which has the
+            // same width and no header of its own. Reading past the repaired row
+            // turns those four rows into parameters named 温度/Tamb≤60℃ — the
+            // measured +4-rows-per-document junk. So the repaired row is the last
+            // row of the block: keep what is provable, swallow nothing.
+            if !completed.names.is_empty() {
+                break;
+            }
             continue;
         };
         if cells == header || usable_header(&header_roles(&cells)) {
@@ -845,6 +1020,7 @@ fn collect_rows(
                 cells,
                 char_start,
                 char_end,
+                names: Vec::new(),
             });
         }
         row += 1;

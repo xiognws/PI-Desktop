@@ -453,3 +453,71 @@ fails mid-way restores the previous book; a same-name re-import replaces the old
 names with one body stay two documents). Clippy unchanged at 21 warnings, none of them in a
 file this unit touched. No HTTP route or response shape moved; the rebuild answer gained one
 field, `pruned`.
+
+
+## 2026-12-02 — unit 6e: 类别/信号, and a name cell that wrapped
+
+Two gaps, both located by measurement before any code was written. The requirement workbook
+`超级电容技术需求_20251222.xlsx` labels its third sheet `序号 | 类别 | 要求说明 | 备注`; `类别`
+was not a role synonym, so the sheet had no name column and all **16** of its rows were
+unreachable — they are in the corpus, they are just invisible. And in all three CPM documents
+one signal row wraps *inside the name cell*:
+
+```text
+| uC_AFE_SDA1
+uC_AFE_SCL1 | IIC总线，通过IIC总线下达均衡指令、单体电压、总电压、充放电电流采集等。 |  |
+```
+
+The first line has one pipe, so it has no cell boundary at all; the line below finishes the
+row. Unit 5d refused it on purpose — joining the two lines gives `uC_AFE_SDA1 uC_AFE_SCL1`,
+a name no document writes — and the refusal cost **6** entries (2 names × 3 documents).
+
+**The two rules, and what makes them safe.**
+
+1. `类别` and `信号` join the `Name` role words (word list only; no existing mapping moved).
+   `类别` is also a word forms use for a *row* label, so a plain addition turned the
+   questionnaire's 20-row legend (`| 内容类 | 类别 | 描述诊断的总体所属范围，… |`) into
+   parameters named 子类/显示码/…. The guard: **a header cell is a label, not a sentence** —
+   at most 24 characters and no clause punctuation (。；！？，,). Measured side effect on the
+   diagnostic questionnaire, 47 → 39 entries: the eight `callable`s it dropped were legend
+   rows (`○`, `Supported by ECU ECU支持`, `additional information about the status of the
+   server…`), and the two it added are real EEPROM items (`系统唤醒源`, `第1次驱动信息存储`).
+2. A name cell that wrapped is merged only when the row can be *proved* from the line below:
+   the wrapped line carries nothing but the first fragment and it is an identifier; the next
+   non-blank line is a **closed** pipe row of exactly the header width; it does not start
+   with a sequence number and is not a repeated header; and every token of the reconstructed
+   cell is an identifier (`^[A-Za-z_][A-Za-z0-9_.-]{2,}$`). Then the row yields **one entry
+   per name**, all quoting the row verbatim. Anything else drops the row whole.
+
+   The block then **ends at that row**. Reading past it pulled the temperature table
+   (`| 温度 | Uov_cell | Uno_cell |`, same width, no header of its own) into the book: measured
+   **+4 junk rows per document** (`温度`, `Tamb≤60℃`, `65℃≤Tamb≤85℃`, `Tamb≥90℃`). Stopping
+   keeps `uC_DOH_TS` — the row directly behind — out as well, exactly as unit 5d's residual
+   table already said; recovering it would need proof that the next table has ended, and the
+   text does not carry one.
+
+**Measured**, 7-file corpus (`E:\02_Target\超级电容CPM\需求`), fresh data dir, rebuild with the
+new binary over the *same stored chunks* the pre-change binary had imported, so the A/B is the
+extractor and nothing else:
+
+| | before | after |
+| --- | --- | --- |
+| contract entries | 55 (callable 7 / param 48) | **77** (callable 7 / param 70) |
+| `超级电容技术需求_20251222.xlsx` | 30 | **46** |
+| `CPM低软开发需求0312.docx` | 10 | **12** |
+| `CPM低软开发需求0409.docx` | 4 | **6** |
+| `CPM低软开发需求V1.1_20260530.docx` | 4 | **6** |
+| `冗余解锁模块技术要求20251217.docx` / `系统功能定义文档.docx` | 7 / 0 | 7 / 0 |
+| pre-existing entries whose quote, params or span changed | — | **0** (set compare) |
+| entries whose name contains a space | 0 | 0 |
+| `.dbc` (separate project) | 106 (11 message / 95 param) | **106**, same order, same text |
+| noise tokens `KL15`/`KL30`/`IP67`/`0x00`/`0xFF`/`TSR015` as names | 0 | 0 |
+
+The 22 new entries are exactly 16 requirement rows and 3 × (`uC_AFE_SDA1` + `uC_AFE_SCL1`),
+and each of those six shares the row's span:
+`| uC_AFE_SDA1\nuC_AFE_SCL1 | IIC总线，通过IIC总线下达均衡指令、单体电压、总电压、充放电电流采集等。 |  |`.
+
+Tests 147 → **154** (7 new; one old test rewritten because the behaviour it pinned —
+"the AFE names stay out" — is the behaviour this unit fixes; its intent, *no fused name*, is
+kept and asserted). Clippy unchanged at 21 warnings, same kinds and counts. No route, JSON
+shape, schema or dependency change; no `unwrap()` on an external path.

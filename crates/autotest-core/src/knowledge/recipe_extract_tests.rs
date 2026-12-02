@@ -376,12 +376,15 @@ fn more_than_two_continuation_lines_are_not_merged() {
 }
 
 #[test]
-fn a_wrapped_name_cell_is_not_joined_into_a_name() {
+fn a_wrapped_name_cell_is_not_joined_into_one_name() {
     // `uC_AFE_SDA1` and `uC_AFE_SCL1` are two signals in one cell. Joining them
-    // would put the name `uC_AFE_SDA1 uC_AFE_SCL1` in the book, which no
-    // document writes and no script can call.
+    // into the single name `uC_AFE_SDA1 uC_AFE_SCL1` would put a name in the
+    // book that no document writes and no script can call, so the row is read
+    // as two entries — one per name — each quoting the row it comes from.
     let text = "\
 | 信号名 | 描述 | 上电/唤醒默认 |
+
+| uC_DIL_AFE_INT1 | AFE故障上报中断输入，低有效 |  |
 
 | uC_AFE_SDA1
 uC_AFE_SCL1 | IIC总线，通过IIC总线下达均衡指令。 |  |
@@ -391,10 +394,188 @@ uC_AFE_SCL1 | IIC总线，通过IIC总线下达均衡指令。 |  |
         doc.iter().all(|draft| !draft.name.contains(' ')),
         "a name is never assembled from two lines: {doc:?}"
     );
+    assert!(doc.iter().any(|draft| draft.name == "uC_AFE_SDA1"), "{doc:?}");
+    assert!(doc.iter().any(|draft| draft.name == "uC_AFE_SCL1"), "{doc:?}");
+}
+
+// ---- Unit 6e: 类别/信号 headers, and a name cell that wrapped in Word ----
+
+#[test]
+fn a_requirement_table_names_its_rows_under_类别() {
+    // `序号 | 类别 | 要求说明 | 备注` is the sheet a technical requirement
+    // workbook uses; 类别 names the row (`工作温度`), 序号 is only a shape.
+    let text = "\
+| 序号 | 类别 | 要求说明 | 备注 |
+
+| 1 | 工作温度 | -40℃~85℃ |  |
+
+| 2 | 防水等级 | IP67 |  |
+";
+    let doc = extract_document(&[DocChunk::new(text, 0)]);
+    let temperature = draft(&doc, ContractKind::Param, "工作温度");
+    // 要求说明 is the description column; the value stays in it.
+    assert_eq!(temperature.params[0].description, "-40℃~85℃");
+    assert!(doc.iter().any(|draft| draft.name == "防水等级"), "{doc:?}");
+    // The value cell stays a value: IP67 is a description, never a name.
+    assert!(doc.iter().all(|draft| draft.name != "IP67"), "{doc:?}");
     assert!(
-        doc.iter().all(|draft| !draft.name.contains("uC_AFE")),
+        !doc.iter().any(|draft| draft.name == "1" || draft.name == "2"),
         "{doc:?}"
     );
+}
+
+#[test]
+fn a_bare_信号_column_names_the_rows() {
+    // A signal table often leaves 名称 implicit: the column is just 信号.
+    let text = "\
+| 信号 | 描述 | 上电默认 |
+
+| uC_DOH_BUCK_EN | 充电使能，高有效 | 0 |
+
+| uC_DOH_BUCK_FB | 充电状态反馈 | 0 |
+";
+    let doc = extract_document(&[DocChunk::new(text, 0)]);
+    let enable = draft(&doc, ContractKind::Param, "uC_DOH_BUCK_EN");
+    assert_eq!(enable.params[0].description, "充电使能，高有效");
+    assert!(doc.iter().any(|draft| draft.name == "uC_DOH_BUCK_FB"), "{doc:?}");
+}
+
+/// The corpus shape: a signal table row whose **name** cell holds two names on
+/// two lines, followed by the temperature table that shares its width.
+const WRAPPED_NAME_TABLE: &str = "\
+| 信号名 | 描述 | 上电/唤醒默认 |
+
+| uC_DIL_AFE_INT1 | AFE故障上报中断输入，低有效 |  |
+
+| uC_AFE_SDA1
+uC_AFE_SCL1 | IIC总线，通过IIC总线下达均衡指令。 |  |
+
+| uC_DOH_TS | AFE唤醒信号，高有效 |  |
+
+| 温度 | Uov_cell | Uno_cell |
+
+| Tamb≤60℃ | 2.8 | 2.7 |
+";
+
+#[test]
+fn a_wrapped_name_cell_yields_one_entry_per_name_with_the_rows_span() {
+    let doc = extract_document(&[DocChunk::new(WRAPPED_NAME_TABLE, 0)]);
+    let data = draft(&doc, ContractKind::Param, "uC_AFE_SDA1");
+    let clock = draft(&doc, ContractKind::Param, "uC_AFE_SCL1");
+    // Both names share the row's description…
+    assert!(data.params[0].description.contains("IIC总线"), "{doc:?}");
+    assert_eq!(data.params[0].description, clock.params[0].description);
+    // …and both quote the two source lines verbatim, not a synthesised row.
+    for entry in [data, clock] {
+        let quoted: String = WRAPPED_NAME_TABLE
+            .chars()
+            .skip(entry.char_start)
+            .take(entry.char_end - entry.char_start)
+            .collect();
+        assert_eq!(
+            quoted,
+            "| uC_AFE_SDA1\nuC_AFE_SCL1 | IIC总线，通过IIC总线下达均衡指令。 |  |"
+        );
+    }
+}
+
+#[test]
+fn a_name_fold_that_is_not_two_identifiers_drops_the_whole_row() {
+    // A fragment followed by prose is not a name list: the joined cell would be
+    // `uC_X1 充电使能，高有效`. Emitting either half would invent a name or a
+    // description-shaped entry, so the row produces nothing at all.
+    let text = "\
+| 信号名 | 描述 | 上电/唤醒默认 |
+
+| uC_DOH_BUCK_EN | 充电使能，高有效 | 0 |
+
+| uC_X1
+充电使能，高有效 | 0 |  |
+";
+    let doc = extract_document(&[DocChunk::new(text, 0)]);
+    assert!(
+        doc.iter().all(|draft| !draft.name.contains("uC_X")),
+        "a row that cannot be split into identifiers must be dropped: {doc:?}"
+    );
+    assert!(doc.iter().any(|draft| draft.name == "uC_DOH_BUCK_EN"), "{doc:?}");
+
+    // A fragment completed by a bare value is refused for the same reason.
+    let numeric = "\
+| 信号名 | 描述 | 默认 |
+
+| uC_DOH_BUCK_EN | 充电使能 | 0 |
+
+| uC_Y1
+1 | 0 |  |
+";
+    let doc = extract_document(&[DocChunk::new(numeric, 0)]);
+    assert!(
+        doc.iter().all(|draft| !draft.name.contains("uC_Y") && draft.name != "1"),
+        "{doc:?}"
+    );
+}
+
+#[test]
+fn a_repaired_name_row_does_not_swallow_the_temperature_table() {
+    // Regression for the +4-rows-per-document failure unit 5d measured: the
+    // temperature table below the signal table has the same width and no header
+    // of its own, so reading past the repaired row turns it into parameters.
+    let doc = extract_document(&[DocChunk::new(WRAPPED_NAME_TABLE, 0)]);
+    for junk in ["温度", "Tamb≤60℃", "Uov_cell", "2.8"] {
+        assert!(
+            doc.iter().all(|draft| draft.name != junk),
+            "{junk} came from the temperature table: {doc:?}"
+        );
+    }
+    assert_eq!(
+        doc.iter()
+            .filter(|draft| draft.params[0].description.contains("IIC总线"))
+            .count(),
+        2,
+        "{doc:?}"
+    );
+}
+
+#[test]
+fn a_form_legend_is_not_read_as_a_table() {
+    // The diagnostic questionnaire writes a legend as `内容类 | 类别 | 描述…`.
+    // 类别 names a *cell pair*, not a column, and the third cell is a sentence:
+    // without the label rule the twenty rows under it become parameters named
+    // 子类/显示码/…
+    let text = "\
+| 内容类 | 类别 | 描述诊断的总体所属范围，系统级诊断类别如下： |
+
+|  | 子类 | 描述该诊断所属的具体类型 |
+
+|  | 显示码 | 五位标准故障码+两位低字节 |
+";
+    assert!(
+        extract_document(&[DocChunk::new(text, 0)]).is_empty(),
+        "a legend whose cells are sentences is not a header"
+    );
+}
+
+#[test]
+fn noise_tokens_never_become_entry_names() {
+    // The tokens unit 5 found in the book, now inside a 类别 table's value
+    // column: they stay values.
+    let text = "\
+| 序号 | 类别 | 要求说明 | 备注 |
+
+| 1 | 防水等级 | IP67 |  |
+
+| 2 | 唤醒源 | KL15 硬线唤醒、KL30 常电 | 详见 TSR015 |
+
+| 3 | 无效值 | 0x00 / 0xFF |  |
+";
+    let doc = extract_document(&[DocChunk::new(text, 0)]);
+    for token in ["KL15", "KL30", "IP67", "0x00", "0xFF", "TSR015"] {
+        assert!(
+            doc.iter().all(|draft| !draft.name.contains(token)),
+            "{token} became a name: {doc:?}"
+        );
+    }
+    assert!(doc.iter().any(|draft| draft.name == "防水等级"), "{doc:?}");
 }
 
 #[test]
@@ -646,3 +827,4 @@ fn dbc_offsets_survive_a_chunk_split() {
         "BO_ 597 CPM255: 32 CPM"
     );
 }
+
