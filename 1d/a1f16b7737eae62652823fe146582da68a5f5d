@@ -1,0 +1,24 @@
+crates/host-core/src/memory.rs
+  h_201ed4c689ac8b 1060-1066,1068,1071,1073,1078
+crates/host-core/src/memory/tests.rs
+  h_201ed4c689ac8b 820-943
+crates/host-core/src/rpc/memory_rpc.rs
+  h_201ed4c689ac8b 3-5,34,342-405
+packages/agent-runtime/src/host-client.ts
+  h_201ed4c689ac8b 33-43
+packages/agent-runtime/src/parent-host-proxy.ts
+  h_201ed4c689ac8b 106-109
+packages/host-runtime/src/agent-sidecar.ts
+  h_201ed4c689ac8b 94-98
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "1da1f16b7737eae62652823fe146582da68a5f5d",
+  "prompts": {},
+  "humans": {
+    "h_201ed4c689ac8b": {
+      "author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
