@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Policy-Sync: 2026-11-30.1
+Policy-Sync: 2026-12-02.1
 
 Mandatory rules for AI coding agents working in Pi-Workspace.
 
@@ -297,6 +297,12 @@ Other sessions and the user may be editing this same checkout.
 A validation result is valid only for the commit that actually ran. If
 `origin/main` moved between step 3 and step 8, run the affected checks again
 after integrating — the earlier result does not carry over.
+
+On a network where plain HTTPS to GitHub is unreliable, the push in step 8
+needs the shape documented in
+`docs/dev/git-push-from-this-network.md`: a token in the shell environment,
+`http.version=HTTP/1.1`, a thin pack, and a verified readback. Swap the token,
+keep the procedure.
 
 ### E2E runs against the commit about to be pushed
 
