@@ -1,0 +1,16 @@
+crates/host-core/src/tools/containment/mod.rs
+  h_201ed4c689ac8b 15-21
+crates/host-core/src/tools/containment/grants.rs
+  h_201ed4c689ac8b 1-438
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "6c364f16c25bfe16bdacf9da82bab2a13c117ff7",
+  "prompts": {},
+  "humans": {
+    "h_201ed4c689ac8b": {
+      "author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
