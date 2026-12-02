@@ -1,0 +1,71 @@
+apps/desktop/src/components/ReviewChangeCard.tsx
+  s_b7b29f2bdd03f8::t_365c76ae62d3da 5,41,44-46,97-104
+apps/desktop/src/features/chat/transcript/ActivityGroup.tsx
+  s_b7b29f2bdd03f8::t_5ba7e9091c68fb 274-275,350-351
+apps/desktop/src/features/chat/transcript/AssistantTurn.tsx
+  s_b7b29f2bdd03f8::t_3fe1d17bf01c06 30,408-416,425,427
+apps/desktop/src/features/chat/transcript/TurnChangesCard.tsx
+  s_b7b29f2bdd03f8::t_dc76309c95b2bb 3-6,17-18,30-35,37-39,41-65,67-69,74,77,79,82-83,89-190,194,197,199,203-212
+apps/desktop/src/lib/activity-group-folding.ts
+  s_b7b29f2bdd03f8::t_9c9438bab4a64e 31
+apps/desktop/src/lib/assistant-turns.ts
+  s_b7b29f2bdd03f8::t_e71bad6f8a72bf 97-99
+apps/desktop/src/lib/thinking-visibility.ts
+  s_b7b29f2bdd03f8::t_f32ae67f3b5f76 10
+apps/desktop/src/lib/turn-changed-files.ts
+  s_b7b29f2bdd03f8::t_f171b192344bed 14-15,46,54
+apps/desktop/src/lib/turn-process.ts
+  s_b7b29f2bdd03f8::t_41738d434e37bb 1,17,108,110,117-119,182-185
+apps/desktop/src/styles/messages.css
+  s_b7b29f2bdd03f8::t_0e4baafc3709f8 28,934,1271-1276,1278-1281,1283,1285,1289,1294-1295,1303,3203,3728-3734,3739
+apps/desktop/src/styles/turn-changes.css
+  s_b7b29f2bdd03f8::t_9b3b56176e8535 1-4,9-10,21,35,47-50,56-60,64,67-77,79,82-86,93,95-96,99-112,117-119,122,127,131-138,141-144,147-148,150-153,156-157,160-163,166-171,174-187
+apps/desktop/test/activity-group-folding.test.mjs
+  s_b7b29f2bdd03f8::t_2b4bcabbe5f29b 9
+apps/desktop/test/transcript-folding-settings.test.mjs
+  s_b7b29f2bdd03f8::t_db31fa573589df 96,115-118,120-123
+apps/desktop/test/transcript-live-turn.test.mjs
+  s_b7b29f2bdd03f8::t_7ad1e7518c0f8a 38,58,69,71-74
+apps/desktop/test/transcript-style.test.mjs
+  s_b7b29f2bdd03f8::t_3d026e435a6d2a 101,189-196,229
+apps/desktop/test/turn-changes-card.test.mjs
+  s_b7b29f2bdd03f8::t_b26502668b942a 13-17,58-68,79-80,83-85,143-145,153,157,160,163-179,182-192,195,197-210,213,215,217,220-230,233
+apps/desktop/test/turn-process-header-style.test.mjs
+  s_b7b29f2bdd03f8::t_99bba0c9ee9f17 5-9,11,13-25,28,33-38,41-47
+apps/desktop/test/turn-process-header.test.mjs
+  s_b7b29f2bdd03f8::t_525dc99a00ccec 11-26,29-36,38,48-55,59-62,66-70,73,75-83,85-92,94-95,97-99,101-103
+docs/adr/turn-process-and-thinking-display.md
+  s_b7b29f2bdd03f8::t_8bd14cbf158242 5,9-37,49-53,55,60-67,69,71-72,84-85,114-118,134-140,142-147,179-181,186,202-205,209-211,215,221,223-224,227-232,235-241,311-323
+docs/implementation/qoder-transcript-baseline.md
+  s_b7b29f2bdd03f8::t_9355e2b83d7444 259-292,300-303
+docs/spec/04-ux/06-settings-ia.md
+  s_b7b29f2bdd03f8::t_9a5c4586951ea5 305-306,323-324,328,337-342,1165
+docs/spec/04-ux/08-component-spec.md
+  s_b7b29f2bdd03f8::t_b18bab1dacc6ea 954-973,981-989,991,994,997-1019,1024-1026,1035-1037,1042,1047-1048,1051,1066,2525-2529,2534-2538
+docs/spec/04-ux/09-interaction-patterns.md
+  s_b7b29f2bdd03f8::t_28fc409d15deff 1132-1138,1147-1152,1154,1156-1161,1163-1166
+docs/spec/06-delivery/04-e2e-test-plan.md
+  s_b7b29f2bdd03f8::t_122de7babc1335 369-371,373-374,380-382,2402-2403,2406-2407,2412-2413,3771-3775,3777-3779,3783-3788,3793-3794,3797-3800,3802-3803,3806,5227-5232,5235-5247,5251,18272-18282,18285-18286,18291-18296,18302-18306,18313-18320,18329-18330,18332-18335,18337,18340-18346,18351,18353-18354,18368-18369,18373-18379,18382-18383
+docs/spec/08-meta/decisions-log.md
+  s_b7b29f2bdd03f8::t_8d71b8ac6ce543 344,354,8039-8058,8791-8817
+docs/zh-CN/spec/04-ux/08-component-spec.md
+  s_b7b29f2bdd03f8::t_c9e8ea75092d69 674
+docs/zh-CN/spec/06-delivery/04-e2e-test-plan.md
+  s_b7b29f2bdd03f8::t_945b29dd484ea8 2732-2735,2737-2745
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "7e779758494d5e9ed97728c9477dbc8ed0403db9",
+  "prompts": {},
+  "sessions": {
+    "s_b7b29f2bdd03f8": {
+      "agent_id": {
+        "tool": "qoder-cn",
+        "id": "e2a14d0b-47ce-431f-9e32-6ca188928d50",
+        "model": "unknown"
+      },
+      "human_author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
