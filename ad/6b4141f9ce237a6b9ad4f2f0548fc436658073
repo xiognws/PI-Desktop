@@ -1,0 +1,63 @@
+apps/desktop/src/components/Markdown.tsx
+  s_b7b29f2bdd03f8::t_fecdaaf94d99ba 614,619,746-751,831-833,845-847
+apps/desktop/src/components/ToolDetails.tsx
+  s_b7b29f2bdd03f8::t_013a385675c4cc 156-158,187-189
+apps/desktop/src/components/workpanel/FilesTab.tsx
+  s_b7b29f2bdd03f8::t_e9f63d68768958 1,17,291
+apps/desktop/src/components/workpanel/HighlightedCodeText.tsx
+  s_b7b29f2bdd03f8::t_d22d1b0ecbc8f9 1-86
+apps/desktop/src/features/chat/transcript/ChatTranscript.tsx
+  s_b7b29f2bdd03f8::t_9d5e4f02f0d25f 60,467,631
+apps/desktop/src/features/chat/transcript/ToolRow.tsx
+  s_b7b29f2bdd03f8::t_39ff1e9433f9ce 561
+apps/desktop/src/features/chat/transcript/TranscriptFilePreview.tsx
+  s_b7b29f2bdd03f8::t_086ebb44b6dfad 1-281
+apps/desktop/src/features/chat/transcript/shared.tsx
+  s_b7b29f2bdd03f8::t_6b73b63774bc17 479,496-498
+apps/desktop/src/hooks/use-preview-target.ts
+  s_b7b29f2bdd03f8::t_2d57529acc51ef 4,36,46,102-104,112-116,263-268,274,292,303-321,444
+apps/desktop/src/lib/preview-card-placement.ts
+  s_b7b29f2bdd03f8::t_8abee7fee95d38 1-63
+apps/desktop/src/lib/transcript-file-preview.ts
+  s_b7b29f2bdd03f8::t_ced54c810391ca 1-51
+apps/desktop/src/styles/chat-links.css
+  s_b7b29f2bdd03f8::t_57f58ba159ea3b 142-216
+apps/desktop/test/chat-file-open-with-menu.test.mjs
+  s_b7b29f2bdd03f8::t_1bdf019f55078f 137
+apps/desktop/test/preview-card-placement.test.mjs
+  s_b7b29f2bdd03f8::t_764da90763b732 1-52
+apps/desktop/test/tool-row-file-refs.test.mjs
+  s_b7b29f2bdd03f8::t_cc5773b7198911 119
+apps/desktop/test/transcript-file-chips.test.mjs
+  s_b7b29f2bdd03f8::t_1ae10648378854 20,30,41-43,87-91,129-132,149,152
+apps/desktop/test/transcript-file-preview.test.mjs
+  s_b7b29f2bdd03f8::t_4468ba8ca2e076 1-87
+packages/i18n/src/locales/de/index.ts
+  s_b7b29f2bdd03f8::t_579d4ea9845436 704
+packages/i18n/src/locales/en/index.ts
+  s_b7b29f2bdd03f8::t_7666db4be250d4 719
+packages/i18n/src/locales/es/index.ts
+  s_b7b29f2bdd03f8::t_f5ed303756ba80 704
+packages/i18n/src/locales/tr/index.ts
+  s_b7b29f2bdd03f8::t_843f5d815cf90c 716
+packages/i18n/src/locales/zh-CN/index.ts
+  s_b7b29f2bdd03f8::t_ee63ed89ea7f1d 709
+packages/i18n/src/locales/zh-TW/index.ts
+  s_b7b29f2bdd03f8::t_87599c880ec27d 709
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "ad6b4141f9ce237a6b9ad4f2f0548fc436658073",
+  "prompts": {},
+  "sessions": {
+    "s_b7b29f2bdd03f8": {
+      "agent_id": {
+        "tool": "qoder-cn",
+        "id": "e2a14d0b-47ce-431f-9e32-6ca188928d50",
+        "model": "unknown"
+      },
+      "human_author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
