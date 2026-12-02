@@ -1,0 +1,19 @@
+crates/agent-core/src/provider/local_inference.rs
+  s_b7b29f2bdd03f8::t_4d5f1a59dc2ccd 991-993,998-1009,1011-1012
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "e2dd8c66eb149c9c635f3c84e78fec0a3bbc49f0",
+  "prompts": {},
+  "sessions": {
+    "s_b7b29f2bdd03f8": {
+      "agent_id": {
+        "tool": "qoder-cn",
+        "id": "e2a14d0b-47ce-431f-9e32-6ca188928d50",
+        "model": "unknown"
+      },
+      "human_author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
