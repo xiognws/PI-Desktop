@@ -2,6 +2,13 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const esEntries: ChangelogEntry[] = [
   {
+    version: "0.22.2",
+    date: "2026-12-02",
+    highlights: [
+      "Los cambios de un turno ahora se leen como una fila por archivo que se abre en un diff numerado en el lugar, con los tramos sin cambios plegados y contados, en vez de un panel de proceso aparte.",
+    ],
+  },
+  {
     version: "0.22.0",
     date: "2026-11-30",
     highlights: [

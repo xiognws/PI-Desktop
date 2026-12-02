@@ -2,6 +2,13 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const zhTWEntries: ChangelogEntry[] = [
   {
+    version: "0.22.2",
+    date: "2026-12-02",
+    highlights: [
+      "本輪變更現在每個檔案各佔一列，展開後即為就地編號 diff，未變動的行會折疊並標註行數，不再另開過程面板。",
+    ],
+  },
+  {
     version: "0.22.0",
     date: "2026-11-30",
     highlights: [

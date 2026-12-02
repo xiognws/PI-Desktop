@@ -2,6 +2,13 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const deEntries: ChangelogEntry[] = [
   {
+    version: "0.22.2",
+    date: "2026-12-02",
+    highlights: [
+      "Änderungen einer Runde stehen jetzt als eine Zeile pro Datei bereit, die sich zu einem nummerierten Diff an Ort und Stelle öffnet; unveränderte Abschnitte werden gefaltet und gezählt, statt in einem eigenen Prozess-Panel zu landen.",
+    ],
+  },
+  {
     version: "0.22.0",
     date: "2026-11-30",
     highlights: [

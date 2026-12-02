@@ -2,6 +2,13 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const enEntries: ChangelogEntry[] = [
   {
+    version: "0.22.2",
+    date: "2026-12-02",
+    highlights: [
+      "Changes made during a turn now read as one row per file that opens into an inline numbered diff, with unchanged stretches folded and counted, instead of a separate process panel.",
+    ],
+  },
+  {
     version: "0.22.0",
     date: "2026-11-30",
     highlights: [

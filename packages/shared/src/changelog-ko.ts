@@ -2,6 +2,13 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const koEntries: ChangelogEntry[] = [
   {
+    version: "0.22.2",
+    date: "2026-12-02",
+    highlights: [
+      "이제 턴 중 변경 사항이 파일당 한 행으로 표시되고, 펼치면 그 자리에서 번호가 붙은 diff가 열립니다. 바뀌지 않은 구간은 접히고 줄 수가 표시되며, 별도의 과정 패널은 사라졌습니다.",
+    ],
+  },
+  {
     version: "0.22.0",
     date: "2026-11-30",
     highlights: [

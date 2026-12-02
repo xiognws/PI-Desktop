@@ -2,6 +2,13 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const ptBREntries: ChangelogEntry[] = [
   {
+    version: "0.22.2",
+    date: "2026-12-02",
+    highlights: [
+      "As mudanças de um turno agora aparecem como uma linha por arquivo que abre um diff numerado ali mesmo; trechos sem alteração ficam dobrados e contados, em vez de um painel de processo separado.",
+    ],
+  },
+  {
     version: "0.22.0",
     date: "2026-11-30",
     highlights: [

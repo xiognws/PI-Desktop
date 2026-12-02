@@ -2,6 +2,13 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const frEntries: ChangelogEntry[] = [
   {
+    version: "0.22.2",
+    date: "2026-12-02",
+    highlights: [
+      "Les modifications d'un tour s'affichent désormais une ligne par fichier, qui s'ouvre sur un diff numéroté sur place ; les passages inchangés sont repliés et comptés, au lieu d'un panneau de processus séparé.",
+    ],
+  },
+  {
     version: "0.22.0",
     date: "2026-11-30",
     highlights: [

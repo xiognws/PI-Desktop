@@ -2,6 +2,13 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const trEntries: ChangelogEntry[] = [
   {
+    version: "0.22.2",
+    date: "2026-12-02",
+    highlights: [
+      "Bir turdaki değişiklikler artık dosya başına tek satır olarak görünüyor ve açıldığında yerinde numaralı bir diff'e dönüşüyor; değişmeyen aralıklar katlanıp sayılıyor, ayrı bir süreç paneli yok.",
+    ],
+  },
+  {
     version: "0.22.0",
     date: "2026-11-30",
     highlights: [
