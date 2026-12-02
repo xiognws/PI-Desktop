@@ -1,0 +1,21 @@
+docs/project/autotest-agent-native-tools.md
+  s_b7b29f2bdd03f8::t_3305bf0a396e55 510-514
+plugins/autotest-shell/README.md
+  s_b7b29f2bdd03f8::t_4e42fcbc008548 107-110
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "7b6f2468fb2fe9c4cbf0591d5249f4511859b610",
+  "prompts": {},
+  "sessions": {
+    "s_b7b29f2bdd03f8": {
+      "agent_id": {
+        "tool": "qoder-cn",
+        "id": "e2a14d0b-47ce-431f-9e32-6ca188928d50",
+        "model": "unknown"
+      },
+      "human_author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
