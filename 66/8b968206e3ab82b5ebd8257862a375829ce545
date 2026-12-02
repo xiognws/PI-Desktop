@@ -1,0 +1,23 @@
+apps/desktop/src/lib/recent-models.test.ts
+  s_b7b29f2bdd03f8::t_016a8564bf6c65 1-180
+apps/desktop/src/lib/recent-models.ts
+  s_b7b29f2bdd03f8::t_76ec102ae7971f 1,3-12,16-17,20-23,25-34
+apps/desktop/src/stores/slices/session-slice.ts
+  s_b7b29f2bdd03f8::t_8f9a31477a24ab 9,883-886,888-902,910-915,925-929,931-943
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "668b968206e3ab82b5ebd8257862a375829ce545",
+  "prompts": {},
+  "sessions": {
+    "s_b7b29f2bdd03f8": {
+      "agent_id": {
+        "tool": "qoder-cn",
+        "id": "e2a14d0b-47ce-431f-9e32-6ca188928d50",
+        "model": "unknown"
+      },
+      "human_author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
