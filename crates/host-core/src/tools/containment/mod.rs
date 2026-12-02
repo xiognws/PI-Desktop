@@ -12,6 +12,13 @@
 //! how many children it may start. Those are the grants and the limits, and they
 //! are added here in the next stage so there is exactly one place to look.
 
+pub mod grants;
+
+// The seam's surface for the next slice: the launcher builds a table and applies it.
+// Until then nothing inside the crate names these, so the warning would be noise.
+#[allow(unused_imports)]
+pub use grants::{toolchain_directories, Access, Grant, GrantFailure, GrantTable};
+
 use std::process::Command;
 
 #[cfg(unix)]
