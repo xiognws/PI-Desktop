@@ -107,6 +107,108 @@ The mirror image matters just as much: `git status`, `node -e`, `python -c`,
 `cargo --version` and a workspace write must all **succeed**, or the sandbox is
 unusable and will be disabled by its users.
 
+## Amendment — phase 1 measured, and it changes phase 2
+
+Phase 1 ended with numbers instead of an expectation. `crates/sandbox-probe` runs ten
+cases under each candidate mechanism; AppContainer scores **8 of 10**, uncontained
+scores 9 of 10 (the missing point is this intranet blocking the network case), and a
+restricted token with low integrity scores 7 of 10 while needing an ACL step on the
+workspace before it is usable at all. The full matrix is in the measurement section
+below.
+
+**AppContainer is the mechanism.** That part of the decision holds. What phase 1
+changed is *what a container can be asked to do*, and three of those changes are
+decisions, not details.
+
+### 1. Process limits belong on the job this product already has
+
+Every tool runner is already assigned to a kill-on-close Job Object
+(`ProcessOwnership`, `tools::windows_tool_runner_creation_flags`). Phase 2 does not
+add a second mechanism: it adds `ActiveProcessLimit` and a memory ceiling to the job
+that exists. Three rules came out of measuring it:
+
+- the limit must be **greater than one** — every shim on PATH starts helpers, and a
+  limit of one turns `git`, `node` and `python` into quota failures;
+- the child must be created **suspended**, assigned to the job, then resumed, or its
+  first fork happens outside the limit;
+- the job handle must outlive the child (`KILL_ON_JOB_CLOSE` means closing it early is
+  how the child dies).
+
+Measured difference: uncontained, 16 of 16 children start; contained with a limit of
+4, the tree stops after 2.
+
+### 2. Secrets must not live in the environment this product runs in
+
+This is the amendment that matters most, because it is a rule about the product rather
+than about the sandbox.
+
+Phase 1 tried to shrink the child's environment and could not: on this Windows build,
+`CreateProcessW` rejects *any* explicit environment block for an AppContainer child
+with `ERROR_ENVVAR_NOT_FOUND` (203) — hand-built, complete, unfiltered, filtered, all
+four; and a block derived from the container's own token cannot be produced at all
+(`CreateAppContainerToken` is not exported by any import library here, and the API set
+that carries the symbol returns `S_OK` with a null token). A contained child therefore
+inherits the parent's environment, secrets included.
+
+The obvious conclusion is "so the sandbox leaks secrets". The correct conclusion is
+**the app must not have secrets in its environment to leak**:
+
+1. **Credentials this product holds** (provider keys, tokens, plugin secrets) are read
+   from the app's own store and injected into a child only for the call that needs
+   them, by name, for that one spawn. They are never placed in the host process'
+   environment at startup.
+2. **The explicit unsandboxed path gets `env_clear` plus an allowlist**, which works
+   today because it is an ordinary (non-AppContainer) launch. It is already the shape
+   of `tools::strip_inherited_python_env`, generalised. Note the consequence and do not
+   hide it: without this, the *trusted* path would be the safer one for secrets, which
+   is backwards.
+3. **A secret the user exported into their own shell before launching the app is a
+   documented limit**, named in the settings page rather than discovered later. The
+   product cannot remove what it never owned; it can only refuse to add to it.
+
+### 3. Grants are data, and a failed grant is an error
+
+A contained call needs explicit access: the workspace, the data directory, a scratch
+directory, and each toolchain's directory. Measured: `git`, `node` and `python` work
+after one grant each (`python` additionally needs its standard library); `cargo` still
+fails, because rustup wants to write its home directory and that needs an environment
+variable — blocked by item 2 above, and unfixable until a per-session toolchain home
+exists.
+
+Two rules follow, and both were learned the expensive way in phase 1:
+
+- **A grant that fails is reported with its path, SID and error.** `let _ = grant(…)`
+  makes a permission that quietly did not apply indistinguishable from a mechanism
+  that does not work, and misread that way it cost a round of this spike.
+- **"Program not found" must name the grant that would fix it.** Otherwise the first
+  thing a user meets in a sandbox is a message that blames the sandbox for a missing
+  permission, and the second thing they do is turn the sandbox off.
+
+### What phase 2 now ships, and what it refuses to pretend
+
+Revised phases and their gates:
+
+| Phase | Scope | Gate |
+| --- | --- | --- |
+| 2a | `tools::containment` seam: one place that builds a contained `Command`; workspace/data/scratch grants; grant table with failure reporting; job limits on the existing job | probe suite runs from the seam, 8/10 with the two known failures named |
+| 2b | Secrets out of the environment: credential injection per call, `env_clear` + allowlist on the unsandboxed path, settings text naming the limit | a call that needs a credential still authenticates; a child started without one cannot see it |
+| 2c | Fail-closed wiring: containment unavailable or a toolchain ungranted ⇒ the call fails with the reason, plus the explicit per-call unsandboxed grant recorded in the audit log (0422) | uncontained runs are impossible without an audit entry |
+| 3 | Linux: landlock + seccomp behind the same seam; the probe suite runs in CI so a kernel without landlock is a visible skip | probe suite green on Linux CI |
+| 4 | Grants and audit surface: network grant per call, mode shown per session | one end-to-end run with a network grant, visible in the audit log |
+
+`cargo`-family tools are **out of the contained set in phase 2** and listed as such:
+they run on the explicit unsandboxed path with an audit entry, or not at all. Shipping
+a sandbox that silently degrades for the most common Rust workflow would be worse than
+naming the gap.
+
+### The probe suite gained two assertions from phase 1
+
+- **Spawn until something stops it**, not "spawn one child": a single child proves
+  nothing, because a limit of four lets one through and no limit at all does too.
+- **Environment visibility is asserted by name** (`USERPROFILE`, `APPDATA`, `HOME`,
+  `AWS_SECRET_ACCESS_KEY`, `GITHUB_TOKEN`, `HTTPS_PROXY`), with `PATH` explicitly
+  expected to survive — a toolchain has to be findable.
+
 ## Alternatives considered
 
 **Policy-only, with better checks in this process.** Rejected: it is what exists,
