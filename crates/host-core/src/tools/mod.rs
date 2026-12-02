@@ -22,6 +22,7 @@ use crate::workspace::{
 };
 
 pub mod browser_exec;
+pub mod containment;
 pub mod execute_code;
 #[cfg(test)]
 mod file_lease_tests;
@@ -36,6 +37,8 @@ pub mod notebook;
 mod inherited_python_env_tests;
 pub mod office;
 mod output_budget;
+#[cfg(test)]
+mod containment_tests;
 #[cfg(any(unix, test))]
 mod process_group;
 pub mod provider_store;
@@ -119,6 +122,19 @@ const WINDOWS_CREATE_NO_WINDOW: u32 = 0x0800_0000;
 #[cfg(any(windows, test))]
 const WINDOWS_CREATE_BREAKAWAY_FROM_JOB: u32 = 0x0100_0000;
 
+/// Ceilings on what one shell runner may become.
+///
+/// These are backstops, not budgets. A fork bomb and a memory bomb are the two ways a
+/// single approved command takes the machine down with it, and neither is closed by
+/// kill-on-close, which only decides who dies *when*. The numbers sit far above real
+/// work — a full build plus a test suite fits — because a ceiling that trips during
+/// normal use gets the whole ceiling removed rather than raised. Phase 1 measured the
+/// floor: a limit of one turned `git`, `node` and `python` into quota failures.
+#[cfg(any(windows, test))]
+const TOOL_RUNNER_MAX_PROCESSES: u32 = 128;
+#[cfg(any(windows, test))]
+const TOOL_RUNNER_MAX_MEMORY_BYTES: usize = 8 * 1024 * 1024 * 1024;
+
 #[cfg(any(windows, test))]
 const fn windows_tool_runner_creation_flags(breakaway_allowed: bool) -> u32 {
     if breakaway_allowed {
@@ -179,7 +195,8 @@ use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
 use windows_sys::Win32::System::JobObjects::{
     AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation,
     SetInformationJobObject, TerminateJobObject, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
-    JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+    JOB_OBJECT_LIMIT_ACTIVE_PROCESS, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+    JOB_OBJECT_LIMIT_PROCESS_MEMORY,
 };
 
 #[cfg(windows)]
@@ -200,7 +217,11 @@ impl ProcessOwnership {
         }
 
         let mut limits: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = unsafe { std::mem::zeroed() };
-        limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+            | JOB_OBJECT_LIMIT_ACTIVE_PROCESS
+            | JOB_OBJECT_LIMIT_PROCESS_MEMORY;
+        limits.BasicLimitInformation.ActiveProcessLimit = TOOL_RUNNER_MAX_PROCESSES;
+        limits.ProcessMemoryLimit = TOOL_RUNNER_MAX_MEMORY_BYTES;
         let configured = unsafe {
             SetInformationJobObject(
                 job,
@@ -228,6 +249,13 @@ impl ProcessOwnership {
             return Err("AssignProcessToJobObject failed for the shell runner".into());
         }
         Ok(Self { job: Some(job) })
+    }
+
+    /// The job handle, so a test can read the limits back from the kernel. A limit
+    /// that was set but never took effect looks exactly like one that works.
+    #[cfg(all(test, windows))]
+    pub(crate) fn job_handle(&self) -> Option<HANDLE> {
+        self.job
     }
 
     #[cfg(unix)]

@@ -609,20 +609,6 @@ impl Drop for TempScreenshot {
     }
 }
 
-/// Give the browser the same containment every other process tool gets: its own
-/// process group on Unix, its own job object on Windows. A browser is a tree, and
-/// a timeout that reaches only the launcher leaves renderers holding the profile.
-fn contain_process_tree(command: &mut Command) {
-    #[cfg(unix)]
-    command.process_group(0);
-    #[cfg(windows)]
-    command.creation_flags(super::windows_tool_runner_creation_flags(
-        super::windows_breakaway_allowed(),
-    ));
-    #[cfg(all(not(windows), not(unix)))]
-    let _ = command;
-}
-
 /// Build the browser command line for one call.
 ///
 /// `screenshot` is the temporary path the browser writes when the mode asks for
@@ -665,7 +651,7 @@ pub fn build_command(
         }
     }
     command.arg(&request.url);
-    contain_process_tree(&mut command);
+    super::containment::contain(command.as_std_mut());
     command
 }
 

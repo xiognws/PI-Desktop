@@ -330,20 +330,6 @@ where
     (kept, total)
 }
 
-/// Give the child the same containment the shell runner gets: its own process
-/// group on Unix, its own job object on Windows, so termination reaches the
-/// whole tree rather than the interpreter alone.
-fn contain_process_tree(command: &mut Command) {
-    #[cfg(unix)]
-    command.process_group(0);
-    #[cfg(windows)]
-    command.creation_flags(super::windows_tool_runner_creation_flags(
-        super::windows_breakaway_allowed(),
-    ));
-    #[cfg(all(not(windows), not(unix)))]
-    let _ = command;
-}
-
 /// Run one snippet.
 ///
 /// `scratch` is the host's per-session scratch directory; `python_executable` is
@@ -389,7 +375,7 @@ pub async fn execute(
     if !using_bundled_python {
         super::strip_inherited_python_env(&mut command);
     }
-    contain_process_tree(&mut command);
+    super::containment::contain(command.as_std_mut());
 
     let mut child = super::spawn_with_retries(&mut command)
         .await
