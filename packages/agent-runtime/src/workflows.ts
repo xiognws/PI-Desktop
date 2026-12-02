@@ -17,6 +17,9 @@
  *   run of six.
  */
 
+/** The tool the model calls to run a document (G11). */
+export const WORKFLOW_TOOL_NAME = "RunWorkflow";
+
 /** Where one placeholder's value comes from, decided by the host. */
 export type WorkflowBinding = {
   name: string;

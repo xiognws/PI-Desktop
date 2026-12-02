@@ -499,6 +499,73 @@ describe("ordered read preparation", () => {
     } finally { await runtime.dispose(); }
   });
 
+  it("runs a workflow document's steps as delegations, in order", async () => {
+    const plan = {
+      id: "review",
+      order: ["read", "report"],
+      maxAgents: 4,
+      maxSteps: 32,
+      steps: [
+        {
+          id: "read",
+          after: [],
+          kind: "delegate",
+          template: "Look at {{target}}",
+          model: null,
+          over: [],
+          binding: null,
+          maxConcurrency: 1,
+          bindings: [{ name: "target", source: "input" }],
+        },
+        {
+          id: "report",
+          after: ["read"],
+          kind: "delegate",
+          template: "Summarise: {{read}}",
+          model: null,
+          over: [],
+          binding: null,
+          maxConcurrency: 1,
+          bindings: [{ name: "read", source: "step", step: "read" }],
+        },
+      ],
+    };
+    const host = {
+      call: vi.fn(async (method: string) =>
+        method === "workflows.plan"
+          ? { ok: true, plan }
+          : { ok: true, content: "read" },
+      ),
+    };
+    const runtime = createRuntime({
+      host,
+      subagents: [{ name: "reader", description: "Read", tools: ["Read"], prompt: "Read", source: "builtin" }],
+    });
+    subagentRuns.calls.length = 0;
+    try {
+      const result = (await runtimeTool(runtime, "RunWorkflow").execute("wf-1", {
+        id: "review",
+        inputs: { target: "src/app.ts" },
+      })) as { content: Array<{ text: string }>; details: Record<string, any> };
+
+      // The document is planned by the host, so the tool cannot invent an order.
+      expect(host.call).toHaveBeenCalledWith("workflows.plan", expect.objectContaining({ id: "review" }));
+      // Each step is a real delegation through the same seam `Task` uses.
+      expect(subagentRuns.calls.map((call) => call.task)).toEqual([
+        "Look at src/app.ts",
+        "Summarise: done",
+      ]);
+      expect(result.details.ok).toBe(true);
+      expect(result.details.steps).toEqual([
+        { id: "read", state: "completed", agents: 1 },
+        { id: "report", state: "completed", agents: 1 },
+      ]);
+      expect(result.content[0].text).toContain("completed");
+    } finally {
+      await runtime.dispose();
+    }
+  });
+
   it("prepares delegated reads against the child's prompt and reuses canonical arguments", async () => {
     const host = { call: vi.fn(async (method: string, args: any) => method === "project.instructions.resolve"
       ? { entries: [{ source: "AGENTS.md", content: `rules:${args.path}` }] }

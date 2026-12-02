@@ -141,11 +141,13 @@ implementation the reference-before-you-write rule forbids.
    delegate the session binds, with bounded fan-out, budget refusal, skipped
    dependents and one record per step. **Not** done: the `RunWorkflow` tool itself,
    and the sessions-panel view.
-4. **The `RunWorkflow` tool.** It needs the session runtime's `Task` delegation
-   seam, which today is ~400 lines inside the tool's own execute closure
-   (`runtime.ts`). The product decision is made — the model **may** start a workflow
-   — so what remains is the extraction: a `startDelegation(call)` method both the
-   `Task` tool and the workflow executor call. That is a behaviour-preserving
-   refactor of a hotspot and is deliberately its own change.
+4. **The `RunWorkflow` tool.** Done: the `Task` tool's execute closure was extracted
+   verbatim into `startDelegation(toolCallId, params, signal)`, and `RunWorkflow`
+   starts every step through it, so a workflow step and a `Task` call are one
+   delegation lifecycle. The tool is in the core set rather than the on-demand
+   catalog, for the same measured reason delegation is: a capability the model has
+   to go looking for is one it will not use. A step's report is what the next step
+   reads, which is what makes `after` mean something.
+5. **The sessions-panel view and resume-after-crash.** Not started.
 4. **Resume.** A run that died mid-way continues from its step states instead of
    starting over.
