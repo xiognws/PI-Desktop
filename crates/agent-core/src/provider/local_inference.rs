@@ -988,13 +988,28 @@ mod tests {
             }
         }
 
+        eprintln!("router model answer: {text:?}");
+        eprintln!("router model trace:   {thinking:?}");
+
         assert!(
             !text.contains("think"),
             "the trace marker leaked into the answer: {text:?}"
         );
+        // A parrot that echoes the prompt's example JSON would pass the old
+        // `contains("route")` check without deciding anything, so the answer
+        // must parse as JSON and carry a real route value.
+        let parsed: Value = serde_json::from_str(text.trim())
+            .unwrap_or_else(|_| panic!("the model answer is not bare JSON: {text:?}"));
         assert!(
-            text.contains("route"),
-            "the model should answer with a routing decision, got: {text:?}"
+            parsed.get("route").is_some(),
+            "the JSON answer has no route key: {text:?}"
+        );
+        let route = parsed["route"]
+            .as_str()
+            .unwrap_or_else(|| panic!("route must be a string, got: {}", parsed["route"]));
+        assert!(
+            matches!(route, "local" | "remote"),
+            "the route value must be \"local\" or \"remote\", got: {route:?}"
         );
         // The trace may be empty (Qwen3 honours /no_think often but not always);
         // what matters is that whatever it produced never reached the answer.
