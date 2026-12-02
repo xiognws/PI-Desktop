@@ -1,0 +1,27 @@
+docs/spec/01-product/03-capability-parity.md
+  s_b7b29f2bdd03f8::t_0adca26a2c04e2 62
+docs/adr/0433-a-workflow-is-a-document-the-host-runs.md
+  s_b7b29f2bdd03f8::t_265c1818639d10 130-139
+crates/host-core/src/rpc/mod.rs
+  s_b7b29f2bdd03f8::t_9e0ab006dda472 2199-2250
+crates/host-core/src/workflows/mod.rs
+  s_b7b29f2bdd03f8::t_c4e0bd19584137 18-19,454-458,463-465,471,474,483-488,582-584
+crates/host-core/src/workflows/runner.rs
+  s_b7b29f2bdd03f8::t_90aacce13861b1 1-640
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "e46b3432c8f4e617b1e56c706856d2e23c68dcf1",
+  "prompts": {},
+  "sessions": {
+    "s_b7b29f2bdd03f8": {
+      "agent_id": {
+        "tool": "qoder-cn",
+        "id": "e2a14d0b-47ce-431f-9e32-6ca188928d50",
+        "model": "unknown"
+      },
+      "human_author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
