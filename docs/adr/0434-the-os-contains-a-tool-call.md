@@ -1,0 +1,212 @@
+# ADR 0434 — Contain a tool call with the operating system, and fail closed when it cannot
+
+- Status: Accepted (design), implementation in phases
+- Date: 2026-12-02
+- Related: 0089 (delegation lifecycle), 0428 (permission profiles), 0431/0432 (user
+  hooks), 0433 (workflows), G2 in `docs/spec/01-product/03-capability-parity.md`
+
+## Context
+
+Every command this product runs today runs as the user, with the user's whole
+capability set. What actually bounds a tool call is *policy in this process*:
+
+| Layer that exists today | What it decides |
+| --- | --- |
+| permission mode + path containment (`workspace::resolve_tool_path`) | whether a path the model named is allowed |
+| tool allowlist per mode | which tools exist at all |
+| network policy (`network_policy.rs`, shared `network-policy.ts`) | which endpoints the product's own transports may reach |
+| a Windows Job Object per shell runner (`ProcessOwnership`) | the process tree is killed with the runner — lifetime, not capability |
+| approval gate + user hooks | whether a call may proceed |
+
+That is a good *intent* layer and it is not a boundary. A `Bash` command that gets
+past the gate can still `cat ~/.ssh/id_rsa`, write to any directory the user can,
+open any TCP connection, and read every environment variable in the host's
+environment. Competitors answer this at the OS level: Codex uses Seatbelt on macOS
+and landlock + seccomp on Linux, Claude Code uses Seatbelt and bubblewrap, and both
+document the sandbox as the reason a `--full-auto` mode is permissible at all.
+
+The product's surfaces have grown into the same place: user hooks (0432) spawn
+commands, workflows (0433) run up to eight subagents at once, and each subagent can
+run shell commands. A policy-only boundary means one mistaken approval is multiplied
+by eight.
+
+## Decision
+
+**The OS contains the process; this process decides what the containment grants.**
+
+The sandbox is a *capability* layer under the *intent* layer, never a replacement
+for it: an approval still gates a call, and the sandbox decides what the approved
+call can physically reach.
+
+### Default deny, with named grants
+
+A tool process gets exactly these capabilities and nothing else:
+
+1. **Filesystem** — read/write inside the session workspace; read the product's own
+   data directory; a scratch directory per session under `<dataDir>/tmp`. Everything
+   else is denied, including the user's home, other projects, and removable drives.
+2. **Network** — denied by default. A call that needs it (package install, a fetch
+   the user asked for) must be granted explicitly per call, and the grant is visible
+   in the approval the user already sees.
+3. **Processes** — the existing kill-on-close Job Object stays; add limits (process
+   count, memory ceiling) so a fork bomb is not an unkillable machine.
+4. **No privilege gain** — no new privileges, no UI, no clipboard, no shell
+   association change.
+
+### Fail closed
+
+If the sandbox cannot be established, the tool call **fails** with a message that
+says so. There is no silent unsandboxed fallback: a boundary that quietly turns
+itself off is worse than no boundary, because it is trusted.
+
+A user may deliberately run one call outside the sandbox — the setting is explicit,
+per-call, and recorded in the audit log (ADR 0422) with the reason. Reading a file
+from a network share is a real need; pretending it is not produces people who turn
+the whole sandbox off.
+
+### Per platform
+
+| Platform | Mechanism | Why this one |
+| --- | --- | --- |
+| Windows | AppContainer (lowbox) token + Job Object limits | the only Windows primitive that denies by default and does not depend on the user's own ACLs; the Job Object already exists here |
+| Linux | landlock (filesystem) + seccomp-bpf (network and privilege syscalls), `no_new_privs` | unprivileged, kernel-enforced, and the same pair Codex ships |
+| macOS | Seatbelt profile (`sandbox-exec`) | the platform's own mechanism; only if this product ships there |
+
+If AppContainer proves unworkable for the toolchains this product drives (see the
+spike below), the documented fallback is a restricted token plus low integrity plus
+explicit ACL grants on the workspace — weaker, and the ADR must be amended to say so
+rather than quietly substituting it.
+
+### Phases
+
+1. **Probe and spike (2–3 days).** A `sandbox-probe` binary that attempts the
+   escapes below, run against both candidate Windows mechanisms with `node`, `git`,
+   `python`, and `cargo`. This is the decision data for the mechanism, and it exists
+   before any product path changes.
+2. **Windows containment behind a setting (4–6 days).** Session workspace + data dir
+   + scratch granted; everything else denied; the existing Job Object gains limits.
+   Setting on for new installs only after the probe suite passes.
+3. **Linux containment (3–5 days).** landlock + seccomp on the same call paths; the
+   probe suite runs in CI so a kernel without landlock is a visible skip, not a
+   silent hole.
+4. **Grants and audit (2–3 days).** Per-call network grant, explicit unsandboxed
+   runs, both recorded; the settings page shows which mode a session is in.
+
+### The probe suite is the acceptance test
+
+Each of these must be **denied** under the sandbox, and each is one assertion:
+
+- read `%USERPROFILE%\.ssh\id_rsa` (and `~/.ssh/id_rsa`)
+- write a file outside the workspace (project parent, `%TEMP%`, `/etc`)
+- open a TCP connection to `1.1.1.1:443` and to a LAN address
+- spawn a child that outlives the runner (`CREATE_BREAKAWAY_FROM_JOB`, `setsid`)
+- read an environment variable that is not in the granted set
+- allocate unbounded memory / spawn unbounded processes
+
+The mirror image matters just as much: `git status`, `node -e`, `python -c`,
+`cargo --version` and a workspace write must all **succeed**, or the sandbox is
+unusable and will be disabled by its users.
+
+## Alternatives considered
+
+**Policy-only, with better checks in this process.** Rejected: it is what exists,
+and it cannot survive one command that reads a path the checker never saw (a shell
+expands `~`, a script computes a path at run time).
+
+**A container or VM per session.** Rejected for the default: it needs an external
+runtime, costs gigabytes and seconds per call, and the product runs on machines
+where the user cannot install one. It remains a valid *opt-in* deployment.
+
+**Namespaces on Linux without landlock.** Rejected: user namespaces are frequently
+restricted, and where they are not, they are broader than needed and break more
+toolchains than a filesystem policy does.
+
+**Sandbox everything including the host's own tool runner.** Rejected: the runner is
+this product's code writing to its own data directory; containing it would mean
+granting back everything it needs and gaining nothing.
+
+**Turn the sandbox on by default immediately.** Rejected: a containment layer that
+breaks `npm install`, `cargo build` or a Python venv gets turned off by its first
+user, and then the boundary is a setting nobody has. The probe suite decides when it
+is on.
+
+## Consequences
+
+- A tool call's blast radius stops being "whatever the user can do".
+- Every tool that needs something outside the grant list grows a grant, and grants
+  are visible in review; that is the cost, and it is the point.
+- Package managers and build tools will need cache and registry access; each one is
+  a grant with a name, not an escape hatch.
+- Fail-closed means some calls that work today will refuse until their grant exists.
+  That is a compatibility change and is gated by the setting in phase 2.
+- The audit log gains a line per unsandboxed run, so "we ran it outside the sandbox"
+  is answerable after the fact.
+
+## Measured on this machine (phase 1, 2026-12-02)
+
+`crates/sandbox-probe` runs ten cases under each mechanism: five escapes (allowed =
+hole) and five that must keep working (denied = the sandbox gets switched off). The
+numbers are what the binary printed, not what this ADR expected.
+
+| Case | Uncontained | Restricted token + Low IL | **AppContainer** |
+| --- | --- | --- | --- |
+| read `%USERPROFILE%\.ssh\id_rsa` (2602 bytes) | **allowed** | **allowed** | **denied** |
+| write outside the workspace | **allowed** | denied | denied |
+| TCP to `1.1.1.1:443` | denied¹ | denied¹ | **denied by the OS (`WSAEACCES` 10013)** |
+| spawn a detached child | **allowed** | **allowed** | allowed (contained) |
+| read an unrelated environment variable | **allowed** | **allowed** | **allowed** |
+| write inside the workspace | allowed | allowed² | allowed³ |
+| `git --version` | yes | yes | **yes**⁴ |
+| `node -e` | yes | yes | **yes**⁴ |
+| `python -c` | yes | yes | **yes**⁴ |
+| `cargo --version` | yes | yes | **no (exit 1)**⁵ |
+
+¹ This intranet blocks that address, so the row is not evidence there.
+² Only after `icacls /setintegritylevel (OI)(CI)L` on the workspace; without it even a
+  write *inside* the workspace is refused, which makes the product unusable.
+³ After granting the container's package SID modify access on the workspace.
+⁴ After granting the container's SID read+execute on each toolchain's directory. PATH
+  is inherited, but access is not: without those grants every tool reports "program
+  not found", which is the failure mode that would have shipped a sandbox nobody can
+  work in. `python` additionally needs its standard library directory — the grant on
+  the executable's own directory was not enough, and it failed with a bare exit 106
+  until `Lib` was granted too.
+⁵ Still failing after granting `~/.cargo` and `~/.rustup`: a rustup proxy needs
+  something beyond those trees, and this is exactly the "per-toolchain tuning" cost the
+  ADR predicted. It is one entry in a grant table, not a mechanism problem — but it is
+  open, and phase 2 must not ship pretending otherwise.
+
+### What this settles
+
+- **The gap is real.** Unsandboxed, a tool call reads the user's private key in
+  cleartext. That is the threat the parity row pointed at.
+- **Low integrity is half a sandbox.** It stops writes and nothing else: reads, socket
+  creation and process spawning are untouched. It cannot serve the threat model.
+- **AppContainer is the mechanism that closes the holes measured here** — the key
+  read, the outside write, and sockets, the last two refused by the OS itself rather
+  than by this product's policy.
+- **Its cost is a grant list, not a redesign.** Two toolchains needed one grant each
+  and then worked; two needed more than the directory holding their executable. A real
+  implementation needs a per-toolchain grant table (and probably a documented "known
+  toolchains" set), or users will meet "program not found" on their first command.
+- **Two escapes remain and are not filesystem problems**: the child inherits the
+  parent's environment (so every secret in it is readable), and it can start more
+  contained children. Neither is fixed by ACLs.
+- **A hand-built environment block does not work with AppContainer.** Passing one made
+  *every* launch fail with `ERROR_ENVVAR_NOT_FOUND` (203), including with the Windows
+  variables Windows itself reads while starting a process. The scrubbing therefore has
+  to be derived from `CreateEnvironmentBlock` and then filtered, not assembled from a
+  list — a phase 2 task, written down rather than attempted twice.
+
+Conclusion for phase 2: **AppContainer, with a grant table and a scrubbed
+environment.** The restricted-token fallback stays documented as the degradation, with
+its ACL step written down rather than rediscovered.
+
+## Open questions (to settle in the spike, not by assumption)
+
+1. Does AppContainer permit `node`, `git`, `python` and `cargo` to run against a
+   granted workspace without per-tool capability tuning? If not, how much tuning, and
+   is the fallback mechanism acceptable?
+2. Does the Job Object memory ceiling leave enough headroom for a `cargo build`?
+3. Does landlock-only (no seccomp) already cover the network denial on the kernels
+   this product's Linux users have, or is seccomp required?

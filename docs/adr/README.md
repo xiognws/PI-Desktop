@@ -471,3 +471,4 @@ Each ADR includes:
 | 0431 | [A user hook runs only when its own text has been trusted](0431-a-user-hook-runs-only-when-its-text-is-trusted.md) | Accepted |
 | 0432 | [Session events, webhooks and rewrites stay inside one trust model](0432-session-events-webhooks-and-rewrites-share-one-trust-model.md) | Accepted |
 | 0433 | [A workflow is a document the host runs, not a program the model writes](0433-a-workflow-is-a-document-the-host-runs.md) | Accepted |
+| 0434 | [Contain a tool call with the operating system, and fail closed when it cannot](0434-the-os-contains-a-tool-call.md) | Accepted |
