@@ -1,4 +1,4 @@
-import type { AgentActivity, UiMessage } from "@pi-workspace/shared";
+import type { UiMessage } from "@pi-workspace/shared";
 import type {
   AssistantActivityItem,
   AssistantTurnEntry,
@@ -13,38 +13,8 @@ export function isThinkingActive(message: UiMessage, active: boolean): boolean {
   return active && message.status === "streaming" && !message.content.trim();
 }
 
-export function isTurnThinking(
-  parts: readonly AssistantTurnPart[],
-  active: boolean,
-): boolean {
-  const latestPart = parts.at(-1);
-  const latestActivity =
-    latestPart?.kind === "activity" ? latestPart.items.at(-1) : undefined;
-  return (
-    latestActivity?.kind === "thinking" &&
-    isThinkingActive(latestActivity.message, active)
-  );
-}
-
-export function processContainsMessage(
-  parts: readonly AssistantTurnPart[],
-  messageId: string,
-): boolean {
-  return parts.some((part) => {
-    if (part.kind === "message") return part.message.id === messageId;
-    return part.items.some((item) => {
-      if (item.message.id === messageId) return true;
-      return (
-        item.kind === "tool" &&
-        Boolean(item.delegate?.items.some((row) => row.message.id === messageId))
-      );
-    });
-  });
-}
-
 /**
- * A run call rendered as its own row beside the nested activity groups inside
- * the turn's process disclosure.
+ * A run call rendered as its own row beside the nested activity groups.
  */
 export type TurnProcessRunSegment = {
   kind: "run";
@@ -135,17 +105,18 @@ function coalesceProcessActivityParts(
 }
 
 /**
- * Split one turn's process into the order it renders.
+ * Split one turn's process into the order it renders inside the narration body.
  *
- * `fully-folded` keeps the released v0.20.0 layout: contiguous activity parts
+ * `fully-folded` keeps the released v0.20.0 grouping: contiguous activity parts
  * are coalesced into one rendered group, including Bash/run rows, and progress
  * text remains the only boundary. `flat` returns the original parts so the
  * renderer can suppress activity-group wrappers while keeping every row in
  * order. `command-first` pulls every Bash/run row out as its own segment and
  * leaves the remaining activity in chronological process chunks.
  *
- * Every mode renders one top-level disclosure. Segment parts keep their source
- * identity so reveal state and active-tail checks still work.
+ * Narration stays in the flow in every mode; only the tool batches fold, each
+ * as its own one-line group (ADR inline-turn-narration). Segment parts keep
+ * their source identity so reveal state and active-tail checks still work.
  */
 export function segmentTurnProcess(
   parts: readonly AssistantTurnPart[],
@@ -188,68 +159,6 @@ export function segmentTurnProcess(
   return segments;
 }
 
-/**
- * What the turn's process header says about the turn as a whole.
- *
- * One line, and it only answers "how did this turn end up" - never what it is
- * working on, because a shell command can be arbitrarily long and would push
- * the counts off the row.
- *
- * Precedence is deliberate: failure, stop, running, unsettled, completed. A
- * recorded failure outranks everything: the turn produced no answer, and a
- * header reading "Processed" over a failed run hid that. A user stop outranks a
- * live run and completion alike - the work was interrupted, not finished - and
- * it is read from the turn's own aborted rows because the turn result only
- * distinguishes completed from failed. Both assistant message rows and activity
- * item rows count; a Stop while a tool or reasoning row is in flight settles
- * there rather than in a trailing text. Delegate child rows are deliberately
- * not scanned: a failed child is not a failed or stopped turn. An idle turn
- * whose rows never reached a terminal status is not completed either - a crash
- * or a lost host leaves its last row streaming forever, and reading that as
- * done is exactly the lie the completed fallback used to tell - so it reports
- * an unknown outcome. Rows recorded before statuses existed carry no signal
- * either way and stay completed.
- */
-export type TurnProcessPhase =
-  | { kind: "failed" }
-  | { kind: "stopped" }
-  /** Live work; `phase` names the runtime stage when one is known. */
-  | { kind: "running"; phase?: AgentActivity["phase"] }
-  /** Nothing is driving the turn, yet its rows never settled. */
-  | { kind: "unsettled" }
-  | { kind: "completed" };
-
-export function turnProcessPhase({
-  parts,
-  isActive,
-  failed,
-  activity,
-}: {
-  parts: readonly AssistantTurnPart[];
-  isActive: boolean;
-  /** The turn recorded a failure of its own. */
-  failed: boolean;
-  /** Runtime phase while the turn is live, when the runtime reports one. */
-  activity?: AgentActivity;
-}): TurnProcessPhase {
-  if (failed) return { kind: "failed" };
-  // The turn result cannot say "stopped": the runtime records only completed or
-  // failed, and a user stop settles as an aborted row. Reading the aborted row
-  // is therefore the most precise signal available, whether it is the turn's
-  // text or an activity item (a tool, thinking, or hosted search) that was in
-  // flight. A denied tool is not a stop - the run continued without that call -
-  // so it stays a recorded issue.
-  const stopped = parts.some((part) =>
-    part.kind === "message"
-      ? part.message.status === "aborted"
-      : part.items.some((item) => item.message.status === "aborted"),
-  );
-  if (stopped) return { kind: "stopped" };
-  if (isActive) return { kind: "running", phase: activity?.phase };
-  if (turnHasStreamingRows(parts)) return { kind: "unsettled" };
-  return { kind: "completed" };
-}
-
 /** A row of the turn is still streaming, so the turn has unsettled live work. */
 export function turnHasStreamingRows(
   parts: readonly AssistantTurnPart[],
@@ -270,11 +179,10 @@ export function turnHasStreamingRows(
  * stay inside the run, because a system update can land during a tool call
  * and render after the turn's rows. The last assistant-turn of the current
  * run is live only while it still has streaming rows; an earlier turn left
- * streaming by a crash is outside this run's boundary and keeps
- * `turnProcessPhase`'s unsettled reading (#1923). A tail assistant-turn
- * reports its own active state, so it yields no history id. `modelSystem`
- * rows never reach this walk: `isVisibleMessage` filters them from the
- * projected entries entirely.
+ * streaming by a crash is outside this run's boundary and still reads as
+ * unsettled (#1923). A tail assistant-turn reports its own active state, so it
+ * yields no history id. `modelSystem` rows never reach this walk:
+ * `isVisibleMessage` filters them from the projected entries entirely.
  */
 export function liveHistoryTurnId(
   entries: readonly TranscriptEntry[],
@@ -318,33 +226,4 @@ export function projectTurnProcess(entry: AssistantTurnEntry) {
     }
   }
   return { process, responses };
-}
-
-/** Use recorded message/tool timing for history; elapsed live time is UI-only. */
-export function turnProcessTiming(parts: readonly AssistantTurnPart[]) {
-  const messages = parts.flatMap((part) =>
-    part.kind === "message" ? [part.message] : part.items.map((item) => item.message),
-  );
-  const starts = messages
-    .map((message) => Date.parse(message.createdAt))
-    .filter(Number.isFinite);
-  if (starts.length === 0) return { startedAt: undefined, endedAt: undefined };
-  const startedAt = Math.min(...starts);
-  const endedAt = Math.max(
-    startedAt,
-    ...messages.map((message) => {
-      const createdAt = Date.parse(message.createdAt);
-      if (!Number.isFinite(createdAt)) return startedAt;
-      const duration =
-        message.role === "tool" ? message.toolDurationMs : message.responseDurationMs;
-      const recordedEnd = Date.parse(message.toolCompletedAt ?? "");
-      return Number.isFinite(recordedEnd)
-        ? recordedEnd
-        : createdAt +
-            (typeof duration === "number" && Number.isFinite(duration)
-              ? Math.max(0, duration)
-              : 0);
-    }),
-  );
-  return { startedAt, endedAt };
 }

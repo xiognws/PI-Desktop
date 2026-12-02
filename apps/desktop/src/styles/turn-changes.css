@@ -1,12 +1,13 @@
-/* Per-turn changed-files summary under a completed reply (D297 tile scheme:
-   one soft tile, no border or rules; spacing separates head, rows, and foot).
-   Up to four files use relaxed 25px rows; more switch to dense 21px rows. */
+/* The turn's changed files, in Qoder's shape: a quiet heading, then one row per
+   file (`path +N −M`). A row opens in place to the numbered diff of what this
+   turn did to that file, with untouched regions folded to a count (D297 tile
+   scheme: one soft tile, no border, no rules; spacing separates the rows). */
 .turn-changes-card {
   box-sizing: border-box;
   width: min(100%, var(--chat-prose-max-width, 720px));
   min-width: 0;
-  margin: 8px 0 2px;
-  padding: 8px 6px 6px;
+  margin: 12px 0 4px;
+  padding: 9px 8px 8px;
   border-radius: var(--radius-lg);
   background: var(--ds-tile);
 }
@@ -15,19 +16,10 @@
   display: flex;
   width: 100%;
   min-width: 0;
-  min-height: 28px;
   align-items: center;
-  justify-content: flex-start;
   gap: 8px;
-  padding: 2px 6px 4px;
-  border-radius: var(--radius-sm);
+  padding: 0 4px 6px;
   text-align: left;
-}
-
-.turn-changes-chevron {
-  display: inline-flex;
-  flex: 0 0 auto;
-  color: var(--ds-text-muted);
 }
 
 .turn-changes-title {
@@ -40,8 +32,7 @@
 .turn-changes-meta {
   min-width: 0;
   overflow: hidden;
-  color: var(--ds-text-faint);
-  font-family: var(--font-mono);
+  color: var(--ds-text-muted);
   font-size: var(--text-2xs);
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -53,100 +44,145 @@
   margin-left: auto;
 }
 
-.turn-changes-body {
+.turn-changes-files {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-.turn-changes-row {
-  display: flex;
-  width: 100%;
+.turn-changes-file {
   min-width: 0;
-  min-height: 25px;
+}
+
+.turn-changes-file-head {
+  display: flex;
+  min-width: 0;
   align-items: center;
-  gap: 8px;
-  padding: 2px 6px;
+  gap: 2px;
+}
+
+/* The row itself is the disclosure: chevron, file glyph, path, counts, then a
+   trailing "open in Review" shortcut outside it. */
+.turn-changes-file-header {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 6px;
+  padding: 5px 6px;
   border-radius: var(--radius-sm);
-  color: var(--ds-text-secondary);
-  text-align: left;
-  transition:
-    background var(--motion-duration-fast) var(--motion-ease-out),
-    color var(--motion-duration-fast) var(--motion-ease-out);
-}
-
-.turn-changes-row:hover {
-  background: var(--ds-bg-hover);
   color: var(--ds-text-primary);
+  text-align: left;
 }
 
-.turn-changes-head:focus-visible,
-.turn-changes-row:focus-visible {
-  outline: 1.5px solid color-mix(in oklab, var(--ds-focus) 78%, transparent);
-  outline-offset: -2px;
+.turn-changes-caret {
+  display: inline-flex;
+  flex: 0 0 12px;
+  justify-content: center;
+  color: var(--ds-text-muted);
 }
 
 .turn-changes-path {
   min-width: 0;
   flex: 1;
   overflow: hidden;
+  color: var(--ds-text-secondary);
   font-family: var(--font-mono);
-  font-size: var(--text-sm);
+  font-size: var(--text-xs-plus);
+  line-height: var(--leading-compact-plus);
   text-overflow: ellipsis;
   white-space: nowrap;
+  direction: rtl;
+  text-align: left;
+}
+
+/* Keep the explicit outside-workspace prefix before the filename, even when
+   the row uses RTL to preserve the basename on overflow. */
+.turn-changes-path[data-outside-path] {
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+
+.turn-changes-file-header:hover .turn-changes-path,
+.turn-changes-file.open .turn-changes-path {
+  color: var(--ds-text-primary);
 }
 
 .turn-changes-counts {
   margin-left: auto;
+  gap: 6px;
+  font-size: var(--text-2xs);
+  line-height: var(--leading-compact);
 }
 
-/* Rolled-back files stay listed, struck through like the review row. */
-.turn-changes-row[data-rolled-back] .turn-changes-path {
+.turn-changes-file[data-rolled-back] .turn-changes-path {
   color: var(--ds-text-faint);
   text-decoration: line-through;
 }
 
-.turn-changes-row[data-rolled-back] .turn-changes-counts {
+.turn-changes-file[data-rolled-back] .turn-changes-counts {
   opacity: 0.55;
 }
 
-.turn-changes-body.is-dense .turn-changes-row {
-  min-height: 21px;
-  padding-block: 1px;
+/* A small shortcut to the Review panel; the row's own click is the diff. */
+.turn-changes-open {
+  flex: 0 0 24px;
+  height: 24px;
+  min-width: 24px;
+  padding: 0;
+  border-radius: var(--radius-sm);
+  color: var(--ds-text-faint);
 }
 
-.turn-changes-body.is-dense .turn-changes-path {
+.turn-changes-file-header:focus-visible,
+.turn-changes-open:focus-visible {
+  outline: 1.5px solid color-mix(in oklab, var(--ds-focus) 78%, transparent);
+  outline-offset: 1px;
+}
+
+/* The diff opens under the row, inset to align with the path text. */
+.turn-changes-file-body {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  margin: 2px 0 4px;
+  padding: 4px 0 2px 34px;
+}
+
+.turn-changes-record + .turn-changes-record {
+  margin-top: 8px;
+}
+
+.turn-changes-note {
+  padding: 2px 8px 6px;
+  color: var(--ds-text-muted);
   font-size: var(--text-xs-plus);
 }
 
-.turn-changes-more {
+.turn-changes-file-actions {
+  display: flex;
+  min-height: 24px;
+  align-items: center;
+  justify-content: flex-end;
+  padding: 2px 6px 0;
+}
+
+/* The "N unchanged lines" fold between two hunks, the way an editor hides the
+   untouched region instead of leaving it implicit. */
+.diff-line-gap {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 2px 6px;
+  justify-content: center;
+  margin: 2px 0;
+  padding: 2px 8px;
+  border-radius: var(--radius-3xs);
+  background: color-mix(in oklab, var(--ds-text-primary) 3.5%, transparent);
   color: var(--ds-text-faint);
   font-family: var(--font-mono);
   font-size: var(--text-2xs);
-}
-
-.turn-changes-foot {
-  padding: 4px 6px 2px;
-}
-
-.turn-changes-view-all {
-  padding: 0;
-  color: var(--ds-text-secondary);
-  font-size: var(--text-2xs);
-  text-decoration: underline;
-  text-underline-offset: 2px;
-}
-
-.turn-changes-view-all:hover {
-  color: var(--ds-text-primary);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .turn-changes-row {
-    transition-duration: 0.01ms;
-  }
+  line-height: var(--leading-compact);
 }

@@ -8,8 +8,6 @@ const { buildTranscriptEntries, isStandaloneRunActivity } = await import(
 const {
   projectTurnProcess,
   segmentTurnProcess,
-  turnProcessTiming,
-  turnProcessPhase,
   turnHasStreamingRows,
   liveHistoryTurnId,
 } = await import("../src/lib/turn-process.ts");
@@ -199,27 +197,6 @@ test("a turn without Bash keeps one process segment", () => {
   );
 });
 
-test("history timing uses recorded ends and rejects invalid timestamps and durations", () => {
-  const entry = turn([
-    tool("read", "Read", { toolCompletedAt: "2026-09-17T00:00:02.000Z" }),
-    message("answer", "assistant", "Done", {
-      createdAt: "2026-09-17T00:00:03.000Z",
-      responseDurationMs: 1000,
-    }),
-  ]);
-  const timing = turnProcessTiming(entry.parts);
-  assert.equal(timing.endedAt - timing.startedAt, 4000);
-  assert.deepEqual(
-    turnProcessTiming(
-      turn([message("bad", "assistant", "x", { createdAt: "bad" })]).parts,
-    ),
-    {
-      startedAt: undefined,
-      endedAt: undefined,
-    },
-  );
-});
-
 test("user boundaries retain independent processes and delegation details stay attached", () => {
   const entries = buildTranscriptEntries([
     message("u1", "user", "one"),
@@ -397,149 +374,6 @@ test("an empty process segments to nothing in either mode", () => {
   assert.deepEqual(segmentTurnProcess([], "command-first"), []);
 });
 
-test("the turn header reports failure, stop, live and completion in that order", () => {
-  const abortedMessage = {
-    kind: "message",
-    message: message("a", "assistant", "partial", { status: "aborted" }),
-  };
-  const abortedBash = {
-    kind: "activity",
-    items: [{
-      kind: "tool",
-      message: message("bash", "tool", "", {
-        toolName: "Bash",
-        status: "aborted",
-      }),
-    }],
-  };
-  const abortedThinking = {
-    kind: "activity",
-    items: [{
-      kind: "thinking",
-      message: message("think", "assistant", "", {
-        thinking: "reasoning",
-        status: "aborted",
-      }),
-    }],
-  };
-  for (const aborted of [abortedMessage, abortedBash, abortedThinking]) {
-    // A recorded failure outranks a stop: the turn still ended without an answer.
-    assert.deepEqual(
-      turnProcessPhase({ parts: [aborted], isActive: false, failed: true }),
-      { kind: "failed" },
-    );
-    assert.deepEqual(
-      turnProcessPhase({ parts: [aborted], isActive: false, failed: false }),
-      { kind: "stopped" },
-    );
-    // A stop also outranks a live runtime phase: the work was interrupted, not
-    // still running.
-    assert.deepEqual(
-      turnProcessPhase({
-        parts: [aborted],
-        isActive: true,
-        failed: false,
-        activity: { phase: "compacting", since: 0 },
-      }),
-      { kind: "stopped" },
-    );
-  }
-  assert.deepEqual(
-    turnProcessPhase({
-      parts: [{ kind: "message", message: message("b", "assistant", "done", { status: "complete" }) }],
-      isActive: false,
-      failed: false,
-    }),
-    { kind: "completed" },
-  );
-  // Running carries the runtime stage when the turn is live and not stopped.
-  assert.deepEqual(
-    turnProcessPhase({
-      parts: [],
-      isActive: true,
-      failed: false,
-      activity: { phase: "compacting", since: 0 },
-    }),
-    { kind: "running", phase: "compacting" },
-  );
-});
-
-test("a failed child never turns a completed turn into failed or stopped", () => {
-  const task = {
-    kind: "activity",
-    items: [{
-      kind: "tool",
-      message: message("task", "tool", "", {
-        toolName: "Task",
-        toolCallId: "call",
-        status: "complete",
-      }),
-      delegate: {
-        items: [{
-          kind: "answer",
-          message: message("child", "assistant", "", {
-            parentToolCallId: "call",
-            status: "aborted",
-            error: { code: "TURN_ABORTED", message: "stopped" },
-          }),
-        }],
-      },
-    }],
-  };
-  assert.deepEqual(
-    turnProcessPhase({ parts: [task], isActive: false, failed: false }),
-    { kind: "completed" },
-  );
-  // A failed turn is still failed, independent of the child.
-  assert.deepEqual(
-    turnProcessPhase({ parts: [task], isActive: false, failed: true }),
-    { kind: "failed" },
-  );
-  // The turn's own Task row being aborted is its own stop signal.
-  const ownAborted = {
-    ...task,
-    items: [{ ...task.items[0], message: { ...task.items[0].message, status: "aborted" } }],
-  };
-  assert.deepEqual(
-    turnProcessPhase({ parts: [ownAborted], isActive: false, failed: false }),
-    { kind: "stopped" },
-  );
-});
-
-test("an idle turn whose rows never settled is not reported as completed", () => {
-  // A sidecar crash or a lost host leaves the last rows streaming forever: the
-  // idle turn must not claim an outcome the transcript never recorded (#1923).
-  const streamingAnswer = {
-    kind: "message",
-    message: message("t1", "assistant", "", { status: "streaming" }),
-  };
-  assert.deepEqual(
-    turnProcessPhase({ parts: [streamingAnswer], isActive: false, failed: false }),
-    { kind: "unsettled" },
-  );
-  // A tool that never answered reads the same way while nothing drives it.
-  const hungTool = {
-    kind: "activity",
-    items: [{ kind: "tool", message: message("tool1", "tool", "", { toolName: "Bash", status: "streaming" }) }],
-  };
-  assert.deepEqual(
-    turnProcessPhase({ parts: [hungTool], isActive: false, failed: false }),
-    { kind: "unsettled" },
-  );
-  // While the turn is live the same rows are just work in progress.
-  assert.deepEqual(
-    turnProcessPhase({ parts: [streamingAnswer], isActive: true, failed: false }),
-    { kind: "running", phase: undefined },
-  );
-  // Rows recorded before statuses existed carry no signal either way: a
-  // settled turn stays completed rather than rewriting history.
-  const legacy = { kind: "message", message: message("t2", "assistant", "done") };
-  assert.deepEqual(
-    turnProcessPhase({ parts: [legacy], isActive: false, failed: false }),
-    { kind: "completed" },
-  );
-});
-
 test("the header count comes from the production activity summary", () => {
   const entry = turn([
     message("user", "user", "Run"),
@@ -674,11 +508,6 @@ test("the last assistant-turn of the current run is the live turn when it is not
   const steeredTurn = steeredHistory.find((entry) => entry.kind === "assistant-turn");
   assert.equal(steeredTurn.kind, "assistant-turn");
   assert.equal(liveHistoryTurnId(steeredHistory, steeredTail), steeredTurn.id);
-  // Marked live, the same rows read as work in progress, not as an outcome.
-  assert.deepEqual(
-    turnProcessPhase({ parts: steeredTurn.parts, isActive: true, failed: false }),
-    { kind: "running", phase: undefined },
-  );
 
   // When the tail entry is the turn itself, the tail already renders active.
   const settled = buildTranscriptEntries([

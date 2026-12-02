@@ -1129,11 +1129,13 @@ may be retained while exactly one workspace supplies the visible shell context.
 
 - Tool activity starts as a lightweight collapsed item row. Failed and denied
   calls keep their issue in the row header and do not auto-expand their payload.
-- One unified presentation gives each loaded assistant turn a single collapsible
-  process disclosure. It contains thinking, tools, hosted searches, intermediate
-  progress text and the turn's `Bash`/run rows; the trailing answer, assistant
-  errors and stopped trailing text remain outside it. The `Transcript display`
-  mode selects the layout: `flat` has no nested groups, `command-first` lifts
+- Each loaded assistant turn renders its process inline: intermediate progress
+  text stays visible in secondary ink, and each contiguous tool/search/thinking
+  batch collapses to its own one-line header, with the turn's `Bash`/run rows
+  rendered inline; the trailing answer, assistant
+  errors and stopped trailing text follow below in primary ink. There is no
+  top-level process disclosure. The `Transcript display`
+  mode selects the layout: `flat` has no group wrappers, `command-first` lifts
   commands into standalone rows, and `fully-folded` (the default) keeps commands
   inside their groups.
 - A contiguous activity segment receives a group disclosure only when it has at
@@ -1142,25 +1144,26 @@ may be retained while exactly one workspace supplies the visible shell context.
   progress text ends the segment; in `command-first`, a normal assistant progress
   message or a command ends it. A singleton uses its item disclosure directly,
   hidden thinking does not create a redundant group, and existing Task topology
-  remains separate. No mode adds a second top-level disclosure or leaves a run
-  row outside the process.
-- Every ordinary group of a turn stays open while that turn runs, whether or not
-  it still owns the live segment. After the turn settles, the turn's own process
-  disclosure and every group inside it start closed while `Auto-fold finished
-  groups` is on, whatever the group's size, and each finished reasoning row folds
+  remains separate. No mode adds a top-level fold or moves a run row outside the
+  inline narration.
+- Every ordinary batch of a turn stays open while that turn runs, whether or not
+  it still owns the live segment. After the turn settles, every batch starts
+  closed while `Auto-fold finished
+  groups` is on, whatever its size, and each finished reasoning row folds
   while `Auto-fold finished thinking` is on; turning either switch off keeps that
-  level open. The groups switch decides the turn-level row too, so it is offered
+  level open. The groups switch is offered
   in every display mode, `flat` included. Apart from visible reasoning these
-  defaults do not depend on the thinking preference. Closing the turn's
-  disclosure hides every group and run row under it without erasing their
-  choices; reopening restores their defaults and any explicit user choices.
-- The turn header reports `Failed`, `Stopped`, `Running`, or `Finished` in that
-  precedence, names compaction and recovery while those stages are live, reads
-  `Thinking` while the live step is reasoning, omits the duration when the
+  defaults do not depend on the thinking preference. There is no turn-level
+  disclosure to close over the batches.
+- The live runtime activity indicator reports initial running, names compaction
+  and recovery while those stages are live, and
+  reads
+  `Thinking` while the live step is reasoning; it omits the duration when the
   transcript recorded none, and never echoes the current command or query. A
-  nested group header shares its left edge; the group body then indents child
-  rows by 12px with the hover/focus collapse rail in that gutter, while a run
-  row lifted out of a group keeps the turn's left edge.
+  nested batch header shares its left edge with the narration; the batch body
+  then indents child rows by 12px with the hover/focus collapse rail in that
+  gutter, while a run row lifted out of a batch reads at the narration's left
+  edge.
 - No item payload opens itself except reasoning: a tool, hosted-search or plan
   call stays a header row until the user opens it, including the literal final
   item of the last activity group. With `Show thinking` on, only the reasoning a

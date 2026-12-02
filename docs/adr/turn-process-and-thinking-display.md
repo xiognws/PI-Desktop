@@ -2,9 +2,38 @@
 
 - Status: Accepted
 - Date: 2026-09-17
-- Amended: 2026-10-22, 2026-11-04
+- Amended: 2026-10-22, 2026-11-04, 2026-11-27, 2026-12-02
 - Issues: #510, #461, #1806, #2094
 - Amends: D071, [ADR 0242](0242-delta-only-streaming-updates.md)
+
+## 2026-12-02 amendment: narration stays in the flow, batches fold inline
+
+The 2026-11-27 `D702` model folded a whole turn behind one disclosure, so a
+completed turn collapsed to a single header that hid its intermediate narration
+along with its tools. `D704` supersedes that outer fold. Each loaded assistant
+turn now renders its process inline in the reading column:
+
+- Intermediate narration paragraphs stay visible, in `--ds-text-secondary`, so a
+  reader sees what the agent said between steps without expanding anything.
+- Each contiguous batch of tool/search/thinking work collapses as its own
+  one-line activity-group header (composition phrase + non-truncating operation
+  count), exactly as before; a standalone `Bash`/run row renders on its own line
+  between groups.
+- The answer renders below the narration in primary ink.
+
+There is no top-level `TurnProcess` disclosure anymore. The turn is the
+`.turn-narration` wrapper plus the per-batch groups and run rows inside it. The
+`Auto-fold finished groups` switch keeps its meaning for the batch groups and
+the Thinking rows inside them; it no longer has a turn-level row to decide. The
+three `Transcript display` modes keep their per-batch grouping (`flat` renders
+rows without group wrappers, `command-first` lifts run rows out, `fully-folded`
+keeps run rows inside their group); they no longer describe an outer fold. Live
+work still never folds.
+
+The decision is the one the product parity work demanded: the reference client
+keeps narration and folds batches, and a single whole-turn fold could only hide
+the narration it never meant to hide. Details, tests, and the configuration
+contract below are unchanged except where this section says otherwise.
 
 ## Context
 
@@ -17,30 +46,30 @@ readers also need a thinking indicator without rapidly changing reasoning text.
 ## Decision
 
 One unified turn-process presentation applies to every loaded assistant-turn
-entry: it projects the entry into one collapsible process disclosure plus its
-trailing answer. Thinking, tools, intermediate assistant text and the turn's
-`Bash` run rows keep their original order inside that disclosure. A trailing
-assistant text stays visible
+entry. Since the 2026-12-02 amendment (`D704`) it projects each turn into inline
+narration — visible intermediate prose plus one-line batches of work — followed
+by its trailing answer, instead of one collapsible disclosure. Thinking, tools,
+intermediate assistant text and the turn's `Bash` run rows keep their original
+order in that flow. A trailing assistant text stays visible
 while streaming; if later tool or thinking activity follows, that text moves into
-the process without changing the stored message. There is no semantic
+the narration without changing the stored message. There is no semantic
 final-answer marker in `UiMessage`, so the renderer does not guess intent from
 wording. User/system messages and compaction dividers retain their existing turn
 boundaries.
 
-One turn renders exactly one process disclosure. Every row the turn produced
-before its answer lives inside it — the activity groups and the `Bash` run rows
-alike — so a long turn collapses in one gesture instead of leaving a column of
-sibling disclosures above the answer. The answer itself stays outside it. An
-untouched process closes when the turn completes, so only the final answer
-remains - while `Auto-fold finished groups` is on; a reader who turned that
-switch off keeps the process row of every finished turn open (2026-11-27
-amendment, D702). When the turn produced no final text, the process header and
-its error or pending-action surfaces remain visible.
+The turn renders no top-level process disclosure. Every row the turn produced
+before its answer stands inline: intermediate narration stays visible in
+secondary ink, each contiguous activity batch is its own one-line group header,
+and standalone `Bash`/run rows sit on their own lines. The answer stays below
+them in primary ink. A reader who wants less height folds the individual batches
+(`Auto-fold finished groups`) instead of hiding the narration with them; there is
+no single turn-level row to open or close. When the turn produced no final text,
+its error or pending-action surfaces remain visible exactly as before.
 
-Inside that disclosure, the display mode decides how activity is grouped.
+The display mode decides how that inline activity is grouped.
 `AppSettings.transcriptDisplayMode` is one of `flat`, `command-first`, or
-`fully-folded`; an absent or unknown value resolves to `fully-folded`, the
-layout released in v0.20.0. Every mode renders exactly one outer disclosure.
+`fully-folded`; an absent or unknown value resolves to `fully-folded`. Every
+mode keeps the narration visible; only the batch grouping changes.
 
 - In `fully-folded`, contiguous activity forms ordinary activity groups: one
   contiguous tool/search/thinking/Bash segment between ordinary assistant
@@ -52,9 +81,8 @@ layout released in v0.20.0. Every mode renders exactly one outer disclosure.
   `Bash`/run alias is lifted out as a standalone row beside them: adjacent calls
   stay separate and a row's detail stays closed until the user opens it. A
   normal assistant progress message and a command both end the current group.
-- In `flat`, no nested activity groups render at all. The outer disclosure lists
-  active tools, commands, thinking and progress rows in transcript order, with
-  tool details collapsed.
+- In `flat`, no activity group wrappers render at all. Tools, commands, thinking
+  and progress rows follow transcript order, with tool details collapsed.
 
 In `command-first` and `fully-folded`, a group appears only when at least two
 items are visible under the current thinking preference. A singleton uses its
@@ -83,13 +111,11 @@ whatever their size, and when it is off every settled group stays open - the
 four-item tier is retired, because a switch labelled auto-collapse must not still
 collapse something. `autoCollapseThinking` (`Auto-fold finished thinking`) folds
 completed reasoning, and when it is off every rendered reasoning row stays open.
-The 2026-11-27 amendment (`D702`) extends the first switch to the level above the
-groups: the turn's own process disclosure folds a settled turn only while it is
-on, so turning it off leaves the process row of every finished turn open. That
-switch is therefore offered in every layout, `flat` included - `flat` renders no
-nested group, so the outer level is the only place it can act, and hiding a
-control that still decides what the reader sees read as a setting that does
-nothing. `Auto-fold finished thinking` remains a sub-row of `Show thinking`, and
+The 2026-11-27 amendment (`D702`) had extended the first switch to a turn-level
+process disclosure; the 2026-12-02 amendment (`D704`) removes that disclosure, so
+the switch again decides only the batches and Thinking rows inside the inline
+narration. It stays offered in every layout on that narrower meaning.
+`Auto-fold finished thinking` remains a sub-row of `Show thinking`, and
 hiding a sub-row never writes a value, so the stored choice survives toggling its
 parent. The group level no
 longer inherits open state from the reasoning it contains: closing a group hides
@@ -105,31 +131,20 @@ group counts steps instead. The group header no longer renders an issue counter:
 a failed call is reported by the row that failed, and repeating it on the group
 added noise without adding information.
 
-The turn's disclosure header states the turn's outcome and carries only its
-bounded metadata: status, recorded duration and direct tool/search count. It
-never echoes the item it is working on, because a shell command or search query
-can be arbitrarily long. It reads `failed`, `stopped`, `running`, or finished, in
-that precedence: a recorded failure outranks a stop, because the turn produced no
-answer and a normal-looking header hid that. A stop is read from an aborted
-message, the only signal the runtime records — the turn result distinguishes
-completed from failed only. Aborted activity rows also record a stop while a tool
-or reasoning step is in flight; delegated child rows do not determine the parent
-turn's outcome. While running, stages a reader can sit in front of (compaction,
-recovery) name themselves; a live reasoning step reads `Thinking`, and momentary
-stages read as plain running. Durations are dropped when the transcript recorded
-no timing rather than shown as zero. Issue counts are not repeated here: a
-failure is already named by the status itself. The header is a full-width row
-separated by a hairline; status, duration, tool count and the disclosure caret
-form one left-aligned run, so the caret trails the metadata instead of sitting at
-the far edge of the band. Hovering strengthens the text colour only and never
-paints a background.
+There is no turn-level process header since the 2026-12-02 amendment (`D704`):
+the narration is visible inline, so no row has to summarize and fold it. The
+per-batch group header states what its batch did (composition + count, above),
+and the answer follows in primary ink. Live stage names (compaction, recovery,
+reasoning) still render through the runtime activity indicator on the row that
+owns the live step, not through a turn-level header, so a momentary stage is
+still named while the turn runs.
 
-The disclosure and its group headers share one left edge. A nested activity
-group keeps the released v0.20.1 hierarchy below that header: its body indents
-child rows by 12px, with the group's collapse rail in that gutter — invisible at
-rest, a 2px bar on hover or focus, collapsing the group when clicked. The outer
-turn fold adds no extra hierarchy, and a review-backed Write/Edit stays a single
-tool-level row whose only header is the file header above its diff body.
+The group headers keep the released v0.20.1 hierarchy: a grouped body indents
+its child rows by 12px, with the group's collapse rail in that gutter —
+invisible at rest, a 2px bar on hover or focus, collapsing the group when
+clicked. There is no outer turn fold to share a left edge with, and a
+review-backed Write/Edit stays a single tool-level row whose only header is the
+file header above its diff body.
 
 The thinking preference is a boolean `showThinking`. With it on, every visible
 Thinking row expands by default in all three display modes and the user may
@@ -161,15 +176,14 @@ retained session pane remains alive. Pane eviction, session deletion, or rendere
 restart releases this presentation memory; it is not stored in messages or host
 settings.
 
-Search/navigation reveals the ancestor path its target needs: the turn process
-and, where one exists, the activity group that own the named message. Item-level
-targeting is not part of this change, so each row's own details stay behind its
-own disclosure.
+Search/navigation reveals the ancestor path its target needs: the activity group
+that owns the named message, where one exists. Item-level targeting is not part
+of this change, so each row's own details stay behind its own disclosure.
 Replaying the same request does not repeatedly override a later manual close.
 Reasoning hidden by the preference stays hidden until the user turns
 `showThinking` on. Assistant errors, stopped trailing partial answers,
 permission/question/plan/goal decisions, and any other pending action surface
-remain outside hidden process content and reachable without expanding it.
+remain reachable inline and are never hidden inside a folded batch.
 
 Settings → AI → Defaults exposes a `Show thinking` boolean that persists as the
 optional `showThinking` `AppSettings` field, and a `Transcript display`
@@ -185,50 +199,46 @@ and are no longer exposed in the UI. `keepCommandsExpanded` is also no longer
 read for rendering. These preferences change presentation only; they do not
 alter provider thinking levels, runtime/model context, stored reasoning, export,
 permissions, execution, or copy payloads, and the thinking preference does not
-control turn-process or activity-group folding. Process headers use recorded
-timing, direct tool/search counts, and running state; they do not double-count
-delegated child work or treat a failed child as a failed assistant turn. The
-top-level fold does not repeat issue counts; activity-group headers keep their
-own bounded issue summaries.
+control activity-group folding. Per-batch group headers use recorded timing,
+direct tool/search counts, and running state; they do not double-count delegated
+child work or treat a failed child as a failed assistant turn. A batch header does
+not repeat issue counts; the tool row that failed reports them.
 
 ## Consequences
 
-- One disclosure per turn keeps the final answer and actionable interruptions
-  reachable, and makes a long turn collapsible in a single gesture.
+- Inline narration keeps intermediate prose readable without a gesture and folds
+  only the batches of work, so a long turn stays scannable without hiding what
+  the agent said. The answer remains reachable below the narration.
 - Group folding defaults are unified across display modes: active work stays
   visible, small completed ordinary groups and Task topology groups stay open,
   and larger ordinary groups start closed. Explicit disclosure choices are
-  preserved regardless of the thinking preference. Closing the turn's disclosure
-  hides the groups under it, and reopening restores their defaults and explicit
-  choices.
+  preserved regardless of the thinking preference.
 - With `showThinking` off, no completed reasoning row renders; only the live
   whole-run TextShimmer `Thinking` indicator remains while reasoning streams.
   Stored reasoning is retained and reappears when the preference is turned back
   on.
 - `transcriptDisplayMode` keeps the three layouts available and defaults to the
-  released `fully-folded` layout. `flat` removes nested groups, `command-first`
+  released `fully-folded` layout. `flat` removes group wrappers, `command-first`
   lifts commands to standalone rows, and `fully-folded` keeps commands in their
-  groups; all three render exactly one disclosure, and reading the mode while
-  rendering repaints the transcript immediately instead of waiting for new
-  messages.
+  groups; all three keep narration visible and reading the mode while rendering
+  repaints the transcript immediately instead of waiting for new messages.
 - With `showThinking` on, Thinking rows default expanded in `flat`,
   `command-first`, and `fully-folded`.
-- The header answers "how did this turn end up" in one short line and carries
-  only status, recorded duration and direct tool/search count. A hairline
-  underlines the row, the caret trails the metadata, and hover changes ink only.
-  Echoing the current command was removed: it pushed the counts off the row and
-  duplicated what opening the item already shows.
-- Disclosure memory is pane-owned presentation state with stable turn, group,
-  and item identities; it is neither a persisted transcript contract nor a
-  central workflow-store concern.
+- There is no turn-level process header: the narration is inline, so status,
+  duration and tool count that used to live on it are now read from the batch
+  headers and the runtime activity indicator on the live row.
+- Disclosure memory is pane-owned presentation state with stable group and item
+  identities; it is neither a persisted transcript contract nor a central
+  workflow-store concern.
 - This groups loaded transcript entries only; it does not reconstruct unloaded
   history or join turns across compaction boundaries.
-- A settled turn folds its own process row, its groups and its finished reasoning
-  by default, and the two switches are the only way to keep them open: the groups
-  switch reaches the turn-level row as well as the groups inside it (2026-11-27
-  amendment, D702). The four-item tier and the "reasoning keeps its group open"
-  rule are gone, so the levels cannot cancel each other out.
-- A folded group header names the actions it contains and appends the operation
+- A settled turn folds its batches and its finished reasoning by default, and the
+  two switches are the only way to keep them open; there is no turn-level row to
+  fold, so the `Auto-fold finished groups` switch decides only the batches and
+  Thinking rows inside the inline narration. The four-item tier and the
+  "reasoning keeps its group open" rule are gone, so the levels cannot cancel
+  each other out.
+- A folded batch header names the actions it contains and appends the operation
   count; reasoning is named but not counted, and a failure is left to the tool
   row that reports it.
 
@@ -298,3 +308,16 @@ For the 2026-11-27 amendment (D702),
 and `apps/desktop/test/transcript-folding-settings.test.mjs` covers the wiring:
 the switch is not gated by the display mode, and `TurnProcess` reads
 `autoCollapseSettledGroups` instead of folding on liveness alone.
+
+For the 2026-12-02 amendment (D704), the inline narration replaced the outer
+fold, so `turnProcessStartsOpen` and the `TurnProcess` component are removed.
+`apps/desktop/test/turn-process-header.test.mjs` renders `AssistantTurn` and
+covers narration-before-answer ordering with no top-level `turn-process` wrapper;
+`apps/desktop/test/turn-process-header-style.test.mjs` covers the `.turn-narration`
+column, secondary-ink prose, per-batch group headers and rail, and the absence of
+the old fold styles. `apps/desktop/test/transcript-live-turn.test.mjs` covers the
+non-tail live turn rendering inline. `apps/desktop/test/turn-process.test.mjs`
+keeps mode segmentation and `turnHasStreamingRows`/`liveHistoryTurnId`, with the
+removed header-phase cases deleted. The transcript disclosure E2E suites were not
+run for this amendment; E2E-CHAT-turn-process-and-thinking-display carries the
+synchronized scenario text for the integration candidate.

@@ -8,30 +8,34 @@ import { catalogs } from "@pi-workspace/i18n";
 import { createServer } from "vite";
 import { fileURLToPath } from "node:url";
 
-const tool = (id, offsetSeconds, extra = {}) => ({
-  kind: "tool",
-  message: {
-    id,
-    role: "tool",
-    content: "",
-    toolName: "Read",
-    createdAt: `2026-09-17T00:00:${String(offsetSeconds).padStart(2, "0")}.000Z`,
-    ...extra,
-  },
+/*
+ * The turn's work renders inline, Qoder-style: no single top-level disclosure
+ * swallowing the narration. These cases check the shape the turn now draws -
+ * narration first, each tool batch as its own one-line group, then the answer -
+ * and that a grouped batch still states its composition and call count.
+ */
+
+const tool = (id, name, offsetSeconds, extra = {}) => ({
+  id,
+  role: "tool",
+  content: "",
+  toolName: name,
+  createdAt: `2026-09-17T00:00:${String(offsetSeconds).padStart(2, "0")}.000Z`,
+  toolStatus: "success",
+  toolResult: { details: {} },
+  ...extra,
 });
 
-const answer = {
-  kind: "message",
-  message: {
-    id: "answer",
-    role: "assistant",
-    content: "Done",
-    status: "complete",
-    createdAt: "2026-09-17T00:00:08.000Z",
-  },
-};
+const message = (id, role, content, extra = {}) => ({
+  id,
+  role,
+  content,
+  status: "complete",
+  createdAt: `2026-09-17T00:00:0${role === "user" ? 0 : 8}.000Z`,
+  ...extra,
+});
 
-test("the top-level header keeps only status, duration, tool count and an inline caret", async () => {
+test("the turn renders its narration and tool batches inline, answer last", async () => {
   const server = await createServer({
     root: fileURLToPath(new URL("..", import.meta.url)),
     configFile: false,
@@ -41,71 +45,62 @@ test("the top-level header keeps only status, duration, tool count and an inline
     optimizeDeps: { noDiscovery: true, include: [] },
   });
   try {
-    const { TurnProcess } = await server.ssrLoadModule(
-      "/src/features/chat/transcript/TurnProcess.tsx",
+    const { AssistantTurn } = await server.ssrLoadModule(
+      "/src/features/chat/transcript/AssistantTurn.tsx",
+    );
+    const { SlotSessionProvider } = await server.ssrLoadModule(
+      "/src/plugins/renderer-slots/use-slots.tsx",
+    );
+    const { buildTranscriptEntries } = await server.ssrLoadModule(
+      "/src/lib/assistant-turns.ts",
     );
     const i18n = createInstance();
     await i18n.init({ lng: "en", resources: { en: { translation: catalogs.en } } });
-    const render = (props, children = "process body") =>
-      renderToStaticMarkup(
+    const render = (messages) => {
+      const { entries } = buildTranscriptEntries(messages);
+      const turn = entries.find((entry) => entry.kind === "assistant-turn");
+      return renderToStaticMarkup(
         createElement(
           I18nextProvider,
           { i18n },
-          createElement(TurnProcess, {
-            ...props,
-            children: createElement("span", null, children),
-          }),
+          createElement(
+            SlotSessionProvider,
+            { sessionId: "fixture" },
+            createElement(AssistantTurn, { entry: turn, isActive: false }),
+          ),
         ),
       );
+    };
 
-    const tools = Array.from({ length: 12 }, (_, index) =>
-      tool(`tool-${index}`, index === 11 ? 7 : 0),
-    );
-    const processParts = [{ kind: "activity", items: tools }];
-    const turnParts = [...processParts, answer];
-    const html = render({
-      turnId: "turn",
-      processParts,
-      turnParts,
-      visibleSteps: 13,
-      isActive: false,
-      failed: false,
-    });
+    const html = render([
+      message("user", "user", "Do it"),
+      message("intro", "assistant", "Inspecting the code."),
+      tool("read", "Read", 1),
+      tool("grep", "Grep", 2),
+      message("progress", "assistant", "Now checking the styles."),
+      tool("bash", "Bash", 3, { toolArgs: { command: "rg -n foo src" } }),
+      message("final", "assistant", "Done."),
+    ]);
 
-    assert.match(html, /class="tool-activity-label">Finished</);
-    assert.match(html, />8s</);
-    assert.match(html, />12 tools</);
-    assert.doesNotMatch(html, /issue|turn-process-error|activityFailures/i);
+    // The narration is in the flow inside `.turn-narration`, not behind a fold.
+    assert.match(html, /class="turn-narration"/);
+    assert.match(html, /Inspecting the code\./);
+    assert.match(html, /Now checking the styles\./);
+    // No top-level process disclosure survives: no `turn-process` header row.
+    assert.doesNotMatch(html, /class="turn-process/);
+    assert.doesNotMatch(html, /turn-process-body/);
+    // Narration comes before the answer, and the answer stays primary ink.
     assert.ok(
-      html.indexOf("Finished") < html.indexOf("8s") &&
-        html.indexOf("8s") < html.indexOf("12 tools") &&
-        html.indexOf("12 tools") < html.indexOf("tool-activity-caret"),
-      "status, duration, tool count and the caret must stay in that order",
+      html.indexOf("Inspecting the code.") < html.indexOf("Done."),
+      "narration must precede the answer",
     );
-    assert.match(html, /aria-expanded="false"/);
-
-    // A turn with recorded issues still names only its failed status: the issue
-    // count no longer has a place in the top-level header.
-    const failedTools = [
-      tool("denied", 0, { toolStatus: "denied" }),
-      ...Array.from({ length: 8 }, (_, index) => tool(`failed-tool-${index}`, index)),
-    ];
-    const failedParts = [{ kind: "activity", items: failedTools }];
-    const failedHtml = render({
-      turnId: "failed-turn",
-      processParts: failedParts,
-      turnParts: [...failedParts, answer],
-      visibleSteps: 10,
-      isActive: false,
-      failed: true,
-    });
-
-    assert.match(failedHtml, />Failed</);
-    assert.match(failedHtml, />9 tools</);
-    assert.doesNotMatch(
-      failedHtml,
-      /issue|问题|turn-process-error|activityFailures/i,
+    assert.ok(
+      html.indexOf('class="turn-narration"') < html.indexOf("Now checking the styles."),
+      "the narration wrapper precedes its progress paragraph",
     );
+    // A two-tool batch draws its own group header with the operation count.
+    assert.match(html, /class="process-activity-group[^"]*"/);
+    assert.match(html, /tool-activity-ops/);
   } finally {
     await server.close();
   }

@@ -1,54 +1,48 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { loadStyles } from "./helpers/styles.mjs";
-import { readTranscriptModule } from "./helpers/transcript-source.mjs";
+
+/*
+ * The turn's work is inline now, so the old top-level fold row (`turn-process`,
+ * hairline header, turn rail) is gone. These cases guard the replacement: the
+ * narration wrapper, and the fact that no standing fold row came back.
+ */
 
 const stylesSource = await loadStyles();
-const turnProcessSource = await readTranscriptModule("TurnProcess.tsx");
 
-test("the top-level disclosure is a hairline row with an inline caret", () => {
-  const header = stylesSource.match(
-    /\.turn-process > \.tool-activity-header \{([^}]*)\}/,
-  )?.[1];
-  assert.ok(header);
-  assert.match(header, /border-bottom:\s*1px solid var\(--ds-border-subtle\);/);
-  assert.match(header, /margin:\s*0;/);
-  assert.doesNotMatch(header, /background/);
-
-  const hover = stylesSource.match(
-    /\.turn-process > \.tool-activity-header:hover \{([^}]*)\}/,
-  )?.[1];
-  assert.ok(hover);
-  assert.match(hover, /background:\s*transparent;/);
-  assert.doesNotMatch(hover, /--ds-bg-hover/);
-
-  const caret = stylesSource.match(
-    /\.turn-process > \.tool-activity-header > \.tool-activity-caret \{([^}]*)\}/,
-  )?.[1];
-  assert.ok(caret);
-  assert.match(caret, /margin-inline-start:\s*0;/);
+test("the turn body is a narration column, not a top-level fold row", () => {
+  const narration = stylesSource.match(/\.turn-narration \{([^}]*)\}/)?.[1];
+  assert.ok(narration);
+  assert.match(narration, /flex-direction:\s*column;/);
+  assert.match(narration, /width:\s*100%;/);
+  // Finished narration reads in secondary ink to stay distinct from the answer.
+  assert.match(
+    stylesSource,
+    /\.turn-narration > \.assistant-turn-fragment \{[^}]*color:\s*var\(--ds-text-secondary\);/,
+  );
+  // The released top-level fold is removed, header and rail with it.
+  assert.doesNotMatch(stylesSource, /\.turn-process\b/);
+  assert.doesNotMatch(stylesSource, /\.turn-process-body/);
 });
 
-test("nested disclosure headers keep their hover fill", () => {
-  // Only the top-level turn fold is a hairline row. Activity-group and subagent
-  // headers keep the released chip hover, so this change cannot flatten the
-  // hierarchy below it.
+test("nested group headers keep their hover fill and composition label", () => {
   assert.match(
     stylesSource,
     /\.tool-activity-header:hover \{[\s\S]*?background:\s*var\(--ds-bg-hover\);/,
   );
+  // A grouped body still indents its child rows by 12px.
+  const groupedBody = stylesSource.match(
+    /\.process-activity-group\.grouped > \.process-activity-body \{([^}]*)\}/,
+  )?.[1];
+  assert.ok(groupedBody);
+  assert.match(groupedBody, /padding-inline-start:\s*12px;/);
 });
 
-test("the header carries status, duration and tool count but no issue count", () => {
-  assert.match(turnProcessSource, /className=\{`tool-activity-label/);
-  assert.match(turnProcessSource, /className="turn-sep"/);
-  assert.match(turnProcessSource, /className="turn-duration"/);
-  assert.match(turnProcessSource, /className="tool-activity-count"/);
-  assert.match(turnProcessSource, /className="tool-activity-caret"/);
-  assert.doesNotMatch(turnProcessSource, /turn-process-error|activityFailures/);
-  assert.doesNotMatch(
-    turnProcessSource,
-    /processCompletedFor|processFailedFor|processStoppedFor/,
-  );
-  assert.doesNotMatch(stylesSource, /\.turn-process-error/);
+test("the group rail stays in the 12px gutter", () => {
+  const groupRail = stylesSource.match(
+    /\.process-activity-body > \.disclosure-collapse-rail \{([^}]*)\}/,
+  )?.[1];
+  assert.ok(groupRail);
+  assert.match(groupRail, /left:\s*-12px;/);
+  assert.match(groupRail, /width:\s*14px;/);
 });

@@ -98,7 +98,7 @@ test("tool rows render structured blocks instead of dumping JSON", async () => {
   );
   // Diffs reuse the review card rails; hits and paths open in the work panel.
   assert.match(detailsSource, /className="diff-hunk"/);
-  assert.match(detailsSource, /openTarget\(\{ kind: "file", path: rel \}\)/);
+  assert.match(detailsSource, /openTarget\(\{ kind: "file", path: rel \}, event\.currentTarget\)/);
 });
 
 test("tool block bodies stay bounded and role-coded", () => {
@@ -186,13 +186,14 @@ test("a review-backed edit is one tool-level row", () => {
   );
 });
 
-test("the turn process header and nested group headers share one left edge", () => {
-  // A nested group header sits on the same vertical line as the turn header that
-  // reveals it. Its body restores the released v0.20.1 step: child rows move in
-  // by 12px so the group reads as one level below its own header.
-  const turnBody = stylesSource.match(/\.turn-process-body \{([^}]*)\}/)?.[1];
-  assert.ok(turnBody);
-  assert.match(turnBody, /padding-left:\s*0;/);
+test("the turn narration and nested group headers share one left edge", () => {
+  // The inline narration carries no content indent, so the batch groups under it
+  // sit on the same left edge. A grouped body restores the released v0.20.1
+  // step: child rows move in by 12px so the group reads as one level below its
+  // own header.
+  const narration = stylesSource.match(/\.turn-narration \{([^}]*)\}/)?.[1];
+  assert.ok(narration);
+  assert.match(narration, /width:\s*100%;/);
   const groupedBody = stylesSource.match(
     /\.process-activity-group\.grouped > \.process-activity-body \{([^}]*)\}/,
   )?.[1];
@@ -225,13 +226,7 @@ test("nested process levels keep a subtle type and colour hierarchy", () => {
   assert.match(runName, /font-size:\s*var\(--text-sm\);/);
 });
 
-test("collapse rails keep separate gutter lanes", () => {
-  const turnRail = stylesSource.match(
-    /\.turn-process-body > \.disclosure-collapse-rail \{([^}]*)\}/,
-  )?.[1];
-  assert.ok(turnRail);
-  assert.match(turnRail, /left:\s*-32px;/);
-  assert.match(turnRail, /width:\s*14px;/);
+test("collapse rails keep their gutter lane", () => {
   const groupRail = stylesSource.match(
     /\.process-activity-body > \.disclosure-collapse-rail \{([^}]*)\}/,
   )?.[1];

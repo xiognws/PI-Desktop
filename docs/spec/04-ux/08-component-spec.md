@@ -951,29 +951,26 @@ reading surface of the workstation.
 
 ### Turn process and thinking display
 
-One unified turn-process presentation projects each loaded assistant turn into a
-single collapsible process disclosure plus its trailing answer. Reasoning, tools,
-hosted searches and intermediate assistant text keep their transcript order inside
-that disclosure. The trailing answer streams outside the process; later activity
-can reclassify provisional answer text into the process without changing the
-stored message. Assistant errors and stopped trailing partial answers also stay
-outside it. User/system messages and compaction boundaries are unchanged.
+One turn renders its process inline, not behind a disclosure (D704). Each loaded
+assistant turn's intermediate narration stays visible in the reading column, and
+only the batches of work fold. `.turn-narration` holds, in transcript order,
+narration paragraphs (secondary ink), each contiguous tool/search/thinking batch
+as its own one-line activity-group header, and standalone `Bash`/run rows; the
+answer follows below in primary ink. The trailing answer streams after the
+narration; later activity can reclassify provisional answer text into the
+narration without changing the stored message. Assistant errors and stopped
+trailing partial answers stay with the answer. User/system messages and
+compaction boundaries are unchanged.
 
-The disclosure owns every row the turn produced before its answer: ordinary
-activity groups and `Bash` run rows alike. A turn therefore renders exactly one
-top-level process disclosure, including a Bash-only turn; no run row is a sibling
-of it, and a long turn collapses in one gesture. The answer, assistant errors,
-stopped trailing partial text and pending action cards remain outside, reachable
-without expanding the process. An untouched process closes on completion, leaving
-the final answer; with no final text, the process header and those surfaces
-remain. Liveness follows the turn's rows, not the transcript's tail position:
-while the session runs, a turn whose rows are still streaming stays open and
-reads as running even when a steering message or a system row renders after
-it — both stay inside the run. An ordinary user message ends the run's
-boundary, so a turn left streaming by an earlier crash keeps reading as an
-unknown outcome.
+There is no top-level process disclosure: no row summarizes and folds the whole
+turn. A reader folds individual batches instead, so the narration that explains
+the work is always readable without a gesture. Liveness follows the turn's rows,
+not the transcript's tail position: while the session runs, a turn whose rows are
+still streaming keeps its batch(es) open and reads live even when a steering
+message or a system row renders after it — both stay inside the run. An ordinary
+user message ends the run's boundary.
 
-Within the process, the `Transcript display` mode decides the grouping.
+The `Transcript display` mode decides the batch grouping.
 `fully-folded` (the default; absent or unknown values use it) forms ordinary
 activity groups from contiguous tool/search/thinking segments between ordinary
 assistant progress paragraphs, and keeps `Bash`/run aliases inside the group
@@ -981,65 +978,52 @@ around them. A `Task` delegation keeps its own topology and is not duplicated
 inside an ordinary group. `command-first` keeps those groups but lifts every
 `Bash`/run alias into a standalone row beside them: adjacent calls stay separate,
 a row's detail stays closed until the user opens it, and a normal assistant
-progress message or a command ends the current group. `flat` renders no nested
-activity groups; the outer disclosure lists tools, commands, thinking and
-progress rows in transcript order. In `command-first` and `fully-folded`, a group
-header appears only when at least two items are visible under the current
-thinking preference; a singleton uses its item disclosure directly, and hidden
-thinking never creates an empty wrapper. All three modes render exactly one
-top-level process disclosure and change neither what a tool received nor what is
-stored.
+progress message or a command ends the current group. `flat` renders no group
+wrappers; tools, commands, thinking and progress rows follow transcript order. In
+`command-first` and `fully-folded`, a group header appears only when at least two
+items are visible under the current thinking preference; a singleton uses its
+item disclosure directly, and hidden thinking never creates an empty wrapper. All
+three modes keep narration visible and change neither what a tool received nor
+what is stored.
 
-Every group of a turn stays open while that turn is active, whether or not it
+Every batch of a turn stays open while that turn is active, whether or not it
 still owns the live execution segment, so work never folds away mid-run. Once the
-turn settles both nested levels fold: expanding a completed turn lists what the
+turn settles both batch levels fold: expanding a completed turn lists what the
 agent did instead of a wall of rows, and two opt-out switches carry the reader's
 choice. `Auto-fold finished groups` (`autoCollapseSettledGroups`, on by default)
-folds settled groups whatever their size and reaches the turn's own process row
-as well, so turned off it leaves every settled group and the process row of every
-finished turn open - because the four-item tier is retired.
+folds settled batches whatever their size - the four-item tier is retired.
 `Auto-fold finished thinking`
 (`autoCollapseThinking`, on by default) keeps only reasoning the live turn is
-still streaming expanded. The groups switch is offered in every layout, `flat`
-included, because `flat` still renders the turn-level disclosure it decides; the
-thinking switch is a sub-row of `Show thinking`, disappears with that parent, and
-hiding it never rewrites the stored value. A group does not inherit
-open state from the reasoning it contains: the group and its Thinking rows each
-answer to their own switch, so closing a group hides expanded reasoning inside
-it. Explicit user choices remain authoritative, and a running turn - or a group
-that still owns a running tool or delegation - never folds. The group header
-states what the group did: the actions it contains, joined with the locale's own
-list wording and capped at three with "and more", followed by the call count as
-its own non-truncating token (`搜索并读取文件 · 12 次操作`). Reasoning is named in
-that sequence but never counted as an operation, and a reasoning-only group
-counts steps instead. Failures are not repeated here: the tool row that failed
-already reports them.
+still streaming expanded. The thinking switch is a sub-row of `Show thinking`,
+disappears with that parent, and hiding it never rewrites the stored value. A
+batch does not inherit open state from the reasoning it contains: the batch and
+its Thinking rows each answer to their own switch, so closing a batch hides
+expanded reasoning inside it. Explicit user choices remain authoritative, and a
+running turn - or a batch that still owns a running tool or delegation - never
+folds. The batch header states what the batch did: the actions it contains,
+joined with the locale's own list wording and capped at three with "and more",
+followed by the call count as its own non-truncating token
+(`搜索并读取文件 · 12 次操作`). Reasoning is named in that sequence but never
+counted as an operation, and a reasoning-only batch counts steps instead.
+Failures are not repeated at this level: the tool row that failed already reports
+them.
 
-The turn disclosure header states the turn's outcome and carries only its bounded
-metadata: status, recorded duration and direct tool/search count. It never echoes
-the item it is working on, because a shell command or search query can be
-arbitrarily long. It reads `Failed`, `Stopped`, `Running`, or `Finished`, with
-failure outranking stop, stop outranking completion, and a live turn reporting
-running. While running, stages a reader can sit in front of (compaction, recovery)
-name themselves; a live reasoning step reads `Thinking`, and momentary stages read
-as plain running. Elapsed time is omitted when the transcript recorded no timing
-rather than shown as zero. Issue counts are not repeated at this level: a failed
-turn is already named by its status. The header is a full-width row separated by
-a 1px hairline; status, duration, tool count and the disclosure caret form one
-left-aligned run, so the caret trails the metadata. Hovering strengthens the text
-colour only and never paints a background. The disclosure and its group headers
-share one left edge; a nested activity group keeps the released v0.20.1 hierarchy
-below that header, indenting its child rows by 12px and keeping the group's
-collapse rail in that gutter. The rail stays invisible at rest, shows a 2px bar on
-hover or focus, and collapses the group when clicked. The outer turn fold adds no
-extra hierarchy.
+Live stage names still surface through the runtime activity indicator (compaction,
+recovery, a live reasoning step reads `Thinking`, momentary stages read as plain
+running) on the row that owns the live step, not through a turn-level header.
+There is no single turn status/duration/count line to read; the batch headers and
+the per-message meta carry those facts. The group headers keep the released
+v0.20.1 hierarchy: a grouped body indents its child rows by 12px and keeps the
+group's collapse rail in that gutter. The rail stays invisible at rest, shows a
+2px bar on hover or focus, and collapses the group when clicked. There is no
+outer turn fold to share a left edge with.
 
 Except for `Auto-fold finished thinking`, no item payload opens itself: a tool,
 hosted-search or plan call stays a header row until the user opens its
 disclosure, including a Bash row, whose detail stays closed until the user opens
-it. Groups stay open while their turn runs and fold once it settles, so a
-settled process reads as a list of headings that each state composition and
-count.
+it. Batches stay open while their turn runs and fold once it settles, so a
+settled turn's work reads as a list of headings that each state composition and
+count, under its visible narration.
 With `Show thinking` on, Thinking rows expand by default in every display mode and
 collapse only on user action. An expanded Thinking row shows its full reasoning
 markdown; a collapsed one shows only the Thinking indicator, with no summary or
@@ -1048,23 +1032,23 @@ whole-run TextShimmer `Thinking` indicator remains while reasoning is actively
 streaming, and empty thinking-only containers are omitted. The stored reasoning is
 retained and reappears when the preference is turned back on.
 
-Group, run row and item are independent controls. Closing an ancestor keeps
-descendant choices and reopening restores them; closing the turn's disclosure hides
-every row under it, and reopening restores the groups the user had opened. Opening
+Group, run row and item are independent controls. Closing a batch keeps
+descendant choices and reopening restores them; there is no turn-level disclosure
+to close over them. Opening
 a parent never expands all children. An explicit choice belongs to its own level
 alone and never pins an ancestor; reading protection is transient instead: while
 focus or a selection is inside a level, an automatic close is deferred for that
 level and its ancestors, and leaving the content hands control straight back to
-the automatic default. Choices use stable turn/group/item identities and
+the automatic default. Choices use stable batch/item identities and
 remain while the retained session pane lives, including preference changes and row
 remounts; pane eviction, deletion or renderer restart reapplies defaults rather
 than persisting disclosure state to messages or settings.
 
-Search/navigation reveals the turn process and the activity group that own the
-named message, and applies each reveal request once. Item-level targeting is not
+Search/navigation reveals the activity group that owns the named message, and
+applies each reveal request once. Item-level targeting is not
 part of this change. Reasoning hidden by the preference stays hidden until the user
 turns `Show thinking` on. Permission, question, plan/goal approval and other
-pending action cards remain reachable outside a hidden process. See
+pending action cards render inline and are never hidden inside a folded batch. See
 [ADR turn-process-and-thinking-display](../../adr/turn-process-and-thinking-display.md).
 
 ### 4.4 States
@@ -1079,7 +1063,7 @@ pending action cards remain reachable outside a hidden process. See
 | Turn start (send / retry / regenerate) | Re-pins and positions the latest content before paint, even if the user had scrolled up; the later persisted user-message event does not flash the transcript at its top, and the composer collapse / indicator layout clamps during the send never release follow mode |
 | Idle (after stream) | Auto-scroll unlocked; user can scroll freely. A completed turn the user was following ends with its prompt at the top of the viewport and jump-to-latest shown, unless the prompt was already in view (D676) |
 | Message-scoped review snapshot | Each successful workspace Write/Edit renders as one tool-level review row (`ReviewChangeCard`) carrying that message's added/modified/deleted status and explicit addition/deletion totals. The row itself is the file header — Git-style status letter (`A`/`M`/`D`), path, addition/deletion counts, disclosure caret — with no separate generic tool row above it, so the file header appears exactly once. It keeps the tool-row rhythm with no card border, status rail, icon plate, or status pill; hover fill is the only row chrome, and a rolled-back change is struck through. Its hunks sit in the diff body directly beneath that header behind the row's expandable disclosure: every review row (inline and in the Review tab) is collapsed by default, and the user expands it on demand. The diff body's action row keeps hash-guarded rollback and adds Copy for the hunks. The card remains after a Git commit, never becomes a bottom/global entry, and does not leak into another session's transcript. |
-| Per-turn changed files | A completed reply (same mount condition as the reply plugin slots, so never while streaming and never after a failed turn) whose turn recorded at least one workspace review change shows one read-only `TurnChangesCard` below its answer and above `entryExtra` blocks (D674). It is built only from that turn's message-owned review records: one row per path in first-touched order, counts summed across edits, status `D` when the turn ends by deleting the file, else `A` if any edit created it, else `M`; a file whose every edit was rolled back stays listed, struck through, with the state in its accessible name. The card starts collapsed: its full-width header remains visible with a disclosure chevron, `Changes this turn`, the file count, and the summed `+`/`−`. Clicking the header or activating it with Enter/Space toggles the file list and its Review link without opening Review; `aria-expanded` and `aria-controls` expose the state, and hidden details are not keyboard-focusable. Each turn retains its own explicit choice through the existing session-scoped transcript disclosure mechanism and uses the shared scroll anchor. When expanded, up to four files use relaxed 25px rows; more switch to dense 21px rows and add the directory count; rows past 12 fold into `+N more` plus a link that opens Review. The card is one `--ds-tile` surface with no border or rules. Clicking a row opens the originating session's Review tab, scrolls to that file's first recorded change, and expands its changes there — the card has no diff body or rollback of its own. A turn without workspace writes renders nothing. |
+| Per-turn changed files | A completed reply (same mount condition as the reply plugin slots, so never while streaming and never after a failed turn) whose turn recorded at least one workspace review change shows one read-only `TurnChangesCard` below its answer and above `entryExtra` blocks (D674). It is built only from that turn's message-owned review records: one row per path in first-touched order, counts summed across edits, status `D` when the turn ends by deleting the file, else `A` if any edit created it, else `M`; a file whose every edit was rolled back stays listed, struck through, with the state in its accessible name. The block follows Qoder's `本轮改动`: a standing `Changes this turn` heading with the file count and summed `+`/`−`, then one disclosure row per file — caret, file-type glyph, ellipsized mono path (`RTL` overflow keeps the basename), and that file's `+N −M`. Rows are collapsed by default; a row expands in place to the numbered diff of what this turn did to that file, taken from the same message-owned hunks with no context refetch. Between two hunks of one file the untouched region folds to one `N unchanged lines` banner, the way an editor hides it. A trailing shortcut on each row opens the originating session's Review tab, scrolls to that file's first recorded change, and expands it there; the card itself owns no rollback. Every changed file is listed — no folding cap, no `View all` action. The block is one `--ds-tile` surface with no border or rules; an expanded diff is a quiet inset under its row. A turn without workspace writes renders nothing. |
 
 Focusing a file from the per-turn summary scrolls within the Review list.
 The window chrome and conversation viewport stay in place.
@@ -2538,20 +2522,20 @@ seconds when non-zero) from one hour onward. Zero-value units are omitted, so
 
 - The leading Lucide icon reflects the action type: file, folder, search,
   edit, terminal, web, or generic tool.
-- A multi-item group header owns elapsed time plus item and issue counts and stays
-  in the transcript after completion. Active groups stay open; after completion,
-  groups with at most four visible items and Task topology groups remain open,
-  while larger ordinary groups start closed. These defaults do not depend on the
-  thinking preference. A singleton has no group header.
+- A multi-item batch header names the actions it holds plus the operation count
+  and stays in the transcript after completion. Active batches stay open; after
+  completion every settled batch folds while `Auto-fold finished groups` is on,
+  and stays open when it is off. These defaults do not depend on the thinking
+  preference. A singleton has no group header.
 - Tool/search payloads stay collapsed until the user opens them; no tool/search
   row auto-opens, so a final thinking item never selects an earlier tool. With
   `Show thinking` on, reasoning rows open by default in every display mode and
   never open sibling payloads.
-- `Bash` and run rows are revealed by the turn's process disclosure. In
-  `fully-folded` they sit inside their group; in `command-first` they sit at its
-  top level beside the groups with adjacent rows separate; in `flat` no groups
-  exist, so they follow transcript order inside the disclosure. They are never
-  siblings of the turn's process, and their details stay closed until opened.
+- `Bash` and run rows render inline in the turn's narration. In
+  `fully-folded` they sit inside their group; in `command-first` they sit
+  standalone beside the groups with adjacent rows separate; in `flat` no group
+  wrappers exist, so they follow transcript order. Their details stay closed
+  until opened.
 - The processing group spans the full available assistant column, so expanded
   result details keep a usable width even when the header or payload is short.
 - The visible label is a natural-language action (`Read`, `Ran`, `Searched`),

@@ -25,10 +25,9 @@ import {
   type TurnProcessRunSegment,
 } from "../../../lib/turn-process";
 import { sessionAllows } from "../../../lib/remote-session-safety";
-import { resolveShowThinking } from "../../../lib/thinking-visibility";
 import { resolveTranscriptDisplayMode } from "../../../lib/transcript-display-mode";
 import { reviewChangeFromMessage } from "../../../lib/workspace-review";
-import { cachedVisibleProcessSteps } from "../../../lib/transcript-activity-summary";
+
 import { useSlotSessionId } from "../../../plugins/renderer-slots/use-slots";
 import { useAppStore } from "../../../stores/app-store";
 import { IconBranch, IconReview } from "../../../components/icons";
@@ -54,7 +53,6 @@ import {
   reuseReferences,
 } from "../../../lib/transcript-summary";
 import { AssistantTurnParts } from "./AssistantTurnParts";
-import { TurnProcess } from "./TurnProcess";
 import { ActionSlotSide } from "./ActionBarSlots";
 import { EntryExtraStack } from "./EntryExtraStack";
 import { TurnChangesCard } from "./TurnChangesCard";
@@ -313,10 +311,6 @@ export const AssistantTurn = memo(function AssistantTurn({
     ? slotMessage("assistant", { ...actionMessage, content }) : undefined,
   [complete, actionMessage, content]);
   const streaming = isActive && summary.streaming;
-  // The same preference the nested levels read: hidden reasoning is not a
-  // visible step of the turn's process.
-  const showThinking = useAppStore((state) => resolveShowThinking(state.settings));
-  const hideThinking = !showThinking;
   /*
     The turn owns the menu for its whole subtree, the answer rows it renders
     included: Regenerate and Branch act on the turn's answer message, so a menu
@@ -394,10 +388,6 @@ export const AssistantTurn = memo(function AssistantTurn({
   // hidden under the preference, and a live reasoning indicator still counts.
   // Content facts come from the per-message cache, so a streaming delta reads
   // only its own message body rather than every earlier one.
-  const visibleSteps = useMemo(
-    () => cachedVisibleProcessSteps(process, hideThinking, isActive),
-    [process, hideThinking, isActive],
-  );
   // The live tail is the turn's actual last part. A process chunk opens and
   // reports live state only while it owns that part, so a superseded thinking
   // chunk cannot keep a false "Thinking" header once a Bash call or a separate
@@ -415,16 +405,15 @@ export const AssistantTurn = memo(function AssistantTurn({
       aria-label={t("chat.assistantMessage")}
     >
       <div className="message-col">
-        {process.length > 0 ? (
-          <TurnProcess
-            turnId={entry.id}
-            processParts={process}
-            turnParts={entry.parts}
-            visibleSteps={visibleSteps}
-            isActive={isActive}
-            failed={summary.hasError}
-            activity={runtimeActivity}
-          >
+        {/*
+          The turn's work stays in the reading flow, the way Qoder renders it:
+          each batch of tools is its own one-line group under the narration that
+          explains it, instead of being folded into a single disclosure that
+          hides the narration along with the work. Finished narration reads in
+          secondary ink (`.turn-narration`); the answer below keeps primary ink.
+        */}
+        {segments.length > 0 ? (
+          <div className="turn-narration">
             {segments.map((segment) => {
               if (segment.kind === "run") {
                 return <StandaloneRunRow key={`run-${segment.key}`} segment={segment} />;
@@ -433,14 +422,11 @@ export const AssistantTurn = memo(function AssistantTurn({
                 <AssistantTurnParts key={`process-${segment.key}`} parts={segment.parts} {...partContext} />
               );
             })}
-          </TurnProcess>
+          </div>
         ) : null}
-        {/* The answer stays outside the process disclosure: it is what the turn
-            produced, not part of what it did. */}
+        {/* The answer is what the turn produced, not part of what it did. */}
         <AssistantTurnParts parts={responses} {...partContext} />
         {generatedImages}
-        {/* Mounted with the reply slots, so a streaming turn never grows it;
-            plugin entry extras stay beneath it. */}
         {slotReply ? <TurnChangesCard tools={tools} /> : null}
         {!isActive && metaMessage ? (
           <MessageMeta

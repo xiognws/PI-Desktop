@@ -302,8 +302,8 @@ so no row repeats it.
   the live turn is still generating stays open, and the **Auto-fold finished
   thinking** sub-row below can keep every row open instead. It affects
   presentation only, not model reasoning configuration, and it does not control
-  turn-process or activity-group folding: active processes start open and
-  untouched completed processes fold by default regardless of the toggle. The
+  activity-group folding: active batches start open and untouched completed
+  batches fold by default regardless of the toggle. The
   legacy `thinkingDisplayMode` field (`detailed` / `compact`) is retained only
   for persisted-settings compatibility and is no longer exposed; an absent or
   unknown value shows reasoning and an explicit `compact` hides it. Settings
@@ -320,12 +320,12 @@ so no row repeats it.
   **Show thinking** pair. It persists the optional `transcriptDisplayMode` field as
   `flat`, `command-first`, or `fully-folded`, with the labels **Flat**,
   **Commands first**, and **Fully folded**; an absent or unknown value resolves
-  to **Fully folded**, the layout released in v0.20.0. **Flat** renders one
-  outer process disclosure with no nested activity groups. **Commands first**
+  to **Fully folded**, the layout released in v0.20.0. **Flat** renders no
+  activity-group wrappers. **Commands first**
   keeps activity groups but lifts `Bash`/run rows into standalone rows, and a
   normal assistant progress message or a command ends a group. **Fully folded**
   keeps commands inside their groups and lets only ordinary progress text split
-  them. All three render exactly one process disclosure, change presentation
+  them. All three keep the turn's narration visible and change presentation
   only, and are read at render time, so switching repaints the transcript
   immediately. The deprecated `keepCommandsExpanded` boolean is no longer
   exposed and is not read for rendering. Settings search indexes the row.
@@ -334,14 +334,12 @@ so no row repeats it.
   insufficient, the control moves below the title and whole options wrap
   within the available pane width without horizontal overflow.
 - **Auto-fold finished groups** is an indented sub-row directly under
-  **Transcript display** and is offered in all three layouts: it decides the
-  turn's own process disclosure as well as the groups inside it, and every
-  layout renders that disclosure. It persists the optional
-  `autoCollapseSettledGroups` boolean, absent and `true` both meaning fold: the
-  process row of a settled turn starts closed, and so does every settled group,
-  whatever its size, while a running turn, or a group that still owns a running
-  tool or delegation, stays open. Turning it off leaves every settled group and
-  the process row of every finished turn open - there is no size tier. Settings
+  **Transcript display** and is offered in all three layouts. It persists the
+  optional `autoCollapseSettledGroups` boolean, absent and `true` both meaning
+  fold: every settled batch of work starts closed, whatever its size, while a
+  running turn, or a batch that still owns a running tool or delegation, stays
+  open. Turning it off leaves every settled batch open - there is no size tier.
+  There is no turn-level process row for it to decide. Settings
   search indexes both the row and its description.
 
 ### Agent behavior (`behavior` tab)
@@ -1164,7 +1162,7 @@ the current window width:
 | Token | Value |
 |---|---|
 | Rail width | ~275px (`--ds-settings-nav-width`, shared by the rail and the top band inset) |
-| Rail surface | Shared sidebar material; light opaque fallback `#f6f7f8`, native glass on macOS |
+| Rail surface | Shared sidebar material; light opaque fallback `#f7f7f7`, native glass on macOS |
 | Top band | content pane only, inset by the rail width; rail keeps its own surface |
 | Active nav pill | 7px/10px pad, `--radius-md`, accent mixed ~12% into the rail's active tone; the row's glyph takes `--ds-accent` |
 | Rail cluster heading | smallest legible step (`--text-xs-plus`), semibold, `--tracking-wide`, uppercase |

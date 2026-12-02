@@ -21,10 +21,6 @@ const PAGE = new URL(
   "../src/features/settings/pages/ConversationSettings.tsx",
   import.meta.url,
 );
-const TURN_PROCESS = new URL(
-  "../src/features/chat/transcript/TurnProcess.tsx",
-  import.meta.url,
-);
 
 function withWindow(run) {
   const previous = globalThis.window;
@@ -97,10 +93,9 @@ test("non-boolean folding writes are rejected at both boundaries", () => {
 });
 
 test("the fold switch is a sub-row that no layout hides, and it reaches the turn's own row", async () => {
-  const [rows, page, turnProcess] = await Promise.all([
+  const [rows, page] = await Promise.all([
     readFile(ROWS, "utf8"),
     readFile(PAGE, "utf8"),
-    readFile(TURN_PROCESS, "utf8"),
   ]);
   // Hidden, never rewritten: the thinking row bails out of rendering, so the
   // stored value survives turning `Show thinking` off.
@@ -117,16 +112,15 @@ test("the fold switch is a sub-row that no layout hides, and it reaches the turn
     2,
     "only the two toggles write, so hiding a row can never persist a default",
   );
-  // …and the turn-level disclosure reads that same preference.
-  assert.match(turnProcess, /resolveAutoCollapseSettledGroups\(state\.settings\)/);
-  assert.match(
-    turnProcess,
-    /turnProcessStartsOpen\(\{ turnActive: isActive, collapseSettled: collapseSettledGroups \}\)/,
+  // …and the inline activity groups read that same preference.
+  const activityGroup = await readFile(
+    new URL("../src/features/chat/transcript/ActivityGroup.tsx", import.meta.url),
+    "utf8",
   );
-  assert.doesNotMatch(
-    turnProcess,
-    /useAutomaticDisclosure\(\s*isActive,/,
-    "a settled turn must not fold on liveness alone",
+  assert.match(activityGroup, /resolveAutoCollapseSettledGroups\(state\.settings\)/);
+  assert.match(
+    activityGroup,
+    /activityGroupStartsOpen\(\{[\s\S]*?collapseSettled: collapseSettledGroups/,
   );
   const showThinkingAt = page.indexOf("<ShowThinkingRow");
   const thinkingAt = page.indexOf("<AutoCollapseThinkingRow");

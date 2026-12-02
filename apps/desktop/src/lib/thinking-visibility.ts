@@ -7,7 +7,7 @@ import type { AppSettings } from "@pi-workspace/shared";
  * `thinkingDisplayMode` is the legacy field: an explicit `compact` hides
  * reasoning while `detailed`, an unknown value, or an absent field shows it.
  * Absent settings therefore show reasoning, matching the legacy default. This
- * resolver is presentation-only and never controls turn-process folding.
+ * resolver is presentation-only and never controls activity-group folding.
  */
 export function resolveShowThinking(
   settings:

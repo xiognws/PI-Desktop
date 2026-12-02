@@ -271,9 +271,8 @@ export const ActivityGroup = memo(function ActivityGroup({
     disclosureKey("activity", first?.message.id ?? "", first?.kind ?? "", first?.kind === "hostedSearch" ? first.round.id : ""),
   );
   const { open, toggle: toggleDisclosure, collapse: collapseDisclosure, claim: claimDisclosure, titleRef } = disclosure;
-  // A subagent card is its own disclosure, so it reads the same parent gate the
-  // group does: below a collapsed whole-turn process it stays shut, and
-  // reopening the process restores the card's own choice.
+  // A subagent card is its own disclosure: below a collapsed activity group it
+  // stays shut, and reopening the group restores the card's own choice.
   const cardShut = hasSubagentTopology && !open;
   const [now, setNow] = useState(Date.now);
   const [finishedAt, setFinishedAt] = useState<number | null>(null);
@@ -348,8 +347,8 @@ export const ActivityGroup = memo(function ActivityGroup({
     onUserInteraction={claimDisclosure}
   />;
 
-  // Flat mode has one outer process disclosure and no nested group at all.
-  // The rows themselves still keep their own tool/thinking disclosures.
+  // Flat mode renders activity rows without the group wrapper. The rows
+  // themselves still keep their own tool/thinking disclosures.
   if (displayMode === "flat") return <>{renderedItems}</>;
 
   if (!hasSubagentTopology) {

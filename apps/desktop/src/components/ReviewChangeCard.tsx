@@ -2,6 +2,7 @@ import { useChatSessionCapability } from "../hooks/use-chat-session-capability";
 import { memo, useEffect, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type {
+  DiffHunk,
   ReviewChange,
   ReviewChangeStatus,
   UiMessage,
@@ -37,9 +38,12 @@ export function reviewDiffText(change: Pick<ReviewChange, "hunks">): string {
     .join("\n");
 }
 
-export function ReviewChangeDetails({ message, compact = false, contextLines = 3, sessionId, onChanged, numbered = false, actions = true }: {
+export function ReviewChangeDetails({ message, compact = false, contextLines = 3, sessionId, onChanged, numbered = false, actions = true, renderGap }: {
   message: UiMessage; compact?: boolean; contextLines?: ReviewContextLines;
   sessionId?: string; onChanged?: () => void; numbered?: boolean; actions?: boolean;
+  /** How many unchanged lines a hunk hides from the previous one; each is drawn
+   * as a fold banner instead of being left implicit. */
+  renderGap?: (hunks: readonly DiffHunk[], index: number) => number;
 }) {
   const { t } = useTranslation();
   const change = reviewChangeFromMessage(message);
@@ -90,6 +94,14 @@ export function ReviewChangeDetails({ message, compact = false, contextLines = 3
         <div className="review-change-diff">
           {hunks.map((hunk, hunkIndex) => (
             <div className="diff-hunk" key={`${hunk.header}-${hunkIndex}`}>
+              {renderGap ? (() => {
+                const gap = renderGap(hunks, hunkIndex);
+                return gap > 0 ? (
+                  <div className="diff-line-gap" role="note">
+                    {t("panel.review.unchangedLines", { count: gap })}
+                  </div>
+                ) : null;
+              })() : null}
               <div className="diff-line hunk">
                 <span className="diff-line-text">{hunk.header}</span>
               </div>

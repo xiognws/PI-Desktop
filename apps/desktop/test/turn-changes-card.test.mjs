@@ -10,8 +10,11 @@ import {
 } from "../src/lib/review-focus-request.ts";
 
 /*
- * The per-turn changed-files summary (issue #1891, design 10): one card under
- * a finished reply, built only from the turn's message-owned review records.
+ * The per-turn changed-files summary (issue #1891): a completed turn lists what
+ * it changed the way Qoder's "本轮改动" does — one row per file (`path +N −M`),
+ * and a row opens in place to that file's numbered diff, with the untouched
+ * regions folded to a count. Everything is built from the turn's
+ * message-owned review records.
  */
 
 let sequence = 0;
@@ -52,6 +55,17 @@ function edit(path, review = {}, overrides = {}) {
   };
 }
 
+const contextLine = (text) => ({ type: "context", text });
+const addLine = (text) => ({ type: "add", text });
+const delLine = (text) => ({ type: "del", text });
+
+/* Two hunks far apart: the first covers new lines 1–3, the second starts at 10,
+   so six unchanged lines sit between them. */
+const spreadHunks = [
+  { header: "@@ -1,3 +1,3 @@", lines: [contextLine("a"), addLine("b"), contextLine("c")] },
+  { header: "@@ -10,2 +10,3 @@", lines: [contextLine("x"), addLine("y"), contextLine("z")] },
+];
+
 test("one file edited several times is one row with merged counts and status", () => {
   const summary = summarizeTurnChanges([
     edit("src/new.ts", { status: "added", operation: "write", additions: 10, deletions: 0 }),
@@ -62,18 +76,17 @@ test("one file edited several times is one row with merged counts and status", (
     edit("src/old.ts", { status: "deleted", operation: "delete", additions: 0, deletions: 9 }),
   ]);
   assert.deepEqual(
-    summary.files.map(({ path, status, additions, deletions, snapshotIds }) => [
-      path, status, additions, deletions, snapshotIds.length,
+    summary.files.map(({ path, status, additions, deletions, snapshotIds, messages }) => [
+      path, status, additions, deletions, snapshotIds.length, messages.length,
     ]),
     [
-      ["src/new.ts", "added", 13, 2, 2],
-      ["src/app.ts", "modified", 5, 1, 2],
-      ["src/old.ts", "deleted", 2, 9, 2],
+      ["src/new.ts", "added", 13, 2, 2, 2],
+      ["src/app.ts", "modified", 5, 1, 2, 2],
+      ["src/old.ts", "deleted", 2, 9, 2, 2],
     ],
   );
   assert.equal(summary.additions, 20);
   assert.equal(summary.deletions, 12);
-  assert.equal(summary.directoryCount, 1);
 });
 
 test("rolled-back changes stay listed; a file is rolled back only when every edit is", () => {
@@ -127,6 +140,9 @@ function turnMessages(tools, replyOverrides = {}) {
 async function renderer(t) {
   const ssr = await slotSsr(t);
   const { AssistantTurn } = await ssr.load("/src/features/chat/transcript/AssistantTurn.tsx");
+  const { TurnChangesCard } = await ssr.load(
+    "/src/features/chat/transcript/TurnChangesCard.tsx",
+  );
   const { buildTranscriptEntries } = await ssr.load("/src/lib/assistant-turns.ts");
   const turnOf = (messages) =>
     buildTranscriptEntries(messages).entries.find((entry) => entry.kind === "assistant-turn");
@@ -134,70 +150,87 @@ async function renderer(t) {
     ...ssr,
     turn: (messages, props = {}) =>
       ssr.render(createElement(AssistantTurn, { entry: turnOf(messages), isActive: false, ...props })),
+    card: (tools, props = {}) => ssr.render(createElement(TurnChangesCard, { tools, ...props })),
   };
 }
 
-function rows(html) {
-  return [...html.matchAll(/class="turn-changes-row"[^>]*>[\s\S]*?<\/button>/g)];
-}
-
-test("a finished turn with a few files gets relaxed rows below the reply, above entry extras", async (t) => {
+test("a finished turn lists its changes in the answer body, not a hover entry", async (t) => {
   const ssr = await renderer(t);
   ssr.register("demo.a", { slot: "entryExtra", component: propsProbe("extra") });
-  const html = ssr.turn(turnMessages([
+  const tools = [
     edit("src/a.ts", { status: "added", operation: "write", additions: 19, deletions: 0 }),
     edit("src/b.ts", { additions: 12, deletions: 4 }),
-  ]));
+  ];
+  const html = ssr.turn(turnMessages(tools));
+  const cardAt = html.indexOf('<section class="turn-changes-card"');
+  assert.ok(cardAt >= 0, "the changes block renders in the answer body");
+  assert.ok(html.indexOf("turn-changes-action") === -1, "the old hover chip is gone");
+  assert.match(html, /Changes this turn/);
+  assert.match(html, /\+31/);
+  assert.match(html, /−4/);
+});
+
+test("the card is one collapsed row per file, each routed to Review", async (t) => {
+  const ssr = await renderer(t);
+  const html = ssr.card([
+    edit("src/new.ts", { status: "added", operation: "write", additions: 10, deletions: 0 }),
+    edit("src/app.ts", { additions: 4, deletions: 1 }),
+    edit("src/old.ts", { status: "deleted", operation: "delete", additions: 0, deletions: 9 }),
+  ]);
   assert.match(html, /<section class="turn-changes-card" aria-label="Files changed this turn">/);
   assert.match(html, /Changes this turn/);
-  assert.match(html, /2 files/);
-  const disclosure = html.match(/<button[^>]*class="[^"]*turn-changes-head"[^>]*aria-expanded="false"[^>]*aria-controls="([^"]+)"/);
-  assert.ok(disclosure, "the summary header starts collapsed and controls its details");
-  assert.ok(html.includes(`id="${disclosure[1]}" hidden=""`), "file details are hidden initially");
-  assert.match(html, /class="turn-changes-body"/, "two files use the relaxed rows");
-  assert.equal(rows(html).length, 2);
-  assert.match(html, /data-status="added"[^>]*aria-label="Open Added changes for src[^"]*a\.ts in Review \(19 additions, 0 deletions\)"/);
-  assert.doesNotMatch(html, /turn-changes-more|turn-changes-view-all/);
-  const reply = html.indexOf("Done.");
-  const card = html.indexOf("turn-changes-card");
-  const extra = html.indexOf("pi-entry-extra-stack");
-  assert.ok(reply < card && card < extra, "reply, then the card, then plugin extras");
+  assert.match(html, /class="turn-changes-files"/);
+  assert.equal((html.match(/class="turn-changes-file[ "]/g) ?? []).length, 3);
+  assert.match(html, /data-status="added"/);
+  assert.match(html, /data-status="modified"/);
+  assert.match(html, /data-status="deleted"/);
+  // Collapsed on first paint: no diff body, and each row advertises the toggle.
+  assert.doesNotMatch(html, /turn-changes-file-body/);
+  assert.match(html, /aria-expanded="false"/);
+  assert.match(html, /aria-label="Show Added changes for [^"]*new\.ts \(10 additions, 0 deletions\)"/);
+  // The trailing shortcut opens the file in the Review panel.
+  assert.match(html, /aria-label="Open Added changes for [^"]*new\.ts in Review \(10 additions, 0 deletions\)"/);
 });
 
-test("many files switch to dense rows, cap at twelve, and offer the Review panel", async (t) => {
+test("opening a row renders the numbered diff with untouched regions folded", async (t) => {
   const ssr = await renderer(t);
-  const tools = Array.from({ length: 15 }, (_, index) =>
-    edit(`pkg/dir${index % 3}/file${index}.ts`, { additions: 2, deletions: 1 }));
-  const html = ssr.turn(turnMessages(tools));
-  assert.match(html, /class="turn-changes-body is-dense"/);
-  assert.match(html, /15 files · 3 dirs/);
-  assert.equal(rows(html).length, 12);
-  assert.match(html, /\+3 more/);
-  assert.match(html, /View all 15 files in Review/);
-  assert.match(html, /\+30/);
-  assert.match(html, /−15/);
+  const html = ssr.card(
+    [edit("src/app.ts", { additions: 2, deletions: 0, hunks: spreadHunks })],
+    { defaultOpenPath: "src/app.ts" },
+  );
+  assert.match(html, /class="turn-changes-file open"/);
+  assert.match(html, /aria-expanded="true"/);
+  assert.match(html, /aria-label="Hide Modified changes for [^"]*app\.ts \(2 additions, 0 deletions\)"/);
+  assert.match(html, /turn-changes-file-body/);
+  // Numbered gutter rows, not the sign-only presentation.
+  assert.match(html, /class="review-line-number"/);
+  // Six unchanged lines sit between the two hunks.
+  assert.match(html, /6 unchanged lines/);
+  // The card owns its own Copy action over the combined diff.
+  assert.match(html, /class="review-change-copy/);
 });
 
-test("rolled-back files are marked in the row and its accessible name", async (t) => {
+test("a rolled-back row reads struck through and keeps its state in the label", async (t) => {
   const ssr = await renderer(t);
-  const html = ssr.turn(turnMessages([edit("src/a.ts", { state: "rolledBack" })]));
+  const html = ssr.card([edit("src/a.ts", { state: "rolledBack" })]);
   assert.match(html, /data-rolled-back="true"/);
-  assert.match(html, /class="turn-changes-row"[^>]*aria-label="[^"]*a\.ts[^"]*· Rolled back"/);
+  assert.match(html, /aria-label="Show Modified changes for [^"]*a\.ts[^"]*· Rolled back"/);
 });
 
-test("no card for a turn without file writes, a live turn, or a failed turn", async (t) => {
+test("every changed file is listed, however many there are", async (t) => {
+  const ssr = await renderer(t);
+  const many = ssr.card(Array.from({ length: 15 }, (_, index) =>
+    edit(`pkg/dir${index % 3}/file${index}.ts`, { additions: 2, deletions: 1 })));
+  assert.equal((many.match(/class="turn-changes-file[ "]/g) ?? []).length, 15);
+  assert.match(many, /15 files/);
+  assert.match(many, /\+30/);
+  assert.match(many, /−15/);
+});
+
+test("the block is absent for a turn without file writes", async (t) => {
   const ssr = await renderer(t);
   assert.doesNotMatch(ssr.turn(turnMessages([])), /turn-changes-card/);
-  const tools = [edit("src/a.ts")];
-  assert.doesNotMatch(
-    ssr.turn(turnMessages(tools), { isActive: true }),
-    /turn-changes-card/,
-    "streaming keeps the reply-slot mount condition",
-  );
-  assert.doesNotMatch(
-    ssr.turn(turnMessages(tools, { error: { code: "X", message: "boom" } })),
-    /turn-changes-card/,
-  );
+  assert.doesNotMatch(ssr.card([]), /turn-changes-card/);
 });
 
 test("the card stays borderless and the Review tab honors focus requests", async () => {

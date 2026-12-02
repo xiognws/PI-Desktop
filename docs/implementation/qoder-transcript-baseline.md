@@ -256,6 +256,40 @@ does not scale (1px rules, 2px rails, list indents, card padding).
 7. **No revealed-answer plate.** Qoder tints a selected assistant article
    (`bg-fill-quaternary`); Pi has no article selection state, so the answer
    surface stays transparent.
+8. **The action row reserves no reading height.** Qoder's `group/response`
+   toolbar is invisible until the article is hovered. Pi lifts
+   `.message-actions` out of flow (`position: absolute` under `.message-col`),
+   paints it only on `:hover` / `:focus-within`, and keeps it keyboard
+   reachable. A reply therefore sits at the same spot whether or not its
+   actions are visible, which is what the 24px standing row used to break.
+9. **The per-turn changes summary is Qoder's `本轮改动` file list.** Qoder
+   ends an edit turn with a "changed files" block: a heading, then one row per
+   file (`path +N −M`), and expanding a row shows that file's numbered diff in
+   place, with the untouched regions between hunks folded to an
+   "N unchanged lines" count. Pi's earlier `TurnChangesCard` rendered a
+   disclosure of dense per-file rows that opened the Review panel; an
+   intermediate revision grouped the paths as inline chips per status line.
+   Both missed the mark: the block is a reading-time summary whose rows open
+   the diff itself. The card is under the answer, now rendered in Qoder's shape
+   from `summarizeTurnChanges` — one collapsed row per file, a row expanding in
+   place to the message-owned numbered hunks (`ReviewChangeDetails`) with a
+   fold banner between far-apart hunks, and a trailing shortcut to the Review
+   panel. Every file is listed; the earlier `+N` fold past 12 is gone, as is
+   the hover entry. Qoder writes its summary as prose, so its parenthetical
+   annotations are model-authored and have no structured source here; Pi
+   renders only the review metadata.
+10. **Work folds per tool batch, inline, not per turn.** Qoder never hides an
+    intermediate narration paragraph: its prose stays in the reading column and
+    each batch of tool calls collapses to its own one-line row. Pi's earlier
+    design folded the whole turn (narration included) into one top-level
+    `TurnProcess` header, which is exactly the Qoder gap the user named. The
+    turn now renders `.turn-narration` in the flow — narration fragments in
+    `--ds-text-secondary`, each activity batch as its own `ProcessActivityGroup`
+    header, standalone `Bash`/run rows between them — with the answer in primary
+    ink below. No top-level disclosure hides the narration; only the batches
+    fold, and `Auto-fold finished groups` still decides settled-batch defaults.
+    The display modes keep their per-batch grouping; they no longer describe an
+    outer fold.
 
 ### 7.3 Verification
 
@@ -263,5 +297,9 @@ does not scale (1px rules, 2px rails, list indents, card padding).
   prose metrics this document defines.
 - `apps/desktop/test/markdown-prose-style.test.mjs` pins the prose/heading
   ramp.
+- `apps/desktop/test/turn-process-header.test.mjs` and
+  `turn-process-header-style.test.mjs` pin the inline narration column: prose in
+  secondary ink, per-batch group headers, and the absence of the old top-level
+  fold (`turn-process`).
 - Static preview screenshots (real stylesheets, dark + light) are generated
   from `tmp/preview` during development; they are not part of the product.

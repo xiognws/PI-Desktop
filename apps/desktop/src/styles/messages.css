@@ -25,6 +25,7 @@
 }
 
 .message-col {
+  position: relative;
   display: flex;
   min-width: 0;
   width: 100%;
@@ -930,8 +931,7 @@
 
 /* Keep the explicit outside-workspace prefix before the filename, even when
    the normal path row uses RTL to preserve its basename on overflow. */
-.review-change-card-path[data-outside-path],
-.turn-changes-path[data-outside-path] {
+.review-change-card-path[data-outside-path] {
   direction: ltr;
   unicode-bidi: isolate;
 }
@@ -1268,19 +1268,31 @@
   }
 }
 
-/* Hover actions under a message: quiet icon chips, WorkBuddy/Codex density. */
+/* Hover actions under a message: quiet icon chips, WorkBuddy/Codex density.
+   Qoder reserves no reading height for these: the toolbar floats just under
+   the closing line and paints only on hover, so a reply sits at the same spot
+   with or without its actions. The bar is lifted out of flow inside the column
+   so it never adds a turn's height; plugin extras still render after it in the
+   DOM and keep their own place. */
 .message-actions {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  z-index: 1;
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
+  justify-content: flex-start;
   gap: 2px;
-  min-height: 24px;
   padding-top: 2px;
   opacity: 0;
+  pointer-events: none;
   transition: opacity var(--motion-duration-fast) var(--motion-ease-out);
 }
 
 .message-row.user .message-actions {
+  right: 0;
+  left: auto;
   justify-content: flex-end;
 }
 
@@ -1288,6 +1300,7 @@
 .message-row:focus-within .message-actions,
 .message-actions:focus-within {
   opacity: 1;
+  pointer-events: auto;
 }
 
 .message-timestamp {
@@ -3187,16 +3200,9 @@
   outline-offset: -2px;
 }
 
-/* The turn body carries no content indent, so its rail keeps the outer lane.
-   A grouped body indents its child rows by 12px, and its rail sits in that
+/* A grouped body indents its child rows by 12px, and its rail sits in that
    gutter; expanding a group never puts two hit targets on the same pixels.
    Tool-row detail rails keep their tighter inset. */
-.turn-process-body > .disclosure-collapse-rail {
-  left: -32px;
-  width: 14px;
-  min-width: 14px;
-}
-
 .process-activity-body > .disclosure-collapse-rail {
   left: -12px;
   width: 14px;
@@ -3205,7 +3211,6 @@
 
 /* Keep the visible bar next to the content while the hit target extends into
    the gutter. */
-.turn-process-body > .disclosure-collapse-rail::before,
 .process-activity-body > .disclosure-collapse-rail::before {
   right: 0;
   left: auto;
@@ -3720,46 +3725,19 @@
   font-size: var(--text-xs);
 }
 
-/* Process, activity groups and item details own independent disclosure levels. */
-.turn-process {
+/* The turn's work sits in the reading flow: narration paragraphs in secondary
+   ink, each tool batch as its own one-line group, and the answer below them in
+   primary ink. No top-level fold hides the narration with the work. */
+.turn-narration {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
   width: 100%;
-  margin: 0 0 8px;
   min-width: 0;
 }
 
-/*
- * The top-level fold is a hairline row, not a hover chip. Status, duration,
- * tool count and the caret form one left-aligned run, so the disclosure
- * indicator trails the metadata instead of being pushed to the far edge of the
- * band. Hover only strengthens the ink; no background fill is involved.
- */
-.turn-process > .tool-activity-header {
-  margin: 0;
-  border-radius: 0;
-  border-bottom: 1px solid var(--ds-border-subtle);
-  padding: 4px 0 8px;
-}
-
-.turn-process > .tool-activity-header:hover {
-  background: transparent;
-  color: var(--ds-text-primary);
-}
-
-.turn-process > .tool-activity-header:hover .tool-activity-icon,
-.turn-process > .tool-activity-header:hover .tool-activity-label,
-.turn-process > .tool-activity-header:hover .turn-duration,
-.turn-process > .tool-activity-header:hover .tool-activity-count,
-.turn-process > .tool-activity-header:hover .tool-activity-caret {
-  color: var(--ds-text-primary);
-}
-
-.turn-process > .tool-activity-header:hover .turn-sep {
+.turn-narration > .assistant-turn-fragment {
   color: var(--ds-text-secondary);
-}
-
-.turn-process > .tool-activity-header > .tool-activity-caret {
-  margin-inline-start: 0;
-  opacity: 0.8;
 }
 
 .turn-duration {
@@ -3774,28 +3752,12 @@
   color: var(--ds-text-faint);
 }
 
-.turn-process.open > .tool-activity-header > .tool-activity-caret,
 .process-activity-group.open > .tool-activity-header > .tool-activity-caret {
   transform: rotate(90deg);
 }
 
-.turn-process-body {
-  position: relative;
-  /* The turn's process and its group headers share one left edge. A nested
-     group restores the released v0.20.1 hierarchy below that header: its body
-     indents child rows by 12px and keeps the group's collapse rail in the
-     gutter, so the transcript never becomes an indenting staircase. */
-  padding-left: 0;
-}
-
-.turn-process-body[hidden],
 .process-activity-body[hidden] {
   display: none;
-}
-
-.turn-process-body > .assistant-turn-fragment {
-  color: var(--ds-text-secondary);
-  margin-block: 8px;
 }
 
 .process-activity-group {
@@ -3937,7 +3899,6 @@
 .review-file-type.is-markdown { color: var(--ds-success); }
 .review-file-type.is-json { color: var(--ds-warning); }
 .review-file-type.is-code, .review-file-type.is-python { color: var(--ds-text-secondary); }
-.turn-changes-row[data-rolled-back] .review-file-type { color: var(--ds-text-faint); }
 
 /* The self-improvement review's verdict under a finished turn. Deliberately the
    quietest row in the transcript: it is a report, not a message. Centered on the

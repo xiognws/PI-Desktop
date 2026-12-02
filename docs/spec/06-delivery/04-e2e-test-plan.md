@@ -366,18 +366,20 @@ being fetched on every subsequent poll.
   `ChatTranscript`; a running session whose turn has streaming rows, and a
   steering message or system row rendered after that turn.
 - **Steps:** While the turn's tool or reasoning rows stream, append a steering
-  user message so the turn is no longer the tail entry. Observe the process
-  header, the disclosure state, and the turn menu. Then settle the rows;
+  user message so the turn is no longer the tail entry. Observe the inline
+  narration, its live activity marker, the batch disclosure state, and the turn
+  menu. Then settle the rows;
   separately stop the session mid-turn with rows left streaming.
-- **Expected:** The non-tail live turn keeps a running process header with its
-  activity marker, its process stays open, and copy/regenerate stay gated on
+- **Expected:** The non-tail live turn keeps its narration inline with a live
+  activity marker, its live batch stays open, and copy/regenerate stay gated on
   completion; the settled turn then reads completed. In a stopped or idle
   transcript the same stuck rows read as an unknown outcome instead (#1923),
   and a reading window over older history never claims live status (#1900).
 - **Coverage:** `node --test apps/desktop/test/turn-process.test.mjs` and
   `apps/desktop/test/transcript-live-turn.test.mjs` pin the liveness selection,
-  the phase reading, and the wiring contract. Full Electron journey Draft.
-- **Specs:** `04-ux/08-component-spec.md` §turn-process; **Milestone:** Maintenance.
+  the inline live rendering, and the wiring contract. Full Electron journey Draft.
+- **Specs:** `04-ux/08-component-spec.md` §Turn process and thinking display;
+  **Milestone:** Maintenance.
 - **Status:** Unit and source-contract regression; visual Electron scenario Draft.
 
 ### E2E-CHECKPOINT-drain-before-host-exit
@@ -2397,18 +2399,18 @@ identify the platform validation still needed.
   same task, before the return-to-latest animation advances a frame. Return
   first with the pane retained, then repeat while a project switch actually
   unmounts the pane and output continues in the background.
-- **Expected**: The restored live tail keeps a running process header while
-  Stop is available. Content updates and pane reveal do not falsely show
+- **Expected**: The restored live tail keeps its inline live activity indicator
+  while Stop is available. Content updates and pane reveal do not falsely show
   Finished. The restored range and scroll offset remain owned by the reader.
   Another session, unread pages, and explicit search do not inherit live
-  status. Terminal completion and abort show Finished and Stopped respectively.
-  An empty restored range stays historical, an ordinary empty canonical range
+  status. Terminal completion and abort settle the live indicator. An empty
+  restored range stays historical, an ordinary empty canonical range
   shows the initial wait, and a restored navigation-parent copy with the same
   message id keeps the running presentation.
   Return-to-latest synchronously records a pinned bookmark and commits any
   prepared latest view on hide or unmount; both a retained reveal and a fresh
-  project remount follow the newest output without a second click. The running
-  header and Stop control stay consistent. Readers who did not choose
+  project remount follow the newest output without a second click. The live
+  indicator and Stop control stay consistent. Readers who did not choose
   return-to-latest keep their existing historical reading position.
 - **Automation**: `node scripts/e2e-transcript-reading-position.mjs`
   (`transcriptLiveTailProbe`).
@@ -3766,45 +3768,42 @@ this does not claim an installed full-app settings journey.
   progress text, multiple search/tool/thinking items, and a failed or denied tool.
 - **Steps**: 1) Stream progress paragraph A, a multi-item search segment,
   progress paragraph B, and a multi-item command segment with adjacent Bash rows.
-  2) Inspect the open active group; manually close it while more output arrives.
-  3) Complete the turn and confirm exactly one process disclosure owns every
-  pre-answer row; close it and confirm the groups and run rows close with it, then
-  reopen and confirm the group choice returns. 4) Open one completed group and one
-  item, copy its output, close and reopen the group, then open a sibling group
+  2) Inspect the inline narration and the open active batch; manually close the
+  batch while more output arrives. 3) Complete the turn and confirm the narration
+  and answer stay visible while each settled batch folded; expand a batch and
+  confirm its header names what it did. 4) Open one completed batch and one
+  item, copy its output, close and reopen the batch, then open a sibling batch
   independently. 5) Switch `Transcript display` across Flat, Commands first, and
-  Fully folded and inspect the grouping, group boundaries, where the run rows
-  render, and the disclosure count. 6) Repeat with a singleton item and with the
-  last activity group's literal final item set to a tool/search, thinking, failed
+  Fully folded and inspect the grouping, batch boundaries, where the run rows
+  render, and that no top-level fold appears. 6) Repeat with a singleton item and with the
+  last batch's literal final item set to a tool/search, thinking, failed
   tool, and denied tool. 7) Toggle `Show thinking` off and on and inspect the
   active-thinking, failure/recovery and completed states. 8) Remount rows within
   the retained pane, then reload the renderer and reopen the session.
-- **Expected**: A turn renders exactly one process disclosure containing every
-  pre-answer row, the `Bash`/run rows included; the trailing answer, assistant
-  errors and stopped trailing text stay outside it, as do pending actions. The
-  active group stays open while the turn runs. After completion, ordinary groups
-  with at most four visible items and Task topology groups remain open; larger
-  ordinary groups start closed. Closing the turn's disclosure hides groups and
-  run rows under it, and reopening restores their defaults and explicit user
-  choices. In
+- **Expected**: A turn renders its process inline: narration paragraphs stay
+  visible in secondary ink, every batch of work (the `Bash`/run rows included)
+  folds to its own one-line header, and the answer follows below in primary ink;
+  assistant errors, stopped trailing text and pending actions are reachable
+  inline. The active batch stays open while the turn runs. After completion, every
+  settled batch starts closed while `Auto-fold finished groups` is on. In
   Fully folded (the default), run rows stay inside their groups and only ordinary
   assistant progress text splits a group. In Commands first, run rows render as
   their own rows beside the groups, adjacent calls stay separate, a row's detail
   stays closed until opened, and a normal assistant progress message or a command
-  ends a group. In Flat, no nested group renders and the rows keep transcript
-  order inside the outer disclosure. Every mode keeps the disclosure count at one.
+  ends a group. In Flat, no group wrapper renders and the rows keep transcript
+  order. No mode renders a top-level turn fold.
   A singleton has no group wrapper. No item payload opens itself except the
   display mode's Thinking default: a tool/search row stays a header until the user
-  opens it, while a final thinking item never selects an earlier tool. The header
-  reports `Running`, `Finished`, `Stopped`, or `Failed` with failure and stop
-  outranking a normal finish, reads `Thinking` while the live step is reasoning,
-  never repeats the current command, and omits the duration when none was
-  recorded. When `Show thinking` is off, no completed reasoning row renders; only
+  opens it, while a final thinking item never selects an earlier tool. The live
+  activity indicator reads `Thinking` while the live step is reasoning,
+  never repeats the current command, and names compaction and recovery while
+  those stages are live. When `Show thinking` is off, no completed reasoning row renders; only
   the live TextShimmer `Thinking` indicator remains while reasoning streams, and
-  turning it back on restores the completed rows. Parent, child and sibling
-  choices are independent; closing/reopening a parent preserves descendants, and
+  turning it back on restores the completed rows. Batch, child and sibling
+  choices are independent; closing/reopening a batch preserves descendants, and
   streaming/completion does not override user-owned choices. Retained-pane
   remounts preserve choices; renderer restart reapplies defaults while tool names,
-  arguments, results and statuses remain restored. Group headers show bounded
+  arguments, results and statuses remain restored. Batch headers show bounded
   running and issue summaries without marking the whole turn failed.
 - **Specs linked**: `04-ux/01-ui-ia.md`,
   `04-ux/07-ui-design-system.md`, `04-ux/08-component-spec.md`,
@@ -5225,36 +5224,31 @@ window; opening a normal panel afterward must still work.
 - **Preconditions**: A project-bound Agent session with a writable workspace.
 - **Steps**: 1) Ask the agent to create one file and edit another; watch the
   turn while it streams. 2) After the reply finishes, inspect the area below
-  the answer: only the summary header is visible. Click it to expand, click
-  again to collapse, then focus it and repeat with Enter and Space. Confirm
-  hidden rows and the Review link cannot receive keyboard focus and the title
-  keeps its viewport anchor. 3) Ask for a change touching more than twelve files
-  across several directories; confirm its card starts collapsed independently.
-  Expand it. 4) Click a row, then the `View all N files in Review` link.
-  5) Roll back one file's change in Review and return to the turn.
-  6) Ask a question that writes no files. 7) Switch sessions and come back.
+  the answer: the `Changes this turn` block shows one row per file, each with
+  its path and `+N −M`. 3) Click a row to expand it; inspect the diff. 4) Click
+  the row's trailing shortcut. 5) Roll back one file's change in Review and
+  return to the turn. 6) Ask a question that writes no files. 7) Switch
+  sessions and come back. 8) Ask for a change to a file with edits far apart
+  and expand that row.
 - **Expected**: No summary appears while a turn streams or after a failed
   turn. A finished turn that wrote workspace files shows one borderless
-  `Changes this turn` card below its answer and above plugin `entryExtra`
-  blocks. It starts collapsed with only its chevron, title, file count, and
-  summed `+`/`−` visible; directory counts remain visible for dense summaries.
-  The full-width header toggles with click, Enter, or Space, exposes its state
-  through ARIA, and leaves Review closed. Collapsed details occupy no space
-  and cannot receive focus. Each turn's explicit choice is independent and
-  survives ordinary rerenders. When expanded, each path appears once with
-  its merged status letter and counts; up to four files use relaxed rows,
-  more use dense rows with a directory count, and rows past 12 fold into
-  `+N more`. A row click opens the session's Review tab scrolled to that file
-  with its changes expanded; the link opens Review without expanding. The
-  rolled-back file stays listed, struck through. Every earlier finished turn
-  keeps its own card, a turn without writes has none, and a session switch
-  fetches nothing extra. The per-call review rows are unchanged.
+  `Changes this turn` block below its answer and above plugin `entryExtra`
+  blocks. The heading carries the file count and the summed `+`/`−`; below it,
+  one collapsed disclosure row per file (caret, file-type glyph, ellipsized
+  mono path, and that file's `+N −M`) appears in first-touched order. Each path
+  appears once with its merged status and counts. Expanding a row reveals the
+  numbered diff of what this turn did to that file, in place; between two
+  far-apart hunks a single `N unchanged lines` banner folds the untouched
+  region. The row's trailing shortcut opens the session's Review tab scrolled
+  to that file with its changes expanded. A rolled-back file stays listed,
+  struck through. Every changed file is listed — there is no folding cap and no
+  `View all` action. Every earlier finished turn keeps its own block, a turn
+  without writes has none, and a session switch fetches nothing extra. The
+  per-call review rows are unchanged.
 - **Specs linked**: `04-ux/08-component-spec.md` §4.4, D674
 - **Acceptance**: D (workspace), Quality
 - **Milestone**: M5
-- **Status**: Unit/SSR-covered (`turn-changes-card.test.mjs`); isolated Chromium
-  pointer, Enter/Space, independent disclosure, hidden-focus, and Review paths
-  covered by `turn-changes-disclosure-user-path.test.mjs`; full UI scenario Draft
+- **Status**: Unit/SSR-covered (`turn-changes-card.test.mjs`); full UI scenario Draft
 
 #### E2E-CHAT-completed-turn-scrolls-to-prompt: A finished reply reads from its prompt
 
@@ -18275,56 +18269,55 @@ command, a delegate, and an explicit Stop. Accepted input is delivered once.
   answer; the `Show thinking` preference on and off; the `Transcript display`
   preference at Flat, Commands first, and Fully folded; a restart with saved
   settings; legacy message-level transcript search targets.
-- **Steps:** Confirm a live active group starts open, let that same turn finish
-  without interacting, and confirm the process closes so only the final answer
-  (and any error or pending-action surface) remains. Reopen it and confirm a
-  every settled group folded and every finished reasoning row folded, and that
-  each group header names the actions it contains plus the call count
-  (`搜索并读取文件 · 12 次操作`). Confirm tool and search payloads stay closed.
-  Turn `Auto-fold finished groups` off and confirm the finished turn's own
-  process row opens along with every settled group inside it, whatever its
-  size, then turn it back on; turn `Auto-fold finished thinking`
+- **Steps:** Confirm the turn's intermediate narration (paragraphs A and B) is
+  visible in the reading column while the turn runs, with each tool/search/
+  thinking batch shown as its own one-line group, and the answer streaming below
+  it. Let the turn finish without interacting and confirm the narration and
+  answer remain visible while every settled batch folded and every finished
+  reasoning row folded; expand a batch and confirm its header names the actions
+  it contains plus the call count (`搜索并读取文件 · 12 次操作`). Confirm tool and
+  search payloads stay closed. Confirm there is no single top-level fold hiding
+  the narration and the work together.
+  Turn `Auto-fold finished groups` off and confirm every settled batch opens,
+  whatever its size, then turn it back on; turn `Auto-fold finished thinking`
   off and confirm every reasoning row opens, then turn it back on. On a second
   turn, explicitly
-  open a completed group and confirm the choice survives subsequent updates; then
-  close the turn's disclosure and confirm the group closes with it, and reopen to
-  confirm the group choice is restored. In Fully folded, confirm run rows stay
+  open a completed batch and confirm the choice survives subsequent updates.
+  In Fully folded, confirm run rows stay
   inside their activity groups and that only ordinary assistant progress text
   splits a group. In Commands first, confirm `Bash`/run rows render as standalone
   rows beside the groups, that a normal assistant progress message or a command
   ends the current group, adjacent calls stay separate, and only the reasoning
-  row the turn is still streaming is expanded. In Flat, confirm no nested
-  activity group renders, that `Auto-fold finished groups` is still offered in
-  the Conversation destination, and the outer
-  disclosure lists tools, commands, thinking and progress in transcript order,
-  and tool details stay collapsed. In every mode confirm the turn renders exactly
-  one outer disclosure and that closing it hides, then reopening restores, the
-  rows under it. Turn `Show thinking` off and confirm no completed reasoning row
+  row the turn is still streaming is expanded. In Flat, confirm no
+  activity group wrappers render, that `Auto-fold finished groups` is still offered in
+  the Conversation destination, and that tools, commands, thinking and progress
+  follow transcript order,
+  with tool details collapsed. In every mode confirm the turn's narration stays
+  visible and only the batches fold. Turn `Show thinking` off and confirm no completed reasoning row
   remains and only a live whole-run TextShimmer `Thinking` indicator appears
   while reasoning streams, with no spinner, pulsing dot or per-character
   animation and a static presentation under reduced motion; turn it back on and
   confirm the completed rows return. Select each `Transcript display` value,
   restart, and confirm it persists; remove the saved value and confirm it
-  defaults to Fully folded. Confirm the header reads running, finished, stopped,
-  or failed for each case, names compaction and recovery while those stages are
-  live, omits the duration when none was recorded, and never repeats the current
-  command. Confirm the top-level header shows exactly status, recorded duration
-  and direct tool/search count; its caret sits immediately after the tool count;
-  a hairline underlines the row; hovering changes only the text colour with no
-  background fill; and a failed turn does not add an issue count. Review the
-  nested path, including independent group/item toggles, a
+  defaults to Fully folded. Confirm the live runtime activity indicator reads
+  compaction and recovery while those stages are live and `Thinking` while the
+  live step is reasoning, and that no turn-level fold row appears anywhere.
+  Review the
+  nested path, including independent batch/item toggles, a
   singleton segment, literal-final-item leaf selection, failure/denial/recovery,
   retained-pane remounts, run rows keeping their details closed until opened, and
   a legacy search reveal.
   In AI settings, check the display selector in English and Simplified Chinese
   at 800px, 1000px, and 1440px window widths with 100% and 150% font scales.
   Select all three values and verify each remains visibly selected and saved.
-- **Expected:** A turn renders exactly one process disclosure containing every
-  pre-answer row, leaving the final answer, assistant errors, stopped trailing
-  text and pending actions outside it; when no final answer text exists, the
-  process header and those error or pending-action surfaces remain. An untouched
-  process closes at completion while `Auto-fold finished groups` is on, and stays
-  open for a reader who turned it off. In Flat there are no nested activity groups, and
+- **Expected:** A turn renders its process inline: intermediate narration stays
+  visible in secondary ink, each contiguous batch of work is its own one-line
+  group, and the answer renders below it in primary ink, with assistant errors,
+  stopped trailing text and pending actions reachable inline. Nothing folds the
+  whole turn behind one header, so the narration is readable without a gesture.
+  An untouched settled batch folds at completion while `Auto-fold finished
+  groups` is on, and stays open for a reader who turned it off. In Flat there are no
+  activity group wrappers, and
   active tools, commands, thinking and progress rows follow transcript order with
   tool details collapsed. In Commands first, `Bash`/run rows are standalone
   beside the groups, adjacent calls stay separate, and a normal assistant
@@ -18333,38 +18326,32 @@ command, a delegate, and an explicit Stop. Accepted input is delivered once.
   stay inside their groups and only ordinary assistant progress text splits a
   group, so the middle progress paragraph ends the preceding group and the
   following activity starts a new one. A group appears only with at least two
-  visible items; a singleton has no group. Every group stays open while its turn
-  runs; after completion both nested levels fold, so every settled group and
+  visible items; a singleton has no group. Every batch stays open while its turn
+  runs; after completion every settled batch and
   every reasoning row that is no longer streaming starts closed, whatever the
-  group's size. Only the reasoning a live turn is still streaming starts
-  expanded when `Show thinking` is on, and a group does not inherit open state
-  from the reasoning inside it, so folding a group hides expanded reasoning.
-  Turning off `Auto-fold finished groups` opens every settled group and the
-  turn's own process row; turning off
+  batch's size. Only the reasoning a live turn is still streaming starts
+  expanded when `Show thinking` is on, and a batch does not inherit open state
+  from the reasoning inside it, so folding a batch hides expanded reasoning.
+  Turning off `Auto-fold finished groups` opens every settled batch; turning off
   `Auto-fold finished thinking` opens every rendered reasoning row. A settled
-  group's header names the actions it contains, capped at three with "and more",
+  batch's header names the actions it contains, capped at three with "and more",
   and appends the operation count as its own non-truncating token; reasoning is
   named but not counted, and the header carries no issue counter.
-  Explicit user choices persist and are restored when the enclosing disclosure is
-  reopened, and never pin an ancestor; an automatic close is deferred only while
-  focus or a selection remains inside. Group defaults do not depend on
-  `Show thinking` or on the reasoning a group contains. The header
-  reports running, finished, stopped, or failed with failure and stop outranking
-  a normal finish, reads `Thinking` while the live step is reasoning, names
-  compaction and recovery while those stages are live, omits a duration the
-  transcript did not record, and never repeats the current command. It carries
-  only status, duration and direct tool/search count, with the caret immediately
-  after the tool count, a hairline under the row, text-colour-only hover, and no
-  issue count. Nested group headers and run rows share the turn header's left
-  edge. When `Show thinking` is off, no completed reasoning row renders, and only
+  Explicit user choices persist, and never pin an ancestor; an automatic close is
+  deferred only while
+  focus or a selection remains inside. Batch defaults do not depend on
+  `Show thinking` or on the reasoning a batch contains. The live runtime activity
+  indicator reads `Thinking` while the live step is reasoning and names
+  compaction and recovery while those stages are live. When `Show thinking` is
+  off, no completed reasoning row renders, and only
   the live whole-run TextShimmer `Thinking` indicator remains while reasoning
   streams; turning it back on restores the rows. No item payload opens itself
   except the display mode's Thinking default: a tool/search row stays closed until
   the user opens it.
-  Parent/child/sibling states remain independent, pane-owned user choices survive
+  Batch/item states remain independent, pane-owned user choices survive
   updates, preference changes and remounts, and renderer restart reapplies
-  defaults. Search reveals the turn process and, where one exists, the activity
-  group that own the named message once per request; item-level targeting is not
+  defaults. Search reveals the activity
+  group that owns the named message once per request; item-level targeting is not
   part of this change, and reasoning hidden by the preference stays hidden until
   the user turns `Show thinking` on. A saved `transcriptDisplayMode` survives
   restart and an absent or unknown value resolves to Fully folded; saved
@@ -18378,19 +18365,22 @@ command, a delegate, and an explicit Stop. Accepted input is delivered once.
   group presentation only; precise item-level transcript search targeting is out
   of scope and keeps the existing message-level search behavior.
 - **Automation:** `pnpm test:e2e:transcript` covers the command-first and
-  fully-folded layouts, active-to-completed process disclosure behavior, the
-  automatic folding and reading-hold transitions, and the activity issue
+  fully-folded layouts, automatic batch folding and reading-hold transitions, and
+  the activity issue
   counter's inline layout at 320/800px and 100%/150% zoom in English and
   Simplified Chinese; `pnpm test:e2e:transcript-disclosure` verifies manual-open
   retention and viewport anchoring; `apps/desktop/test/turn-process.test.mjs`
-  covers mode segmentation, `apps/desktop/test/activity-group-folding.test.mjs`
-  covers the settled group defaults and the issue-counter contract,
+  covers mode segmentation,
+  `apps/desktop/test/turn-process-header.test.mjs` covers the inline narration
+  (narration before answer, per-batch headers, no top-level fold),
+  `apps/desktop/test/turn-process-header-style.test.mjs` covers the narration
+  column and the removed fold styles,
+  `apps/desktop/test/activity-group-folding.test.mjs`
+  covers the settled batch defaults and the issue-counter contract,
   `apps/desktop/test/transcript-display-modes-ui.test.mjs` covers
   the renderer's mode wiring, Thinking defaults and TextShimmer,
-  `apps/desktop/test/turn-process-header.test.mjs` covers the top-level header's
-  status/duration/tool-count composition and the absence of issue counts,
-  `apps/desktop/test/turn-process-header-style.test.mjs` covers its hairline and
-  text-only hover,
+  `apps/desktop/test/transcript-live-turn.test.mjs` covers non-tail live-turn
+  rendering,
   `apps/desktop/test/transcript-display-mode-settings.test.mjs` covers the
   Settings row and search indexing, and
   `apps/desktop/test/settings-roundtrip.test.mjs` covers normalization, write

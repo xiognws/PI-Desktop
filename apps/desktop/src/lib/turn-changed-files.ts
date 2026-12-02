@@ -1,11 +1,6 @@
 import type { ReviewChangeStatus, UiMessage } from "@pi-workspace/shared";
 import { reviewChangeFromMessage } from "./workspace-review.ts";
 
-/** Rows shown before the per-turn summary folds the rest into `+N more`. */
-export const TURN_CHANGES_VISIBLE_LIMIT = 12;
-/** Above this many files the summary switches to its dense row metrics. */
-export const TURN_CHANGES_RELAXED_LIMIT = 4;
-
 /** One workspace file touched by a turn, merged across all of its edits. */
 export type TurnChangedFile = {
   path: string;
@@ -16,19 +11,15 @@ export type TurnChangedFile = {
   rolledBack: boolean;
   /** The turn's snapshots for this file, in chronological order. */
   snapshotIds: string[];
+  /** The turn's messages for this file, in chronological order. */
+  messages: UiMessage[];
 };
 
 export type TurnChangesSummary = {
   files: TurnChangedFile[];
-  directoryCount: number;
   additions: number;
   deletions: number;
 };
-
-function directoryOf(path: string): string {
-  const index = path.lastIndexOf("/");
-  return index > 0 ? path.slice(0, index) : "";
-}
 
 /**
  * Aggregate the message-owned review records of one turn's tool messages by
@@ -52,6 +43,7 @@ export function summarizeTurnChanges(tools: readonly UiMessage[]): TurnChangesSu
         deletions: change.deletions,
         rolledBack,
         snapshotIds: [change.snapshotId],
+        messages: [message],
       });
       continue;
     }
@@ -59,6 +51,7 @@ export function summarizeTurnChanges(tools: readonly UiMessage[]): TurnChangesSu
     existing.deletions += change.deletions;
     existing.rolledBack &&= rolledBack;
     existing.snapshotIds.push(change.snapshotId);
+    existing.messages.push(message);
     existing.status = change.status === "deleted"
       ? "deleted"
       : created.has(change.path) ? "added" : "modified";
@@ -66,7 +59,6 @@ export function summarizeTurnChanges(tools: readonly UiMessage[]): TurnChangesSu
   const files = [...byPath.values()];
   return {
     files,
-    directoryCount: new Set(files.map((file) => directoryOf(file.path))).size,
     additions: files.reduce((total, file) => total + file.additions, 0),
     deletions: files.reduce((total, file) => total + file.deletions, 0),
   };

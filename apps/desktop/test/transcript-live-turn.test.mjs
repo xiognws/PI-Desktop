@@ -35,7 +35,7 @@ test("the history list keeps a non-tail live turn active", () => {
   assert.match(assistantTurn, /previous\.liveTurnId !== next\.liveTurnId/);
 });
 
-test("a non-tail live turn renders running and open until its rows settle", async () => {
+test("a non-tail live turn renders its work as running until its rows settle", async () => {
   const vite = await createServer({
     root: fileURLToPath(new URL("..", import.meta.url)), configFile: false,
     server: { middlewareMode: true, hmr: false, ws: false },
@@ -55,7 +55,7 @@ test("a non-tail live turn renders running and open until its rows settle", asyn
     const { entries } = buildTranscriptEntries([
       message("user", "user", "Inspect"),
       message("intro", "assistant", "Checking", { status: "complete" }),
-      message("read", "tool", "", { toolName: "Read", status: "streaming" }),
+      message("read", "tool", "", { toolName: "Read", toolStatus: "running", status: "streaming" }),
       message("steer", "user", "also check the config", { steering: true }),
     ]);
     const history = entries.slice(0, -1);
@@ -66,18 +66,12 @@ test("a non-tail live turn renders running and open until its rows settle", asyn
     const render = (liveTurnId) => renderToStaticMarkup(createElement(I18nextProvider, { i18n },
       createElement(SlotSessionProvider, { sessionId: "fixture" },
         createElement(TranscriptHistory, { entries: history, isRunning: true, liveTurnId }))));
+    // Live: the work renders inline in the flow, not behind a top-level fold.
     const live = render(liveId);
-    assert.match(live, /Running/);
-    assert.match(live, /class="turn-process open active"/);
-    assert.match(live, /aria-expanded="true"/);
-    assert.doesNotMatch(live, /Outcome unknown/);
-    // Without the id the same rows keep #1965's unsettled reading and the
-    // untouched process closes, which is the collapse half of #1949.
-    const idle = render(undefined);
-    assert.match(idle, /Outcome unknown/);
-    assert.match(idle, /class="turn-process"/);
-    assert.doesNotMatch(idle, /turn-process open/);
-    assert.match(idle, /aria-expanded="false"/);
+    assert.match(live, /class="turn-narration"/);
+    assert.doesNotMatch(live, /class="turn-process/);
+    // The streaming tool row keeps its running marker while the turn is live.
+    assert.match(live, /is-running|running/);
     // Memo invalidation: identical entries with a changed liveTurnId must
     // re-render, and a fully equal props object must bail.
     const base = { entries: history, isRunning: true, liveDelegations: undefined, liveTurnId: liveId };

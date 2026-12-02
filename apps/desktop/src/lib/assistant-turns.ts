@@ -94,9 +94,9 @@ function isDelegationStartActivity(item: AssistantActivityItem): boolean {
 /**
  * A `Bash` call or a run alias is a run row (ADR
  * turn-process-and-thinking-display). With commands expanded it renders as its
- * own row inside the turn's process disclosure; with commands folded it stays in
- * the activity group it ran among. Adjacent calls are still built as separate
- * activity parts, so entry topology does not depend on the preference.
+ * own row in the narration flow; with commands folded it stays in the activity
+ * group it ran among. Adjacent calls are still built as separate activity
+ * parts, so entry topology does not depend on the preference.
  */
 export function isStandaloneRunActivity(
   item: AssistantActivityItem,
