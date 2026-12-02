@@ -1,0 +1,25 @@
+docs/adr/0433-a-workflow-is-a-document-the-host-runs.md
+  s_b7b29f2bdd03f8::t_ccb446db1c378f 144-151
+docs/spec/01-product/03-capability-parity.md
+  s_b7b29f2bdd03f8::t_6d48c3a868c50b 62
+docs/zh-CN/spec/01-product/03-capability-parity.md
+  s_b7b29f2bdd03f8::t_10773e26972819 62
+packages/agent-runtime/src/workflows.ts
+  s_b7b29f2bdd03f8::t_d2b3a5c1f99b60 20-22
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "5a0369046c21c6f84520c6da1f1c30f601fa8942",
+  "prompts": {},
+  "sessions": {
+    "s_b7b29f2bdd03f8": {
+      "agent_id": {
+        "tool": "qoder-cn",
+        "id": "e2a14d0b-47ce-431f-9e32-6ca188928d50",
+        "model": "unknown"
+      },
+      "human_author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
