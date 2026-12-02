@@ -1,0 +1,19 @@
+apps/desktop/src/lib/in-app-credits.ts
+  s_b7b29f2bdd03f8::t_cb1920b8bbca65 283-301
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "ea1e7e99b78bf58d3b61d31b693e24eeceae5f48",
+  "prompts": {},
+  "sessions": {
+    "s_b7b29f2bdd03f8": {
+      "agent_id": {
+        "tool": "qoder-cn",
+        "id": "e2a14d0b-47ce-431f-9e32-6ca188928d50",
+        "model": "unknown"
+      },
+      "human_author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
