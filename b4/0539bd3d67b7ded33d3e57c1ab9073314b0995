@@ -1,0 +1,19 @@
+apps/desktop/electron/test/sidecar-pump-superagent.test.mjs
+  s_b7b29f2bdd03f8::t_4b53f40f3090fe 1-291
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "b40539bd3d67b7ded33d3e57c1ab9073314b0995",
+  "prompts": {},
+  "sessions": {
+    "s_b7b29f2bdd03f8": {
+      "agent_id": {
+        "tool": "qoder-cn",
+        "id": "e2a14d0b-47ce-431f-9e32-6ca188928d50",
+        "model": "unknown"
+      },
+      "human_author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
