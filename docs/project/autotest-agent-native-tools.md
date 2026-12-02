@@ -507,6 +507,11 @@ Agent 侧不做自动注入——这一点和你原方案完全一致，不需�
 
 每阶段独立可验收，失败可回退到「插件版」（旧代码在 P4 前一直保留）。
 
+> 历史计划，勿照做：2026-12-02 起 Python 引擎（`services/autotest/src`、`tests`、
+> `pyproject.toml`）已删除，服务本体是 Rust 的 `pi-autotest`
+> （`crates/autotest-core`，见 ADR 0413）。下文出现的 `pytest` 命令与
+> `PYTHONPATH=services/autotest/src` 已不存在，保留原文仅作迁移记录。
+
 ### P0 服务迁出 + 独立启动（1–1.5 天）
 - `git mv plugins/autotest/platform services/autotest`（保留历史），同步改
   `PYTHONPATH=services/autotest/src`、pytest 的 `rootdir`、dev 脚本。

@@ -104,9 +104,10 @@ verified by sha256 on every build.
        pdfplumber beautifulsoup4 python-docx
    ```
 
-   The list mirrors `services/autotest/pyproject.toml`; installing the
-   project itself (`pip install -e .`) is not needed because `PYTHONPATH`
-   already points at `services/autotest/src`. The last three are only needed
+   The list is the runtime dependency set for the Python tool surface; the
+   autotest engine itself is no longer Python — it is `pi-autotest`
+   (`crates/autotest-core`), so `pyproject.toml` and `src/` are gone and
+   nothing installs the project. The last three are only needed
    by knowledge-base ingestion (PDF / HTML / DOCX); md/txt/csv/json parse with
    the standard library alone.
 
