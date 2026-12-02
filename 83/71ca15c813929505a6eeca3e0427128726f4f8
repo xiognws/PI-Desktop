@@ -1,0 +1,53 @@
+apps/desktop/electron/main/ipc/register.ts
+  s_b7b29f2bdd03f8::t_a36b0a59947314 21,654-656
+apps/desktop/electron/main/ipc/workflows-ipc.ts
+  s_b7b29f2bdd03f8::t_89cc7adc8c83bf 1-31
+apps/desktop/src/features/settings/pages/AgentBehaviorSettings.tsx
+  s_b7b29f2bdd03f8::t_ca93e4a439fbc4 16,291-294
+apps/desktop/src/features/settings/user-hooks/UserHooksSection.tsx
+  s_b7b29f2bdd03f8::t_0654bedae1c309 15,72-83
+apps/desktop/src/lib/api.ts
+  s_b7b29f2bdd03f8::t_d5ad95afa21b88 3,2002-2007
+docs/spec/01-product/03-capability-parity.md
+  s_b7b29f2bdd03f8::t_890c276076e50d 53,62
+packages/i18n/src/locales/de/index.ts
+  s_b7b29f2bdd03f8::t_e25b6d708a59e8 1511-1523
+packages/i18n/src/locales/en/index.ts
+  s_b7b29f2bdd03f8::t_5d437f8436a1a5 1521-1533
+packages/i18n/src/locales/es/index.ts
+  s_b7b29f2bdd03f8::t_e31427e51e7f69 1511-1523
+packages/i18n/src/locales/fr/index.ts
+  s_b7b29f2bdd03f8::t_7e249fb0857941 1511-1523
+packages/i18n/src/locales/ko/index.ts
+  s_b7b29f2bdd03f8::t_a0ddb7fdeae264 1517-1529
+packages/i18n/src/locales/pt-BR/index.ts
+  s_b7b29f2bdd03f8::t_5512377218f819 1495-1507
+packages/i18n/src/locales/tr/index.ts
+  s_b7b29f2bdd03f8::t_9358eff47fe5e1 1517-1529
+packages/i18n/src/locales/zh-CN/index.ts
+  s_b7b29f2bdd03f8::t_007107b30512b2 1508-1520
+packages/i18n/src/locales/zh-TW/index.ts
+  s_b7b29f2bdd03f8::t_21139f3cd1e4ff 1508-1520
+packages/shared/src/index.ts
+  s_b7b29f2bdd03f8::t_0556c5674dadca 87
+packages/shared/src/protocol.ts
+  s_b7b29f2bdd03f8::t_939594b4d100a3 515-516
+packages/shared/src/workflow-runs.ts
+  s_b7b29f2bdd03f8::t_9b5b193a27e66a 1-28
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "8371ca15c813929505a6eeca3e0427128726f4f8",
+  "prompts": {},
+  "sessions": {
+    "s_b7b29f2bdd03f8": {
+      "agent_id": {
+        "tool": "qoder-cn",
+        "id": "e2a14d0b-47ce-431f-9e32-6ca188928d50",
+        "model": "unknown"
+      },
+      "human_author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
