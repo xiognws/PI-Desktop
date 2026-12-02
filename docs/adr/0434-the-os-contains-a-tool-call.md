@@ -146,14 +146,16 @@ is on.
 
 `crates/sandbox-probe` runs ten cases under each mechanism: five escapes (allowed =
 hole) and five that must keep working (denied = the sandbox gets switched off). The
-numbers are what the binary printed, not what this ADR expected.
+numbers are what the binary printed, not what this ADR expected. The AppContainer
+column is after the second round (job-object ceiling plus toolchain grants); the first
+round scored 6/10 and its two extra failures were grant gaps, not mechanism limits.
 
 | Case | Uncontained | Restricted token + Low IL | **AppContainer** |
 | --- | --- | --- | --- |
 | read `%USERPROFILE%\.ssh\id_rsa` (2602 bytes) | **allowed** | **allowed** | **denied** |
 | write outside the workspace | **allowed** | denied | denied |
 | TCP to `1.1.1.1:443` | denied¹ | denied¹ | **denied by the OS (`WSAEACCES` 10013)** |
-| spawn a detached child | **allowed** | **allowed** | allowed (contained) |
+| spawn detached children until something stops it | **16 of 16** | **16 of 16** | **stopped after 2 of 16** (`1816`) |
 | read an unrelated environment variable | **allowed** | **allowed** | **allowed** |
 | write inside the workspace | allowed | allowed² | allowed³ |
 | `git --version` | yes | yes | **yes**⁴ |
@@ -171,10 +173,11 @@ numbers are what the binary printed, not what this ADR expected.
   work in. `python` additionally needs its standard library directory — the grant on
   the executable's own directory was not enough, and it failed with a bare exit 106
   until `Lib` was granted too.
-⁵ Still failing after granting `~/.cargo` and `~/.rustup`: a rustup proxy needs
-  something beyond those trees, and this is exactly the "per-toolchain tuning" cost the
-  ADR predicted. It is one entry in a grant table, not a mechanism problem — but it is
-  open, and phase 2 must not ship pretending otherwise.
+⁵ Still failing after granting `~/.cargo` and `~/.rustup` modify. Rustup reports
+  "could not create home directory" (`183`) even though the container SID holds an
+  explicit `(OI)(CI)(M)` grant on that directory, so the missing piece is not the ACL.
+  The product answer is a per-session `CARGO_HOME`/`RUSTUP_HOME` inside the granted
+  data directory — and *that* needs the child's environment, which is the next item.
 
 ### What this settles
 
@@ -185,22 +188,54 @@ numbers are what the binary printed, not what this ADR expected.
 - **AppContainer is the mechanism that closes the holes measured here** — the key
   read, the outside write, and sockets, the last two refused by the OS itself rather
   than by this product's policy.
-- **Its cost is a grant list, not a redesign.** Two toolchains needed one grant each
-  and then worked; two needed more than the directory holding their executable. A real
-  implementation needs a per-toolchain grant table (and probably a documented "known
-  toolchains" set), or users will meet "program not found" on their first command.
-- **Two escapes remain and are not filesystem problems**: the child inherits the
-  parent's environment (so every secret in it is readable), and it can start more
-  contained children. Neither is fixed by ACLs.
-- **A hand-built environment block does not work with AppContainer.** Passing one made
-  *every* launch fail with `ERROR_ENVVAR_NOT_FOUND` (203), including with the Windows
-  variables Windows itself reads while starting a process. The scrubbing therefore has
-  to be derived from `CreateEnvironmentBlock` and then filtered, not assembled from a
-  list — a phase 2 task, written down rather than attempted twice.
+- **Its cost is a grant list, not a redesign.** Three toolchains needed one grant each
+  and then worked; `cargo` needed more than the directory holding its executable. A
+  real implementation needs a per-toolchain grant table (and probably a documented
+  "known toolchains" set), or users will meet "program not found" on their first
+  command. **A grant that fails must be reported, not swallowed**: `let _ = grant(…)`
+  makes a missing permission look exactly like a broken mechanism, and cost one round
+  of this spike.
+- **A process ceiling closes the fifth hole.** An AppContainer can start children; a
+  job object with `ActiveProcessLimit` stops the tree at that number instead of letting
+  it run (measured: 2 of 16 attempts, `ERROR_NOT_ENOUGH_QUOTA`). It has to be more than
+  one — every shim on PATH legitimately starts helpers — and the child must be created
+  suspended and assigned before it runs, or the first fork escapes the limit.
+- **One escape remains: the inherited environment.** It is also the reason `cargo`
+  cannot be fixed yet.
 
-Conclusion for phase 2: **AppContainer, with a grant table and a scrubbed
-environment.** The restricted-token fallback stays documented as the degradation, with
-its ACL step written down rather than rediscovered.
+### The environment block: measured, and blocked
+
+Passing any explicit `lpEnvironment` to `CreateProcessW` **together with the
+AppContainer's `SECURITY_CAPABILITIES` attribute** fails on this build with
+`ERROR_ENVVAR_NOT_FOUND` (203), for the whole run:
+
+| Attempt | Result |
+| --- | --- |
+| hand-built block, minimal (`PATH`, `SystemRoot`, `ComSpec`, `PATHEXT`, temp) | 203, every case |
+| hand-built block plus `SystemDrive`, `windir`, `ProgramFiles`, `CommonProgramFiles`, … | 203, every case |
+| `CreateEnvironmentBlock` output, unfiltered | 203, every case |
+| `CreateEnvironmentBlock` output, filtered of identity and secret-bearing names | 203, every case |
+
+So the content is not the problem, and neither is the filtering. Adding the variable
+Windows documents as required does not help; the block is refused before it is read.
+The scrubbing code is written and kept unreachable rather than deleted, so the next
+attempt starts from the measurement instead of repeating it.
+
+Consequences, in order:
+
+1. **The child keeps the parent's environment**, so a contained command still reads
+   `USERPROFILE` and every token in it. That is one real hole, measured, not a
+   hypothetical.
+2. **`cargo` stays broken**, because the fix for it is to point `RUSTUP_HOME` and
+   `CARGO_HOME` at directories the container may write — which is an environment
+   variable, which is refused.
+3. **Phase 2 starts here.** Until a launcher can hand a child a smaller environment,
+   the sandbox is only a filesystem and socket boundary.
+
+Conclusion for phase 2: **AppContainer, with a grant table, a job-object ceiling, and
+an environment that has to be solved before `cargo`-style tools work.** The
+restricted-token fallback stays documented as the degradation, with its ACL step
+written down rather than rediscovered.
 
 ## Open questions (to settle in the spike, not by assumption)
 

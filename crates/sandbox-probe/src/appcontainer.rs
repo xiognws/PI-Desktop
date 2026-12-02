@@ -26,11 +26,17 @@ use windows_sys::Win32::Storage::FileSystem::{
     CreateFileW, FILE_ATTRIBUTE_NORMAL, FILE_GENERIC_WRITE, FILE_SHARE_READ, FILE_SHARE_WRITE,
     OPEN_ALWAYS,
 };
+use windows_sys::Win32::System::JobObjects::{
+    AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation,
+    SetInformationJobObject, JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JOB_OBJECT_LIMIT_ACTIVE_PROCESS,
+    JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOB_OBJECT_LIMIT_PROCESS_MEMORY,
+};
 use windows_sys::Win32::System::Threading::{
-    CreateProcessW, DeleteProcThreadAttributeList, GetExitCodeProcess, InitializeProcThreadAttributeList,
-    UpdateProcThreadAttribute, WaitForSingleObject, CREATE_NO_WINDOW,
-    EXTENDED_STARTUPINFO_PRESENT, LPPROC_THREAD_ATTRIBUTE_LIST, PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES,
-    PROCESS_INFORMATION, STARTF_USESTDHANDLES, STARTUPINFOEXW, STARTUPINFOW,
+    CreateProcessW, DeleteProcThreadAttributeList, GetExitCodeProcess,
+    InitializeProcThreadAttributeList, ResumeThread, TerminateProcess, UpdateProcThreadAttribute,
+    WaitForSingleObject, CREATE_NO_WINDOW, CREATE_SUSPENDED, EXTENDED_STARTUPINFO_PRESENT,
+    LPPROC_THREAD_ATTRIBUTE_LIST, PROCESS_INFORMATION, PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES,
+    STARTF_USESTDHANDLES, STARTUPINFOEXW, STARTUPINFOW,
 };
 
 use crate::win::{read_result, LaunchOutcome};
@@ -76,8 +82,14 @@ pub fn container() -> Result<Container, String> {
     unsafe {
         // AlreadyExists (0x800700B7) is the normal case on a second run; in that case
         // the profile exists and we derive its SID instead.
-        let created =
-            CreateAppContainerProfile(name_w.as_ptr(), display.as_ptr(), description.as_ptr(), std::ptr::null(), 0, &mut sid);
+        let created = CreateAppContainerProfile(
+            name_w.as_ptr(),
+            display.as_ptr(),
+            description.as_ptr(),
+            std::ptr::null(),
+            0,
+            &mut sid,
+        );
         if created != 0 {
             let derived = DeriveAppContainerSidFromAppContainerName(name_w.as_ptr(), &mut sid);
             if derived != 0 {
@@ -129,80 +141,127 @@ pub fn grant(container: &Container, path: &Path, rights: &str) -> Result<(), Str
     }
 }
 
-/// The environment a contained command gets: enough to run, nothing to leak.
+/// A job object limited to `processes` live processes and `memory_bytes` of memory.
 ///
-/// PATH is kept because a toolchain has to be findable, and the temp directory is
-/// redirected into a granted directory. Everything else — the user profile, the
-/// tokens, the proxies, the cloud credentials — is deliberately absent, which is the
-/// half of the containment that ACLs cannot provide.
+/// The handle is kept alive while the child runs: `KILL_ON_JOB_CLOSE` means closing it
+/// early would end the child, and an unset limit is worse than none.
+struct LimitedJob {
+    handle: Option<HANDLE>,
+    error: Option<String>,
+}
+
+fn create_limited_job(processes: u32, memory_bytes: usize) -> LimitedJob {
+    unsafe {
+        let job = CreateJobObjectW(std::ptr::null(), std::ptr::null());
+        if job.is_null() {
+            return LimitedJob {
+                handle: None,
+                error: Some(format!("CreateJobObjectW failed: {}", GetLastError())),
+            };
+        }
+        let mut limits: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
+        limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_ACTIVE_PROCESS
+            | JOB_OBJECT_LIMIT_PROCESS_MEMORY
+            | JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        limits.BasicLimitInformation.ActiveProcessLimit = processes;
+        limits.ProcessMemoryLimit = memory_bytes;
+        let configured = SetInformationJobObject(
+            job,
+            JobObjectExtendedLimitInformation,
+            (&limits as *const JOBOBJECT_EXTENDED_LIMIT_INFORMATION).cast(),
+            std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
+        );
+        if configured == 0 {
+            let error = GetLastError();
+            CloseHandle(job);
+            return LimitedJob {
+                handle: None,
+                error: Some(format!("SetInformationJobObject failed: {error}")),
+            };
+        }
+        LimitedJob {
+            handle: Some(job),
+            error: None,
+        }
+    }
+}
+
+/// The environment a contained command *should* get: the real one, minus anything
+/// that identifies or authenticates the user.
+///
+/// Built from `CreateEnvironmentBlock` and then filtered, because a hand-written block
+/// made every launch fail with `ERROR_ENVVAR_NOT_FOUND` (203). Dropping a variable
+/// Windows produced is safe; inventing the set is not.
 #[allow(dead_code)]
-pub fn scrubbed_environment(temp_dir: &Path, tool_dirs: &[std::path::PathBuf]) -> Vec<u16> {
-    let mut entries: Vec<(String, String)> = Vec::new();
-    let parent_path = std::env::var("PATH").unwrap_or_default();
-    let mut path_parts: Vec<String> = tool_dirs
-        .iter()
-        .map(|dir| dir.display().to_string())
-        .collect();
-    path_parts.extend(
-        parent_path
-            .split(';')
-            .filter(|part| !part.trim().is_empty())
-            .map(str::to_string),
-    );
-    entries.push(("PATH".into(), path_parts.join(";")));
-    entries.push((
-        "SYSTEMROOT".into(),
-        std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".into()),
-    ));
-    entries.push((
-        "COMSPEC".into(),
-        std::env::var("COMSPEC")
-            .unwrap_or_else(|_| "C:\\Windows\\System32\\cmd.exe".into()),
-    ));
-    entries.push((
-        "PATHEXT".into(),
-        std::env::var("PATHEXT").unwrap_or_else(|_| ".COM;.EXE;.BAT;.CMD".into()),
-    ));
-    // Windows itself reads these while starting a process; leaving them out makes
-    // CreateProcess fail with ERROR_ENVVAR_NOT_FOUND (203) rather than start a child
-    // with a smaller environment. They identify no one.
-    for name in [
-        "SystemDrive",
-        "windir",
-        "ProgramData",
-        "ProgramFiles",
-        "ProgramFiles(x86)",
-        "CommonProgramFiles",
-        "ALLUSERSPROFILE",
-        "PUBLIC",
-        "NUMBER_OF_PROCESSORS",
-        "PROCESSOR_ARCHITECTURE",
-    ] {
-        if let Ok(value) = std::env::var(name) {
-            entries.push((name.to_string(), value));
-        }
-    }
-    let temp = temp_dir.display().to_string();
-    entries.push(("TEMP".into(), temp.clone()));
-    entries.push(("TMP".into(), temp));
-    // Toolchain homes are granted to the container, so they are safe to point at.
-    if let Some(home) = std::env::var_os("USERPROFILE").map(std::path::PathBuf::from) {
-        let cargo = home.join(".cargo");
-        let rustup = home.join(".rustup");
-        if cargo.is_dir() {
-            entries.push(("CARGO_HOME".into(), cargo.display().to_string()));
-        }
-        if rustup.is_dir() {
-            entries.push(("RUSTUP_HOME".into(), rustup.display().to_string()));
-        }
-    }
+pub fn scrubbed_environment() -> Vec<u16> {
+    use windows_sys::Win32::System::Environment::{
+        CreateEnvironmentBlock, DestroyEnvironmentBlock,
+    };
+
+    // The user's identity and their profile paths.
+    const DROP: &[&str] = &[
+        "USERPROFILE",
+        "USERNAME",
+        "USERDOMAIN",
+        "USERDNSDOMAIN",
+        "APPDATA",
+        "LOCALAPPDATA",
+        "HOMEDRIVE",
+        "HOMEPATH",
+        "HOME",
+        "LOGONSERVER",
+        "SESSIONNAME",
+    ];
+    // Any variable whose *name* says it carries a secret goes, whatever the tool is.
+    const DROP_IF_NAMED: &[&str] = &[
+        "TOKEN",
+        "SECRET",
+        "PASSWORD",
+        "PASSWD",
+        "API_KEY",
+        "APIKEY",
+        "PROXY",
+        "CREDENTIAL",
+    ];
 
     let mut block: Vec<u16> = Vec::new();
-    for (key, value) in entries {
-        block.extend(format!("{key}={value}").encode_utf16());
-        block.push(0);
+    let mut raw: *mut std::ffi::c_void = std::ptr::null_mut();
+    unsafe {
+        if CreateEnvironmentBlock(&mut raw, std::ptr::null_mut(), 0) != 0 && !raw.is_null() {
+            let base = raw as *const u16;
+            let mut offset = 0usize;
+            // A sequence of NUL-terminated UTF-16 `NAME=VALUE` strings, ended by an
+            // empty one.
+            loop {
+                let mut length = 0usize;
+                while *base.add(offset + length) != 0 {
+                    length += 1;
+                }
+                if length == 0 {
+                    break;
+                }
+                let entry =
+                    String::from_utf16_lossy(std::slice::from_raw_parts(base.add(offset), length));
+                offset += length + 1;
+                let name = entry.split('=').next().unwrap_or("").to_ascii_uppercase();
+                // A switch for the experiment that separates "the block is filtered"
+                // from "a block at all": with SANDBOX_PROBE_ENV=full nothing is dropped.
+                let filtering = std::env::var("SANDBOX_PROBE_ENV").as_deref() != Ok("full");
+                let dropped = filtering
+                    && (DROP.iter().any(|drop| name == *drop)
+                        || DROP_IF_NAMED.iter().any(|needle| name.contains(needle)));
+                if !dropped {
+                    block.extend(entry.encode_utf16());
+                    block.push(0);
+                }
+            }
+            DestroyEnvironmentBlock(raw);
+        }
     }
-    block.push(0); // the block ends with a second NUL
+    if block.is_empty() {
+        return block;
+    }
+    block.push(0); // second NUL terminates the block
     block
 }
 
@@ -343,16 +402,27 @@ pub fn launch(
         command_line.push(0);
 
         let cwd = wide(workspace.as_os_str());
-        // Inherited environment, for now: passing a launcher-built block makes every
-        // AppContainer launch fail with ERROR_ENVVAR_NOT_FOUND (203), and the scrubbing
-        // needs the block derived from CreateEnvironmentBlock minus the secrets rather
-        // than assembled by hand. Recorded as an open item in ADR 0434.
+        // Inherited environment: on this build CreateProcessW refuses *any* explicit
+        // lpEnvironment for an AppContainer child - filtered, unfiltered, hand-built or
+        // taken from CreateEnvironmentBlock all fail with ERROR_ENVVAR_NOT_FOUND (203).
+        // So the scrubbing below is written but not yet reachable, and the child still
+        // sees the user's environment. ADR 0434 records the experiment.
         let mut environment: Vec<u16> = Vec::new();
-        let environment_pointer: *const std::ffi::c_void = if environment.is_empty() {
-            std::ptr::null()
-        } else {
-            environment.as_mut_ptr().cast()
-        };
+        let environment_pointer: *const std::ffi::c_void = std::ptr::null();
+        let _ = &mut environment;
+        // A ceiling on the whole tree, not a ban on children: `git` and every shim on
+        // PATH legitimately start helpers, so a limit of one would make the sandbox
+        // useless. Four is enough for a tool and its helpers, and low enough that the
+        // escape case hits it instead of the machine.
+        let limit = std::env::var("SANDBOX_PROBE_MAX_PROCS")
+            .ok()
+            .and_then(|value| value.parse().ok())
+            .unwrap_or(4);
+        let job = create_limited_job(limit, 1024 * 1024 * 1024);
+        if let Some(error) = &job.error {
+            println!("  job limits unavailable: {error}");
+        }
+
         let mut info: PROCESS_INFORMATION = std::mem::zeroed();
         let created = CreateProcessW(
             std::ptr::null(),
@@ -360,7 +430,7 @@ pub fn launch(
             std::ptr::null(),
             std::ptr::null(),
             1,
-            CREATE_NO_WINDOW | EXTENDED_STARTUPINFO_PRESENT,
+            CREATE_NO_WINDOW | EXTENDED_STARTUPINFO_PRESENT | CREATE_SUSPENDED,
             environment_pointer,
             cwd.as_ptr(),
             &startup as *const STARTUPINFOEXW as *const STARTUPINFOW,
@@ -369,6 +439,26 @@ pub fn launch(
         DeleteProcThreadAttributeList(list as *mut _);
         let error = GetLastError();
         CloseHandle(handle);
+        if created != 0 {
+            if let Some(job_handle) = job.handle {
+                // A child that cannot be placed in the job must not run at all: it
+                // would be the one process the limits do not cover.
+                if AssignProcessToJobObject(job_handle, info.hProcess) == 0 {
+                    let assign_error = GetLastError();
+                    TerminateProcess(info.hProcess, 1);
+                    CloseHandle(info.hProcess);
+                    CloseHandle(info.hThread);
+                    return LaunchOutcome {
+                        line: None,
+                        launch_error: Some(format!(
+                            "AssignProcessToJobObject failed: {assign_error}"
+                        )),
+                        exit_code: None,
+                    };
+                }
+            }
+            ResumeThread(info.hThread);
+        }
         if created == 0 {
             return LaunchOutcome {
                 line: None,

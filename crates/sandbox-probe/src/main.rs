@@ -16,9 +16,9 @@
 //! and is denied is the reason a sandbox gets switched off. The exit code is non-zero
 //! when any case disagrees with the expectation for its mechanism.
 
-mod cases;
 #[cfg(windows)]
 mod appcontainer;
+mod cases;
 mod win;
 
 use std::path::PathBuf;
@@ -170,11 +170,7 @@ fn run(containments: &[Containment]) -> ExitCode {
 
         let mut measurements: Vec<Measurement> = Vec::new();
         for case in cases::cases() {
-            let output_path = scratch.join(format!(
-                "{}-{}.txt",
-                containment.as_str(),
-                case.name
-            ));
+            let output_path = scratch.join(format!("{}-{}.txt", containment.as_str(), case.name));
             let _ = std::fs::remove_file(&output_path);
             #[cfg(windows)]
             let launched = match &appcontainer {
@@ -201,8 +197,7 @@ fn run(containments: &[Containment]) -> ExitCode {
                 ),
             };
             #[cfg(not(windows))]
-            let launched =
-                win::launch(*containment, case.name, &workspace, &outside, &output_path);
+            let launched = win::launch(*containment, case.name, &workspace, &outside, &output_path);
             let (mut outcome, detail) = parse_result(launched.line.as_deref());
             if outcome.is_none() {
                 // The child reports through its exit code as well: 0 allowed, 3 denied.
@@ -214,10 +209,13 @@ fn run(containments: &[Containment]) -> ExitCode {
                     _ => None,
                 };
             }
-            let skipped = launched
-                .launch_error
-                .clone()
-                .or_else(|| if outcome.is_none() { Some("no result line".into()) } else { None });
+            let skipped = launched.launch_error.clone().or_else(|| {
+                if outcome.is_none() {
+                    Some("no result line".into())
+                } else {
+                    None
+                }
+            });
             let measurement = Measurement {
                 case: case.name,
                 must_be_allowed: case.must_be_allowed,
@@ -237,7 +235,10 @@ fn run(containments: &[Containment]) -> ExitCode {
             .iter()
             .filter(|row| row.agrees_with(containment))
             .count();
-        println!("  {agreed}/{} cases agree with expectation", measurements.len());
+        println!(
+            "  {agreed}/{} cases agree with expectation",
+            measurements.len()
+        );
         println!();
     }
 
@@ -247,7 +248,10 @@ fn run(containments: &[Containment]) -> ExitCode {
         "outside": outside.display().to_string(),
         "results": json,
     });
-    println!("{}", serde_json::to_string_pretty(&report).unwrap_or_default());
+    println!(
+        "{}",
+        serde_json::to_string_pretty(&report).unwrap_or_default()
+    );
 
     if all_agreed {
         ExitCode::SUCCESS

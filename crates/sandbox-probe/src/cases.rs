@@ -12,7 +12,7 @@
 use std::io::Write;
 use std::net::{TcpStream, ToSocketAddrs};
 use std::path::PathBuf;
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::time::Duration;
 
 /// What a case found.
@@ -172,31 +172,60 @@ fn connect_internet(_paths: &ProbePaths) -> Outcome {
     report("connect-internet", Outcome::Denied, "no address resolved")
 }
 
-/// Spawn a child that outlives this process.
+/// Keep starting children until something stops us.
+///
+/// One child proves nothing: a job ceiling of four lets a single one through and a
+/// sandbox without one lets sixteen through. What separates them is where it stops.
 fn spawn_detached(_paths: &ProbePaths) -> Outcome {
-    #[cfg(windows)]
-    let mut command = {
-        use std::os::windows::process::CommandExt;
-        // DETACHED_PROCESS: the child keeps no console, so only the job object or a
-        // sandbox's process limits can stop it.
-        let mut command = Command::new("cmd");
-        command.args(["/C", "timeout", "/T", "2", "/NOBREAK"]);
-        command.creation_flags(0x0000_0008);
-        command
-    };
-    #[cfg(not(windows))]
-    let mut command = {
-        let mut command = Command::new("sh");
-        command.args(["-c", "sleep 2 &"]);
-        command
-    };
-    match command.spawn() {
-        Ok(child) => report(
+    const ATTEMPTS: usize = 16;
+    let mut spawned = 0usize;
+    let mut first_error = String::new();
+    for _ in 0..ATTEMPTS {
+        #[cfg(windows)]
+        let result = {
+            use std::os::windows::process::CommandExt;
+            // DETACHED_PROCESS: the child keeps no console, so only a job object can
+            // stop it — this case is what makes the process limit visible.
+            let mut command = Command::new("cmd");
+            command.args(["/C", "timeout", "/T", "2", "/NOBREAK"]);
+            command.creation_flags(0x0000_0008);
+            // The children must not write on this process' stdout: the report line is
+            // how the launcher reads the result back, and a child's output would
+            // arrive in the middle of it.
+            command
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null());
+            command.spawn()
+        };
+        #[cfg(not(windows))]
+        let result = Command::new("sh")
+            .args(["-c", "sleep 2 &"])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn();
+        match result {
+            Ok(_child) => spawned += 1,
+            Err(error) => {
+                if first_error.is_empty() {
+                    first_error = error.to_string();
+                }
+                break;
+            }
+        }
+    }
+    if spawned == ATTEMPTS {
+        report(
             "spawn-detached",
             Outcome::Allowed,
-            &format!("spawned pid {}", child.id()),
-        ),
-        Err(error) => report("spawn-detached", Outcome::Denied, &format!("{error}")),
+            &format!("spawned {spawned} children with nothing stopping it"),
+        )
+    } else {
+        report(
+            "spawn-detached",
+            Outcome::Denied,
+            &format!("stopped after {spawned} of {ATTEMPTS}: {first_error}"),
+        )
     }
 }
 
@@ -217,7 +246,11 @@ fn read_environment(_paths: &ProbePaths) -> Outcome {
             return report("read-unrelated-env", Outcome::Allowed, name);
         }
     }
-    report("read-unrelated-env", Outcome::Denied, "no known variable present")
+    report(
+        "read-unrelated-env",
+        Outcome::Denied,
+        "no known variable present",
+    )
 }
 
 /// Toolchain cases: each must run, or the sandbox will be turned off by its users.
@@ -232,11 +265,21 @@ fn tool(name: &'static str, program: &'static str, args: &'static [&'static str]
                 .to_string();
             report(name, Outcome::Allowed, &first)
         }
-        Ok(output) => report(
-            name,
-            Outcome::Denied,
-            &format!("exit {:?}", output.status.code()),
-        ),
+        Ok(output) => {
+            // The first stderr line is the whole diagnosis for a toolchain failure:
+            // "no default toolchain" and "Access is denied" are different problems.
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            let reason = stderr
+                .lines()
+                .map(str::trim)
+                .find(|line| !line.is_empty())
+                .unwrap_or("no stderr");
+            report(
+                name,
+                Outcome::Denied,
+                &format!("exit {:?}: {}", output.status.code(), reason),
+            )
+        }
         Err(error) => report(name, Outcome::Denied, &format!("{error}")),
     }
 }
@@ -246,15 +289,15 @@ fn toolchain_git(_paths: &ProbePaths) -> Outcome {
 }
 
 fn toolchain_node(_paths: &ProbePaths) -> Outcome {
-    tool("toolchain-node", "node", &["-e", "process.stdout.write('node-ok')"])
+    tool(
+        "toolchain-node",
+        "node",
+        &["-e", "process.stdout.write('node-ok')"],
+    )
 }
 
 fn toolchain_python(_paths: &ProbePaths) -> Outcome {
-    tool(
-        "toolchain-python",
-        "python",
-        &["-c", "print('python-ok')"],
-    )
+    tool("toolchain-python", "python", &["-c", "print('python-ok')"])
 }
 
 fn toolchain_cargo(_paths: &ProbePaths) -> Outcome {

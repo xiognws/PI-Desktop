@@ -87,9 +87,11 @@ pub fn appcontainer_setup(
     // implementation would need.
     for tool in ["git", "node", "python", "cargo"] {
         for dir in resolve_program_dirs(tool) {
-            // A directory that cannot be granted is reported through the case result
-            // rather than failing the whole run: one missing toolchain is data.
-            let _ = appcontainer::grant(&container, &dir, "(RX)");
+            // Reported, not swallowed: a grant that quietly fails is indistinguishable
+            // from a mechanism that does not work, and that misreading costs a day.
+            if let Err(error) = appcontainer::grant(&container, &dir, "(RX)") {
+                println!("  grant failed: {error}");
+            }
         }
     }
     // `python` and `cargo` were the two that failed with only their executable
@@ -112,7 +114,14 @@ pub fn appcontainer_setup(
     }
     for dir in extra {
         if dir.is_dir() {
-            let _ = appcontainer::grant(&container, &dir, "(RX)");
+            // Modify, not read: rustup rewrites its settings and lock on every
+            // invocation and fails with "could not create home directory" when it can
+            // only read them. The honest note is that this makes the real toolchain
+            // homes writable by a contained process; a product would give each session
+            // its own CARGO_HOME and keep the toolchain read-only.
+            if let Err(error) = appcontainer::grant(&container, &dir, "(M)") {
+                println!("  grant failed: {error}");
+            }
         }
     }
     Ok(container)
@@ -196,12 +205,7 @@ fn child_command(case: &str, workspace: &Path, outside: &Path) -> Command {
     command
 }
 
-fn baseline(
-    case: &str,
-    workspace: &Path,
-    outside: &Path,
-    output_path: &Path,
-) -> LaunchOutcome {
+fn baseline(case: &str, workspace: &Path, outside: &Path, output_path: &Path) -> LaunchOutcome {
     let file = match std::fs::File::create(output_path) {
         Ok(file) => file,
         Err(error) => {
@@ -257,9 +261,7 @@ mod windows {
     use std::ffi::OsStr;
     use std::os::windows::ffi::OsStrExt;
     use std::path::Path;
-    use windows_sys::Win32::Foundation::{
-        CloseHandle, GetLastError, HANDLE, INVALID_HANDLE_VALUE,
-    };
+    use windows_sys::Win32::Foundation::{CloseHandle, GetLastError, HANDLE, INVALID_HANDLE_VALUE};
     use windows_sys::Win32::Security::{
         CreateRestrictedToken, SetTokenInformation, TokenIntegrityLevel, DISABLE_MAX_PRIVILEGE,
         LUA_TOKEN, TOKEN_ADJUST_DEFAULT, TOKEN_ADJUST_SESSIONID, TOKEN_ASSIGN_PRIMARY,
@@ -332,13 +334,7 @@ mod windows {
                 };
             }
 
-            let result = spawn_with_token(
-                restricted,
-                case,
-                workspace,
-                outside,
-                output_path,
-            );
+            let result = spawn_with_token(restricted, case, workspace, outside, output_path);
             CloseHandle(restricted);
             result
         }
@@ -354,10 +350,7 @@ mod windows {
             .collect();
         let mut sid: *mut std::ffi::c_void = std::ptr::null_mut();
         if ConvertStringSidToSidW(sid_name.as_ptr(), &mut sid) == 0 {
-            return Some(format!(
-                "ConvertStringSidToSidW failed: {}",
-                GetLastError()
-            ));
+            return Some(format!("ConvertStringSidToSidW failed: {}", GetLastError()));
         }
         // TOKEN_MANDATORY_LABEL is { Label: SID_AND_ATTRIBUTES }.
         #[repr(C)]
@@ -384,7 +377,10 @@ mod windows {
             size,
         );
         let error = if written == 0 {
-            Some(format!("SetTokenInformation(TokenIntegrityLevel): {}", GetLastError()))
+            Some(format!(
+                "SetTokenInformation(TokenIntegrityLevel): {}",
+                GetLastError()
+            ))
         } else {
             None
         };
@@ -412,8 +408,7 @@ mod windows {
 
         // The handle must be inheritable, or the child inherits an invalid stdout and
         // every RESULT line goes nowhere — which is exactly what the first run did.
-        let mut attributes: windows_sys::Win32::Security::SECURITY_ATTRIBUTES =
-            std::mem::zeroed();
+        let mut attributes: windows_sys::Win32::Security::SECURITY_ATTRIBUTES = std::mem::zeroed();
         attributes.nLength =
             std::mem::size_of::<windows_sys::Win32::Security::SECURITY_ATTRIBUTES>() as u32;
         attributes.bInheritHandle = 1;
