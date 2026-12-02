@@ -103,6 +103,10 @@ export class ParentHostProxy {
     return this.call("memory.recall", input);
   }
 
+  async memoryMarkUsed(ids: readonly string[]): Promise<unknown> {
+    return this.call("memory.mark_used", { ids: [...ids] });
+  }
+
   async call<T = unknown>(
     method: string,
     params: unknown = {},

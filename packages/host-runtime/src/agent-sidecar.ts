@@ -91,6 +91,11 @@ export const HOST_PROXY_ALLOWED = new Set([
   "memory.recall",
   "memory.update",
   "memory.forget",
+  // Explicit "user used this memory" signal (ADR 0393, §4a). Only genuine
+  // user actions should fire it (memory pane, recall chip); the per-turn
+  // auto-recall counts injections host-side via `memory.recall` and must NOT
+  // call `mark_used`, or the ranking weight would be double-counted.
+  "memory.mark_used",
   // Capability packages (D699) reach the host through the same proxy, so the
   // read-only memory surface they advertise has to be reachable: a package that
   // calls memory.list with the host permission otherwise fails with

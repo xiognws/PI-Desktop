@@ -30,6 +30,17 @@ export interface RuntimeHost {
     sessionId?: string;
     limit?: number;
   }): Promise<unknown>;
+  /**
+   * Explicit "the user read/used these memories" signal. Bumps the store's
+   * `use_count` so recall ranking can weight memories that were actually
+   * surfaced to the user. Deliberately separate from per-turn recall, which
+   * already counts *injections* (`memory.recall` bumps `injected_count`
+   * host-side); only genuine user actions — opening the memory pane, clicking
+   * a recall chip — should call this. Optional and fire-and-forget on the
+   * caller side: a host that does not implement it, or that fails, must not
+   * surface an error to the user.
+   */
+  memoryMarkUsed?(ids: readonly string[]): Promise<unknown>;
   /** Fires once when the host connection is lost; returns an unsubscribe. */
   onClose?(handler: HostCloseHandler): () => void;
   /** Host-originated notifications (tool output streams); returns an unsubscribe. */

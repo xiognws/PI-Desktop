@@ -1057,22 +1057,25 @@ impl Database {
         )?)
     }
 
-    /// Bump `use_count` for an explicit user read/get of a memory. Reserved for
-    /// the read path in §4a-2 of the recall-quality plan; not called yet, so the
-    /// `allow` is deliberate, not an oversight.
-    #[allow(dead_code)]
-    fn mark_used(&self, ids: &[String]) -> Result<()> {
+    /// Bump `use_count` for an explicit user read/get of a memory (the read
+    /// path in §4a-2 of the recall-quality plan). Returns the number of rows
+    /// actually updated so the caller can distinguish "marked" from "no such
+    /// id". Deliberately distinct from `mark_injected`: injection proves a
+    /// memory was *seen*, `use_count` is reserved for explicit user reads
+    /// (§4a), so the two stay independent signals.
+    pub fn mark_used(&self, ids: &[String]) -> Result<usize> {
         if ids.is_empty() {
-            return Ok(());
+            return Ok(0);
         }
         let now = now_ms();
+        let mut updated = 0usize;
         for id in ids {
-            self.conn.execute(
+            updated += self.conn.execute(
                 "UPDATE memories SET use_count = use_count + 1, last_used_at = ?1 WHERE id = ?2",
                 params![now, id],
             )?;
         }
-        Ok(())
+        Ok(updated)
     }
 
     /// Bump `injected_count` for memories that were actually placed into a

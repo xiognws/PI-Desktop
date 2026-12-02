@@ -1,7 +1,8 @@
 //! `memory.*` JSON-RPC methods (ADR 0371).
 //!
-//! The surface is deliberately small: write, recall, list, patch, forget and
-//! stats. Injection into the agent prompt happens in `agent-runtime`, not
+//! The surface is deliberately small: write, recall, list, patch, forget,
+//! stats and an explicit "user read this" signal (`memory.mark_used`).
+//! Injection into the agent prompt happens in `agent-runtime`, not
 //! here; this module only owns the store.
 
 use serde_json::{json, Value};
@@ -30,6 +31,7 @@ pub(super) async fn handle(
         "memory.forget" => forget(state, params).await,
         "memory.tidy" => tidy(state, params).await,
         "memory.stats" => stats(state, params).await,
+        "memory.mark_used" => mark_used(state, params).await,
         other => Err(rpc_err(
             1003,
             format!("unknown memory method: {other}"),
@@ -336,4 +338,68 @@ async fn stats(state: Arc<Mutex<AppState>>, _params: Value) -> Result<Value, Jso
     let st = state.lock().await;
     let stats = st.db.memory_stats().map_err(internal)?;
     Ok(json!({ "stats": stats }))
+}
+
+/// Explicit "the user used this memory" signal (§4a): bump `use_count` for the
+/// named ids so recall ranking can weight memories that were actually read.
+/// Accepts a single `id` or a batch of `ids` (capped at 50 to bound the
+/// write amplification a single call can cause). Returns how many rows were
+/// actually updated — a caller passing only unknown ids gets `0`, not an
+/// error, mirroring `memory.forget`'s "removed: 0" convention.
+async fn mark_used(state: Arc<Mutex<AppState>>, params: Value) -> Result<Value, JsonRpcError> {
+    let id = params.get("id").and_then(Value::as_str).map(str::trim);
+    let mut ids: Vec<String> = Vec::new();
+    match id {
+        Some(value) if !value.is_empty() => ids.push(value.to_string()),
+        None => {
+            let raw = params
+                .get("ids")
+                .and_then(Value::as_array)
+                .ok_or_else(|| {
+                    rpc_err(
+                        1002,
+                        "mark_used requires id or a non-empty ids array",
+                        "INVALID_PARAMS",
+                    )
+                })?;
+            for entry in raw {
+                match entry.as_str() {
+                    Some(value) if !value.trim().is_empty() => {
+                        ids.push(value.trim().to_string());
+                    }
+                    _ => {
+                        return Err(rpc_err(
+                            1002,
+                            "mark_used ids must be non-empty strings",
+                            "INVALID_PARAMS",
+                        ));
+                    }
+                }
+                if ids.len() > 50 {
+                    return Err(rpc_err(
+                        1002,
+                        "mark_used accepts at most 50 ids per call",
+                        "INVALID_PARAMS",
+                    ));
+                }
+            }
+            if ids.is_empty() {
+                return Err(rpc_err(
+                    1002,
+                    "mark_used requires at least one id",
+                    "INVALID_PARAMS",
+                ));
+            }
+        }
+        Some(_) => {
+            return Err(rpc_err(
+                1002,
+                "mark_used id must be a non-empty string",
+                "INVALID_PARAMS",
+            ));
+        }
+    }
+    let st = state.lock().await;
+    let marked = st.db.mark_used(&ids).map_err(internal)?;
+    Ok(json!({ "marked": marked }))
 }

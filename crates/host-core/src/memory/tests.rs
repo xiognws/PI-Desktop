@@ -817,3 +817,127 @@ fn a_pre_v30_database_becomes_searchable_for_chinese_after_the_migration() {
         vec!["上下文压缩阈值"]
     );
 }
+
+/// `mark_used` bumps `use_count` for the named memory and leaves every other
+/// counter untouched. This is the explicit "the user read this memory" signal
+/// (§4a): it is the input that recall's `use_count DESC` ranking currently
+/// cannot see because the code path was dead.
+#[test]
+fn mark_used_bumps_use_count_and_last_used_at() {
+    let (db, _dir) = db();
+    let outcome = db
+        .remember(project_memory(
+            "deploy target",
+            "host is sda-build-02",
+            "/w/pi",
+        ))
+        .unwrap();
+    let id = outcome.memory.id.clone();
+
+    // Fresh row: no uses, no last_used_at.
+    let (use_count, last_used_at): (i64, Option<i64>) = db
+        .conn
+        .query_row(
+            "SELECT use_count, last_used_at FROM memories WHERE id = ?1",
+            [&id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(use_count, 0);
+    assert!(last_used_at.is_none(), "a fresh memory has no last_used_at");
+
+    db.mark_used(std::slice::from_ref(&id)).unwrap();
+    let (use_count, last_used_at): (i64, Option<i64>) = db
+        .conn
+        .query_row(
+            "SELECT use_count, last_used_at FROM memories WHERE id = ?1",
+            [&id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(use_count, 1, "one mark_used call = one use");
+    assert!(last_used_at.is_some(), "mark_used stamps last_used_at");
+
+    // A second call adds another use, not another row.
+    db.mark_used(std::slice::from_ref(&id)).unwrap();
+    let use_count: i64 = db
+        .conn
+        .query_row("SELECT use_count FROM memories WHERE id = ?1", [&id], |row| row.get(0))
+        .unwrap();
+    assert_eq!(use_count, 2);
+}
+
+/// `mark_used` against unknown ids is silent (rows updated: 0), matching
+/// `memory.forget`'s "removed: 0" convention. A caller reporting a stale id
+/// gets no error and no counter drift on any row that does exist.
+#[test]
+fn mark_used_with_unknown_id_is_silent() {
+    let (db, _dir) = db();
+    db.remember(project_memory("deploy target", "host is sda-build-02", "/w/pi"))
+        .unwrap();
+
+    let updated = db.mark_used(&["no-such-id".to_string()]).unwrap();
+    assert_eq!(updated, 0, "no rows matched, no rows changed");
+
+    // The real row must be untouched.
+    let (use_count, injected): (i64, i64) = db
+        .conn
+        .query_row(
+            "SELECT use_count, injected_count FROM memories LIMIT 1",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(use_count, 0);
+    assert_eq!(injected, 0);
+}
+
+/// The two counters must stay independent. Recall's `ORDER BY ... use_count
+/// DESC` reads the explicit-user signal; `injected_count` is the per-turn
+/// auto-recall signal. If the paths merge, either the ranking sees injection
+/// (double-counted for auto-recalled memories) or the read signal gets
+/// inflated. This is the negative control.
+#[test]
+fn mark_used_does_not_touch_injected_count() {
+    let (db, _dir) = db();
+    let outcome = db
+        .remember(project_memory(
+            "deploy target",
+            "host is sda-build-02",
+            "/w/pi",
+        ))
+        .unwrap();
+    let id = outcome.memory.id.clone();
+
+    // An injection from recall must not move `use_count`.
+    let _ = db
+        .recall(RecallQuery {
+            query: "deploy".into(),
+            project_path: Some("/w/pi".into()),
+            ..Default::default()
+        })
+        .unwrap();
+    let (use_count, injected): (i64, i64) = db
+        .conn
+        .query_row(
+            "SELECT use_count, injected_count FROM memories WHERE id = ?1",
+            [&id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(injected, 1, "recall counted the injection");
+    assert_eq!(use_count, 0, "injection must not count as a use");
+
+    // And a mark_used must not move `injected_count`.
+    db.mark_used(std::slice::from_ref(&id)).unwrap();
+    let (use_count, injected): (i64, i64) = db
+        .conn
+        .query_row(
+            "SELECT use_count, injected_count FROM memories WHERE id = ?1",
+            [&id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(use_count, 1, "explicit use recorded");
+    assert_eq!(injected, 1, "injection counter unchanged");
+}
