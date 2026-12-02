@@ -592,13 +592,19 @@ endpoint the application owns.
    runtime answers by retrying.
 2. Enabled: it starts the gateway on that loopback port and probes
    `GET /healthz` until it answers. Only an answering probe makes the provider
-   `ready`; the row is registered either way.
+   `ready`. The row's endpoint and loopback key are written as soon as it
+   answers — before the model list is read — because the row is what every
+   session dials, and it still names the port a previous boot used. A slow model
+   list therefore cannot leave the provider answering transport errors against a
+   loopback port nothing is listening on.
 3. Disabled: no gateway process, and the row is reported disabled.
 4. A port another process already holds is not a failure: the supervisor binds
    the next free port and rewrites the row there, because a gateway that cannot
    start leaves the row pointing at a listener whose loopback key it does not
-   hold. Any other start failure is reported as a state — the row stays disabled
-   and carries the reason — not as a crash.
+   hold. The port that answered is also written back to
+   `inAppProvider.<id>.port`, so the next boot asks for it first instead of
+   walking the same drift again. Any other start failure is reported as a state
+   — the row stays disabled and carries the reason — not as a crash.
 5. Stop happens during shutdown, before host RPC closes, so no gateway outlives
    the application.
 6. A gateway that exits on its own is started again. It is a child process, so
@@ -616,12 +622,27 @@ endpoint the application owns.
    not ready yet keeps being attempted instead of waiting for the user to toggle
    the switch — and it is reported at error level with the reason, which the
    settings card shows.
+7. Model discovery is its own step, and it is not a start failure. The list is
+   read once from `GET {base}/models`; a read that answers nothing, or that runs
+   out of time, leaves the gateway serving and arms a re-read after 5 s, 15 s,
+   30 s and then once a minute. Neither the process nor the row's endpoint is
+   touched. The bridge answers that route only after resolving the desktop
+   sign-in and fetching the vendor's catalog, so a slow list is a fact about the
+   link rather than about the gateway, and restarting the process for it is what
+   once cost ten minutes of the provider being offline.
+8. One provider owns one gateway. A start is serialised per provider, so the
+   boot pass and the restart a failed boot arms cannot both spawn one, and a
+   handle that is replaced is stopped first: a handle dropped without being
+   stopped keeps its port for the rest of the session, and the provider can then
+   never bind its default port again.
 
 The row registration is an idempotent upsert performed on every boot: create the
 row when it is absent, update the fields the application owns when it is
 present, and on the startup refresh re-assert the endpoint, the loopback key and
 the published model list — they describe the process that just started, not the
-one that was running when the row was stored. Fields the user owns — the model
+one that was running when the row was stored. A model list that has not arrived
+is not written: the bindings the row already carries stay, so an unanswered read
+cannot empty the model picker. Fields the user owns — the model
 choice, limits marked `…Source: "user"`, capability overrides, custom headers —
 are never rewritten, so an upgrade does not reset a session's model.
 
@@ -707,7 +728,7 @@ upstream refuses for credit reports the insufficient-credit error on that turn.
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `inAppProvider.workbuddy.enabled` | `true` | start the gateway and keep the provider row |
-| `inAppProvider.workbuddy.port` | `18765` | loopback port the gateway prefers; a port another process already owns (the bundled plugin's own bridge, typically) moves the gateway to the next free one and the row is rewritten to that port |
+| `inAppProvider.workbuddy.port` | `18765` | loopback port the gateway prefers; a port another process already owns (the bundled plugin's own bridge, typically) moves the gateway to the next free one, rewrites the row to that port and stores it back here, so the next boot asks for it first |
 
 ### 8b.8 The settings card is the only visible half
 

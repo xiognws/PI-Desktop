@@ -204,12 +204,15 @@ test("a gateway that never becomes healthy gets one restart and writes no provid
   assert.match(supervisor.status()[0].reason, /healthy/);
 });
 
-test("a gateway that publishes no models on the first attempt is restarted into service", async () => {
-  // This is the field failure the restart exists for: on a cold boot the bridge
-  // answers /healthz before its upstream session is ready and publishes nothing,
-  // so WorkBuddy stayed offline until the user toggled the card by hand.
+test("a gateway whose model list is late keeps serving and re-reads the list", async () => {
+  // The field failure this replaces: the bridge answers /healthz before it has
+  // fetched the vendor's catalog, so /models is slow on a cold boot. Treating
+  // that as "this gateway publishes no models" restarted it on a 1s→60s ladder
+  // and cost ten minutes of WorkBuddy being offline. The list is the only thing
+  // missing, so it is re-read while the gateway keeps serving.
   let listCalls = 0;
   const rows = [];
+  const spawned = [];
   const supervisor = new InAppProviders({
     callHost: async (method, params) => {
       if (method === "providers.list") return { providers: rows.map((row) => ({ ...row })) };
@@ -222,7 +225,10 @@ test("a gateway that publishes no models on the first attempt is restarted into 
       if (method === "providers.setSecret") return { provider: rows[0] ?? null };
       return {};
     },
-    startGateway: async () => ({ stop: async () => {} }),
+    startGateway: async ({ port }) => {
+      spawned.push(port);
+      return { stop: async () => {} };
+    },
     readSettings: async () => ({}),
     readApiKey: async () => API_KEY,
     fetchImpl: async (url) => {
@@ -230,7 +236,7 @@ test("a gateway that publishes no models on the first attempt is restarted into 
         return { ok: true, json: async () => ({ ok: true, service: "pi-workbuddy-connect" }) };
       }
       listCalls += 1;
-      // Nothing on the first read, the real catalog on the restart.
+      // Nothing on the first read, the real catalog on the re-read.
       return {
         ok: true,
         json: async () => ({ object: "list", data: listCalls === 1 ? [] : [{ id: "m-1" }] }),
@@ -240,16 +246,23 @@ test("a gateway that publishes no models on the first attempt is restarted into 
     healthPollMs: 1,
     healthTimeoutMs: 50,
     coldStartSettleMs: 0,
+    modelRetryDelayMs: 1,
     sleep: async () => {},
   });
 
   await supervisor.start();
 
-  const [status] = supervisor.status();
-  assert.equal(status.running, true, "the startup restart must leave the gateway in service");
-  assert.equal(status.models, 1);
-  assert.equal(status.reason, undefined);
-  assert.equal(listCalls, 2, "one attempt, one restart");
+  const [afterStart] = supervisor.status();
+  assert.equal(afterStart.running, true, "the gateway stays in service without a list");
+  assert.equal(afterStart.reason, undefined, "a late list is not a failure");
+  assert.equal(spawned.length, 1, "the gateway is not restarted for a late list");
+
+  await new Promise((resolve) => setTimeout(resolve, 25));
+
+  const [afterRetry] = supervisor.status();
+  assert.equal(listCalls, 2, "the list is re-read");
+  assert.equal(afterRetry.models, 1);
+  assert.equal(spawned.length, 1, "the re-read spawns nothing");
 });
 
 test("the configured port is honoured over the descriptor default", async () => {
@@ -787,4 +800,159 @@ test("the restart ladder backs off, then holds instead of giving up", () => {
   // A gateway that keeps dying is still retried: giving up would leave every
   // session on that provider failing until the app restarts.
   assert.deepEqual([...GATEWAY_RESTART_DELAYS_MS], [1_000, 5_000, 20_000, 60_000]);
+});
+
+test("the row is repointed at this boot's port even when no model list arrives", async () => {
+  // The reported failure: boot N used port 18768, boot N+1 landed on 18766, and
+  // nothing rewrote the row until models were discovered — so every turn in
+  // between was `provider error (transport)` against a port this process does
+  // not listen on. The endpoint must be published as soon as health passes.
+  const STALE_PORT = 18768;
+  const rows = [
+    {
+      id: "row-1",
+      vendorKey: inAppProviderVendorKey("workbuddy"),
+      baseUrl: `http://127.0.0.1:${STALE_PORT}/workbuddy/v1`,
+      models: [{ id: "hy4std" }, { id: "m-2" }],
+    },
+  ];
+  const calls = [];
+  const supervisor = new InAppProviders({
+    callHost: async (method, params) => {
+      calls.push({ method, params });
+      if (method === "providers.list") return { providers: rows.map((row) => ({ ...row })) };
+      if (method === "providers.update") {
+        Object.assign(rows[0], params);
+        return { provider: rows[0] };
+      }
+      return {};
+    },
+    startGateway: async () => ({ stop: async () => {} }),
+    readSettings: async () => ({}),
+    readApiKey: async () => API_KEY,
+    fetchImpl: async (url, init) => {
+      if (String(url).endsWith(WORKBUDDY.healthPath)) {
+        return { ok: true, json: async () => ({ ok: true }) };
+      }
+      // Never answer, and honour the abort the supervisor sets on the read.
+      return new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener("abort", () => {
+          reject(Object.assign(new Error("The operation was aborted"), { name: "AbortError" }));
+        });
+      });
+    },
+    log: () => {},
+    healthPollMs: 1,
+    healthTimeoutMs: 50,
+    modelFetchTimeoutMs: 20,
+  });
+
+  await supervisor.start();
+
+  const update = calls.find((call) => call.method === "providers.update");
+  assert.ok(update, "the endpoint is written without waiting for the model list");
+  assert.equal(
+    update.params.baseUrl,
+    `http://127.0.0.1:${WORKBUDDY.defaultPort}${WORKBUDDY.openaiBasePath}`,
+    "the row names the port this boot bound, not the previous boot's",
+  );
+  assert.equal(
+    "models" in update.params,
+    false,
+    "a list that did not arrive must not wipe the stored bindings",
+  );
+  const [status] = supervisor.status();
+  assert.equal(status.running, true);
+  assert.equal(status.reason, undefined, "a slow list is not a gateway failure");
+  assert.equal(status.models, 2, "the stored bindings still count");
+});
+
+test("two overlapping starts spawn one gateway", async () => {
+  // The boot pass and the restart a failed boot arms reach a start
+  // independently. When both spawned, the second `handles.set` dropped the first
+  // handle without stopping it — that leaked child held the provider's default
+  // port for the rest of the session (observed as `port 18765 is in use` on
+  // every later attempt).
+  const spawned = [];
+  const supervisor = new InAppProviders({
+    callHost: async (method) => {
+      if (method === "providers.list") return { providers: [] };
+      if (method === "providers.create") return { provider: { id: "row-1" } };
+      return {};
+    },
+    startGateway: async ({ port }) => {
+      spawned.push(port);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      return { stop: async () => {} };
+    },
+    readSettings: async () => ({}),
+    readApiKey: async () => API_KEY,
+    fetchImpl: async (url) => {
+      if (String(url).endsWith(WORKBUDDY.healthPath)) {
+        return { ok: true, json: async () => ({ ok: true }) };
+      }
+      return { ok: true, json: async () => ({ data: [{ id: "m-1" }] }) };
+    },
+    log: () => {},
+    healthPollMs: 1,
+    healthTimeoutMs: 50,
+    coldStartSettleMs: 0,
+  });
+
+  await Promise.all([supervisor.start(), supervisor.ensure()]);
+
+  assert.equal(spawned.length, 1, "one provider owns one gateway");
+  assert.equal(spawned[0], WORKBUDDY.defaultPort);
+  assert.equal(supervisor.status()[0].running, true);
+});
+
+test("a port the gateway had to move to is remembered for the next boot", async () => {
+  // The port walk is what puts the row and the gateway out of step. Persisting
+  // the port that answered is what stops the next boot repeating the walk.
+  const settings = {};
+  const readSettings = async () => JSON.parse(JSON.stringify(settings));
+  const makeSupervisor = (spawned) =>
+    new InAppProviders({
+      callHost: async (method, params) => {
+        if (method === "settings.set") Object.assign(settings, params);
+        if (method === "providers.list") return { providers: [] };
+        if (method === "providers.create") return { provider: { id: "row-1" } };
+        return {};
+      },
+      startGateway: async ({ port }) => {
+        spawned.push(port);
+        if (port === WORKBUDDY.defaultPort) {
+          throw new Error(`listen EADDRINUSE: address already in use 127.0.0.1:${port}`);
+        }
+        return { stop: async () => {} };
+      },
+      readSettings,
+      readApiKey: async () => API_KEY,
+      fetchImpl: async (url) => {
+        if (String(url).endsWith(WORKBUDDY.healthPath)) {
+          return { ok: true, json: async () => ({ ok: true }) };
+        }
+        return { ok: true, json: async () => ({ data: [{ id: "m-1" }] }) };
+      },
+      log: () => {},
+      healthPollMs: 1,
+      healthTimeoutMs: 50,
+      coldStartSettleMs: 0,
+      sleep: async () => {},
+    });
+
+  const firstSpawned = [];
+  await makeSupervisor(firstSpawned).start();
+  assert.deepEqual(firstSpawned, [WORKBUDDY.defaultPort, WORKBUDDY.defaultPort + 1]);
+  assert.equal(
+    settings.inAppProvider?.workbuddy?.port,
+    WORKBUDDY.defaultPort + 1,
+    "the port that answered is the one the next boot must ask for",
+  );
+
+  // The next boot asks for the port it used last time, so no walk, and the row
+  // it rewrites is already the correct endpoint.
+  const secondSpawned = [];
+  await makeSupervisor(secondSpawned).start();
+  assert.deepEqual(secondSpawned, [WORKBUDDY.defaultPort + 1]);
 });

@@ -7,8 +7,14 @@
  *   1. read `inAppProvider.<id>.enabled` / `.port` from settings,
  *   2. start the gateway in its own process on the loopback port,
  *   3. wait for its `/healthz` (loopback key required) with a bounded timeout,
- *   4. create or refresh the provider row that points at it, then set its
- *      secret and model bindings.
+ *   4. create or refresh the provider row that points at it, and set its secret,
+ *   5. read the model list the gateway publishes, and keep re-reading it on its
+ *      own ladder when it is late.
+ *
+ * Step 4 does not wait for step 5. The row is the address every session dials,
+ * so it is published as soon as the port answers; a model list that is slow to
+ * arrive is a fact about the network, not a reason to leave sessions pointing at
+ * a port this process is not listening on.
  *
  * Step 4 is idempotent: the row is found by its reserved vendor key
  * (`builtin:<id>`, see `./types.ts`), so a second boot updates instead of
@@ -61,6 +67,21 @@ export const GATEWAY_RESTART_DELAYS_MS = [1_000, 5_000, 20_000, 60_000] as const
 /** A gateway that stays up this long has recovered; its crash count resets. */
 const GATEWAY_STABLE_MS = 60_000;
 
+/**
+ * Delays between re-reads of a serving gateway's model list.
+ *
+ * Model discovery is a network round-trip: the bridge answers `/models` only
+ * after it has resolved the desktop sign-in and fetched the vendor's catalog, so
+ * on a slow link the read can outlast the request that asked for it. That is not
+ * a gateway failure — the process is listening and the row already names its
+ * port — so it must not be answered by restarting anything. The list is retried
+ * on its own, much shorter ladder, while the gateway keeps serving.
+ */
+export const MODEL_DISCOVERY_RETRY_DELAYS_MS = [5_000, 15_000, 30_000, 60_000] as const;
+
+/** How long one model-discovery read may take before it is retried later. */
+const DEFAULT_MODEL_FETCH_TIMEOUT_MS = 30_000;
+
 export type StartGatewayInput = {
   provider: InAppProvider;
   port: number;
@@ -94,6 +115,10 @@ export type InAppProvidersDeps = {
   sleep?: (ms: number) => Promise<void>;
   now?: () => number;
   creditsTtlMs?: number;
+  /** How long one model-discovery read may take; retried, never fatal. */
+  modelFetchTimeoutMs?: number;
+  /** Injected in tests, so the model-list ladder does not wait in real time. */
+  modelRetryDelayMs?: number;
 };
 
 export type InAppProviderStatus = {
@@ -146,6 +171,15 @@ type RuntimeModelBinding = {
 
 /** One model the gateway published, with whatever capacity it stated. */
 type InAppModel = { id: string; contextWindow?: number; maxTokens?: number };
+
+/**
+ * What one model-discovery read produced.
+ *
+ * `timedOut` is kept apart from an empty list on purpose: a bridge that has not
+ * fetched the vendor's catalog yet answers late, and treating that as "this
+ * gateway serves no models" is what turned a slow link into a restart storm.
+ */
+type ModelDiscovery = { models: InAppModel[]; timedOut: boolean; reason?: string };
 
 function describeError(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -265,6 +299,31 @@ export class InAppProviders {
   private readonly restartTimers = new Map<string, ReturnType<typeof setTimeout>>();
   /** When the current gateway became ready; a long-lived one resets its count. */
   private readonly startedAt = new Map<string, number>();
+  /**
+   * Providers whose gateway answered `/healthz` and whose row names its port.
+   *
+   * Kept separately from {@link handles} and {@link modelCounts}: a gateway can
+   * be serving and still be without a fresh model list, and every decision that
+   * asks "is it up?" — start, restart, status — must answer from this set rather
+   * than from whether models arrived.
+   */
+  private readonly serving = new Set<string>();
+  /**
+   * One start per provider at a time.
+   *
+   * Two callers reach a start independently — the boot pass and the restart that
+   * a failed boot arms — and when those overlap both spawn a gateway. The port
+   * the first one bound is then held by a process nothing tracks any more, and
+   * the provider can never take its own default port again for the rest of the
+   * session. Serialising by provider is what makes "one gateway per provider"
+   * true rather than merely likely.
+   */
+  private readonly startQueue = new Map<string, Promise<void>>();
+  /** Pending model-list re-read, keyed by provider. */
+  private readonly modelRetryTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  private readonly modelRetryAttempts = new Map<string, number>();
+  private readonly modelFetchTimeoutMs: number;
+  private readonly modelRetryDelayMs: number | undefined;
   private readonly now: () => number;
   private readonly credits: CreditsCache;
 
@@ -279,6 +338,8 @@ export class InAppProviders {
     this.healthTimeoutMs = deps.healthTimeoutMs ?? 10_000;
     this.healthPollMs = deps.healthPollMs ?? 200;
     this.coldStartSettleMs = deps.coldStartSettleMs ?? 1_500;
+    this.modelFetchTimeoutMs = deps.modelFetchTimeoutMs ?? DEFAULT_MODEL_FETCH_TIMEOUT_MS;
+    this.modelRetryDelayMs = deps.modelRetryDelayMs;
     this.now = deps.now ?? (() => Date.now());
     this.sleep =
       deps.sleep ?? ((ms) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
@@ -368,7 +429,7 @@ export class InAppProviders {
     options: { refresh?: boolean } = {},
   ): Promise<boolean> {
     try {
-      return await this.startOne(provider, options);
+      return await this.startOnce(provider, options);
     } catch (error) {
       this.failureReasons.set(provider.id, describeError(error));
       this.log("error", `[in-app] ${provider.id}: gateway start failed`, {
@@ -415,6 +476,9 @@ export class InAppProviders {
     this.modelCounts.clear();
     this.restartAttempts.clear();
     this.startedAt.clear();
+    this.serving.clear();
+    this.cancelModelRetries();
+    this.modelRetryAttempts.clear();
     for (const handle of handles) {
       void handle.stop().catch((error: unknown) => {
         this.log("warn", "[in-app] gateway stop during refresh failed", {
@@ -428,8 +492,11 @@ export class InAppProviders {
   /** Stop every gateway this supervisor owns. Never throws. */
   async stop(): Promise<void> {
     this.cancelRestarts();
+    this.cancelModelRetries();
     this.restartAttempts.clear();
     this.startedAt.clear();
+    this.serving.clear();
+    this.modelRetryAttempts.clear();
     const handles = [...this.handles.values()];
     this.handles.clear();
     this.ports.clear();
@@ -470,6 +537,30 @@ export class InAppProviders {
   async setEnabled(providerId: string, enabled: boolean): Promise<InAppProviderStatus[]> {
     const provider = this.providers.find((candidate) => candidate.id === providerId);
     if (!provider) throw new Error(`unknown in-app provider: ${providerId}`);
+    await this.updateProviderSettings(providerId, { enabled });
+    await this.forget(providerId);
+    this.failureReasons.delete(providerId);
+    this.enabledById.set(providerId, enabled);
+    if (!enabled) {
+      this.modelCounts.delete(providerId);
+      this.log("info", `[in-app] ${provider.id}: switched off in settings`);
+      return this.status();
+    }
+    await this.startProvider(provider);
+    return this.status();
+  }
+
+  /**
+   * Merge one provider's settings scope, leaving every other key alone.
+   *
+   * `settings.set` writes the whole `inAppProvider` root, so the sibling
+   * provider scopes and the keys this supervisor does not own (a hand-set port,
+   * a switch) have to be read back and carried over rather than replaced.
+   */
+  private async updateProviderSettings(
+    providerId: string,
+    patch: Record<string, unknown>,
+  ): Promise<void> {
     const settings = await this.readSettings();
     const existingRoot = settings[IN_APP_PROVIDER_SETTINGS_KEY];
     const root: Record<string, unknown> =
@@ -481,19 +572,9 @@ export class InAppProviders {
       ...(existingScope && typeof existingScope === "object" && !Array.isArray(existingScope)
         ? (existingScope as Record<string, unknown>)
         : {}),
-      enabled,
+      ...patch,
     };
     await this.callHost("settings.set", { [IN_APP_PROVIDER_SETTINGS_KEY]: root });
-    await this.forget(providerId);
-    this.failureReasons.delete(providerId);
-    this.enabledById.set(providerId, enabled);
-    if (!enabled) {
-      this.modelCounts.delete(providerId);
-      this.log("info", `[in-app] ${provider.id}: switched off in settings`);
-      return this.status();
-    }
-    await this.startProvider(provider);
-    return this.status();
   }
 
   /** Remaining credit for the provider the renderer is showing. */
@@ -558,6 +639,13 @@ export class InAppProviders {
       // A switched-off gateway is not a failed one: nothing to restart.
       return true;
     }
+    // Already serving: this is the idempotent answer the session path needs. A
+    // restart here would move the port under the sessions using it.
+    if (this.serving.has(provider.id)) return true;
+    // Up but not serving: stop it before the next attempt takes a port. A handle
+    // dropped without being stopped keeps its port, and the provider never gets
+    // its own port back for the rest of the session.
+    if (this.handles.has(provider.id)) await this.forget(provider.id);
     const apiKey = await this.readApiKey(provider);
     const started = await this.startOnFreePort(provider, settings.port, apiKey);
     const { handle, port } = started;
@@ -573,26 +661,69 @@ export class InAppProviders {
       this.scheduleRestart(provider);
       return false;
     }
-    const models = await this.fetchModels(provider, port, apiKey);
-    if (models.length === 0) {
-      this.failureReasons.set(provider.id, "the gateway published no models");
-      this.log("error", `[in-app] ${provider.id}: gateway published no models`);
-      this.scheduleRestart(provider);
-      return false;
-    }
-    const rowId = await this.upsertProviderRow(provider, port, models, apiKey, {
+    this.serving.add(provider.id);
+    // The endpoint is published even when the model list is not ready yet.
+    //
+    // The row is what every session dials, and it still names the port a
+    // previous boot used — a port this process is not listening on. Gating the
+    // row's rewrite on model discovery is what left a whole boot answering
+    // `provider error (transport)` against a dead loopback port while the
+    // gateway sat there, healthy and unannounced.
+    const discovery = await this.fetchModels(provider, port, apiKey);
+    const row = await this.upsertProviderRow(provider, port, discovery.models, apiKey, {
       refresh: options.refresh === true,
     });
-    this.rowIds.set(provider.id, rowId);
-    this.modelCounts.set(provider.id, models.length);
+    this.rowIds.set(provider.id, row.id);
+    this.modelCounts.set(provider.id, row.models);
     this.failureReasons.delete(provider.id);
     this.noteReady(provider.id);
+    if (discovery.models.length === 0) {
+      // Serving, but the list is behind: keep the gateway, keep the stored
+      // bindings, and re-read the list on its own ladder.
+      this.log(discovery.timedOut ? "warn" : "error", `[in-app] ${provider.id}: no model list yet`, {
+        port,
+        providerId: row.id,
+        models: row.models,
+        reason: discovery.reason,
+      });
+      this.scheduleModelRetry(provider);
+      return true;
+    }
+    this.modelRetryAttempts.delete(provider.id);
+    this.cancelModelRetry(provider.id);
     this.log("info", `[in-app] ${provider.id}: ready`, {
       port,
-      providerId: rowId,
-      models: models.length,
+      providerId: row.id,
+      models: row.models,
     });
     return true;
+  }
+
+  /**
+   * Start one provider, one start at a time.
+   *
+   * {@link startOne} is the whole procedure; this is the queue in front of it.
+   * The boot pass and the restart a failed boot arms reach it independently, and
+   * when they overlap both spawn a gateway — the second `handles.set` then
+   * replaces a handle without stopping the process behind it.
+   */
+  private startOnce(
+    provider: InAppProvider,
+    options: { refresh?: boolean } = {},
+  ): Promise<boolean> {
+    const prior = this.startQueue.get(provider.id) ?? Promise.resolve();
+    const run = prior.then(() => this.startOne(provider, options));
+    // The queue holds a promise that never rejects, so one failed start cannot
+    // poison every start after it.
+    const marker = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    this.startQueue.set(provider.id, marker);
+    void marker.then(() => {
+      if (this.startQueue.get(provider.id) === marker) this.startQueue.delete(provider.id);
+    });
+    return run;
   }
 
   /**
@@ -620,6 +751,7 @@ export class InAppProviders {
             `[in-app] ${provider.id}: port ${port} was in use, using ${candidate}`,
             { port: candidate, requestedPort: port },
           );
+          await this.rememberPort(provider, candidate);
         }
         return { handle, port: candidate };
       } catch (error) {
@@ -636,8 +768,37 @@ export class InAppProviders {
     throw new Error(`[in-app] ${provider.id}: no free port near ${port}`);
   }
 
+  /**
+   * Keep the port this boot actually bound, so the next boot asks for it first.
+   *
+   * The port is local and any process can own it, so a busy one moves the
+   * gateway to the next free port and the row is rewritten there. What must not
+   * happen is forgetting that decision: the next boot would ask for the original
+   * port again, walk the same drift, and leave the row pointing at a dead port
+   * for as long as the walk takes. Remembering it makes the endpoint stable
+   * across boots instead of re-derived every launch.
+   */
+  private async rememberPort(provider: InAppProvider, port: number): Promise<void> {
+    try {
+      const current = resolveProviderSettings(provider, await this.readSettings());
+      if (current.port === port) return;
+      await this.updateProviderSettings(provider.id, { port });
+      this.log("info", `[in-app] ${provider.id}: port ${port} remembered for the next start`, {
+        port,
+      });
+    } catch (error) {
+      // A settings write that fails must not cost the boot its gateway.
+      this.log("warn", `[in-app] ${provider.id}: could not remember the port in use`, {
+        port,
+        error: describeError(error),
+      });
+    }
+  }
+
   private async forget(providerId: string): Promise<void> {
     this.cancelRestart(providerId);
+    this.cancelModelRetry(providerId);
+    this.serving.delete(providerId);
     const handle = this.handles.get(providerId);
     this.handles.delete(providerId);
     this.ports.delete(providerId);
@@ -667,6 +828,8 @@ export class InAppProviders {
       this.handles.delete(provider.id);
       this.ports.delete(provider.id);
       this.startedAt.delete(provider.id);
+      this.serving.delete(provider.id);
+      this.cancelModelRetry(provider.id);
       this.failureReasons.set(provider.id, "the gateway exited; restarting it");
       this.scheduleRestart(provider);
     });
@@ -706,14 +869,13 @@ export class InAppProviders {
   private async restart(provider: InAppProvider): Promise<void> {
     // A cold-start retry may have brought it up while this timer was pending; a
     // serving gateway must not be replaced under the sessions using it.
-    if (this.handles.has(provider.id) && this.modelCounts.has(provider.id)) return;
+    if (this.serving.has(provider.id)) return;
     let restored = false;
     try {
-      if (this.handles.has(provider.id)) {
-        // Listening but not serving: stop it before the next attempt takes a port.
-        await this.forget(provider.id);
-      }
-      restored = await this.startOne(provider, { refresh: true });
+      // `startOnce` replaces a listening-but-not-serving gateway itself, and it
+      // is the only place that may spawn: a second spawn here would leak a
+      // gateway that keeps the provider's port for the rest of the session.
+      restored = await this.startOnce(provider, { refresh: true });
     } catch (error) {
       this.failureReasons.set(provider.id, describeError(error));
       this.log("error", `[in-app] ${provider.id}: restart failed`, {
@@ -738,6 +900,82 @@ export class InAppProviders {
   private cancelRestarts(): void {
     for (const timer of this.restartTimers.values()) clearTimeout(timer);
     this.restartTimers.clear();
+  }
+
+  /**
+   * Arm one model-list re-read for a gateway that is serving without a list.
+   *
+   * This is deliberately not {@link scheduleRestart}: nothing about the gateway
+   * is wrong, so nothing is stopped. Only the read is repeated.
+   */
+  private scheduleModelRetry(provider: InAppProvider): void {
+    if (this.modelRetryTimers.has(provider.id)) return;
+    const attempts = this.modelRetryAttempts.get(provider.id) ?? 0;
+    const delay =
+      this.modelRetryDelayMs ??
+      MODEL_DISCOVERY_RETRY_DELAYS_MS[
+        Math.min(attempts, MODEL_DISCOVERY_RETRY_DELAYS_MS.length - 1)
+      ];
+    this.modelRetryAttempts.set(provider.id, attempts + 1);
+    const timer = setTimeout(() => {
+      this.modelRetryTimers.delete(provider.id);
+      void this.refreshModels(provider);
+    }, delay);
+    // A pending list read must never be the reason the app stays alive.
+    timer.unref?.();
+    this.modelRetryTimers.set(provider.id, timer);
+  }
+
+  private cancelModelRetry(providerId: string): void {
+    const timer = this.modelRetryTimers.get(providerId);
+    if (!timer) return;
+    clearTimeout(timer);
+    this.modelRetryTimers.delete(providerId);
+  }
+
+  private cancelModelRetries(): void {
+    for (const timer of this.modelRetryTimers.values()) clearTimeout(timer);
+    this.modelRetryTimers.clear();
+  }
+
+  /**
+   * Re-read the model list of a gateway that is already serving.
+   *
+   * Neither the process nor the row's endpoint is touched: the row already names
+   * a live port, so the only missing thing is the list. When it arrives, the
+   * bindings are stored the same way a normal start stores them, which keeps the
+   * limits and capability overrides the user set on those models.
+   */
+  private async refreshModels(provider: InAppProvider): Promise<void> {
+    const port = this.ports.get(provider.id);
+    if (!this.serving.has(provider.id) || port === undefined) return;
+    const apiKey = await this.readApiKey(provider);
+    const discovery = await this.fetchModels(provider, port, apiKey);
+    if (discovery.models.length === 0) {
+      this.log("warn", `[in-app] ${provider.id}: model list still unavailable`, {
+        port,
+        reason: discovery.reason,
+      });
+      this.scheduleModelRetry(provider);
+      return;
+    }
+    try {
+      const row = await this.upsertProviderRow(provider, port, discovery.models, apiKey, {});
+      this.rowIds.set(provider.id, row.id);
+      this.modelCounts.set(provider.id, row.models);
+    } catch (error) {
+      this.log("error", `[in-app] ${provider.id}: could not store the model list`, {
+        port,
+        error: describeError(error),
+      });
+      this.scheduleModelRetry(provider);
+      return;
+    }
+    this.modelRetryAttempts.delete(provider.id);
+    this.log("info", `[in-app] ${provider.id}: model list refreshed`, {
+      port,
+      models: discovery.models.length,
+    });
   }
 
   private async waitForHealth(provider: InAppProvider, port: number): Promise<boolean> {
@@ -770,14 +1008,23 @@ export class InAppProviders {
     }
   }
 
+  /**
+   * Read the models a gateway publishes.
+   *
+   * A read that ran out of time is reported as {@link ModelDiscovery.timedOut},
+   * not as an empty catalog: the bridge answers this route only after resolving
+   * the desktop sign-in and fetching the vendor's catalog, and on a slow link
+   * that outlasts the read. The caller retries the list instead of restarting a
+   * gateway that is doing nothing wrong.
+   */
   private async fetchModels(
     provider: InAppProvider,
     port: number,
     apiKey: string,
-  ): Promise<InAppModel[]> {
+  ): Promise<ModelDiscovery> {
     const request = this.fetchImpl ?? fetch;
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 15_000);
+    const timer = setTimeout(() => controller.abort(), this.modelFetchTimeoutMs);
     try {
       const response = await request(
         `${inAppProviderOrigin(port)}${provider.openaiBasePath}/models`,
@@ -786,13 +1033,17 @@ export class InAppProviders {
           signal: controller.signal,
         },
       );
-      if (!response.ok) return [];
+      if (!response.ok) {
+        return { models: [], timedOut: false, reason: `the gateway answered ${response.status}` };
+      }
       const payload: unknown = await response.json();
       const data =
         payload && typeof payload === "object" && !Array.isArray(payload)
           ? (payload as { data?: unknown }).data
           : undefined;
-      if (!Array.isArray(data)) return [];
+      if (!Array.isArray(data)) {
+        return { models: [], timedOut: false, reason: "the gateway answered no model list" };
+      }
       const models: InAppModel[] = [];
       const seen = new Set<string>();
       for (const entry of data) {
@@ -804,9 +1055,15 @@ export class InAppProviders {
         // what left every binding at the generic 128k / 8k default.
         models.push({ id, ...reportedModelLimits(entry) });
       }
-      return models;
-    } catch {
-      return [];
+      return { models, timedOut: false };
+    } catch (error) {
+      const aborted =
+        controller.signal.aborted || (error as { name?: unknown } | null)?.name === "AbortError";
+      return {
+        models: [],
+        timedOut: aborted,
+        reason: aborted ? "the gateway did not answer in time" : describeError(error),
+      };
     } finally {
       clearTimeout(timer);
     }
@@ -815,9 +1072,15 @@ export class InAppProviders {
   /**
    * Write the row this gateway backs, or create it.
    *
-   * `refresh` is the startup path: it rewrites the fields a later run must not
+   * `refresh` marks the startup path: it rewrites the fields a later run must not
    * inherit, so a row stored by an earlier launch cannot keep pointing at an
    * endpoint, secret or model list this launch did not just verify.
+   *
+   * An empty `models` list means the gateway has not published one yet, not that
+   * it has none: the endpoint and the secret are still written (a row that names
+   * a dead port fails every request), and the stored bindings are left alone —
+   * `providers.update` keeps any field the caller omits. Overwriting them with an
+   * empty list would empty the model picker for a gateway that is merely slow.
    */
   private async upsertProviderRow(
     provider: InAppProvider,
@@ -825,13 +1088,14 @@ export class InAppProviders {
     models: readonly InAppModel[],
     apiKey: string,
     options: { refresh?: boolean } = {},
-  ): Promise<string> {
+  ): Promise<{ id: string; models: number }> {
     const vendorKey = inAppProviderVendorKey(provider.id);
     const listed = await this.callHost<{ providers: RuntimeProviderRow[] }>("providers.list", {
       includeDisabled: true,
     });
     const existing = (listed.providers ?? []).find((row) => row.vendorKey === vendorKey);
-    const fields = {
+    const published = models.length > 0;
+    const fields: Record<string, unknown> = {
       name: provider.label,
       vendorKey,
       type: "openai_compatible",
@@ -839,10 +1103,11 @@ export class InAppProviders {
       baseUrl: `${inAppProviderOrigin(port)}${provider.openaiBasePath}`,
       authKind: "api_key_and_base_url",
       apiStyle: "chat_completions",
-      models: bindingsFor(models, existing?.models),
-      defaultModelId: models[0]?.id,
       secretValue: apiKey,
+      ...(published ? { models: bindingsFor(models, existing?.models) } : {}),
+      ...(published ? { defaultModelId: models[0]?.id } : {}),
     };
+    const stored = published ? models.length : (existing?.models?.length ?? 0);
     if (existing) {
       await this.callHost("providers.update", { id: existing.id, ...fields });
       // `providers.update` keeps the stored credential when no new value is
@@ -852,10 +1117,10 @@ export class InAppProviders {
         this.log("info", `[in-app] ${provider.id}: row refreshed`, {
           providerId: existing.id,
           port,
-          models: models.length,
+          models: stored,
         });
       }
-      return existing.id;
+      return { id: existing.id, models: stored };
     }
     const created = await this.callHost<{ provider: RuntimeProviderRow }>(
       "providers.create",
@@ -865,6 +1130,6 @@ export class InAppProviders {
       id: created.provider.id,
       secretValue: apiKey,
     });
-    return created.provider.id;
+    return { id: created.provider.id, models: stored };
   }
 }
