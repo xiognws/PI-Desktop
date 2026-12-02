@@ -1,0 +1,35 @@
+apps/desktop/src/features/surfaces/autotest/native/native-views.ts
+  s_b7b29f2bdd03f8::t_b8939a736dcbc5 16,19-22
+apps/desktop/src/features/surfaces/autotest/native/recipe-wiki.ts
+  s_b7b29f2bdd03f8::t_198cbb0eb0df29 1-374
+apps/desktop/src/features/surfaces/autotest/pipeline.ts
+  s_b7b29f2bdd03f8::t_04d9c1bf9e539b 33-44
+apps/desktop/src/styles/autotest-native.css
+  s_b7b29f2bdd03f8::t_d741f15f892f16 385-820
+apps/desktop/test/autotest-native-knowledge.test.mjs
+  s_b7b29f2bdd03f8::t_d09e38674f0646 1-381
+apps/desktop/test/autotest-native-overview.test.mjs
+  s_b7b29f2bdd03f8::t_d76bfd6fc7d841 82-85
+packages/i18n/src/locales/en/index.ts
+  s_b7b29f2bdd03f8::t_fbadcd78313614 414-502,2758-2759
+packages/i18n/src/locales/zh-CN/index.ts
+  s_b7b29f2bdd03f8::t_753417370a70aa 409-497,2739-2740
+packages/i18n/src/locales/zh-TW/index.ts
+  s_b7b29f2bdd03f8::t_b97c6c3341143a 409-497,2739-2740
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "d125a7e129ccbff953d3a3de1531df28c592646c",
+  "prompts": {},
+  "sessions": {
+    "s_b7b29f2bdd03f8": {
+      "agent_id": {
+        "tool": "qoder-cn",
+        "id": "e2a14d0b-47ce-431f-9e32-6ca188928d50",
+        "model": "unknown"
+      },
+      "human_author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
