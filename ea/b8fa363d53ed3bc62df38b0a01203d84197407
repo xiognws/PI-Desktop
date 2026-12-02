@@ -1,0 +1,27 @@
+crates/sandbox-probe/src/appcontainer.rs
+  s_b7b29f2bdd03f8::t_07d1e91c87b105 29-33,35-39,85-92,144,146-160,162-180,182-184,187-225,228-259,261-264,405-409,411-425,433,442-461
+crates/sandbox-probe/src/cases.rs
+  s_b7b29f2bdd03f8::t_06fd9fdee8489d 15,175-178,180-218,221-228,249-253,268-282,292-296,300
+crates/sandbox-probe/src/main.rs
+  s_b7b29f2bdd03f8::t_537668c0e3bbbf 21,173,200,212-218,238-241,251-254
+crates/sandbox-probe/src/win.rs
+  s_b7b29f2bdd03f8::t_875636148b1b07 90-94,117-124,208,264,337,353,380-383,411
+docs/adr/0434-the-os-contains-a-tool-call.md
+  s_b7b29f2bdd03f8::t_cb25631c5aa015 149-151,158,176-180,191-238
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "eab8fa363d53ed3bc62df38b0a01203d84197407",
+  "prompts": {},
+  "sessions": {
+    "s_b7b29f2bdd03f8": {
+      "agent_id": {
+        "tool": "qoder-cn",
+        "id": "e2a14d0b-47ce-431f-9e32-6ca188928d50",
+        "model": "unknown"
+      },
+      "human_author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
