@@ -199,6 +199,18 @@ fn store_text(
     } else {
         input.filename.to_string()
     };
+    // A revised file arrives under a new `doc_id`, so the copy it replaces has to
+    // go here — after its chunks exist, the two are indistinguishable documents.
+    let replaced = replace_same_name_documents(
+        &context.conn,
+        &context.dir,
+        project_id,
+        &filename,
+        input.sha256,
+    )?;
+    if replaced > 0 {
+        tracing::info!(filename, replaced, "replaced same-named document");
+    }
     let pairs: Vec<(String, String)> = chunks
         .iter()
         .map(|item| {
@@ -240,6 +252,45 @@ fn store_text(
         "chars": chars,
         "skipped": false,
     }))
+}
+
+/// Delete earlier copies of a document that carry the same file name, and return
+/// how many were removed.
+///
+/// The knowledge base is content-addressed: a revised file arrives under a new
+/// `doc_id`, so without this the old and the new copy sit beside each other and
+/// both feed the contract — the author step then quotes two versions of one
+/// requirement and no reader can tell which is current. The import path is the
+/// only place that can tell "replacement" from "a second document", because it is
+/// the only place that sees the file name and the digest together.
+///
+/// Only the same project and the same exact name is touched, and only when the
+/// digest differs: an identical file never gets here, it takes the skip branch
+/// above. The entries go with the document — [`store::delete_document`] deletes
+/// them in the same transaction as the chunks.
+fn replace_same_name_documents(
+    conn: &Connection,
+    project_dir: &Path,
+    project_id: &str,
+    filename: &str,
+    sha256: &str,
+) -> ApiResult<usize> {
+    let ids: Vec<String> = {
+        let mut statement = conn.prepare(
+            "SELECT id FROM knowledge_docs WHERE project_id = ?1 AND filename = ?2 \
+             AND COALESCE(sha256, '') <> ?3",
+        )?;
+        let rows = statement.query_map(
+            rusqlite::params![project_id, filename, sha256],
+            |row| row.get::<_, String>(0),
+        )?;
+        rows.collect::<Result<Vec<_>, _>>()?
+    };
+    for doc_id in &ids {
+        store::delete_document(conn, project_id, doc_id)?;
+        remove_document_dir(project_dir, doc_id);
+    }
+    Ok(ids.len())
 }
 
 /// Rebuild one document's contract entries as part of its import.
@@ -903,5 +954,109 @@ DID 0xF190 读取 VIN，返回 17 字节 ASCII。
         .map(|e| (e.kind.as_str().to_string(), e.name.clone(), e.char_start, e.char_end))
         .collect();
         assert_eq!(before, after, "a skipped import must not disturb the book");
+    }
+
+    fn store_as(context: &ProjectContext, doc_id: &str, filename: &str, sha: &str, body: &str) {
+        store_text(
+            context,
+            "p1",
+            StoreText {
+                title: "需求",
+                body,
+                module: "",
+                tags: &[],
+                chunk_chars: DEFAULT_CHUNK_CHARS,
+                filename,
+                stored_path: "",
+                file_format: "docx",
+                size: body.len() as i64,
+                doc_id,
+                sha256: sha,
+            },
+        )
+        .expect("store text");
+    }
+
+    #[test]
+    fn reimporting_a_revised_file_replaces_the_copy_with_its_name() {
+        let context = memory_project();
+        store_as(&context, "doc-old", "需求.docx", "sha-old", BODY);
+        store_as(&context, "doc-other", "其他.docx", "sha-other", BODY);
+        assert_eq!(store::list_documents(&context.conn, "p1").expect("list").len(), 2);
+
+        // Same name, different bytes — what a user uploads after editing the file.
+        let revised = format!("{BODY}\nDID 0xF187 读取零件号，返回 12 字节。\n");
+        store_as(&context, "doc-new", "需求.docx", "sha-new", &revised);
+
+        // One document per name, and it is the new one: the old copy is gone, not
+        // sitting beside it. This is the coexistence a rebuild could not fix.
+        let documents = store::list_documents(&context.conn, "p1").expect("list");
+        let names: Vec<&str> = documents
+            .iter()
+            .filter_map(|document| document["filename"].as_str())
+            .collect();
+        assert_eq!(names.len(), 2, "{documents:?}");
+        assert!(names.contains(&"需求.docx"));
+        assert!(
+            documents
+                .iter()
+                .any(|document| document["doc_id"] == json!("doc-new")),
+            "{documents:?}"
+        );
+        assert!(
+            !documents
+                .iter()
+                .any(|document| document["doc_id"] == json!("doc-old")),
+            "the replaced copy must not survive: {documents:?}"
+        );
+
+        // The contract holds no row of the old document — not even a stale one
+        // that merely lost its place in the list.
+        let stale: i64 = context
+            .conn
+            .query_row(
+                "SELECT COUNT(*) FROM kb_contract_entries WHERE source_doc_id = 'doc-old'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("count stale");
+        assert_eq!(stale, 0);
+
+        let entries = recipe::list_contract(&context.conn, "p1", &ContractFilter::default())
+            .expect("entries");
+        assert!(
+            entries.iter().any(|entry| entry.did == "0xf187"),
+            "the revised text is in the book: {entries:?}"
+        );
+        for entry in &entries {
+            assert!(
+                entry.source_doc_id == "doc-new" || entry.source_doc_id == "doc-other",
+                "entry from a document that is gone: {entry:?}"
+            );
+            // Every span still quotes the text of the document it names.
+            let text = if entry.source_doc_id == "doc-new" {
+                &revised
+            } else {
+                BODY
+            };
+            let quoted: String = text
+                .chars()
+                .skip(entry.char_start as usize)
+                .take((entry.char_end - entry.char_start) as usize)
+                .collect();
+            assert!(!quoted.trim().is_empty(), "span quotes nothing: {entry:?}");
+        }
+    }
+
+    #[test]
+    fn a_different_name_with_the_same_body_is_a_second_document() {
+        // The replacement rule keys on the file name only: two documents that
+        // differ in name but not content are two documents, and neither import
+        // removes the other.
+        let context = memory_project();
+        store_as(&context, "doc-a", "甲.docx", "sha-1", BODY);
+        store_as(&context, "doc-b", "乙.docx", "sha-2", BODY);
+        let documents = store::list_documents(&context.conn, "p1").expect("list");
+        assert_eq!(documents.len(), 2, "{documents:?}");
     }
 }

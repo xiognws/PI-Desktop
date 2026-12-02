@@ -12,9 +12,9 @@
 use rusqlite::Connection;
 
 use crate::db;
-use crate::error::ApiResult;
+use crate::error::{ApiError, ApiResult};
 
-use super::recipe::{insert_entry, insert_exemplar};
+use super::recipe::{self, insert_entry, insert_exemplar};
 use super::recipe_extract::{self, DocChunk};
 use super::text::char_len;
 
@@ -208,41 +208,64 @@ pub struct RebuildReport {
     pub inserted: usize,
 }
 
-/// Rebuild exactly one document's contract entries.
+/// Rebuild each named document's contract entries inside one transaction.
 ///
-/// `source_doc_id` is indexed, so the delete is scoped: a re-import of one
-/// document cannot disturb another document's entries. Correctness first — the
-/// whole document is re-extracted rather than diffed, because a diff that is
-/// wrong leaves a stale entry behind, and a stale entry is a contract the code no
-/// longer honours.
+/// `source_doc_id` is indexed, so each delete is scoped: rebuilding one document
+/// cannot disturb another document's entries. Correctness first — every document
+/// is re-extracted whole rather than diffed, because a diff that is wrong leaves
+/// a stale entry behind, and a stale entry is a contract the code no longer
+/// honours.
+///
+/// The reason this exists next to [`rebuild_document`] is measured, not
+/// stylistic: a commit on this host costs ~200 ms (write-filter driver in the
+/// fsync path), so one transaction per document dominated a six-document
+/// rebuild (1.3–2.0 s for 55 rows, of which the rows were a fraction). One
+/// transaction for the whole batch removes that multiplier without changing a
+/// single row. A repair pass is also all-or-nothing on purpose: a half-rebuilt
+/// book is the state it exists to fix.
 ///
 /// Chunk offsets are reconstructed from the chunk sequence (chunks joined by
-/// `\n\n`), which is the text the extractor is given. Real offsets from the
-/// importer can be passed to [`recipe_extract::extract_document`] directly.
+/// `\n\n`), which is the text the extractor is given.
+pub fn rebuild_documents(
+    conn: &Connection,
+    project_id: &str,
+    document_ids: &[&str],
+) -> ApiResult<Vec<RebuildReport>> {
+    let transaction = conn.unchecked_transaction()?;
+    let mut reports = Vec::with_capacity(document_ids.len());
+    for document_id in document_ids {
+        let chunks = load_chunks(&transaction, project_id, document_id)?;
+        let drafts = recipe_extract::extract_document(&chunks);
+        let deleted = transaction.execute(
+            "DELETE FROM kb_contract_entries WHERE project_id = ?1 AND source_doc_id = ?2",
+            rusqlite::params![project_id, document_id],
+        )?;
+        let mut inserted = 0usize;
+        for draft in &drafts {
+            if insert_entry(&transaction, project_id, document_id, draft)?.is_some() {
+                inserted += 1;
+            }
+        }
+        reports.push(RebuildReport {
+            document_id: (*document_id).to_string(),
+            deleted,
+            inserted,
+        });
+    }
+    transaction.commit()?;
+    Ok(reports)
+}
+
+/// Rebuild exactly one document's contract entries — the import path, where the
+/// document is the unit of work and one commit per import is the floor.
 pub fn rebuild_document(
     conn: &Connection,
     project_id: &str,
     document_id: &str,
 ) -> ApiResult<RebuildReport> {
-    let chunks = load_chunks(conn, project_id, document_id)?;
-    let drafts = recipe_extract::extract_document(&chunks);
-    let transaction = conn.unchecked_transaction()?;
-    let deleted = transaction.execute(
-        "DELETE FROM kb_contract_entries WHERE project_id = ?1 AND source_doc_id = ?2",
-        rusqlite::params![project_id, document_id],
-    )?;
-    let mut inserted = 0usize;
-    for draft in &drafts {
-        if insert_entry(&transaction, project_id, document_id, draft)?.is_some() {
-            inserted += 1;
-        }
-    }
-    transaction.commit()?;
-    Ok(RebuildReport {
-        document_id: document_id.to_string(),
-        deleted,
-        inserted,
-    })
+    rebuild_documents(conn, project_id, &[document_id])?
+        .pop()
+        .ok_or_else(|| ApiError::internal("rebuild produced no report".to_string()))
 }
 
 /// A document's chunks in import order, each with the code-point offset of its
@@ -268,6 +291,33 @@ fn load_chunks(conn: &Connection, project_id: &str, document_id: &str) -> ApiRes
         });
     }
     Ok(chunks)
+}
+
+/// Delete the project's entries whose source document has no chunk left.
+///
+/// An entry is a quotation; when the last chunk of the document it quotes is
+/// gone there is nothing left to quote, and the author step would copy a fact no
+/// reader can open. Deleting by `source_doc_id` on document delete (see
+/// [`super::store::delete_document`]) keeps that from happening going forward;
+/// this sweep is for the rows an earlier build already orphaned — a delete path
+/// without the cascade, a database restored from a partial copy.
+///
+/// One statement, so the count it returns is exactly the number of rows removed
+/// and cannot drift from what was actually deleted. A row whose document still
+/// has at least one chunk is never touched, even if the document row is missing:
+/// the chunks are what the extractor read.
+pub fn prune_orphan_entries(conn: &Connection, project_id: &str) -> ApiResult<usize> {
+    recipe::ensure(conn)?;
+    let removed = conn.execute(
+        "DELETE FROM kb_contract_entries \
+         WHERE project_id = ?1 AND NOT EXISTS ( \
+             SELECT 1 FROM knowledge_records \
+             WHERE knowledge_records.project_id = kb_contract_entries.project_id \
+               AND knowledge_records.source_ref \
+                   LIKE 'doc:' || kb_contract_entries.source_doc_id || '#%')",
+        rusqlite::params![project_id],
+    )?;
+    Ok(removed)
 }
 
 /// A script whose most recent recorded run passed.

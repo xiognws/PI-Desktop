@@ -382,3 +382,74 @@ The other six wrapped rows stay out on purpose: `uC_AFE_SDA1` / `uC_AFE_SCL1` wr
 the *name* cell, and behind them sit the temperature table (`温度 | Uov_cell | Uno_cell`),
 which a merge would then swallow as parameter rows. Recovering that pair needs a
 name-splitting rule (one entry per signal in the cell), not a wider merge.
+
+## 2026-12-02 (unit 6) — staleness, and the rebuild turns out to be an fsync
+
+Unit 6 in the design was "`doc → entries` reverse index, rebuild only affected entries".
+Three defects had to be closed before any of that could be discussed, and the measurement
+then removed the reason for it.
+
+**1. Deleting a document left its entries behind.** `store::delete_document` removed the
+chunks and the document row and stopped there, so every entry kept quoting a document
+nobody could open any more. It now deletes the document's `kb_contract_entries` in the same
+transaction (chunks → entries → row), and the cascade is guarded by `recipe::table_exists`
+because a project database created before the recipe book has no such table. The order is
+what the atomicity test exercises: a `BEFORE DELETE` trigger on the entries table makes the
+second statement fail, and the whole delete rolls back — chunks, entries and row all still
+there.
+
+**2. Entries whose document is gone are swept by a rebuild.** `prune_orphan_entries` is one
+`DELETE … WHERE NOT EXISTS`, correlated on the `doc:<id>#` prefix its chunks carry, so the
+count it returns is the number of rows it removed; `POST /recipe/rebuild` runs it first and
+reports `pruned` next to the per-document `deleted`. A document that lost *one* of its
+chunks keeps its entries — the chunks are what the extractor read, and one is enough to
+quote.
+
+**3. A re-imported file arrived as a second document.** Import is content-addressed
+(`sha256`), so an edited file gets a new `doc_id`, and the old copy stayed. Both copies fed
+the contract: two versions of one requirement, no way to tell which is current. `store_text`
+now deletes documents in the same project carrying the same file name and a different
+digest, entries included, before writing the new row. This is a behaviour change and the
+only one in the unit — re-uploading `需求.docx` after editing it now replaces the old copy
+instead of doubling it. Two files with the same content but different names are still two
+documents; the rule keys on the name, because that is what a person means by "the same
+document".
+
+**The measurement that ended the incremental-rebuild plan.** Same corpus
+(`E:\02_Target\超级电容CPM\需求`, 6 of 7 files — the PDF still needs a parser), fresh data
+dir, release build `a3973a88…`, port 18798, 6 documents / 115 chunks / **55 entries**:
+
+| | one commit per document | one transaction per rebuild |
+| --- | --- | --- |
+| `POST /recipe/rebuild`, 13 / 10 samples | min 1 293, **median 1 388**, p90 1 609, max 2 007 ms | min 188, **median 232**, p90 245, max 324 ms |
+| rows deleted / inserted | 55 / 55 | 55 / 55 |
+| `pruned` | 0 | 0 |
+
+6× for one `BEGIN`. The decomposition says where the first number came from: a lone
+document with **7** entries still took **210 ms**, while the 1.5 MB document that yields
+**0** entries took **12 ms** — a transaction that writes no page has nothing to fsync. On
+this host a commit costs ~200 ms (the same write-filter driver the DDL comment in `db.rs`
+already complains about), so the old rebuild paid six of them for 55 rows.
+
+What is left is not the walk either. Re-importing one CPM `.docx` — the path that already
+rebuilds exactly one document — costs **363–445 ms**, because extracting that file costs
+more than rebuilding the whole book. An incremental design would have had to beat 232 ms
+while still parsing the document that changed. **Conclusion: no incremental rebuild.**
+Re-measured after deleting one document (5 documents / 51 entries) the rebuild is 285 ms
+median (2 of 8 samples at 748 / 1 646 ms — the machine was packaging another build in
+parallel, so treat the p90 with suspicion, not the median).
+
+The sweep costs nothing measurable: on the same project, one hand-inserted entry pointing at
+`doc-deadbeef` made the next rebuild answer `pruned: 1`, remove that row, and leave the
+other 51 alone. Deleting a document through `DELETE …/documents/{doc_id}` takes **217 ms**
+and one commit; the corpus project's total went 55 → 51 — exactly the four entries of the
+deleted document, no ghosts, 5 documents left.
+
+Tests 138 → **147** (9 new: entries die with their document; a refused entry delete rolls
+the document delete back; a project without the recipe table still deletes; prune removes
+exactly the orphans and counts them; prune keeps a document that lost one of two chunks and
+never touches another project; rebuild sweeps first and reports `pruned`; a rebuild that
+fails mid-way restores the previous book; a same-name re-import replaces the old copy; two
+names with one body stay two documents). Clippy unchanged at 21 warnings, none of them in a
+file this unit touched. No HTTP route or response shape moved; the rebuild answer gained one
+field, `pruned`.

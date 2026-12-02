@@ -320,7 +320,10 @@ impl ContractFilter {
     }
 }
 
-fn table_exists(conn: &Connection, name: &str) -> ApiResult<bool> {
+/// Whether a recipe table has been created yet. Public to the knowledge module
+/// because the document-delete path cascades into `kb_contract_entries`, and a
+/// project database imported before the recipe book existed has no such table.
+pub(super) fn table_exists(conn: &Connection, name: &str) -> ApiResult<bool> {
     let found: Option<String> = conn
         .query_row(
             "SELECT name FROM sqlite_master WHERE type='table' AND name=?1",

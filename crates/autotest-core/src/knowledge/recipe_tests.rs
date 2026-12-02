@@ -13,8 +13,8 @@ use super::recipe::{
 };
 use super::recipe_extract::{DocChunk, ParamDraft};
 use super::recipe_ingest::{
-    canonical_tag, classify, classify_task_tag, harvest_exemplars, rebuild_document, task_tags,
-    DEFAULT_TASK_TAG, TASK_TAG_LABELS, TASK_TAG_RULES,
+    canonical_tag, classify, classify_task_tag, harvest_exemplars, prune_orphan_entries,
+    rebuild_document, task_tags, DEFAULT_TASK_TAG, TASK_TAG_LABELS, TASK_TAG_RULES,
 };
 use super::recipe_pack::assemble_recipe;
 use super::store;
@@ -513,4 +513,119 @@ fn task_tags_lists_every_tag_with_a_chinese_label_and_a_condition() {
     assert_eq!(canonical_tag("  diag-read "), "diag-read");
     assert_eq!(canonical_tag(""), DEFAULT_TASK_TAG);
     assert_eq!(canonical_tag("whatever"), DEFAULT_TASK_TAG);
+}
+
+/// Two documents that each produce entries. The first has one chunk, the second
+/// two — so "the document lost one of its chunks" is expressible.
+fn two_rebuilt_documents(conn: &Connection) -> (usize, usize) {
+    save_chunks(conn, "p1", "doc-a", &[("接口说明", PARAM_TABLE)]);
+    save_chunks(
+        conn,
+        "p1",
+        "doc-b",
+        &[
+            (
+                "超时参数",
+                "| 参数名 | 类型 | 取值范围 | 说明 |\n| --- | --- | --- | --- |\n| retry_ms | int | 1~3 | 重试间隔 |\n",
+            ),
+            (
+                "其他参数",
+                "| 参数名 | 类型 | 取值范围 | 说明 |\n| --- | --- | --- | --- |\n| delay_ms | int | 0~9 | 上电延时 |\n",
+            ),
+        ],
+    );
+    let a = rebuild_document(conn, "p1", "doc-a")
+        .expect("rebuild a")
+        .inserted;
+    let b = rebuild_document(conn, "p1", "doc-b")
+        .expect("rebuild b")
+        .inserted;
+    (a, b)
+}
+
+fn doc_ids_with_entries(conn: &Connection) -> Vec<String> {
+    let mut statement = conn
+        .prepare(
+            "SELECT DISTINCT source_doc_id FROM kb_contract_entries \
+             WHERE project_id = 'p1' ORDER BY 1",
+        )
+        .expect("prepare");
+    let ids = statement
+        .query_map([], |row| row.get::<_, String>(0))
+        .expect("query")
+        .collect::<Result<Vec<_>, _>>()
+        .expect("collect");
+    ids
+}
+
+#[test]
+fn prune_removes_exactly_the_entries_whose_document_is_gone() {
+    let conn = memory_db();
+    let (inserted_a, inserted_b) = two_rebuilt_documents(&conn);
+    assert!(inserted_a > 0 && inserted_b > 0);
+    assert_eq!(doc_ids_with_entries(&conn).len(), 2);
+
+    // A delete that bypasses the cascade — the shape an older build, or a
+    // restored partial copy, leaves behind. Only the chunks go.
+    conn.execute(
+        "DELETE FROM knowledge_records WHERE source_ref LIKE 'doc:doc-a#%'",
+        [],
+    )
+    .expect("drop chunks");
+
+    let pruned = prune_orphan_entries(&conn, "p1").expect("prune");
+    assert_eq!(
+        pruned, inserted_a,
+        "the count is the number of rows removed"
+    );
+    assert_eq!(doc_ids_with_entries(&conn), vec!["doc-b".to_string()]);
+    assert_eq!(
+        list_contract(&conn, "p1", &ContractFilter::default())
+            .expect("list")
+            .len(),
+        inserted_b,
+        "the surviving document keeps every entry"
+    );
+
+    // Idempotent: nothing left to remove, and the second sweep says so.
+    assert_eq!(prune_orphan_entries(&conn, "p1").expect("prune again"), 0);
+}
+
+#[test]
+fn prune_keeps_entries_whose_document_still_has_a_chunk() {
+    let conn = memory_db();
+    let (inserted_a, inserted_b) = two_rebuilt_documents(&conn);
+
+    // `doc-b` loses one of its two chunks; the remaining one still makes its
+    // entries quotable, so none of them may be pruned.
+    conn.execute(
+        "DELETE FROM knowledge_records WHERE source_ref = 'doc:doc-b#2'",
+        [],
+    )
+    .expect("drop one chunk");
+
+    assert_eq!(prune_orphan_entries(&conn, "p1").expect("prune"), 0);
+    assert_eq!(
+        list_contract(&conn, "p1", &ContractFilter::default())
+            .expect("list")
+            .len(),
+        inserted_a + inserted_b
+    );
+
+    // Scoped by project: another project's rows are never in the sweep.
+    conn.execute(
+        "INSERT INTO kb_contract_entries (project_id, kind, name, source_doc_id, \
+         char_start, char_end) VALUES ('p2', 'param', 'other_project', 'doc-zzz', 0, 4)",
+        [],
+    )
+    .expect("insert foreign entry");
+    assert_eq!(prune_orphan_entries(&conn, "p1").expect("prune"), 0);
+    let foreign: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM kb_contract_entries WHERE project_id = 'p2'",
+            [],
+            |row| row.get(0),
+        )
+        .expect("count");
+    assert_eq!(foreign, 1);
 }

@@ -283,21 +283,38 @@ pub(super) fn context_payload(
 /// document's entries are deleted by `(project_id, source_doc_id)` and re-derived
 /// from the stored chunks, so a second call yields the same rows and a per-doc
 /// `deleted == inserted` line.
+///
+/// The orphan sweep runs first: a rebuild is the explicit repair path, so it also
+/// repairs the one thing a per-document re-extraction cannot see — entries whose
+/// document is already gone. `pruned` reports what that removed, separately from
+/// the per-document `deleted` counts, so a caller can tell "rewritten" from
+/// "dropped because its source no longer exists".
 pub(super) fn rebuild_payload(conn: &Connection, project_id: &str) -> ApiResult<Value> {
     recipe::ensure(conn)?;
+    let pruned = recipe_ingest::prune_orphan_entries(conn, project_id)?;
     let documents = store::list_documents(conn, project_id)?;
+    // One transaction for the whole project: see `rebuild_documents` — a commit
+    // per document made the fsync, not the extraction, the cost of a rebuild.
+    let targets: Vec<(&str, &Value)> = documents
+        .iter()
+        .filter_map(|document| {
+            document
+                .get("doc_id")
+                .and_then(Value::as_str)
+                .map(|doc_id| (doc_id, document))
+        })
+        .collect();
+    let doc_ids: Vec<&str> = targets.iter().map(|(doc_id, _)| *doc_id).collect();
+    let reports = recipe_ingest::rebuild_documents(conn, project_id, &doc_ids)?;
+
     let mut rows: Vec<Value> = Vec::new();
     let mut deleted = 0usize;
     let mut inserted = 0usize;
-    for document in documents {
-        let Some(doc_id) = document.get("doc_id").and_then(Value::as_str) else {
-            continue;
-        };
-        let report = recipe_ingest::rebuild_document(conn, project_id, doc_id)?;
+    for ((_, document), report) in targets.into_iter().zip(reports) {
         deleted += report.deleted;
         inserted += report.inserted;
         rows.push(json!({
-            "doc_id": doc_id,
+            "doc_id": report.document_id,
             "filename": document.get("filename").cloned().unwrap_or(Value::Null),
             "chunks": document.get("chunk_count").cloned().unwrap_or(Value::Null),
             "deleted": report.deleted,
@@ -310,6 +327,7 @@ pub(super) fn rebuild_payload(conn: &Connection, project_id: &str) -> ApiResult<
         "document_count": rows.len(),
         "deleted": deleted,
         "inserted": inserted,
+        "pruned": pruned,
         "total_entries": entries.len(),
         "by_kind": count_by_kind(&entries),
     }))

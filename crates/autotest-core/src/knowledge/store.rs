@@ -342,16 +342,34 @@ pub fn list_document_chunks(
     }))
 }
 
-/// Delete a document and its chunks; the caller removes the stored file.
+/// Delete a document, its chunks and its contract entries; the caller removes
+/// the stored file.
+///
+/// One transaction, because the three deletes are one fact. A document row
+/// without its chunks leaves the knowledge base empty; chunks without the row
+/// are unreachable orphans; entries without either keep quoting text nobody can
+/// open, which is the ghost contract entry this unit exists to prevent. The
+/// cascade is written here rather than as a trigger because
+/// `kb_contract_entries` is created lazily by [`super::recipe::ensure`] — an old
+/// project database may never have had it, and a trigger would have to exist in
+/// every such database too.
 pub fn delete_document(conn: &Connection, project_id: &str, doc_id: &str) -> ApiResult<i64> {
-    let deleted = conn.execute(
+    let transaction = conn.unchecked_transaction()?;
+    let deleted = transaction.execute(
         "DELETE FROM knowledge_records WHERE project_id = ?1 AND source_ref LIKE ?2",
         rusqlite::params![project_id, format!("doc:{doc_id}#%")],
     )?;
-    conn.execute(
+    if super::recipe::table_exists(&transaction, "kb_contract_entries")? {
+        transaction.execute(
+            "DELETE FROM kb_contract_entries WHERE project_id = ?1 AND source_doc_id = ?2",
+            rusqlite::params![project_id, doc_id],
+        )?;
+    }
+    transaction.execute(
         "DELETE FROM knowledge_docs WHERE project_id = ?1 AND id = ?2",
         rusqlite::params![project_id, doc_id],
     )?;
+    transaction.commit()?;
     Ok(deleted as i64)
 }
 
@@ -518,5 +536,138 @@ mod tests {
         .expect("save");
         let stats = module_stats(&conn, "p1").expect("stats");
         assert_eq!(stats["modules"][0]["module"], json!("未分组"));
+    }
+
+    /// One document plus one contract entry quoting it: the pair a delete has to
+    /// take down together.
+    fn document_with_an_entry(conn: &Connection, doc_id: &str) {
+        save_document(
+            conn,
+            NewDocument {
+                project_id: "p1",
+                filename: "需求.md",
+                stored_path: "",
+                file_format: "text",
+                size: 0,
+                module: "",
+                tags: &[],
+                truncated: false,
+                chunks: &chunks(),
+                doc_id,
+                sha256: doc_id,
+            },
+        )
+        .expect("save");
+        super::super::recipe::ensure(conn).expect("recipe tables");
+        conn.execute(
+            "INSERT INTO kb_contract_entries (project_id, kind, name, source_doc_id, \
+             char_start, char_end) VALUES ('p1', 'param', ?1, ?2, 0, 6)",
+            rusqlite::params![format!("entry-of-{doc_id}"), doc_id],
+        )
+        .expect("insert entry");
+    }
+
+    fn entry_count(conn: &Connection, doc_id: &str) -> i64 {
+        conn.query_row(
+            "SELECT COUNT(*) FROM kb_contract_entries WHERE project_id = 'p1' \
+             AND source_doc_id = ?1",
+            [doc_id],
+            |row| row.get(0),
+        )
+        .expect("count entries")
+    }
+
+    #[test]
+    fn deleting_a_document_takes_its_contract_entries_with_it() {
+        let conn = memory_db();
+        document_with_an_entry(&conn, "doc-0000aaaa");
+        document_with_an_entry(&conn, "doc-0000bbbb");
+        assert_eq!(entry_count(&conn, "doc-0000aaaa"), 1);
+
+        delete_document(&conn, "p1", "doc-0000aaaa").expect("delete");
+
+        // Not one row of the deleted document survives...
+        assert_eq!(entry_count(&conn, "doc-0000aaaa"), 0, "ghost entry left");
+        assert!(
+            get_document(&conn, "p1", "doc-0000aaaa")
+                .expect("get")
+                .is_none()
+        );
+        let chunks_left: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM knowledge_records WHERE source_ref LIKE 'doc:doc-0000aaaa#%'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("count chunks");
+        assert_eq!(chunks_left, 0);
+
+        // ...and the neighbour is untouched: the cascade is scoped by doc id.
+        assert_eq!(entry_count(&conn, "doc-0000bbbb"), 1);
+        assert_eq!(list_documents(&conn, "p1").expect("list").len(), 1);
+    }
+
+    #[test]
+    fn a_failed_entry_delete_rolls_the_whole_document_delete_back() {
+        let conn = memory_db();
+        document_with_an_entry(&conn, "doc-0000aaaa");
+        // The only way to make the second statement of the transaction fail after
+        // the first has run: a trigger that refuses the entry delete.
+        conn.execute_batch(
+            "CREATE TRIGGER refuse_entry_delete BEFORE DELETE ON kb_contract_entries \
+             BEGIN SELECT RAISE(ABORT, 'refused by test'); END;",
+        )
+        .expect("trigger");
+
+        assert!(
+            delete_document(&conn, "p1", "doc-0000aaaa").is_err(),
+            "the delete must report the failure, not swallow it"
+        );
+
+        // Half-deleted is the state this test exists to forbid: chunks already
+        // gone while the document row and its entry stay.
+        assert_eq!(list_documents(&conn, "p1").expect("list").len(), 1);
+        assert_eq!(entry_count(&conn, "doc-0000aaaa"), 1);
+        let chunks_left: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM knowledge_records WHERE source_ref LIKE 'doc:doc-0000aaaa#%'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("count chunks");
+        assert_eq!(chunks_left, 2, "the chunk delete rolled back with the rest");
+    }
+
+    #[test]
+    fn deleting_a_document_of_a_project_without_a_recipe_book_still_works() {
+        // A project database created before unit 2 has no `kb_contract_entries`;
+        // the cascade must not turn a plain delete into a "no such table" error.
+        let conn = Connection::open_in_memory().expect("memory db");
+        conn.execute_batch(crate::schema::PROJECT_SCHEMA)
+            .expect("project schema");
+        ensure_knowledge_tables(&conn).expect("knowledge tables");
+        save_document(
+            &conn,
+            NewDocument {
+                project_id: "p1",
+                filename: "旧.md",
+                stored_path: "",
+                file_format: "text",
+                size: 0,
+                module: "",
+                tags: &[],
+                truncated: false,
+                chunks: &chunks(),
+                doc_id: "doc-0000cccc",
+                sha256: "cccc",
+            },
+        )
+        .expect("save");
+
+        assert_eq!(
+            delete_document(&conn, "p1", "doc-0000cccc").expect("delete"),
+            2
+        );
+        assert_eq!(list_documents(&conn, "p1").expect("list").len(), 0);
     }
 }

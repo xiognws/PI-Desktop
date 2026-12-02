@@ -281,3 +281,94 @@ fn an_unknown_kind_is_a_client_error_not_an_empty_answer() {
         0
     );
 }
+
+#[test]
+fn rebuild_sweeps_orphan_entries_first_and_reports_how_many() {
+    let conn = memory_db();
+    save_document(&conn, "doc-a", "接口.docx", &chunks("接口", INTERFACE_TABLE));
+    save_document(&conn, "doc-b", "定时.docx", &chunks("定时", PROSE));
+    let first = rebuild_payload(&conn, "p1").expect("first rebuild");
+    assert_eq!(first["pruned"], json!(0), "nothing is orphaned yet: {first}");
+
+    let doc_a = first["documents"]
+        .as_array()
+        .expect("documents")
+        .iter()
+        .find(|document| document["doc_id"] == json!("doc-a"))
+        .expect("doc-a row");
+    let doc_a_entries = doc_a["inserted"].as_i64().expect("inserted");
+    assert!(doc_a_entries > 0);
+    let total = first["total_entries"].as_i64().expect("total");
+
+    // A document whose chunks vanished without going through the delete path:
+    // the state a rebuild has to be able to repair.
+    conn.execute(
+        "DELETE FROM knowledge_records WHERE source_ref LIKE 'doc:doc-a#%'",
+        [],
+    )
+    .expect("drop chunks");
+
+    let repaired = rebuild_payload(&conn, "p1").expect("rebuild");
+    assert_eq!(
+        repaired["pruned"],
+        json!(doc_a_entries),
+        "the sweep count is what it removed, not what it looked at: {repaired}"
+    );
+    assert_eq!(repaired["total_entries"], json!(total - doc_a_entries));
+    // The document row itself is still there — only its chunks were dropped — so
+    // the rebuild lists it and re-extracts nothing from it.
+    assert_eq!(repaired["document_count"], json!(2));
+    let doc_a_again = repaired["documents"]
+        .as_array()
+        .expect("documents")
+        .iter()
+        .find(|document| document["doc_id"] == json!("doc-a"))
+        .expect("doc-a row");
+    assert_eq!(doc_a_again["inserted"], json!(0));
+    for entry in recipe::list_contract(&conn, "p1", &ContractFilter::default()).expect("entries") {
+        assert_eq!(
+            entry.source_doc_id, "doc-b",
+            "an entry of a document with no chunks survived the rebuild"
+        );
+    }
+
+    // Nothing left to sweep, so a second rebuild says zero rather than repeating
+    // the previous count.
+    assert_eq!(
+        rebuild_payload(&conn, "p1").expect("third rebuild")["pruned"],
+        json!(0)
+    );
+}
+
+#[test]
+fn a_rebuild_that_fails_halfway_leaves_the_previous_book_intact() {
+    let conn = memory_db();
+    save_document(&conn, "doc-a", "接口.docx", &chunks("接口", INTERFACE_TABLE));
+    save_document(&conn, "doc-b", "定时.docx", &chunks("定时", PROSE));
+    rebuild_payload(&conn, "p1").expect("first rebuild");
+    let before = recipe::list_contract(&conn, "p1", &ContractFilter::default()).expect("entries");
+    assert!(before.len() >= 2);
+
+    // The whole rebuild is one transaction: refusing an insert must undo the
+    // deletes that came before it, for every document, not just the failing one.
+    conn.execute_batch(
+        "CREATE TRIGGER refuse_entry_insert BEFORE INSERT ON kb_contract_entries \
+         BEGIN SELECT RAISE(ABORT, 'refused by test'); END;",
+    )
+    .expect("trigger");
+    assert!(rebuild_payload(&conn, "p1").is_err());
+
+    let after = recipe::list_contract(&conn, "p1", &ContractFilter::default()).expect("entries");
+    let names_before: Vec<(String, String, i64)> = before
+        .iter()
+        .map(|entry| (entry.kind.as_str().to_string(), entry.name.clone(), entry.id))
+        .collect();
+    let names_after: Vec<(String, String, i64)> = after
+        .iter()
+        .map(|entry| (entry.kind.as_str().to_string(), entry.name.clone(), entry.id))
+        .collect();
+    assert_eq!(
+        names_before, names_after,
+        "a failed rebuild must not leave the book empty or half-written"
+    );
+}
