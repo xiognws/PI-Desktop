@@ -218,8 +218,21 @@ AppContainer's `SECURITY_CAPABILITIES` attribute** fails on this build with
 
 So the content is not the problem, and neither is the filtering. Adding the variable
 Windows documents as required does not help; the block is refused before it is read.
-The scrubbing code is written and kept unreachable rather than deleted, so the next
-attempt starts from the measurement instead of repeating it.
+
+The one remaining candidate was a block derived from the **container's own token**
+rather than from this process, which is what the AppContainer documentation implies.
+It cannot be done here:
+
+| Step | Result |
+| --- | --- |
+| `CreateAppContainerToken` via `#[link(name = "userenv")]` | fails to link — no import library exports `__imp_CreateAppContainerToken` |
+| resolved from `userenv.dll` at run time | symbol not present |
+| resolved from `api-ms-win-security-appcontainer-l1-1-0.dll` | symbol present, call returns `S_OK`, **writes a null token** |
+| that null token fed to `CreateEnvironmentBlock` | no block; one run faulted outright |
+
+The API set answers "success" without producing a token, so this path is closed for
+this build. The scrubbing code is written and kept unreachable rather than deleted, so
+the next attempt starts from the measurement instead of repeating it.
 
 Consequences, in order:
 
@@ -231,6 +244,12 @@ Consequences, in order:
    variable, which is refused.
 3. **Phase 2 starts here.** Until a launcher can hand a child a smaller environment,
    the sandbox is only a filesystem and socket boundary.
+4. **A wrapper script does not rescue it either.** Granting the temp directory too was
+   tried and abandoned: recursively re-ACLing the user's `%TEMP%` is both slow and
+   impolite, and a wrapper can only *override* a variable it can set — it cannot remove
+   the secrets already in the inherited environment. What a wrapper could do for
+   `cargo` is point `RUSTUP_HOME` at a directory the container may write, and a fresh
+   rustup home has no toolchains in it, so that failure becomes a different failure.
 
 Conclusion for phase 2: **AppContainer, with a grant table, a job-object ceiling, and
 an environment that has to be solved before `cargo`-style tools work.** The
