@@ -17,6 +17,7 @@ const [
   toolRow,
   filesTab,
   markdown,
+  highlighted,
 ] = await Promise.all([
   readTranscriptSource(),
   read("../src/styles/chat-links.css"),
@@ -26,6 +27,7 @@ const [
   readTranscriptModule("ToolRow.tsx"),
   read("../src/components/workpanel/FilesTab.tsx"),
   read("../src/components/Markdown.tsx"),
+  read("../src/components/workpanel/HighlightedCodeText.tsx"),
 ]);
 
 test("sent user-message file refs render as composer-like chips", () => {
@@ -36,7 +38,9 @@ test("sent user-message file refs render as composer-like chips", () => {
   assert.match(transcript, /composer-chip-name/);
   assert.match(styles, /\.chat-file-chip[\s\S]*?appearance: none/);
   assert.match(transcript, /mimeType=\{attachment\.mimeType\}/);
-  assert.match(transcript, /onOpen\(path, undefined, mimeType, \{ line, column \}\)/);
+  // The chip hands its own element along so the transcript can anchor an
+  // in-place preview card to it instead of moving the side panel.
+  assert.match(transcript, /onOpen\(path, undefined, mimeType, \{ line, column, anchor: event\.currentTarget \}\)/);
 });
 
 test("a file chip is routed by where the reference resolved, never optimistically", () => {
@@ -80,7 +84,11 @@ test("a file chip is routed by where the reference resolved, never optimisticall
   assert.match(hook, /!hasPosition[\s\S]*?isHtmlFilePath/);
   assert.match(hook, /!hasPosition[\s\S]*?ensureFileManagerView/);
   assert.match(hook, /fileManagerPluginTab\(resolved\.path\)/);
-  assert.match(filesTab, /data-line=\{i \+ 1\}/);
+  // A positioned reference still opens the host file tab (below); the code
+  // that renders and scrolls to a line now lives in the shared highlighter the
+  // work panel and the transcript's in-place card both use.
+  assert.match(highlighted, /data-line=\{i \+ 1\}/);
+  assert.match(filesTab, /HighlightedCodeText/);
   assert.match(filesTab, /viewerBodyRef\.current\?\.querySelector/);
   assert.match(filesTab, /if \(!file \|\| selectedLine == null\) return/);
   assert.match(filesTab, /data-line="\$\{selectedLine\}"/);
@@ -118,7 +126,10 @@ test("Markdown file anchors use the same project-file opener as inline reference
   const imageStart = markdown.indexOf("/**\n * Local image references", anchorStart);
   assert.ok(anchorStart >= 0 && imageStart > anchorStart);
   const anchor = markdown.slice(anchorStart, imageStart);
-  assert.match(anchor, /handleMarkdownFileLinkClick\(e, href, root, baseDir, openFileRef\)/);
+  // The anchor keeps the shared opener but now hands its own element through so
+  // a plain file link can open the in-place card.
+  assert.match(anchor, /handleMarkdownFileLinkClick\(e, href, root, baseDir,/);
+  assert.match(anchor, /anchor: e\.currentTarget/);
 });
 
 test("a tool row and a tool result row open a file where the message body does", () => {
@@ -135,10 +146,10 @@ test("a tool row and a tool result row open a file where the message body does",
   // store action directly: the tool row summary carries the call's own path,
   // and the result lists carry one entry per file and per matched file.
   assert.match(toolRow, /const openTarget = useOpenPreviewTarget\(\)/);
-  assert.match(toolRow, /openTarget\(previewTarget\)/);
+  assert.match(toolRow, /openTarget\(previewTarget/);
   assert.doesNotMatch(toolRow, /openFileInWorkPanel/);
   assert.equal(
-    toolDetails.match(/openTarget\(\{ kind: "file", path: rel \}\)/g)?.length,
+    toolDetails.match(/openTarget\(\{ kind: "file", path: rel \}, event\.currentTarget\)/g)?.length,
     2,
   );
   assert.doesNotMatch(toolDetails, /openFileInWorkPanel/);

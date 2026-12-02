@@ -476,7 +476,7 @@ export function FileRefChip({
     path: string,
     baseDir?: string,
     mimeType?: string,
-    position?: { line?: number; column?: number },
+    position?: { line?: number; column?: number; anchor?: HTMLElement | null },
   ) => void;
   line?: number;
   column?: number;
@@ -493,7 +493,9 @@ export function FileRefChip({
         {...position}
         title={`${html ? t("chat.previewUrl") : t("chat.openFile")} — ${path}`}
         aria-label={`${name} — ${path}`}
-        onClick={() => onOpen(path, undefined, mimeType, { line, column })}
+        onClick={(event) =>
+          onOpen(path, undefined, mimeType, { line, column, anchor: event.currentTarget })
+        }
         onContextMenu={(event) => openFileMenu(event, { path })}
       >
         <span className="composer-chip-icon" aria-hidden>

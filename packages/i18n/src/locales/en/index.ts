@@ -716,6 +716,7 @@ export const en = {
     errorModel: "Model",
     servedByModel: "Requested {{requested}}; served by {{served}}",
     previewFile: "Preview in the side panel",
+    filePreview: "File preview",
     fileRefMissing: "No file matches {{name}}",
     fileRefRestricted: "{{name}} is outside the locations this app can access",
     fileRefLookupFailed: "Could not check this file reference.",

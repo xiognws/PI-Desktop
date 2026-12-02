@@ -713,6 +713,7 @@ export const ko = {
     errorModel: "모델",
     servedByModel: "요청: {{requested}}; 실제 응답 모델: {{served}}",
     previewFile: "사이드 패널에서 미리 보기",
+    filePreview: "파일 미리 보기",
     fileRefMissing: "{{name}}과(와) 일치하는 파일이 없습니다",
     fileRefRestricted: "{{name}}은(는) 앱이 접근할 수 있는 위치 밖에 있습니다",
     fileRefLookupFailed: "이 파일 참조를 확인할 수 없습니다.",

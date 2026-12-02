@@ -713,6 +713,7 @@ export const tr = {
     errorModel: "Model",
     servedByModel: "İstenen: {{requested}}; yanıtlayan: {{served}}",
     previewFile: "Yan panelde önizle",
+    filePreview: "Dosya önizlemesi",
     fileRefMissing: "{{name}} ile eşleşen dosya yok",
     fileRefRestricted: "{{name}} uygulamanın erişebildiği konumların dışında",
     fileRefLookupFailed: "Bu dosya başvurusu denetlenemedi.",

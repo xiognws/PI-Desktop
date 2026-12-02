@@ -139,3 +139,78 @@
 .settings-row.settings-row-plain {
   border-bottom: 0;
 }
+
+/*
+ * In-place file preview card (Qoder parity).
+ *
+ * A plain file reference in the conversation opens this card over the
+ * transcript, anchored to the element the reader pressed, instead of moving
+ * the side panel. It reuses the work panel's file viewer grammar (header path,
+ * highlighted code lines, image plate) so a file reads the same wherever it is
+ * shown, and floats on the body-level layer the context menus already use so a
+ * scrolling transcript cannot clip it.
+ */
+.transcript-file-preview {
+  position: fixed;
+  z-index: 60; /* body-level floating layer, shared with context menus */
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--ds-border-strong);
+  border-radius: var(--radius-md-plus);
+  background: var(--ds-bg-elevated-opaque, var(--ds-bg-primary));
+  box-shadow: var(--ds-shadow-dialog);
+  animation: surface-in var(--motion-duration-normal) var(--motion-ease-out) both;
+}
+
+.transcript-file-preview[data-phase="loading"] {
+  /* Hold the size the content is about to need so the card does not jump. */
+  min-height: 96px;
+}
+
+.transcript-file-preview-head {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--ds-border-subtle);
+  color: var(--ds-text-muted);
+}
+
+.transcript-file-preview-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-size: var(--text-xs-plus);
+  color: var(--ds-text-primary);
+}
+
+.transcript-file-preview-body {
+  min-height: 0;
+  flex: 1;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+}
+
+.transcript-file-preview-body[data-kind="text"] {
+  /* Plain text and source share the viewer's scroll behaviour. */
+  background: transparent;
+}
+
+.transcript-file-preview-markdown {
+  padding: 10px 14px;
+}
+
+.transcript-file-preview-body .file-viewer-image {
+  padding: 12px;
+}
+
+.transcript-file-preview-body .file-viewer-image img {
+  max-width: 100%;
+  height: auto;
+}

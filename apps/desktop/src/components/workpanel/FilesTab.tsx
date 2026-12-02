@@ -1,29 +1,12 @@
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { formatBytes, type FsEntry, type FsReadResult } from "@pi-workspace/shared";
 import { useAppStore } from "../../stores/app-store";
 import { api } from "../../lib/api";
 import { Markdown } from "../Markdown";
 import { fileDirOf } from "../../lib/chat-links";
-import { languageForFilePath } from "../../lib/file-language";
 import { Button, cx } from "../ui";
 import { TooltipButton } from "../ui";
-import {
-  ensureLang,
-  getHighlightVersion,
-  resolveLang,
-  subscribeHighlighter,
-  themeForMode,
-  tokenizeIncremental,
-  type LineCache,
-} from "../../lib/shiki";
 import {
   IconChevronLeft,
   IconChevronRight,
@@ -31,13 +14,8 @@ import {
   IconFileText,
   IconFolder,
 } from "../icons";
+import { HighlightedCodeText } from "./HighlightedCodeText";
 import { WorkTabEmpty } from "./WorkTabEmpty";
-
-const VIEWER_LINE_CAP = 5000;
-
-function langForPath(path: string): string | null {
-  return resolveLang(languageForFilePath(path) ?? "");
-}
 
 function isMarkdownPath(path: string): boolean {
   return /\.(?:md|markdown|mdx)$/i.test(path);
@@ -52,65 +30,6 @@ function isMp4(path: string, mimeType?: string): boolean {
 
 function formatSize(size: number): string {
   return formatBytes(size, { decimals: { KB: 1, MB: 1 } });
-}
-
-function useThemeMode(): "light" | "dark" {
-  return useSyncExternalStore(
-    (notify) => {
-      const observer = new MutationObserver(notify);
-      observer.observe(document.documentElement, {
-        attributes: true,
-        attributeFilter: ["data-theme"],
-      });
-      return () => observer.disconnect();
-    },
-    () => (document.documentElement.dataset.theme === "light" ? "light" : "dark"),
-  );
-}
-
-function HighlightedText({ path, content }: { path: string; content: string }) {
-  const mode = useThemeMode();
-  const highlightVersion = useSyncExternalStore(
-    subscribeHighlighter,
-    getHighlightVersion,
-  );
-  const lang = langForPath(path);
-  const lines = useMemo(() => content.split("\n"), [content]);
-  const capped = lines.length > VIEWER_LINE_CAP;
-  const visible = useMemo(
-    () => (capped ? lines.slice(0, VIEWER_LINE_CAP).join("\n") : content),
-    [capped, lines, content],
-  );
-
-  const tokens = useMemo<LineCache | null>(() => {
-    void highlightVersion;
-    if (!lang) return null;
-    ensureLang(lang);
-    return tokenizeIncremental(null, visible, lang, themeForMode(mode));
-  }, [lang, visible, mode, highlightVersion]);
-
-  return (
-    <pre className="file-viewer-code">
-      {tokens
-        ? tokens.tokens.map((row, i) => (
-            <div className="file-viewer-line" data-line={i + 1} key={i}>
-              {row.length === 0
-                ? "\n"
-                : row.map((token, j) => (
-                    <span key={j} style={{ color: token.color }}>
-                      {token.content}
-                    </span>
-                  ))}
-            </div>
-          ))
-        : visible.split("\n").map((line, i) => (
-            <div className="file-viewer-line" data-line={i + 1} key={i}>
-              {line || "\n"}
-            </div>
-          ))}
-      {capped && <div className="file-viewer-cap">…</div>}
-    </pre>
-  );
 }
 
 type DirState = { entries: FsEntry[]; error?: boolean };
@@ -369,7 +288,7 @@ export function FilesTab() {
               <Markdown source={file.content ?? ""} baseDir={fileDirOf(selected)} />
             </div>
           ) : file.kind === "text" ? (
-            <HighlightedText path={selected} content={file.content ?? ""} />
+            <HighlightedCodeText path={selected} content={file.content ?? ""} />
           ) : file.kind === "image" ? (
             <div className="file-viewer-image">
               <img src={file.dataUrl} alt={selected} />

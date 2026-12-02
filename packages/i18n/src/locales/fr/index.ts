@@ -701,6 +701,7 @@ export const fr = {
     "errorModel": "Modèle",
     "servedByModel": "Demandé : {{requested}} ; servi par {{served}}",
     "previewFile": "Aperçu dans le panneau latéral",
+    "filePreview": "Aperçu du fichier",
     "fileRefMissing": "Aucun fichier ne correspond à {{name}}",
     "fileRefRestricted": "{{name}} se trouve hors des emplacements accessibles à l'application",
     "fileRefLookupFailed": "Impossible de vérifier cette référence de fichier.",

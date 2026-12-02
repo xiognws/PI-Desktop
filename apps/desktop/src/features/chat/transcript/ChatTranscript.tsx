@@ -57,6 +57,7 @@ import {
 } from "../../../lib/radial-menu";
 import { SlotSessionProvider } from "../../../plugins/renderer-slots/use-slots";
 import { SkillReviewAnnotatedHistory } from "./SkillReviewRow";
+import { TranscriptPreviewProvider } from "./TranscriptFilePreview";
 
 type ChatTranscriptProps = {
   sessionId: string | undefined;
@@ -463,6 +464,7 @@ function TranscriptBody({
     <TranscriptSearchContext.Provider value={searchTarget}>
     <DisclosureAnchorContext.Provider value={disclosureAnchorNotifier}>
     <SlotSessionProvider sessionId={sessionId ?? ""}>
+    <TranscriptPreviewProvider>
     <div
       className="thread-wrap"
       ref={wrapRef}
@@ -626,6 +628,7 @@ function TranscriptBody({
         onClose={() => setRadialPoint(null)}
       />
     ) : null}
+    </TranscriptPreviewProvider>
     </SlotSessionProvider>
     </DisclosureAnchorContext.Provider>
     </TranscriptSearchContext.Provider>

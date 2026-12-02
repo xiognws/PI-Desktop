@@ -153,7 +153,9 @@ function FileList({ paths }: { paths: string[] }) {
             className="tool-file-item is-linked"
             key={`${path}-${index}`}
             tooltip={t("chat.previewFile")}
-            onClick={() => openTarget({ kind: "file", path: rel })}
+            onClick={(event) =>
+              openTarget({ kind: "file", path: rel }, event.currentTarget)
+            }
             onContextMenu={(event) => openFileMenu(event, { path: rel })}
           >
             {path}
@@ -182,7 +184,9 @@ function MatchList({ block }: { block: Extract<ToolBlock, { kind: "matches" }> }
                 type="button"
                 className="tool-match-path is-linked"
                 tooltip={t("chat.previewFile")}
-                onClick={() => openTarget({ kind: "file", path: rel })}
+                onClick={(event) =>
+                  openTarget({ kind: "file", path: rel }, event.currentTarget)
+                }
                 onContextMenu={(event) =>
                   openFileMenu(event, { path: rel })
                 }

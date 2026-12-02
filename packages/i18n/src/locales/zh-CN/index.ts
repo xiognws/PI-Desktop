@@ -706,6 +706,7 @@ export const zhCN = {
     errorModel: "模型",
     servedByModel: "请求 {{requested}}，实际由 {{served}} 响应",
     previewFile: "在侧边面板预览",
+    filePreview: "文件预览",
     fileRefMissing: "没有匹配 {{name}} 的文件",
     fileRefRestricted: "{{name}} 不在应用允许访问的范围内",
     fileRefLookupFailed: "无法检查此文件引用。",

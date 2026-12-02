@@ -1,6 +1,7 @@
 import { useChatSessionCapability } from "./use-chat-session-capability";
 import { sessionAllows } from "../lib/remote-session-safety";
 import { useSlotSessionId } from "../plugins/renderer-slots/use-slots";
+import { useTranscriptPreview } from "../lib/transcript-file-preview";
 import { useCallback } from "react";
 import { useTranslation } from "react-i18next";
 import { isActiveInProject } from "@pi-workspace/shared";
@@ -32,7 +33,7 @@ export function useOpenPreviewTarget() {
   const localToolsAllowed = useChatSessionCapability("canUseLocalTools");
   const openFileRef = useOpenChatFileRef();
   return useCallback(
-    (target: ChatPreviewTarget) => {
+    (target: ChatPreviewTarget, anchor?: HTMLElement | null) => {
       if (!localToolsAllowed) return;
       if (target.kind === "file") {
         return openFileRef(target.path, undefined, undefined, {
@@ -42,6 +43,7 @@ export function useOpenPreviewTarget() {
           // so a directory argument opens in the file manager instead of
           // reporting a missing file (issue #2113).
           allowDirectory: true,
+          anchor: anchor ?? null,
         });
       }
       if (target.kind === "session") {
@@ -97,7 +99,9 @@ export type ResolvedChatFileRef = {
 export type ChatFileOpenDestination =
   | "file-manager"
   | "built-in-browser"
-  | "default-browser";
+  | "default-browser"
+  /** Skip the transcript's in-place card and use the normal side-panel flow. */
+  | "panel";
 
 export type ChatFileOpenOptions = {
   line?: number;
@@ -105,6 +109,11 @@ export type ChatFileOpenOptions = {
   destination?: ChatFileOpenDestination;
   /** Let an exact path resolve to a directory; the open flow browses it. */
   allowDirectory?: boolean;
+  /**
+   * The element the user pressed, used to anchor the transcript's in-place
+   * preview card and to restore focus when it closes.
+   */
+  anchor?: HTMLElement | null;
 };
 
 /**
@@ -251,11 +260,18 @@ function useResolveChatFileRef() {
  * contract, so positioned references keep their path unchanged and use the
  * host viewer's existing scroll support. Other scratch and attachment files
  * also use the host file tab.
+ *
+ * A plain read from inside the conversation opens the in-place preview card
+ * instead of moving the side panel (Qoder parity): the transcript registers a
+ * host, and every plain file click below it is shown next to the reference. An
+ * explicit `destination`, a directory, an HTML page, or a positioned reference
+ * still takes its existing path — those ask for a surface or a jump, not a peek.
  */
 export function useOpenChatFileRef() {
   const { t } = useTranslation();
   const paneSessionId = useSlotSessionId();
   const resolveRef = useResolveChatFileRef();
+  const preview = useTranscriptPreview();
   const workspacePath = useAppStore((s) => s.workspace?.path ?? null);
   const sessionId = useAppStore((s) => paneSessionId || s.activeSessionId);
   const openFile = useAppStore((s) => s.openFileInWorkPanel);
@@ -273,6 +289,7 @@ export function useOpenChatFileRef() {
       const line = options?.line;
       const column = options?.column;
       const destination = options?.destination;
+      const anchor = options?.anchor ?? null;
       void (async () => {
         const resolved = await resolveRef(path, baseDir, options);
         if (!resolved) return;
@@ -281,6 +298,25 @@ export function useOpenChatFileRef() {
           (current.workspace?.path ?? null) !== workspacePath ||
           current.activeSessionId !== sessionId
         ) {
+          return;
+        }
+        // Inside the conversation a plain file peek opens in place. Everything
+        // that names a destination, a directory, a page to run, or a line to
+        // scroll to keeps the flow below.
+        if (
+          preview.available &&
+          !destination &&
+          resolved.target !== "directory" &&
+          line === undefined &&
+          column === undefined &&
+          !isHtmlFilePath(resolved.absolutePath)
+        ) {
+          preview.open({
+            path: resolved.path,
+            baseDir,
+            mimeType,
+            anchor,
+          });
           return;
         }
         if (resolved.target === "directory" && !destination) {
@@ -405,6 +441,7 @@ export function useOpenChatFileRef() {
       openFile,
       openTab,
       openUrl,
+      preview,
       resolveRef,
       sessionId,
       showToast,

@@ -558,7 +558,7 @@ function HostToolRow({
                     ? (e) => {
                         // Open the preview target instead of toggling details.
                         e.stopPropagation();
-                        openTarget(previewTarget);
+                        openTarget(previewTarget, e.currentTarget);
                       }
                     : undefined
                 }

@@ -701,6 +701,7 @@ export const de = {
     "errorModel": "Modell",
     "servedByModel": "Angefordert: {{requested}}; ausgeführt von {{served}}",
     "previewFile": "Vorschau im Seitenbereich",
+    "filePreview": "Dateivorschau",
     "fileRefMissing": "Keine Datei entspricht {{name}}",
     "fileRefRestricted": "{{name}} liegt außerhalb der für die App zugänglichen Orte",
     "fileRefLookupFailed": "Dieser Dateiverweis konnte nicht geprüft werden.",

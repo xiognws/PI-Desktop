@@ -611,11 +611,12 @@ function InlineCode({
       type="button"
       className="chat-code-link"
       title={target.kind === "file" ? fileTitle : urlTitle}
-      onClick={() => {
+      onClick={(event) => {
         if (!localToolsAllowed) return;
         if (target.kind === "file") {
           openFileRef(target.path, baseDir, undefined, {
             line: target.line, column: target.column,
+            anchor: event.currentTarget,
           });
           return;
         }
@@ -742,7 +743,12 @@ function Anchor({
       openHttpUrl(href);
       return;
     }
-    handleMarkdownFileLinkClick(e, href, root, baseDir, openFileRef);
+    handleMarkdownFileLinkClick(e, href, root, baseDir, (path, dir, mime, opts) =>
+      openFileRef(path, dir, mime, {
+        ...opts,
+        anchor: e.currentTarget,
+      }),
+    );
   };
   return (
     <>
@@ -822,7 +828,9 @@ function MarkdownImage({
         alt={alt ?? ""}
         className="chat-image-local"
         title={rel ? fileTitle : source}
-        onClick={localRef ? () => openFileRef(localRef, baseDir) : undefined}
+        onClick={localRef
+          ? (event) => openFileRef(localRef, baseDir, undefined, { anchor: event.currentTarget })
+          : undefined}
         onContextMenu={onLocalContextMenu}
       />
     );
@@ -834,7 +842,9 @@ function MarkdownImage({
         className="chat-image-chip"
         {...sourcePositionProps(rest)}
         title={fileTitle}
-        onClick={() => openFileRef(localRef, baseDir)}
+        onClick={(event) =>
+          openFileRef(localRef, baseDir, undefined, { anchor: event.currentTarget })
+        }
         onContextMenu={onLocalContextMenu}
       >
         <IconImage size={14} aria-hidden />

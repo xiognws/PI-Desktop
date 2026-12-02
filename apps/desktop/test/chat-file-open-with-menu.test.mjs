@@ -134,6 +134,7 @@ const previewTarget = loadModule("../src/hooks/use-preview-target.ts", {
   }),
   "../lib/open-http-url": { openHttpUrl: (...args) => calls.urls.push(args) },
   "../lib/work-panel-tabs": loadModule("../src/lib/work-panel-tabs.ts", {}),
+  "../lib/transcript-file-preview": { useTranscriptPreview: () => ({ available: false, open() {} }) },
 });
 
 const nativeCapability = loadModule("../src/hooks/use-chat-session-capability.ts", {

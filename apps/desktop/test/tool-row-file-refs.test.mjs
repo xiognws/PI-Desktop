@@ -116,6 +116,7 @@ const { useOpenPreviewTarget } = loadModule("../src/hooks/use-preview-target.ts"
   }),
   "../lib/open-http-url": { openHttpUrl: (...args) => calls.urls.push(args) },
   "../lib/work-panel-tabs": workPanelTabs,
+  "../lib/transcript-file-preview": { useTranscriptPreview: () => ({ available: false, open() {} }) },
   "./use-chat-session-capability": { useChatSessionCapability: () => true },
   "../lib/remote-session-safety": { isRemoteSession, safeSessionSummary, sessionAllows },
   "../plugins/renderer-slots/use-slots": { useSlotSessionId: () => "" },
