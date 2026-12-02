@@ -166,10 +166,6 @@
         "to": "manual"
       },
       {
-        "from": "../../services/autotest/src",
-        "to": "autotest/src"
-      },
-      {
         "from": "../../services/autotest/prompts",
         "to": "autotest/prompts"
       },

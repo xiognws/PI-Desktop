@@ -27,7 +27,10 @@ test("extraResources 把服务源码、托管页、e2e runner 与依赖打进 au
   const entries = extraResources();
   const byTo = new Map(entries.map((entry) => [entry.to, entry.from]));
 
-  assert.equal(byTo.get("autotest/src"), "../../services/autotest/src");
+  // The Python engine that used to live here is replaced by `pi-autotest`
+  // (`crates/autotest-core`), which the installer builds as a binary. Shipping
+  // its sources only put a service nothing executes into every install.
+  assert.equal(byTo.has("autotest/src"), false);
   // 固定提示词是运行时读的文件（`prompts/` 在 `src/` 之外），漏打包会让装出来的
   // 版本直接退化成"没有规则"的生成 —— 开发机上永远看不到。目录存在性一起断言。
   assert.equal(byTo.get("autotest/prompts"), "../../services/autotest/prompts");

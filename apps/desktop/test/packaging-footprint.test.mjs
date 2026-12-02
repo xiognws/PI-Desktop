@@ -249,15 +249,12 @@ test("packaging keeps only shipped locales and excludes non-runtime artifacts", 
       from: "resources/manual",
       to: "manual",
     },
-    // Autotest workbench: the FastAPI service runs as a child process out of
-    // <resources>/autotest, so its sources, deps, runner and hosted pages all
-    // ship as plain directories. Missing any of them starts the app fine and
-    // only breaks the workbench, which is why autotest-packaging.test.mjs
-    // guards the same contract.
-    {
-      from: "../../services/autotest/src",
-      to: "autotest/src",
-    },
+    // Autotest workbench: the Rust service (`pi-autotest`) runs as a child
+    // process out of <resources>/autotest and serves the hosted pages plus the
+    // prompts they read. Missing any of them starts the app fine and only
+    // breaks the workbench, which is why autotest-packaging.test.mjs guards the
+    // same contract. The Python sources that preceded the Rust engine are not
+    // shipped: nothing executes them.
     // The per-stage prompts are versioned files the runner reads at run time.
     {
       from: "../../services/autotest/prompts",
