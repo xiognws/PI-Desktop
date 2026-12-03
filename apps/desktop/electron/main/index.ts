@@ -91,6 +91,7 @@ import { createHostRuntime } from "./runtime/host";
 import { createSidecarRuntime } from "./runtime/sidecar";
 import { createSuperAgentBridge } from "./super-agent-bridge";
 import { createEventPersistence } from "./runtime/event-persistence";
+import { createAgentEventBatcher, isStreamedAgentEvent } from "./runtime/agent-event-batcher";
 import { catalogs, resolveLocale } from "@pi-workspace/i18n";
 import { createPlanRuntime } from "./runtime/plans";
 import { createModeServices } from "./runtime/mode-services";
@@ -587,15 +588,13 @@ function setCurrentWorkspacePath(path: string | null): void {
   }
 }
 
-/** Pull the user's MCP server records from host-core into the local runtime. */
-function sendToRenderer(channel: string, payload: unknown) {
-  applicationLifecycle?.traySessions.observeEvent(channel, payload);
-  applicationLifecycle?.taskbarUnreadBadge.observeEvent(channel, payload);
-  if (channel === IPC.event.pluginChanged) {
-    applicationLifecycle?.applyNativeThemeSource({
-      theme: applicationAppearanceState.appThemePreference,
-    });
-  }
+/**
+ * Deliver one payload to the renderer frame, if there is a frame to deliver to.
+ *
+ * The per-token stream events do not come straight here: `sendToRenderer`
+ * coalesces them first (see `runtime/agent-event-batcher`).
+ */
+function deliverToRenderer(channel: string, payload: unknown) {
   if (!IPC_WHITELIST.has(channel)) return;
   const window = mainState.mainWindow;
   if (
@@ -614,7 +613,33 @@ function sendToRenderer(channel: string, payload: unknown) {
     // it. Notifying a gone frame is routine teardown, never an error:
     // supervision must keep running with no window attached.
   }
+}
 
+/**
+ * Per-token agent events are coalesced on the way out.
+ *
+ * Six sessions streaming at once emit some three hundred `message_update`
+ * messages a second, each one a structured clone plus a renderer-side list
+ * scan. Holding them for one short window turns that into a text refresh a
+ * person cannot tell apart from the original stream.
+ */
+const agentEventBatcher = createAgentEventBatcher({
+  send: (envelope) => deliverToRenderer(IPC.event.agentMessage, envelope),
+});
+
+function sendToRenderer(channel: string, payload: unknown) {
+  applicationLifecycle?.traySessions.observeEvent(channel, payload);
+  applicationLifecycle?.taskbarUnreadBadge.observeEvent(channel, payload);
+  if (channel === IPC.event.pluginChanged) {
+    applicationLifecycle?.applyNativeThemeSource({
+      theme: applicationAppearanceState.appThemePreference,
+    });
+  }
+  if (channel === IPC.event.agentMessage && isStreamedAgentEvent(payload)) {
+    agentEventBatcher.push(payload);
+    return;
+  }
+  deliverToRenderer(channel, payload);
 }
 
 installInsecureEndpointNotice(sendToRenderer);
