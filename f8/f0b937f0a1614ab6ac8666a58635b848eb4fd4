@@ -1,0 +1,37 @@
+apps/desktop/src/features/chat/composer/ComposerEnvironmentBar.tsx
+  s_b7b29f2bdd03f8::t_4a194dca8409cf 1,5,15-20,54-62,66-68
+apps/pi-host/package.json
+  s_b7b29f2bdd03f8::t_370c056de1306c 3
+docs/package.json
+  s_b7b29f2bdd03f8::t_be325300a6ddae 3
+packages/shared/src/changelog-de.ts
+  s_b7b29f2bdd03f8::t_f56d21b3807d0e 4-10
+packages/shared/src/changelog-en.ts
+  s_b7b29f2bdd03f8::t_6ecd9e0fe90654 4-10
+packages/shared/src/changelog-ko.ts
+  s_b7b29f2bdd03f8::t_40be330b882ecc 4-10
+packages/shared/src/changelog-pt-BR.ts
+  s_b7b29f2bdd03f8::t_9e4476605c460a 4-10
+packages/shared/src/changelog-tr.ts
+  s_b7b29f2bdd03f8::t_da555d5b78f2ed 4-10
+packages/shared/src/changelog-zh-CN.ts
+  s_b7b29f2bdd03f8::t_8b8595d1a68005 4-10
+packages/shared/src/changelog-zh-TW.ts
+  s_b7b29f2bdd03f8::t_f7f75837c2b29d 4-10
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "f8f0b937f0a1614ab6ac8666a58635b848eb4fd4",
+  "prompts": {},
+  "sessions": {
+    "s_b7b29f2bdd03f8": {
+      "agent_id": {
+        "tool": "qoder-cn",
+        "id": "e2a14d0b-47ce-431f-9e32-6ca188928d50",
+        "model": "unknown"
+      },
+      "human_author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
