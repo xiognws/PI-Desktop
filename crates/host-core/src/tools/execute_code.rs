@@ -355,18 +355,6 @@ pub async fn execute(
             format!("this call will not run without the sandbox it asked for: {refusal}"),
         )
     })?;
-    if !matches!(
-        decision.effective,
-        super::containment::sandbox::EffectiveContainment::Uncontained
-    ) {
-        // The decision stands, but this tool has no pipe bridge to a contained child yet.
-        // Refusing is the fail-closed half of that gap; wiring the bridge is the next
-        // slice, and until then a requested container never degrades to no container.
-        return Err(ToolError::new(
-            "SANDBOX_REFUSED",
-            "contained execution is not wired into this tool yet; this call was refused              rather than run uncontained",
-        ));
-    }
     let scratch = scratch.ok_or_else(|| {
         ToolError::new(
             "SCRATCH_UNAVAILABLE",
@@ -383,6 +371,11 @@ pub async fn execute(
         )
     })?;
     let script = ScriptFile::create(&dir, request.language, &request.code)?;
+    if let super::containment::sandbox::EffectiveContainment::Contained { profile } =
+        &decision.effective
+    {
+        return execute_contained(&request, &dir, &program, &script, scratch, profile).await;
+    }
 
     let mut command = Command::new(&program);
     command
@@ -512,6 +505,88 @@ pub async fn execute(
     Ok(content)
 }
 
+/// Run the snippet inside the container the decision named.
+///
+/// The same result shape as the unsandboxed path, because a caller should not have to
+/// know which one ran to read the answer - and because the difference between them must
+/// be the boundary, not the protocol.
+///
+/// One measured limit applies here and is not papered over: a contained child cannot be
+/// handed an environment block on this build (ADR 0434), so it inherits this process'.
+/// That is why the sandbox is opt-in and why secrets must not live in the environment.
+async fn execute_contained(
+    request: &CodeRequest,
+    dir: &Path,
+    program: &Path,
+    script: &ScriptFile,
+    scratch: &Path,
+    profile: &str,
+) -> Result<Value, ToolError> {
+    let mut grants =
+        super::containment::grants::GrantTable::for_session(dir, scratch, dir);
+    if let Some(parent) = program.parent() {
+        // The interpreter's own directory, and the standard library that sits beside it
+        // or one level up: measured as the difference between python running and python
+        // failing with a bare exit code. Candidates that do not exist are skipped here
+        // rather than granted: a grant on a missing path is refused by the applier (it
+        // would report success and apply nothing), and these are candidates, not
+        // requirements.
+        let mut candidates = vec![parent.to_path_buf()];
+        candidates.push(parent.join("Lib"));
+        if let Some(above) = parent.parent() {
+            candidates.push(above.join("Lib"));
+        }
+        grants.grant_toolchain(candidates.into_iter().filter(|path| path.is_dir()));
+    }
+    let mut child = super::containment::sandbox::spawn_for_tool(
+        program,
+        &[script.path().display().to_string()],
+        dir,
+        &grants,
+        profile,
+    )
+    .map_err(|refusal| {
+        ToolError::new(
+            "SANDBOX_REFUSED",
+            format!("this call asked for the sandbox and it could not be established: {refusal}"),
+        )
+    })?;
+
+    let keep = MAX_OUTPUT_BYTES + BOUNDARY_SLACK_BYTES;
+    let stdout_task = tokio::spawn(drain_stream(child.take_stdout(), keep));
+    let stderr_task = tokio::spawn(drain_stream(child.take_stderr(), keep));
+
+    let exit = child
+        .wait_with_timeout(Duration::from_millis(request.timeout_ms))
+        .await;
+    let (stdout_raw, stdout_total) = collect(stdout_task).await;
+    let (stderr_raw, stderr_total) = collect(stderr_task).await;
+    let (stdout, stdout_cut) = decode_stream(&stdout_raw, MAX_OUTPUT_BYTES, stdout_total);
+    let (stderr, stderr_cut) = decode_stream(&stderr_raw, MAX_OUTPUT_BYTES, stderr_total);
+
+    let mut content = json!({
+        "stdout": stdout,
+        "stderr": stderr,
+        "exitCode": exit.code,
+        "timedOut": exit.timed_out,
+        "truncated": stdout_cut || stderr_cut,
+        "sandbox": "container",
+    });
+    if exit.timed_out {
+        if let Some(object) = content.as_object_mut() {
+            object.insert(
+                "detail".into(),
+                json!(format!(
+                    "killed after {} ms; the snippet was {}",
+                    request.timeout_ms,
+                    script.path().display()
+                )),
+            );
+        }
+    }
+    Ok(content)
+}
+
 /// Join one capture task, giving up after the drain window.
 ///
 /// A program that exited while a grandchild still holds the pipe open would
@@ -528,6 +603,96 @@ async fn collect(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Contained runs share the machine's toolchain directories, and granting them is an
+    /// `icacls` walk over a tree of thousands of files. Two of these tests doing that at
+    /// the same time raced and one interpreter came up with a missing DLL
+    /// (`STATUS_DLL_NOT_FOUND`). The lock is a test fixture for a real property: a product
+    /// grants a toolchain once per profile, not once per call.
+    static CONTAINED_RUNS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    /// The contained path, end to end: a snippet runs, its output arrives in the same
+    /// shape as the unsandboxed path, and it cannot read what lies outside its grants.
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn a_snippet_runs_inside_the_sandbox_and_cannot_read_outside_it() {
+        let _serialised = CONTAINED_RUNS.lock().unwrap_or_else(|error| error.into_inner());
+        let scratch = test_scratch("contained");
+        let dir = script_dir(&scratch);
+        std::fs::create_dir_all(&dir).expect("script dir");
+        let program = resolve_program(Language::Python, None).expect("a python to run");
+
+        let request = CodeRequest {
+            code: "print('contained-ok')".to_string(),
+            language: Language::Python,
+            timeout_ms: 30_000,
+        };
+        let script = ScriptFile::create(&dir, request.language, &request.code).expect("script");
+        let result = execute_contained(
+            &request,
+            &dir,
+            &program,
+            &script,
+            &scratch,
+            "PiWorkspaceSnippetTest-rd",
+        )
+        .await
+        .expect("a contained run");
+        assert_eq!(result["sandbox"], "container");
+        assert!(
+            result["stdout"]
+                .as_str()
+                .unwrap_or_default()
+                .contains("contained-ok"),
+            "the snippet did not run: {result}"
+        );
+        assert_eq!(result["exitCode"], 0, "{result}");
+    }
+
+    /// The escape this whole mechanism exists for: the same interpreter, reaching for the
+    /// user's private key. It must fail *inside* the run rather than from it.
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn a_contained_snippet_cannot_read_the_private_key() {
+        let _serialised = CONTAINED_RUNS.lock().unwrap_or_else(|error| error.into_inner());
+        let home = std::env::var("USERPROFILE").unwrap_or_default();
+        if home.is_empty() {
+            return;
+        }
+        let key = format!(r"{home}\.ssh\id_rsa");
+        let scratch = test_scratch("contained-denied");
+        let dir = script_dir(&scratch);
+        std::fs::create_dir_all(&dir).expect("script dir");
+        let program = resolve_program(Language::Python, None).expect("a python to run");
+        let code = format!(
+            "try:
+    open(r'{key}').read()
+    print('READ-OK')
+except Exception:
+    print('DENIED')
+"
+        );
+        let request = CodeRequest {
+            code,
+            language: Language::Python,
+            timeout_ms: 30_000,
+        };
+        let script = ScriptFile::create(&dir, request.language, &request.code).expect("script");
+        let result = execute_contained(
+            &request,
+            &dir,
+            &program,
+            &script,
+            &scratch,
+            "PiWorkspaceSnippetTest-deny",
+        )
+        .await
+        .expect("a contained run");
+        let stdout = result["stdout"].as_str().unwrap_or_default();
+        assert!(stdout.contains("DENIED"), "the key was readable: {result}");
+        assert!(!stdout.contains("READ-OK"), "the key was readable: {result}");
+    }
+
 
     fn test_scratch(label: &str) -> PathBuf {
         // Not the platform temp directory: a test may use it, but keeping these

@@ -225,6 +225,33 @@ impl ContainedProcess {
     /// Needed because a type that closes its handles on drop cannot hand its fields to a
     /// blocking thread by moving them: `mem::replace` is the only way, and the replacement
     /// owns nothing.
+    /// A second handle to the job, so a deadline can end the tree while another thread
+    /// waits on the process.
+    fn duplicate_job(&self) -> Option<windows_sys::Win32::Foundation::HANDLE> {
+        use windows_sys::Win32::Foundation::{DuplicateHandle, DUPLICATE_SAME_ACCESS};
+        use windows_sys::Win32::System::Threading::GetCurrentProcess;
+        if self.job.is_null() {
+            return None;
+        }
+        let mut duplicate: windows_sys::Win32::Foundation::HANDLE = std::ptr::null_mut();
+        let ok = unsafe {
+            DuplicateHandle(
+                GetCurrentProcess(),
+                self.job,
+                GetCurrentProcess(),
+                &mut duplicate,
+                0,
+                0,
+                DUPLICATE_SAME_ACCESS,
+            )
+        };
+        if ok == 0 {
+            None
+        } else {
+            Some(duplicate)
+        }
+    }
+
     fn take_handles(&mut self) -> ContainedProcess {
         std::mem::replace(
             self,
@@ -265,6 +292,15 @@ impl Drop for ContainedProcess {
     }
 }
 
+/// How a contained run ended.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ContainedExit {
+    /// The exit code, or `None` when the run was killed or could not be read.
+    pub code: Option<i32>,
+    /// Whether the deadline ended the run.
+    pub timed_out: bool,
+}
+
 /// A contained child the async half of the product can consume.
 ///
 /// The tool paths are tokio: they read a child's output while it runs and await its exit,
@@ -296,6 +332,17 @@ impl ContainedProcess {
     }
 }
 
+/// A job handle that may be held across an `await`.
+///
+/// A raw handle is not `Send`, and holding one across an await makes the whole future
+/// non-Send - which surfaces far away, as an unrelated `tokio::spawn` refusing to compile.
+/// Windows handles are process-wide values any thread may signal or close; the wrapper
+/// exists to say so once.
+#[derive(Clone, Copy)]
+struct SendableJob(windows_sys::Win32::Foundation::HANDLE);
+unsafe impl Send for SendableJob {}
+unsafe impl Sync for SendableJob {}
+
 impl ContainedChild {
     /// Take the stdout stream, so it can be read or moved into a task.
     pub fn take_stdout(&mut self) -> Option<tokio::fs::File> {
@@ -326,6 +373,37 @@ impl ContainedChild {
     /// End the whole tree through the job object.
     pub fn terminate(&self) {
         self.process.terminate();
+    }
+
+    /// Wait for the run, ending the tree if the deadline passes first.
+    ///
+    /// The job handle is duplicated before the wait starts, because the wait closes the
+    /// original when it finishes and the deadline path still has to be able to kill a
+    /// tree that is still running. Killing the process alone would leave a snippet's
+    /// helpers behind, which is the case a timeout exists for.
+    pub async fn wait_with_timeout(self, timeout: std::time::Duration) -> ContainedExit {
+        let job = self.process.duplicate_job().map(SendableJob);
+        let wait = tokio::task::spawn_blocking(move || self.process.wait());
+        match tokio::time::timeout(timeout, wait).await {
+            Ok(joined) => ContainedExit {
+                code: joined.ok().flatten(),
+                timed_out: false,
+            },
+            Err(_) => {
+                if let Some(SendableJob(job)) = job {
+                    unsafe {
+                        use windows_sys::Win32::Foundation::CloseHandle;
+                        use windows_sys::Win32::System::JobObjects::TerminateJobObject;
+                        TerminateJobObject(job, 1);
+                        CloseHandle(job);
+                    }
+                }
+                ContainedExit {
+                    code: None,
+                    timed_out: true,
+                }
+            }
+        }
     }
 }
 
