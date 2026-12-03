@@ -96,13 +96,16 @@ test("a launch repairs a session whose pair predates the settings", () => {
   // The sync only runs when the settings *change*, so a pair edited while a build
   // without it was running left older sessions delegating to the old cheap model —
   // seen as "I picked the free model, the explorer still runs on changan/9554".
-  // The launch is where a fresh binding is read, so it reconciles there.
+  // The launch is where a fresh binding is read, so it reconciles there, and the
+  // settings win unconditionally: the pair the user picked is what runs.
   assert.match(launch, /const settingsPair = smartTemplateFromSettings\(/);
   assert.match(launch, /withSmartPair\(session\.smartMode, settingsPair\)/);
-  // Settings are authoritative only when both halves can actually serve: a broken
-  // new pair must not replace a working one.
-  assert.match(launch, /providerCanServe\(\s*providers\.providers\.find\(\(row\) => row\.id === settingsPair\.main\.providerId\),/);
-  assert.match(launch, /providerCanServe\(\s*providers\.providers\.find\(\(row\) => row\.id === settingsPair\.sub\.providerId\),/);
+  assert.match(launch, /session\.smartMode = reconciled;/);
+  // A pair that cannot serve is still adopted — silently running the previous
+  // model is the defect — and the log names the half that cannot serve.
+  assert.match(launch, /const unservable = \(/);
+  assert.match(launch, /unservable\.length > 0 \? "warn" : "info"/);
+  assert.match(launch, /\.\.\.\(unservable\.length > 0 \? \{ unservable \} : \{\}\)/);
   // Stored, not just used: the next launch must not have to repair it again.
   assert.match(launch, /host\s*\n?\s*\?\.call\("sessions\.syncSmartPair"/);
   assert.match(launch, /smart pair re-applied from settings/);

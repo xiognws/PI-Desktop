@@ -1007,11 +1007,13 @@ answers; `sub` takes mechanical turns and delegated work. ADR 0405.
   while a build without it was running stayed frozen in older sessions, and their
   delegated work kept running on the old cheap model while the settings page showed
   the new one. A launch therefore reconciles the session's snapshot against the
-  settings before it reads a binding: the fresh pair is used for that turn and, when
-  it differs, written back through `sessions.syncSmartPair`. Both halves have to
-  resolve through `providerCanServe` first — a broken new pair must not replace a
-  working one — and a snapshot that already matches is left untouched, so the
-  steady state costs nothing and writes nothing.
+  settings before it reads a binding: **the settings pair is what runs**, the fresh
+  pair is adopted for that turn, and when it differs it is written back through
+  `sessions.syncSmartPair`. A pair whose halves cannot serve is adopted anyway, and
+  the log names the unservable half at warn: a turn that fails with the provider's
+  own error is honest, while silently running a model the user did not choose is the
+  defect this removes. A snapshot that already matches is returned by identity, so
+  the steady state matches nothing and writes nothing.
 - **Routing.** `decideTurnTier` is deterministic and adds no request. The default
   is sub-first: the strong half is paid for a prompt that asks for judgement
   (`HEAVY_INTENT`), for a job too large to be a quick exchange

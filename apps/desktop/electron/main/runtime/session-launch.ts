@@ -464,42 +464,61 @@ export function createSessionLaunchRuntime({
       { includeDisabled: false },
     );
     for (const row of providers.providers) modelsDevCatalog.configureAccount(row);
-    // A session keeps its own copy of the pair so a turn has a concrete binding,
-    // and the settings page is where a pair is edited for everyone. Those two
-    // used to be reconciled only at the moment the settings changed, so a pair
-    // edited while a build without that sync was running left every older
-    // session dialling the old cheap model — reported as "the sub model I picked
-    // is ignored; the explorer still runs on the previous one". Settings are
-    // authoritative, so a launch that finds the session behind repoints it for
-    // this turn and repairs the stored copy.
-    const settingsPair = smartTemplateFromSettings(settings as Parameters<typeof smartTemplateFromSettings>[0]);
-    if (
-      session.smartMode &&
-      settingsPair &&
-      providerCanServe(
-        providers.providers.find((row) => row.id === settingsPair.main.providerId),
-        settingsPair.main.modelId,
-      ) &&
-      providerCanServe(
-        providers.providers.find((row) => row.id === settingsPair.sub.providerId),
-        settingsPair.sub.modelId,
-      )
-    ) {
+    // The pair the user picked in settings is what runs. A session keeps its own
+    // copy so a turn has a concrete binding, and that copy is only a cache: the
+    // settings page is the one place a pair is chosen for everyone, so a launch
+    // that finds the session naming anything else adopts the settings pair for
+    // this turn and repairs the stored copy. Two reports sit behind this — "the
+    // sub model I picked is ignored, the explorer still runs on the previous one"
+    // (the copy froze when the pair was edited by a build without the sync) and a
+    // settings page that showed the new pair while an open conversation kept the
+    // old one.
+    //
+    // A pair whose halves cannot serve is still adopted, deliberately: a turn
+    // that fails with the provider's own error is honest, while silently running
+    // on a model the user did not choose is the defect this exists to remove. The
+    // log line is what tells the two cases apart.
+    const settingsPair = smartTemplateFromSettings(
+      settings as Parameters<typeof smartTemplateFromSettings>[0],
+    );
+    if (session.smartMode && settingsPair) {
       const reconciled = withSmartPair(session.smartMode, settingsPair);
       if (reconciled !== session.smartMode) {
-        logger.app("session", "info", "smart pair re-applied from settings", {
-          sessionId,
-          data: {
-            from: {
-              main: `${session.smartMode.main.providerId}/${session.smartMode.main.modelId}`,
-              sub: `${session.smartMode.sub.providerId}/${session.smartMode.sub.modelId}`,
-            },
-            to: {
-              main: `${settingsPair.main.providerId}/${settingsPair.main.modelId}`,
-              sub: `${settingsPair.sub.providerId}/${settingsPair.sub.modelId}`,
+        const unservable = (
+          [
+            ["main", settingsPair.main],
+            ["sub", settingsPair.sub],
+          ] as const
+        )
+          .filter(
+            ([, binding]) =>
+              !providerCanServe(
+                providers.providers.find((row) => row.id === binding.providerId),
+                binding.modelId,
+              ),
+          )
+          .map(([tier]) => tier);
+        logger.app(
+          "session",
+          unservable.length > 0 ? "warn" : "info",
+          "smart pair re-applied from settings",
+          {
+            sessionId,
+            data: {
+              from: {
+                main: `${session.smartMode.main.providerId}/${session.smartMode.main.modelId}`,
+                sub: `${session.smartMode.sub.providerId}/${session.smartMode.sub.modelId}`,
+              },
+              to: {
+                main: `${settingsPair.main.providerId}/${settingsPair.main.modelId}`,
+                sub: `${settingsPair.sub.providerId}/${settingsPair.sub.modelId}`,
+              },
+              // Which half the settings name that cannot serve right now. The
+              // turn still uses it; this is what explains the failure that follows.
+              ...(unservable.length > 0 ? { unservable } : {}),
             },
           },
-        });
+        );
         session.smartMode = reconciled;
         // Fire and forget: this turn already runs on the corrected pair, and a
         // repair that cannot be stored must not fail the turn.
