@@ -1,0 +1,16 @@
+apps/desktop/electron/main/super-agent-bridge.ts
+  h_201ed4c689ac8b 60-62,67-119,226-227,230,233,237,239-252,254-263,265
+apps/desktop/electron/test/super-agent-bridge.test.mjs
+  h_201ed4c689ac8b 23,33,60,83,106,123-130,143,165,183-184,186,195,236,292-422
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "77224adebbd67acccd74606841b7cd6ff33e144d",
+  "prompts": {},
+  "humans": {
+    "h_201ed4c689ac8b": {
+      "author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
