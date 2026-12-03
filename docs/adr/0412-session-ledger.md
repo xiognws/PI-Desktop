@@ -73,6 +73,15 @@ for prompting.
   oldest entries go first; the entry a turn just wrote is never the one trimmed.
 - A database stamped past v35 by another line gets the table re-asserted by the
   converge pass, because the version chain skips every step for a current stamp.
+- Boundaries have three writers, and the third exists because the first two can be
+  killed before they run. The kernel writes `turn` when a turn ends and `pause`
+  when it ends by a stop or a failure; a quit kills the kernel with the turn
+  mid-step, which left a `turn-start` and nothing after it — measured on
+  2026-12-03, five sessions were stopped in the same second and none of them got
+  a boundary. Main outlives that abort, so at quit it names the turns it
+  interrupted and appends the `pause` entry itself, after checking the ledger does
+  not already hold a closing entry for the turn. A hard crash still leaves only
+  `turn-start`, which the block already reads as "this turn was interrupted".
 
 ## Alternatives
 

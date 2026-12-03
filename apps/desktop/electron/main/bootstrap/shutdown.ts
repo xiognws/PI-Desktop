@@ -21,6 +21,16 @@ import { clearRunMarker } from "../run-marker.js";
 
 const QUIT_TURN_SETTLE_BUDGET_MS = 2_000;
 
+/**
+ * How long the quit may spend leaving a record for the turns it interrupted.
+ *
+ * Short on purpose: this runs after the abort and before host-core is disposed,
+ * and it is the last thing standing between a quit and a turn whose end nobody
+ * recorded. Two RPCs per running session, bounded so five stuck sessions cannot
+ * hold up the quit.
+ */
+const INTERRUPTED_TURN_RECORD_BUDGET_MS = 1_200;
+
 export type ShutdownState = {
   shutdownComplete: boolean;
   shutdownPromise: Promise<void> | null;
@@ -301,6 +311,9 @@ async function settleRunningTurnsForQuit({
   logger,
 }: TurnSettlementDependencies): Promise<void> {
   const sessions = [...activeTurns.keys()];
+  // Taken before the aborts drain the map: these are the turns whose end nobody
+  // else will record, and each carries the id the ledger entry needs.
+  const interrupted = [...activeTurns.entries()];
   const deadline = Date.now() + QUIT_TURN_SETTLE_BUDGET_MS;
   // The newest snapshot of every streaming reply lands first: it is the
   // fallback if the abort below does not produce a final row in time.
@@ -328,9 +341,73 @@ async function settleRunningTurnsForQuit({
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
   await persistenceOutbox.flush(getHost);
+  await recordInterruptedTurns({ interrupted, getHost, logger });
   if (activeTurns.size > 0 || persistenceOutbox.size() > 0) {
     logger.app("lifecycle", "warn", "quit before streaming replies settled", {
       data: { running: activeTurns.size, pendingAppends: persistenceOutbox.size() },
     });
+  }
+}
+
+/**
+ * Leave a record for every turn the quit interrupted.
+ *
+ * The kernel writes its own boundary when a turn ends — a stop included — but a
+ * quit kills the kernel with the turn mid-step, so that boundary never happens
+ * and the ledger keeps a `turn-start` with nothing after it. A resumed session
+ * reads that as "something was running and nothing says how it ended", which is
+ * the gap the record exists to close. Main is the process that outlives the
+ * abort, so the entry is written here.
+ *
+ * A turn that did get a closing entry is left alone: the kernel's own record is
+ * the better one, and two boundaries for one turn would read as two turns.
+ */
+async function recordInterruptedTurns({
+  interrupted,
+  getHost,
+  logger,
+}: {
+  interrupted: ReadonlyArray<[string, string]>;
+  getHost: () => HostProcess | null;
+  logger: Pick<Logger, "app">;
+}): Promise<void> {
+  if (interrupted.length === 0) return;
+  const host = getHost();
+  if (!host) return;
+  const deadline = Date.now() + INTERRUPTED_TURN_RECORD_BUDGET_MS;
+  for (const [sessionId, turnId] of interrupted) {
+    if (Date.now() >= deadline) {
+      logger.app("lifecycle", "warn", "quit: no time left to record the interrupted turns", {
+        data: { remaining: interrupted.length },
+      });
+      return;
+    }
+    try {
+      const listed = await host.call<{ entries?: Array<{ turnId?: string | null; kind?: string }> }>(
+        "session.ledger.list",
+        { sessionId, limit: 60 },
+        INTERRUPTED_TURN_RECORD_BUDGET_MS,
+      );
+      const alreadyClosed = (listed?.entries ?? []).some(
+        (entry) => entry.turnId === turnId && entry.kind !== "turn-start",
+      );
+      if (alreadyClosed) continue;
+      await host.call(
+        "session.ledger.append",
+        {
+          sessionId,
+          turnId,
+          kind: "pause",
+          text: "The client was closed while this turn was running; nothing recorded how it ended.",
+        },
+        INTERRUPTED_TURN_RECORD_BUDGET_MS,
+      );
+    } catch (error) {
+      // A quit still quits: the turn is over either way, and this only costs the
+      // resumed session the sentence that would have explained it.
+      logger.app("lifecycle", "warn", "quit: could not record an interrupted turn", {
+        data: { sessionId, turnId, error: String(error) },
+      });
+    }
   }
 }
