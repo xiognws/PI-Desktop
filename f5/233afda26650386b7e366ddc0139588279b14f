@@ -1,0 +1,18 @@
+crates/host-core/src/db/migrations_maintenance.rs
+  h_201ed4c689ac8b 13-27,179,286-426
+crates/host-core/src/db/tests.rs
+  h_201ed4c689ac8b 2331-2531
+docs/adr/0412-session-ledger.md
+  h_201ed4c689ac8b 83-92
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "f5233afda26650386b7e366ddc0139588279b14f",
+  "prompts": {},
+  "humans": {
+    "h_201ed4c689ac8b": {
+      "author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
