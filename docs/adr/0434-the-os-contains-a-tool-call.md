@@ -366,3 +366,39 @@ written down rather than rediscovered.
 2. Does the Job Object memory ceiling leave enough headroom for a `cargo build`?
 3. Does landlock-only (no seccomp) already cover the network denial on the kernels
    this product's Linux users have, or is seccomp required?
+
+## What shipped, and how to see it
+
+The design is now a capability a user can reach. The chain, end to end, with the artefact
+that holds each link:
+
+| Link | Where |
+| --- | --- |
+| The choice | `Settings > Agent > Execution > Tool sandbox` — off, container, restricted (ADR 0434, `toolSandbox` in the settings blob) |
+| Validation | `settings.set` rejects anything else; `normalize_settings_value` replaces an unusable value with `off` |
+| The decision | `tools::containment::sandbox::decide` — off runs and records it, container refuses when it cannot be established, the unimplemented fallback refuses too |
+| The boundary | `sandbox::spawn_for_tool` — profile, SID, grants, suspended child, job, resume; `ContainedChild` for pipes and a deadline that kills the tree |
+| The environment | `containment::env::ChildEnvironment` — built, not inherited |
+| The run | `execute_code` inside the container, same result shape as the unsandboxed path plus `sandbox: "container"` |
+| The record | the `tool_execute` audit row carries `sandboxPolicy` |
+
+Two assertions carry the claim, and both start a real process: a contained snippet prints
+`contained-ok`, and the same interpreter reading `%USERPROFILE%\.ssh\id_rsa` prints
+`DENIED`. A third asserts the applier refuses a grant on a directory that does not exist,
+because `icacls` reports success on a path it processed nothing in.
+
+What is **not** contained yet, stated so the ledger's "delivered" is not read as "everything":
+
+- the bash, browser and formatter tools — they call `containment::contain` for the tree
+  boundary only; moving them onto `spawn_for_tool` is mechanical but untested, and a
+  sandbox that half-applies is worse than one with a named boundary;
+- Linux (landlock + seccomp) — phase 3, and `launch` returns `Unavailable` there rather
+  than pretending;
+- the per-call network grant and the audit surface — phase 4;
+- rustup-based toolchains. A container here cannot survive them, which is why `cargo` is
+  excluded rather than silently degraded: those calls run on the audited unsandboxed path
+  or not at all.
+
+The remaining measured hole is unchanged and recorded above: a contained child inherits
+this process' environment, so the rule that makes the sandbox trustworthy is the one in
+the amendment — the product keeps no secrets in its own environment.
