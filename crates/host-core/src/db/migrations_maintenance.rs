@@ -397,7 +397,20 @@ impl Database {
             }
             text.push('.');
             match crate::session_ledger::append(self, session_id, Some(turn_id), "pause", &text) {
-                Ok(_) => recorded += 1,
+                Ok(_) => {
+                    recorded += 1;
+                    // The transcript sentence alone is invisible from the session
+                    // list, which is where a person decides what to open next. The
+                    // unread result is what the sidebar badge reads, and the code
+                    // is what tells it apart from a real failure.
+                    match crate::notifications::insert_interrupted(self, turn_id) {
+                        Ok(_) => {}
+                        Err(error) => {
+                            tracing::warn!(%error, session = %session_id, turn = %turn_id,
+                                "could not report an interrupted turn as a result");
+                        }
+                    }
+                }
                 Err(error) => {
                     tracing::warn!(%error, session = %session_id, turn = %turn_id,
                         "could not record an interrupted turn");

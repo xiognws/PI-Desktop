@@ -40,6 +40,7 @@ import { dropAskDraft } from "../../lib/pending-asks";
 import { isRemoteSession, safeSessionSummary, sessionAllows } from "../../lib/remote-session-safety";
 import { beginRenderDiagnostic } from "../../lib/render-diagnostics";
 import { createRefreshCoordinator } from "../../lib/refresh-coordinator";
+import { adoptHostRunningSessions } from "../../lib/running-sessions";
 import { getSessionMessageSnapshot } from "../../lib/session-transcript-updates";
 import { openRemoteProjectSession, remoteProjectForSession } from "../../lib/remote-project-session";
 import {
@@ -219,7 +220,16 @@ export function createSessionSlice({
       // A disconnected host may temporarily disappear from inventory; keep the
       // active identity fail-closed until an authoritative detail/list replaces it.
       if (active && isRemoteSession(active) && !next.some((session) => session.id === active.id)) next.push(safeSessionSummary(active));
-      return { sessions: decorateSessions(next, state.sessionMeta) };
+      return {
+        sessions: decorateSessions(next, state.sessionMeta),
+        // The host knows which turns it is driving; the renderer only knows about
+        // the ones whose events reached this window. Reconciling on every list
+        // refresh is what stops a dot spinning for a turn that ended in another
+        // window, or on a kernel that was disposed under this one.
+        ...(result.runningSessionIds
+          ? { runningSessions: adoptHostRunningSessions(result.runningSessionIds) }
+          : {}),
+      };
     });
     return result;
   });

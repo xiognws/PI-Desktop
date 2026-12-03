@@ -8819,3 +8819,40 @@ stdio NDJSON JSON-RPC transport the Node sidecar already used. See ADR 0403.
   `activity-group-folding.test.mjs`, `transcript-folding-settings.test.mjs` and
   `transcript-style.test.mjs` (88 cases), plus the desktop typecheck and the
   i18n catalog parity tests.
+
+## 2026-12-03 — Every session state reaches the sidebar row (D705)
+
+- Refines D135, keeping its slot, its shape-distinct states and its wording: the
+  row in front of a session title could say six things (waiting for approval,
+  waiting for an answer, in progress, selected, completed, failed), so a run
+  paused on a plan approval, a row with prompts queued behind its turn, and a row
+  whose turn a quit had cut off all rendered as nothing. The row said idle while
+  the session was not.
+- Precedence is now waiting for approval, waiting for an answer, waiting for plan
+  approval, in progress, prompts queued, selected, interrupted, completed, failed.
+  The three waits that block on a person come first; `prompts queued` sits above
+  `selected` because a session with prompts waiting is not idle, even in the
+  window it is on screen in; the open conversation still outranks its own
+  terminal mark, and abort still creates no failure.
+- `interrupted` is a terminal outcome beside `completed` and `failed`, decided by
+  error code (`INTERRUPTED_TURN`, `TURN_ABORTED`, `PLAN_APPROVAL_INTERRUPTED`,
+  `PLAN_EXECUTION_INTERRUPTED`) rather than by notification kind, so a stop no
+  longer paints the row red and a cut-off plan no longer shows a green check. A
+  quit settles the turn it was driving as `interrupted`, and boot maintenance
+  does the same for whatever a killed process left running; both record an unread
+  `task.failed` result carrying that code, which is what reaches the session list.
+  A turn the user stopped by hand records no notification at all, so it takes no
+  mark.
+- The running flag follows the host on every session-list refresh and on window
+  focus, not only the events this window happened to receive. A turn that ended
+  in another window, or on a kernel disposed under this renderer, no longer
+  leaves a dot spinning, and a turn already running when the window opened no
+  longer reads as idle.
+- Verification: `node --test sidebar-session-status.test.mjs` (9 cases: the
+  nine-state precedence, the interrupted outcome by code, and the host running
+  list replacing the renderer's flags), `quit-interrupted-turn-record.test.mjs`
+  (3 cases, including that each interrupted turn is settled as `interrupted`),
+  the two `idle-status-animations` guards, `cargo test -p host-core` for
+  `an_interrupted_turn_settles_as_its_own_status_and_notifies_as_a_failure` and
+  `a_turn_the_previous_run_left_running_is_reported_as_an_unread_result`, the
+  desktop and shared typechecks, and the style-token lint.

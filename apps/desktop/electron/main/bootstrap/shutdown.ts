@@ -402,6 +402,16 @@ async function recordInterruptedTurns({
         },
         INTERRUPTED_TURN_RECORD_BUDGET_MS,
       );
+      // Settle the turn as well as describing it: `interrupted` is the status the
+      // session list reads to show that this turn never answered. Without it a quit
+      // mid-turn left the row looking like idle history, which is exactly the state
+      // the sidebar could not show. A turn the user stopped by hand is not here —
+      // the kernel already wrote its own boundary.
+      await host.call(
+        "session.endTurn",
+        { turnId, status: "interrupted", errorCode: "INTERRUPTED_TURN" },
+        INTERRUPTED_TURN_RECORD_BUDGET_MS,
+      );
     } catch (error) {
       // A quit still quits: the turn is over either way, and this only costs the
       // resumed session the sentence that would have explained it.

@@ -255,12 +255,23 @@ token rather than introducing a decorative palette:
 
 | State | Semantic color | Shape / motion | Meaning |
 |---|---|---|---|
-| Selected | accent green | static outlined ring | current conversation |
+| Waiting for approval | purple | filled dot; two ping cycles | a tool call is blocked on the user |
+| Waiting for an answer | purple | filled dot; two ping cycles | the agent asked a question and the turn is paused |
+| Waiting for plan approval | purple | outlined ring; two ping cycles | a Plan/Goal run is paused until the user approves it |
 | In progress | warning orange | filled dot; two breathing cycles, then steady | agent is producing or executing |
+| Prompts queued | muted text | static outlined ring | prompts already sent are waiting behind the current turn |
+| Selected | accent green | static outlined ring | current conversation |
+| Interrupted | muted text | circled alert mark | the latest turn was stopped or cut off before it answered |
 | Completed | success green | check mark | latest unread task turn completed |
 | Failed | error red | circled alert mark | latest unread task turn failed |
 
-Precedence is `in progress → selected → completed/failed`. Starting another
+Precedence is `waiting for approval → waiting for an answer → waiting for plan
+approval → in progress → prompts queued → selected → interrupted →
+completed/failed`: the three states that do not move until a person acts come
+first, a row with prompts waiting is not idle even while it is on screen, and the
+open conversation still outranks its own terminal mark. Every state the row can
+reach has a mark; a state with none is the defect this table exists to prevent.
+Starting another
 turn clears the prior terminal outcome; abort clears the live indicator without
 creating a failure. Opening a conversation acknowledges its unread terminal
 outcome: the terminal mark clears immediately and the matching durable task

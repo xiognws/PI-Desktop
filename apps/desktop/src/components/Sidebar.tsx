@@ -142,6 +142,37 @@ type ProjectEntry = {
 /** Private MIME so a sidebar session drag is never mistaken for an OS file drop. */
 const SESSION_DRAG_MIME = "application/x-pi-desktop-session";
 
+/**
+ * Label for every state the dot in front of a session title can show.
+ *
+ * Kept as a complete map rather than a conditional chain: a state added to
+ * `SidebarSessionStatus` without a label is a type error here, instead of quietly
+ * borrowing the last branch's text in the UI.
+ */
+const SESSION_STATUS_LABEL_KEYS: Record<SidebarSessionStatus, string> = {
+  permission: "nav.sessionPermission",
+  ask: "nav.sessionNeedsInput",
+  plan: "nav.sessionPlanApproval",
+  running: "nav.sessionRunning",
+  queued: "nav.sessionQueued",
+  selected: "nav.sessionSelected",
+  interrupted: "nav.sessionInterrupted",
+  failed: "nav.sessionFailed",
+  completed: "nav.sessionCompleted",
+};
+
+const SESSION_STATUS_LABEL_FALLBACKS: Record<SidebarSessionStatus, string> = {
+  permission: "Waiting for your approval",
+  ask: "Waiting for your answer",
+  plan: "Waiting for plan approval",
+  running: "In progress",
+  queued: "Prompts queued",
+  selected: "Selected",
+  interrupted: "Interrupted",
+  failed: "Failed",
+  completed: "Completed",
+};
+
 type SidebarResizeState = {
   pointerId: number;
   startX: number;
@@ -274,6 +305,8 @@ export function Sidebar({
   const sessionOutcomes = useAppStore((s) => s.sessionOutcomes);
   const pendingPermissions = useAppStore((s) => s.pendingPermissions);
   const pendingAsks = useAppStore((s) => s.pendingAsks);
+  const planningStates = useAppStore((s) => s.planningStates);
+  const queuedPrompts = useAppStore((s) => s.queuedPrompts);
   const setPage = useAppStore((s) => s.setPage);
   const navBack = useAppStore((s) => s.navBack);
   const canNavBack = useAppStore((s) => s.canNavBack);
@@ -484,9 +517,14 @@ export function Sidebar({
   }, [onWidthChange]);
 
   // Mirror window focus onto the sidebar; a blurred window can keep CSS :hover
-  // latched on the row under the cursor.
+  // latched on the row under the cursor. Focus is also the moment a dot from
+  // another window has to be re-read: the host owns which turns are running, so
+  // asking it again here is what corrects a row that finished elsewhere.
   useEffect(() => {
-    const onWindowFocus = () => setWindowFocused(document.hasFocus());
+    const onWindowFocus = () => {
+      setWindowFocused(document.hasFocus());
+      void useAppStore.getState().refreshSessions().catch(() => {});
+    };
     const onWindowBlur = () => setWindowFocused(false);
     window.addEventListener("focus", onWindowFocus);
     window.addEventListener("blur", onWindowBlur);
@@ -1115,35 +1153,17 @@ export function Sidebar({
   }, [sessionIdSet]); // intentionally not including selectedIds to avoid loop
 
   const renderSessionStatus = (status: SidebarSessionStatus) => {
-    const labelKey =
-      status === "running"
-        ? "nav.sessionRunning"
-        : status === "selected"
-          ? "nav.sessionSelected"
-          : status === "completed"
-            ? "nav.sessionCompleted"
-            : status === "failed"
-              ? "nav.sessionFailed"
-              : status === "ask"
-                ? "nav.sessionNeedsInput"
-                : "nav.sessionPermission";
-    const fallback =
-      status === "running"
-        ? "In progress"
-        : status === "selected"
-          ? "Selected"
-          : status === "completed"
-            ? "Completed"
-            : status === "failed"
-              ? "Failed"
-              : status === "ask"
-                ? "Waiting for your answer"
-                : "Waiting for your approval";
-    const label = t(labelKey, { defaultValue: fallback });
+    // One row per state, so a state can never fall through to another state's
+    // label — the previous ternary chain ended in `permission`, which silently
+    // labelled anything new as "waiting for your approval".
+    const label = t(SESSION_STATUS_LABEL_KEYS[status], {
+      defaultValue: SESSION_STATUS_LABEL_FALLBACKS[status],
+    });
     return (
       <span className={`thread-item-status ${status}`} aria-label={label} title={label}>
         {status === "completed" ? <IconCheck size={10} aria-hidden /> : null}
         {status === "failed" ? <IconCircleAlert size={11} aria-hidden /> : null}
+        {status === "interrupted" ? <IconCircleAlert size={11} aria-hidden /> : null}
       </span>
     );
   };
@@ -2125,12 +2145,21 @@ export function Sidebar({
     // composer is showing, and a session with exactly one pending question — the
     // common case — has nothing queued behind it.
     const hasPendingAsk = headAsk(pendingAsks, session.id) !== undefined;
+    // Two more states that used to read as "idle": a run paused on the user's
+    // plan approval, and prompts already sent that are still waiting behind a
+    // turn. Both are visible elsewhere (the plan panel, the composer queue) but
+    // the row itself said nothing — which is the reported "the status is
+    // sometimes wrong": nothing on the row, not the wrong mark on it.
+    const awaitingPlanApproval = planningStates[session.id] === "awaiting_approval";
+    const hasQueuedPrompts = (queuedPrompts[session.id]?.length ?? 0) > 0;
     const status = sidebarSessionStatus({
       running,
       selected: active,
       outcome: sessionOutcomes[session.id],
       hasPendingPermission,
       hasPendingAsk,
+      awaitingPlanApproval,
+      hasQueuedPrompts,
     });
     const lastReplyDate = options?.showLastReplyDate
       ? formatSessionLastReplyDate(

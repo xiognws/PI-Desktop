@@ -129,6 +129,17 @@ test("a quit leaves a pause record for every turn it interrupted", async (t) => 
     ],
   );
   assert.match(appends[0].params.text, /client was closed/i);
+  // Describing the turn is not enough: the session list reads a settled turn, so
+  // each interrupted turn is also closed as `interrupted` — that status is what
+  // shows "this never answered" instead of a green check.
+  const settles = hostCalls.filter((call) => call.method === "session.endTurn");
+  assert.deepEqual(
+    settles.map((call) => [call.params.turnId, call.params.status, call.params.errorCode]),
+    [
+      ["turn-1", "interrupted", "INTERRUPTED_TURN"],
+      ["turn-2", "interrupted", "INTERRUPTED_TURN"],
+    ],
+  );
   assert.deepEqual(warnings, []);
 });
 

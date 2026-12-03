@@ -344,7 +344,19 @@
   animation: sidebar-status-breathe 1.6s ease-in-out 2;
 }
 
-.thread-item-status.permission::before,
+/* Split from the ask rule on purpose: each idle-reachable indicator needs its own
+   block, so the bounded-animation and reduced-motion guards can be read — and
+   tested — one indicator at a time. */
+.thread-item-status.permission::before {
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-full);
+  background: var(--ds-purple);
+  box-shadow: 0 0 0 2.5px color-mix(in oklab, var(--ds-purple) 24%, transparent);
+  content: "";
+  animation: sidebar-status-ping 1.4s cubic-bezier(0, 0, 0.2, 1) 2;
+}
+
 .thread-item-status.ask::before {
   width: 6px;
   height: 6px;
@@ -399,6 +411,49 @@
   stroke: none;
 }
 
+/* Plan approval and queued prompts are the two waits the row could not show
+   before: one blocks on the user's decision, the other on the turn in front of
+   it. Both are ring-shaped so they read as "waiting" without a new colour. */
+.thread-item-status.plan::before {
+  box-sizing: border-box;
+  width: 9px;
+  height: 9px;
+  border-radius: var(--radius-full);
+  border: 1.5px solid var(--ds-purple);
+  content: "";
+  animation: sidebar-status-ping 1.4s cubic-bezier(0, 0, 0.2, 1) 2;
+}
+
+.thread-item-status.queued::before {
+  box-sizing: border-box;
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-full);
+  border: 1.5px solid var(--ds-text-muted);
+  content: "";
+}
+
+/* A stopped turn is not a failure: the same alert glyph in muted ink, so a
+   deliberate stop no longer reads as something broken. */
+.thread-item-status.interrupted {
+  width: 13px;
+  height: 13px;
+  left: 3.5px;
+  border-radius: var(--radius-full);
+  background: color-mix(in oklab, var(--ds-text-muted) 14%, transparent);
+  color: var(--ds-text-muted);
+}
+
+.thread-item-status.interrupted svg {
+  width: 13px;
+  height: 13px;
+  stroke-width: 2.5;
+}
+
+.thread-item-status.interrupted svg circle {
+  stroke: none;
+}
+
 /* A running row lifts its title to primary ink so live work stands out from
    history without adding another mark. */
 .thread-item:has(> .thread-item-status.running) .thread-item-title {
@@ -441,8 +496,13 @@
   .thread-item-status.running::before {
     animation: none;
   }
-  .thread-item-status.permission::before,
+  .thread-item-status.permission::before {
+    animation: none;
+  }
   .thread-item-status.ask::before {
+    animation: none;
+  }
+  .thread-item-status.plan::before {
     animation: none;
   }
 }

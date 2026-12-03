@@ -1,9 +1,41 @@
 import type { AppNotification } from "./types/workspace.js";
 
+/**
+ * How a turn ended, as far as a person glancing at the session list cares.
+ *
+ * `interrupted` is kept apart from `failed` because the two ask for different
+ * reactions: a failure is something to read, while an interruption is a turn the
+ * app or the user stopped — a quit, a crash, a stopped plan — that no longer
+ * needs attention. Rendering both as the same red alert is what made a
+ * deliberate stop look like a broken turn.
+ */
+export type SessionOutcome = "completed" | "failed" | "interrupted";
+
+/**
+ * Error codes that mean "this turn did not finish because something stopped it",
+ * rather than "this turn failed".
+ *
+ * `TURN_ABORTED` comes from the turn finalizer on a user stop; `INTERRUPTED_TURN`
+ * from the quit path that settles a running turn; the two plan codes from the
+ * boundaries a restart crosses.
+ */
+const INTERRUPTED_TURN_CODES = new Set([
+  "TURN_ABORTED",
+  "INTERRUPTED_TURN",
+  "PLAN_APPROVAL_INTERRUPTED",
+  "PLAN_EXECUTION_INTERRUPTED",
+]);
+
+function outcomeOf(notification: AppNotification): SessionOutcome {
+  if (notification.kind !== "task.failed") return "completed";
+  const code = (notification.errorCode ?? "").trim().toUpperCase();
+  return INTERRUPTED_TURN_CODES.has(code) ? "interrupted" : "failed";
+}
+
 export function latestSessionOutcomes(
   notifications: AppNotification[],
-): Record<string, "completed" | "failed"> {
-  const outcomes: Record<string, "completed" | "failed"> = {};
+): Record<string, SessionOutcome> {
+  const outcomes: Record<string, SessionOutcome> = {};
   const seen = new Set<string>();
 
   // The host and renderer both keep notifications newest-first, so the first
@@ -14,9 +46,9 @@ export function latestSessionOutcomes(
     if (seen.has(notification.sessionId)) continue;
     seen.add(notification.sessionId);
     if (notification.readAt) continue;
-    outcomes[notification.sessionId] =
-      notification.kind === "task.failed" ? "failed" : "completed";
+    outcomes[notification.sessionId] = outcomeOf(notification);
   }
 
   return outcomes;
 }
+

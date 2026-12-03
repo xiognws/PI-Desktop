@@ -73,8 +73,15 @@ accept_prompt
  -> turn_end
 ```
 
-A turn reaches one of three terminal reasons — `completed`, `aborted`, or
-`error` — matching the `aborted` / `error` rows in section 1. The terminal
+A turn reaches one of four terminal reasons — `completed`, `aborted`, `error`,
+or `interrupted` — matching the `aborted` / `error` rows in section 1, plus the
+`interrupted` reason a client quit or a crash leaves behind: the host settles the
+turn it was driving as `interrupted` with `INTERRUPTED_TURN` when it can, and boot
+maintenance settles whatever a killed process left `running` the same way. Both
+report it as an unread `task.failed` notification carrying that code, which is what
+lets the session list say "this never answered" instead of showing nothing or a
+completion that did not happen. A turn the user stopped by hand stays `aborted` and
+inserts no notification (D117). The terminal
 reason is decided once: an abort records its decision before the cancel request
 is issued, so a later `agent_end` cannot restate an aborted turn as completed.
 Terminal events are attributed by turn identity, not by session: a terminal

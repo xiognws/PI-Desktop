@@ -49,6 +49,12 @@ pub fn insert_for_terminal_turn(
     let kind = match status {
         "completed" => "task.completed",
         "error" => "task.failed",
+        // A turn the app cut off (quit, crash, abandoned plan boundary) is still a
+        // result nobody has looked at. It shares `task.failed` so the existing
+        // unread pipeline carries it, and the renderer separates it from a real
+        // failure by the `INTERRUPTED_TURN` code. A turn the user stopped by hand
+        // never reaches here: `end_turn` records that as `aborted`.
+        "interrupted" => "task.failed",
         _ => return Ok(None),
     };
     let Some((session_id, session_title)) = tx
@@ -106,6 +112,19 @@ pub fn insert_for_terminal_turn(
         created_at: ms_to_ts(created_at),
         read_at: None,
     }))
+}
+
+/// Report a turn this run found abandoned as an unread result.
+///
+/// Boot maintenance settles the turns a previous run left running; the transcript
+/// gets a sentence, and this is what reaches the session list, where a person
+/// decides what to open next. `interrupted` rather than `aborted` keeps a turn
+/// the user stopped by hand out of this path.
+pub fn insert_interrupted(db: &Database, turn_id: &str) -> Result<Option<Notification>> {
+    let tx = db.conn().unchecked_transaction()?;
+    let inserted = insert_for_terminal_turn(&tx, turn_id, "interrupted", Some("INTERRUPTED_TURN"))?;
+    tx.commit()?;
+    Ok(inserted)
 }
 
 pub fn list(db: &Database, unread_only: bool, limit: i64) -> Result<(Vec<Notification>, i64)> {

@@ -4307,7 +4307,10 @@ pub fn end_turn_settling(
     recover_inflight: bool,
 ) -> Result<EndTurnResult> {
     let status = match status {
-        "completed" | "aborted" | "error" => status,
+        // `interrupted` is the status a quit or a crash leaves behind: the turn
+        // ended without an answer, and the session list marks it as such instead of
+        // reporting a completion that never happened.
+        "completed" | "aborted" | "error" | "interrupted" => status,
         _ => "completed",
     };
     let existing_usage: Option<String> = db
@@ -7761,6 +7764,30 @@ mod tests {
             .unwrap();
         assert_eq!(status, "completed");
         assert_eq!((input, output), (10, 20));
+    }
+
+    #[test]
+    fn an_interrupted_turn_settles_as_its_own_status_and_notifies_as_a_failure() {
+        // The quit path settles the turns it is abandoning. `interrupted` used to be
+        // outside the accepted set, so it silently fell back to `completed` and the
+        // session list showed a green check for a turn nobody finished.
+        let db = test_db();
+        let session = create_session(&db, None, None, None, None, None).unwrap();
+        let turn = begin_turn(&db, &session.id, Some("p1"), Some("m1")).unwrap();
+        let ended = end_turn(&db, &turn, "interrupted", Some("INTERRUPTED_TURN"), None, true).unwrap();
+        assert!(ended.updated);
+        let notification = ended.notification.expect("the interruption was reported");
+        assert_eq!(notification.kind, "task.failed");
+        assert_eq!(notification.error_code.as_deref(), Some("INTERRUPTED_TURN"));
+        let status: String = db
+            .conn()
+            .query_row(
+                "SELECT status FROM turns WHERE id = ?1",
+                params![turn],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(status, "interrupted");
     }
 
     #[test]

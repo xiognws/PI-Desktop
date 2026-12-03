@@ -9,6 +9,7 @@ import {
   latestSessionOutcomes,
   sidebarSessionStatus,
 } from "../src/lib/sidebar-session-status.ts";
+import { adoptHostRunningSessions } from "../src/lib/running-sessions.ts";
 import { loadStylesSync } from "./helpers/styles.mjs";
 
 function notification(overrides) {
@@ -50,6 +51,40 @@ test("read task notifications leave no sidebar indicator", () => {
   assert.deepEqual(outcomes, {});
 });
 
+test("a turn the app cut off is an interruption, not a failure", () => {
+  // Stopping a turn, quitting mid-turn and abandoning a plan boundary all end a
+  // turn without an answer; only a real error is something to read. Telling them
+  // apart is what stops a deliberate stop from painting the row red.
+  const outcomes = latestSessionOutcomes([
+    notification({ id: "quit", kind: "task.failed", errorCode: "INTERRUPTED_TURN" }),
+    notification({
+      id: "plan",
+      kind: "task.failed",
+      errorCode: "PLAN_EXECUTION_INTERRUPTED",
+      sessionId: "session-2",
+    }),
+    notification({
+      id: "stop",
+      kind: "task.failed",
+      errorCode: "TURN_ABORTED",
+      sessionId: "session-3",
+    }),
+    notification({
+      id: "boom",
+      kind: "task.failed",
+      errorCode: "PROVIDER_TRANSPORT",
+      sessionId: "session-4",
+    }),
+  ]);
+
+  assert.deepEqual(outcomes, {
+    "session-1": "interrupted",
+    "session-2": "interrupted",
+    "session-3": "interrupted",
+    "session-4": "failed",
+  });
+});
+
 test("prioritizes in-progress and selected states over terminal outcomes", () => {
   assert.equal(
     sidebarSessionStatus({ running: true, selected: true, outcome: "failed" }),
@@ -64,6 +99,65 @@ test("prioritizes in-progress and selected states over terminal outcomes", () =>
     "completed",
   );
   assert.equal(sidebarSessionStatus({ running: false, selected: false }), null);
+});
+
+test("every state that blocks on the user outranks the ones that do not", () => {
+  // The dot is the only signal a user watching another window gets, so a wait that
+  // needs a person has to win over "something is happening" and over the row's own
+  // terminal badge.
+  assert.equal(
+    sidebarSessionStatus({
+      running: true,
+      selected: true,
+      outcome: "completed",
+      hasPendingPermission: true,
+      hasPendingAsk: true,
+      awaitingPlanApproval: true,
+      hasQueuedPrompts: true,
+    }),
+    "permission",
+  );
+  assert.equal(
+    sidebarSessionStatus({
+      running: true,
+      selected: false,
+      hasPendingAsk: true,
+      awaitingPlanApproval: true,
+    }),
+    "ask",
+  );
+  assert.equal(
+    sidebarSessionStatus({ running: true, selected: false, awaitingPlanApproval: true }),
+    "plan",
+  );
+});
+
+test("queued prompts read as work, not as an idle row", () => {
+  assert.equal(
+    sidebarSessionStatus({ running: false, selected: false, hasQueuedPrompts: true }),
+    "queued",
+  );
+  // A running turn already says "working"; the queue behind it does not change that.
+  assert.equal(
+    sidebarSessionStatus({ running: true, selected: false, hasQueuedPrompts: true }),
+    "running",
+  );
+  // An interruption keeps its own marker instead of falling back to idle.
+  assert.equal(
+    sidebarSessionStatus({ running: false, selected: false, outcome: "interrupted" }),
+    "interrupted",
+  );
+});
+
+test("the host list of running turns replaces the renderer's own flags", () => {
+  // A turn that ended in another window, or on a kernel disposed under this one,
+  // never sends its terminal event here — the host list is the only correction.
+  assert.deepEqual(adoptHostRunningSessions(["session-1", "session-2"]), {
+    "session-1": true,
+    "session-2": true,
+  });
+  assert.deepEqual(adoptHostRunningSessions([]), {});
+  assert.deepEqual(adoptHostRunningSessions(["", "session-1"]), { "session-1": true });
 });
 
 test("opening a conversation acknowledges its outcome badge before loading details", () => {
@@ -105,10 +199,27 @@ test("renders semantic, shape-distinct sidebar status indicators", () => {
   );
   const main = readMainSourceSync();
 
-  assert.match(sidebar, /sessionSelected[\s\S]*sessionCompleted[\s\S]*sessionFailed/);
+  // Every state the dot can show has its own label and its own shape, so no state
+  // can borrow another one's meaning.
+  for (const key of [
+    "sessionPermission",
+    "sessionNeedsInput",
+    "sessionPlanApproval",
+    "sessionRunning",
+    "sessionQueued",
+    "sessionSelected",
+    "sessionInterrupted",
+    "sessionFailed",
+    "sessionCompleted",
+  ]) {
+    assert.match(sidebar, new RegExp(key), `missing label key ${key}`);
+  }
   assert.match(sidebar, /IconCheck[\s\S]*IconCircleAlert/);
   assert.match(styles, /thread-item-status\.running::before[\s\S]*--ds-warning/);
   assert.match(styles, /thread-item-status\.selected::before[\s\S]*--ds-accent/);
+  assert.match(styles, /thread-item-status\.plan::before[\s\S]*--ds-purple/);
+  assert.match(styles, /thread-item-status\.queued::before[\s\S]*--ds-text-muted/);
+  assert.match(styles, /thread-item-status\.interrupted[\s\S]*--ds-text-muted/);
   assert.match(styles, /thread-item-status\.completed[\s\S]*--ds-success/);
   assert.match(styles, /thread-item-status\.failed[\s\S]*--ds-error/);
   assert.match(

@@ -1673,8 +1673,9 @@ near-zero duration. A folded group keeps its rows mounted, `aria-hidden`, and
 - Active rows expose the selected visual state and retain their full title in
   a tooltip.
 - Archived state and every task status are announced rather than conveyed by
-  color alone. The status slot also uses different geometry for selected, in
-  progress, completed, and failed.
+  color alone. The status slot also uses different geometry for each state — the
+  three waits on the user, in progress, queued prompts, selected, interrupted,
+  completed, and failed — so no two marks share a shape.
 
 ### 6.6 MVP constraints
 
