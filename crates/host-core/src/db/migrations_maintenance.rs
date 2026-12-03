@@ -10,6 +10,21 @@ use super::*;
 const AUDIT_RETENTION_MS: i64 = 90 * 24 * 3600 * 1000;
 const TASK_RUNS_KEEP: i64 = 100;
 
+/// How long a `running` turn must have been silent before it counts as stranded.
+///
+/// Two installations can share one data directory, and each runs its own
+/// host-core: the second one to start would otherwise read the first one's live
+/// turn as a crash leftover and record it as interrupted. A turn being driven
+/// writes a message every step, so a message newer than this window means the
+/// turn is still moving and is left alone.
+const STRANDED_TURN_SILENCE_MS: i64 = 90_000;
+
+/// How many open chains one boot will describe, newest first.
+///
+/// A database that has never had these records can hold hundreds; twenty are the
+/// recent ones, and the rest arrive as their sessions are opened.
+const STRANDED_TURN_SCAN_LIMIT: i64 = 20;
+
 impl Database {
     pub(crate) fn boot_maintenance(&self) -> Result<()> {
         let now = now_ms();
@@ -161,6 +176,7 @@ impl Database {
             }
         }
         tx.commit()?;
+        self.record_unclosed_turns();
         self.conn.execute(
             "DELETE FROM audit_log WHERE ts < ?1",
             params![now - AUDIT_RETENTION_MS],
@@ -267,4 +283,145 @@ impl Database {
             Err(error) => tracing::warn!(error = %error, "memory retention failed"),
         }
     }
+
+    /// Leave a ledger record for every turn whose end nobody wrote.
+    ///
+    /// A chain that was opened (`turn-start`) and never closed means the same thing
+    /// whatever killed it: a crash leaves no quit handler, a quit kills the kernel
+    /// mid-step, and older builds wrote neither. After the sweep above, a crashed
+    /// turn is no longer distinguishable from one that was aborted during a quit, so
+    /// this sweeps by chain rather than by status and also covers turns that were
+    /// closed as aborted before the boundary was ever written.
+    ///
+    /// The record names when the turn started, how far it got and what it last said,
+    /// because "a turn began and nothing says how it ended" is what makes a resumed
+    /// session look like it lost the plot. Never fails the open.
+    fn record_unclosed_turns(&self) {
+        let has_table: bool = self
+            .conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'session_ledger')",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap_or(false);
+        if !has_table {
+            return;
+        }
+        let mut stmt = match self.conn.prepare(
+            "SELECT l.session_id, l.turn_id, MIN(l.created_at) AS opened_at
+               FROM session_ledger l
+              WHERE l.kind = 'turn-start' AND l.turn_id IS NOT NULL
+                AND NOT EXISTS (SELECT 1 FROM session_ledger closed
+                                 WHERE closed.turn_id = l.turn_id
+                                   AND closed.kind <> 'turn-start')
+              GROUP BY l.session_id, l.turn_id
+              ORDER BY opened_at DESC
+              LIMIT ?1",
+        ) {
+            Ok(stmt) => stmt,
+            Err(error) => {
+                tracing::warn!(%error, "could not look for turns without an end");
+                return;
+            }
+        };
+        let opened: Vec<(String, String, i64)> =
+            match stmt.query_map(rusqlite::params![STRANDED_TURN_SCAN_LIMIT], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, i64>(2)?,
+                ))
+            }) {
+                Ok(rows) => rows.filter_map(std::result::Result::ok).collect(),
+                Err(error) => {
+                    tracing::warn!(%error, "could not read turns without an end");
+                    return;
+                }
+            };
+        if opened.is_empty() {
+            return;
+        }
+        let mut recorded = 0usize;
+        for (session_id, turn_id, started_at) in &opened {
+            let detail = self
+                .conn
+                .query_row(
+                    "SELECT COUNT(*), COALESCE(MAX(created_at), 0),
+                        (SELECT role FROM messages WHERE turn_id = ?1 ORDER BY seq DESC LIMIT 1),
+                        (SELECT tool_name FROM messages WHERE turn_id = ?1 AND role = 'tool'
+                          ORDER BY seq DESC LIMIT 1),
+                        (SELECT substr(text, 1, 160) FROM messages
+                          WHERE turn_id = ?1 AND text IS NOT NULL AND trim(text) <> ''
+                          ORDER BY seq DESC LIMIT 1)
+                   FROM messages WHERE turn_id = ?1",
+                    rusqlite::params![turn_id],
+                    |row| {
+                        Ok((
+                            row.get::<_, i64>(0)?,
+                            row.get::<_, i64>(1)?,
+                            row.get::<_, Option<String>>(2)?,
+                            row.get::<_, Option<String>>(3)?,
+                            row.get::<_, Option<String>>(4)?,
+                        ))
+                    },
+                )
+                .unwrap_or((0, 0, None, None, None));
+            let (messages, last_at, role, tool, head) = detail;
+            if last_at > now_ms() - STRANDED_TURN_SILENCE_MS {
+                tracing::debug!(
+                    session = %session_id,
+                    turn = %turn_id,
+                    "turn has an open chain but is still writing; leaving it alone"
+                );
+                continue;
+            }
+            let started_text =
+                local_stamp(*started_at, "%m-%d %H:%M").unwrap_or_else(|| "an unknown time".into());
+            let last_text =
+                local_stamp(last_at, "%m-%d %H:%M:%S").unwrap_or_else(|| "never".into());
+            let mut text = format!(
+                "Interrupted: the application ended while this turn was running, so no boundary was written. \
+                 Started {started_text}; {messages} message(s) recorded, the last at {last_text}"
+            );
+            if let Some(tool) = tool.as_deref().filter(|name| !name.trim().is_empty()) {
+                text.push_str(&format!(" ({tool})"));
+            } else if let Some(role) = role.as_deref().filter(|name| !name.trim().is_empty()) {
+                text.push_str(&format!(" ({role})"));
+            }
+            if let Some(head) = head.as_deref() {
+                let head = head.split_whitespace().collect::<Vec<_>>().join(" ");
+                if !head.is_empty() {
+                    text.push_str(&format!("; it last said: \"{head}\""));
+                }
+            }
+            text.push('.');
+            match crate::session_ledger::append(self, session_id, Some(turn_id), "pause", &text) {
+                Ok(_) => recorded += 1,
+                Err(error) => {
+                    tracing::warn!(%error, session = %session_id, turn = %turn_id,
+                        "could not record an interrupted turn");
+                }
+            }
+        }
+        if recorded > 0 {
+            tracing::info!(
+                count = recorded,
+                "recorded the turns the previous run left running"
+            );
+        }
+    }
+}
+
+/// A ledger timestamp, in the reader's own time zone.
+///
+/// The record is read by a person and by a model months later, so an absolute
+/// `MM-DD HH:MM` beats "N minutes ago", which means nothing once the process that
+/// wrote it is gone.
+fn local_stamp(ms: i64, format: &str) -> Option<String> {
+    use chrono::TimeZone;
+    chrono::Local
+        .timestamp_millis_opt(ms)
+        .single()
+        .map(|stamp| stamp.format(format).to_string())
 }

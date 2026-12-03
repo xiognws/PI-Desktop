@@ -2328,3 +2328,204 @@ fn v24_model_discovery_upgrade_preserves_rows_and_reopens() {
         models
     );
 }
+
+#[test]
+fn a_turn_left_running_records_where_it_stopped() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("pi.sqlite");
+    let started = now_ms() - 90 * 60 * 1000;
+    {
+        let db = Database::open(&path).unwrap();
+        db.conn()
+            .execute(
+                "INSERT INTO sessions (id, title, created_at, updated_at) VALUES ('s-1', 'work', ?1, ?1)",
+                params![started],
+            )
+            .unwrap();
+        db.conn()
+            .execute(
+                "INSERT INTO turns (id, session_id, status, started_at) VALUES ('t-1', 's-1', 'running', ?1)",
+                params![started],
+            )
+            .unwrap();
+        for (seq, role, tool, text) in [
+            (1i64, "user", None::<&str>, "port the kernel"),
+            (2, "assistant", None, "Let me read the failing test:"),
+            (3, "tool", Some("Bash"), "exit 1: no such file"),
+        ] {
+            db.conn()
+                .execute(
+                    "INSERT INTO messages (id, session_id, turn_id, seq, role, tool_name, text, created_at)
+                     VALUES (?1, 's-1', 't-1', ?2, ?3, ?4, ?5, ?6)",
+                    params![format!("m-{seq}"), seq, role, tool, text, started + seq * 1000],
+                )
+                .unwrap();
+        }
+        crate::session_ledger::append(
+            &db,
+            "s-1",
+            Some("t-1"),
+            "turn-start",
+            "Asked: port the kernel",
+        )
+        .unwrap();
+    }
+
+    // Reopening is what the next launch does: the sweep marks the turn aborted and
+    // this writes the record that says where it stopped.
+    let db = Database::open(&path).unwrap();
+    let entries = crate::session_ledger::recent(&db, "s-1", 20).unwrap();
+    let record = entries
+        .iter()
+        .find(|entry| entry.kind == "pause")
+        .expect("the stranded turn got a record");
+    assert_eq!(record.turn_id.as_deref(), Some("t-1"));
+    assert!(record.text.starts_with("Interrupted:"), "{}", record.text);
+    assert!(record.text.contains("3 message(s)"), "{}", record.text);
+    assert!(record.text.contains("Bash"), "{}", record.text);
+    assert!(record.text.contains("no such file"), "{}", record.text);
+    let turn = db
+        .conn()
+        .query_row("SELECT status FROM turns WHERE id = 't-1'", [], |row| {
+            row.get::<_, String>(0)
+        })
+        .unwrap();
+    assert_eq!(turn, "aborted");
+}
+
+#[test]
+fn a_turn_that_already_closed_gets_no_second_record() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("pi.sqlite");
+    let started = now_ms() - 30 * 60 * 1000;
+    {
+        let db = Database::open(&path).unwrap();
+        db.conn()
+            .execute(
+                "INSERT INTO sessions (id, title, created_at, updated_at) VALUES ('s-2', 'work', ?1, ?1)",
+                params![started],
+            )
+            .unwrap();
+        db.conn()
+            .execute(
+                "INSERT INTO turns (id, session_id, status, started_at) VALUES ('t-2', 's-2', 'running', ?1)",
+                params![started],
+            )
+            .unwrap();
+        crate::session_ledger::append(&db, "s-2", Some("t-2"), "turn-start", "Asked: something")
+            .unwrap();
+        crate::session_ledger::append(
+            &db,
+            "s-2",
+            Some("t-2"),
+            "pause",
+            "Said: stopped by the user",
+        )
+        .unwrap();
+    }
+
+    let db = Database::open(&path).unwrap();
+    let entries = crate::session_ledger::recent(&db, "s-2", 20).unwrap();
+    let pauses = entries.iter().filter(|entry| entry.kind == "pause").count();
+    assert_eq!(pauses, 1, "the kernel's own boundary is the only one");
+    assert!(!entries
+        .iter()
+        .any(|entry| entry.text.starts_with("Interrupted:")));
+}
+
+#[test]
+fn a_turn_another_client_is_still_driving_is_not_called_interrupted() {
+    // Two installations can share one data directory. The second one's boot sees
+    // the first one's live turn as `running`; a message written moments ago is the
+    // proof that somebody is still driving it.
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("pi.sqlite");
+    let started = now_ms() - 20 * 60 * 1000;
+    {
+        let db = Database::open(&path).unwrap();
+        db.conn()
+            .execute(
+                "INSERT INTO sessions (id, title, created_at, updated_at) VALUES ('s-3', 'live', ?1, ?1)",
+                params![started],
+            )
+            .unwrap();
+        db.conn()
+            .execute(
+                "INSERT INTO turns (id, session_id, status, started_at) VALUES ('t-3', 's-3', 'running', ?1)",
+                params![started],
+            )
+            .unwrap();
+        db.conn()
+            .execute(
+                "INSERT INTO messages (id, session_id, turn_id, seq, role, text, created_at)
+                 VALUES ('m-live', 's-3', 't-3', 1, 'tool', 'still working', ?1)",
+                params![now_ms() - 5_000],
+            )
+            .unwrap();
+        crate::session_ledger::append(&db, "s-3", Some("t-3"), "turn-start", "Asked: build it")
+            .unwrap();
+    }
+
+    let db = Database::open(&path).unwrap();
+    let entries = crate::session_ledger::recent(&db, "s-3", 20).unwrap();
+    assert!(
+        !entries
+            .iter()
+            .any(|entry| entry.text.starts_with("Interrupted:")),
+        "a turn that is still writing must not be recorded as interrupted"
+    );
+}
+
+#[test]
+fn a_turn_closed_as_aborted_without_a_boundary_gets_one_on_the_next_open() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("pi.sqlite");
+    let started = now_ms() - 3 * 3600 * 1000;
+    {
+        let db = Database::open(&path).unwrap();
+        db.conn()
+            .execute(
+                "INSERT INTO sessions (id, title, created_at, updated_at) VALUES ('s-4', 'quit', ?1, ?1)",
+                params![started],
+            )
+            .unwrap();
+        // Already terminal: the quit marked the row aborted and killed the kernel
+        // before it could write how the turn ended.
+        db.conn()
+            .execute(
+                "INSERT INTO turns (id, session_id, status, error_code, started_at, ended_at)
+                 VALUES ('t-4', 's-4', 'aborted', 'TURN_ABORTED', ?1, ?2)",
+                params![started, started + 28 * 60 * 1000],
+            )
+            .unwrap();
+        db.conn()
+            .execute(
+                "INSERT INTO messages (id, session_id, turn_id, seq, role, tool_name, text, created_at)
+                 VALUES ('m-quit', 's-4', 't-4', 1, 'tool', 'Bash', 'gates PASS, continuing to poll', ?1)",
+                params![started + 27 * 60 * 1000],
+            )
+            .unwrap();
+        crate::session_ledger::append(
+            &db,
+            "s-4",
+            Some("t-4"),
+            "turn-start",
+            "Asked: run the gates",
+        )
+        .unwrap();
+    }
+
+    let db = Database::open(&path).unwrap();
+    let entries = crate::session_ledger::recent(&db, "s-4", 20).unwrap();
+    let record = entries
+        .iter()
+        .find(|entry| entry.text.starts_with("Interrupted:"))
+        .expect("the turn that ended without a boundary was described");
+    assert_eq!(record.turn_id.as_deref(), Some("t-4"));
+    assert!(record.text.contains("Bash"), "{}", record.text);
+    assert!(
+        record.text.contains("continuing to poll"),
+        "{}",
+        record.text
+    );
+}

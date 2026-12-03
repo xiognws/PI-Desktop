@@ -80,8 +80,16 @@ for prompting.
   2026-12-03, five sessions were stopped in the same second and none of them got
   a boundary. Main outlives that abort, so at quit it names the turns it
   interrupted and appends the `pause` entry itself, after checking the ledger does
-  not already hold a closing entry for the turn. A hard crash still leaves only
-  `turn-start`, which the block already reads as "this turn was interrupted".
+  not already hold a closing entry for the turn.
+- A hard kill leaves nothing at all — no quit handler runs. The record is written
+  on the next launch instead: host-core's boot sweep already marks leftover
+  `running` turns aborted, and it now also appends the `pause` entry those turns
+  never got, naming when the turn started, how many messages it had recorded, the
+  last one's timestamp, its tool and its first 160 characters. That is the
+  difference between "a turn began and nothing says how it ended" and "it was at
+  `Bash` after 47 tool calls when the process died". The sweep leaves a turn alone
+  when its newest message is under 90 seconds old, because a second installation
+  sharing the data directory may be driving that turn right now.
 
 ## Alternatives
 
