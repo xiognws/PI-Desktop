@@ -1,0 +1,21 @@
+docs/adr/0434-the-os-contains-a-tool-call.md
+  s_b7b29f2bdd03f8::t_11821fa48e36f3 369-404
+docs/spec/01-product/03-capability-parity.md
+  s_b7b29f2bdd03f8::t_2c9345b0b3d925 53
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "d3486ab1e643f858e19ef18c4724f5494e0ff91a",
+  "prompts": {},
+  "sessions": {
+    "s_b7b29f2bdd03f8": {
+      "agent_id": {
+        "tool": "qoder-cn",
+        "id": "e2a14d0b-47ce-431f-9e32-6ca188928d50",
+        "model": "unknown"
+      },
+      "human_author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
