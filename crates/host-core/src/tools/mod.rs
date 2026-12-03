@@ -131,9 +131,9 @@ const WINDOWS_CREATE_BREAKAWAY_FROM_JOB: u32 = 0x0100_0000;
 /// normal use gets the whole ceiling removed rather than raised. Phase 1 measured the
 /// floor: a limit of one turned `git`, `node` and `python` into quota failures.
 #[cfg(any(windows, test))]
-const TOOL_RUNNER_MAX_PROCESSES: u32 = 128;
+pub(crate) const TOOL_RUNNER_MAX_PROCESSES: u32 = 128;
 #[cfg(any(windows, test))]
-const TOOL_RUNNER_MAX_MEMORY_BYTES: usize = 8 * 1024 * 1024 * 1024;
+pub(crate) const TOOL_RUNNER_MAX_MEMORY_BYTES: usize = 8 * 1024 * 1024 * 1024;
 
 #[cfg(any(windows, test))]
 const fn windows_tool_runner_creation_flags(breakaway_allowed: bool) -> u32 {

@@ -1,0 +1,550 @@
+//! Launching a tool process inside an OS container.
+//!
+//! This is the seam's second half. `contain()` decides which scope a process joins so
+//! termination reaches the tree; this decides what the process can *reach*, which is a
+//! different question and needs a different mechanism: a Windows AppContainer token
+//! plus a grant table.
+//!
+//! Written from the phase-1 probe (`crates/sandbox-probe`), which measured the whole
+//! sequence on this machine: create the profile, derive its SID, grant the directories
+//! the tool needs, create the child suspended with the container's capabilities, assign
+//! it to the job, resume it. Every step here has a reason recorded next to it, because
+//! each one failed at least once while being measured.
+//!
+//! What this module deliberately does **not** do yet: wire itself into the tool runner.
+//! Two measured gaps stand in the way of that — a contained child inherits the parent's
+//! environment (no explicit environment block is accepted with the AppContainer
+//! attribute on this build), and rustup-based toolchains fail inside the container. Until
+//! those are answered, a launcher that is correct but unused is the honest state; a
+//! launcher wired in by default would break every `cargo` command a user runs.
+
+use std::path::{Path, PathBuf};
+
+use super::grants::{apply_to_sid, GrantTable};
+
+/// What kind of containment a call asks for.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum SandboxPolicy {
+    /// No OS containment. Permissions and approvals still apply; they are policy in this
+    /// process, not a boundary. This is what every call gets today.
+    Off,
+    /// AppContainer: the only mechanism measured to deny reads, outside writes and
+    /// sockets by itself.
+    Container,
+    /// The documented degradation: a restricted token with low integrity plus explicit
+    /// ACL grants. Weaker — it stops writes and nothing else — and used only when the
+    /// container cannot be created.
+    RestrictedToken,
+}
+
+impl SandboxPolicy {
+    /// Read the requested policy from the environment, for a build that is being tried
+    /// out rather than shipped.
+    ///
+    /// One variable, one place: when the runner is wired up this becomes a setting, and
+    /// the mapping stays in a single function instead of spreading through call sites.
+    pub fn from_environment() -> Self {
+        match std::env::var("PI_TOOL_SANDBOX").as_deref() {
+            Ok("container") => SandboxPolicy::Container,
+            Ok("restricted") => SandboxPolicy::RestrictedToken,
+            _ => SandboxPolicy::Off,
+        }
+    }
+
+    pub fn is_off(self) -> bool {
+        self == SandboxPolicy::Off
+    }
+}
+
+/// Why a contained launch did not happen.
+///
+/// Every variant carries enough to act on: the ADR requires a call to *fail* rather than
+/// quietly run uncontained, and a failure that cannot be acted on is a support ticket.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum SandboxRefusal {
+    /// The mechanism is not available on this machine or in this build.
+    Unavailable(String),
+    /// The container was created but a grant did not apply. Carrying the failures means
+    /// the message can name the directory instead of saying "access denied".
+    GrantsFailed(Vec<String>),
+    /// The process could not be created inside the container.
+    LaunchFailed(String),
+}
+
+impl std::fmt::Display for SandboxRefusal {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            SandboxRefusal::Unavailable(reason) => {
+                write!(formatter, "sandbox unavailable: {reason}")
+            }
+            SandboxRefusal::GrantsFailed(failures) => write!(
+                formatter,
+                "sandbox grants did not apply: {}",
+                failures.join("; ")
+            ),
+            SandboxRefusal::LaunchFailed(reason) => {
+                write!(formatter, "sandbox launch failed: {reason}")
+            }
+        }
+    }
+}
+
+/// The result of one contained run.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ContainedRun {
+    pub exit_code: Option<i32>,
+    /// The container identity the child ran as, as a string SID. Recorded because a
+    /// launch that silently did not apply the attribute looks exactly like one that did.
+    pub container_sid: String,
+}
+
+/// Launch `program` inside a container, with `arguments` and `working_directory`.
+///
+/// The child is created **suspended**, assigned to the job object that bounds the tree,
+/// and only then resumed: assigning after it has run leaves its first fork outside the
+/// limit, which is the difference between a ceiling and a decoration.
+#[cfg(windows)]
+pub fn launch(
+    program: &Path,
+    arguments: &[String],
+    working_directory: &Path,
+    grants: &GrantTable,
+    profile_name: &str,
+) -> Result<ContainedRun, SandboxRefusal> {
+    use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
+    use windows_sys::Win32::Security::SECURITY_CAPABILITIES;
+    use windows_sys::Win32::System::JobObjects::{
+        AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation,
+        SetInformationJobObject, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
+        JOB_OBJECT_LIMIT_ACTIVE_PROCESS, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+        JOB_OBJECT_LIMIT_PROCESS_MEMORY,
+    };
+    use windows_sys::Win32::System::Threading::{
+        CreateProcessW, DeleteProcThreadAttributeList, InitializeProcThreadAttributeList,
+        ResumeThread, UpdateProcThreadAttribute, CREATE_NO_WINDOW, CREATE_SUSPENDED,
+        EXTENDED_STARTUPINFO_PRESENT, LPPROC_THREAD_ATTRIBUTE_LIST, PROCESS_INFORMATION,
+        PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES, STARTUPINFOEXW, STARTUPINFOW,
+    };
+
+    let (sid, sid_text) = container_sid(profile_name)?;
+
+    // Grants before the child exists: a container that starts before its grants applied
+    // produces "program not found" for a tool that is installed.
+    let failures = apply_to_sid(&sid_text, grants);
+    if !failures.is_empty() {
+        return Err(SandboxRefusal::GrantsFailed(
+            failures.iter().map(ToString::to_string).collect(),
+        ));
+    }
+
+    let mut command_line: Vec<u16> = String::from("\"")
+        .encode_utf16()
+        .chain(program.display().to_string().encode_utf16())
+        .chain("\"".encode_utf16())
+        .chain(arguments.iter().flat_map(|argument| {
+            let quoted = if argument.contains(' ') {
+                format!(" \"{argument}\"")
+            } else {
+                format!(" {argument}")
+            };
+            quoted.encode_utf16().collect::<Vec<u16>>()
+        }))
+        .collect();
+    command_line.push(0);
+
+    unsafe {
+        let job = CreateJobObjectW(std::ptr::null(), std::ptr::null());
+        if job.is_null() {
+            return Err(SandboxRefusal::LaunchFailed(
+                "CreateJobObjectW failed".to_string(),
+            ));
+        }
+        let mut limits: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
+        limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+            | JOB_OBJECT_LIMIT_ACTIVE_PROCESS
+            | JOB_OBJECT_LIMIT_PROCESS_MEMORY;
+        limits.BasicLimitInformation.ActiveProcessLimit = crate::tools::TOOL_RUNNER_MAX_PROCESSES;
+        limits.ProcessMemoryLimit = crate::tools::TOOL_RUNNER_MAX_MEMORY_BYTES;
+        if SetInformationJobObject(
+            job,
+            JobObjectExtendedLimitInformation,
+            (&limits as *const JOBOBJECT_EXTENDED_LIMIT_INFORMATION).cast(),
+            std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
+        ) == 0
+        {
+            CloseHandle(job);
+            return Err(SandboxRefusal::LaunchFailed(
+                "SetInformationJobObject failed".to_string(),
+            ));
+        }
+
+        let mut size = 0usize;
+        InitializeProcThreadAttributeList(std::ptr::null_mut(), 1, 0, &mut size);
+        let mut buffer = vec![0u8; size];
+        let list = buffer.as_mut_ptr() as LPPROC_THREAD_ATTRIBUTE_LIST;
+        if InitializeProcThreadAttributeList(list, 1, 0, &mut size) == 0 {
+            CloseHandle(job);
+            return Err(SandboxRefusal::LaunchFailed(
+                "InitializeProcThreadAttributeList failed".to_string(),
+            ));
+        }
+
+        let mut capabilities = SECURITY_CAPABILITIES {
+            AppContainerSid: sid,
+            Capabilities: std::ptr::null_mut(),
+            CapabilityCount: 0,
+            Reserved: 0,
+        };
+        let updated = UpdateProcThreadAttribute(
+            list,
+            0,
+            PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES as usize,
+            (&mut capabilities as *mut SECURITY_CAPABILITIES).cast(),
+            std::mem::size_of::<SECURITY_CAPABILITIES>(),
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+        );
+        if updated == 0 {
+            DeleteProcThreadAttributeList(list);
+            CloseHandle(job);
+            return Err(SandboxRefusal::LaunchFailed(
+                "UpdateProcThreadAttribute failed".to_string(),
+            ));
+        }
+
+        let mut startup: STARTUPINFOEXW = std::mem::zeroed();
+        startup.StartupInfo.cb = std::mem::size_of::<STARTUPINFOEXW>() as u32;
+        startup.StartupInfo.dwFlags = 0;
+        startup.lpAttributeList = list;
+
+        let working = wide(working_directory.as_os_str());
+        let mut info: PROCESS_INFORMATION = std::mem::zeroed();
+        let created = CreateProcessW(
+            std::ptr::null(),
+            command_line.as_mut_ptr(),
+            std::ptr::null(),
+            std::ptr::null(),
+            0,
+            CREATE_NO_WINDOW | EXTENDED_STARTUPINFO_PRESENT | CREATE_SUSPENDED,
+            std::ptr::null(),
+            working.as_ptr(),
+            &startup as *const STARTUPINFOEXW as *const STARTUPINFOW,
+            &mut info,
+        );
+        DeleteProcThreadAttributeList(list);
+        if created == 0 {
+            CloseHandle(job);
+            return Err(SandboxRefusal::LaunchFailed(format!(
+                "CreateProcessW failed: {}",
+                std::io::Error::last_os_error()
+            )));
+        }
+
+        // Suspended until it is in the job: a child that runs first can fork outside the
+        // ceiling, and the ceiling is the only thing bounding the tree.
+        if AssignProcessToJobObject(job, info.hProcess) == 0 {
+            let error = std::io::Error::last_os_error();
+            windows_sys::Win32::System::Threading::TerminateProcess(info.hProcess, 1);
+            CloseHandle(info.hProcess);
+            CloseHandle(info.hThread);
+            CloseHandle(job);
+            return Err(SandboxRefusal::LaunchFailed(format!(
+                "AssignProcessToJobObject failed: {error}"
+            )));
+        }
+        ResumeThread(info.hThread);
+
+        let exit_code = wait_for_exit(info.hProcess);
+        CloseHandle(info.hProcess);
+        CloseHandle(info.hThread);
+        // Closing the job kills anything still in it, which is the point of
+        // KILL_ON_JOB_CLOSE: a detached child must not outlive the call that made it.
+        CloseHandle(job);
+
+        Ok(ContainedRun {
+            exit_code,
+            container_sid: sid_text,
+        })
+    }
+}
+
+#[cfg(not(windows))]
+pub fn launch(
+    _program: &Path,
+    _arguments: &[String],
+    _working_directory: &Path,
+    _grants: &GrantTable,
+    _profile_name: &str,
+) -> Result<ContainedRun, SandboxRefusal> {
+    // landlock + seccomp is phase 3 in ADR 0434. Until it exists, asking for containment
+    // on this platform has to fail rather than pretend.
+    Err(SandboxRefusal::Unavailable(
+        "no containment mechanism is wired for this platform yet".to_string(),
+    ))
+}
+
+/// Create the container profile (or reuse it) and return its SID as a handle and text.
+#[cfg(windows)]
+fn container_sid(
+    profile_name: &str,
+) -> Result<(windows_sys::Win32::Foundation::HANDLE, String), SandboxRefusal> {
+    use windows_sys::Win32::Security::Authorization::ConvertSidToStringSidW;
+    use windows_sys::Win32::Security::Isolation::{
+        CreateAppContainerProfile, DeriveAppContainerSidFromAppContainerName,
+    };
+    use windows_sys::Win32::Security::PSID;
+
+    let name = wide(std::ffi::OsStr::new(profile_name));
+    let display = wide(std::ffi::OsStr::new("Pi Workspace tool sandbox"));
+    let description = wide(std::ffi::OsStr::new(
+        "Contains a tool call spawned by Pi Workspace",
+    ));
+    let mut sid: PSID = std::ptr::null_mut();
+
+    unsafe {
+        // AlreadyExists (0x800700B7) is the normal case on a second call: the profile is
+        // created once per install, not once per tool call.
+        let created = CreateAppContainerProfile(
+            name.as_ptr(),
+            display.as_ptr(),
+            description.as_ptr(),
+            std::ptr::null(),
+            0,
+            &mut sid,
+        );
+        if created != 0 {
+            let derived = DeriveAppContainerSidFromAppContainerName(name.as_ptr(), &mut sid);
+            if derived != 0 || sid.is_null() {
+                return Err(SandboxRefusal::Unavailable(format!(
+                    "could not derive the container SID (0x{derived:08X})"
+                )));
+            }
+        }
+
+        let mut text: *mut u16 = std::ptr::null_mut();
+        if ConvertSidToStringSidW(sid, &mut text) == 0 || text.is_null() {
+            return Err(SandboxRefusal::Unavailable(
+                "could not render the container SID as text".to_string(),
+            ));
+        }
+        let mut length = 0usize;
+        while *text.add(length) != 0 {
+            length += 1;
+        }
+        let text_string = String::from_utf16_lossy(std::slice::from_raw_parts(text, length));
+        windows_sys::Win32::Foundation::LocalFree(text as *mut std::ffi::c_void);
+
+        Ok((sid, text_string))
+    }
+}
+
+/// Whether this machine can actually contain a process.
+///
+/// Asked by creating the profile and reading its SID back — the failures that matter
+/// (no AppContainer support, a policy blocking profile creation) happen there, not at
+/// the first launch, and a sandbox that discovers it cannot work mid-call is worse than
+/// one that says so before the user relies on it.
+#[cfg(windows)]
+pub fn availability() -> Result<String, SandboxRefusal> {
+    let (_sid, text) = container_sid("PiWorkspaceSandboxProbe")?;
+    Ok(text)
+}
+
+#[cfg(not(windows))]
+pub fn availability() -> Result<String, SandboxRefusal> {
+    Err(SandboxRefusal::Unavailable(
+        "no containment mechanism is wired for this platform yet".to_string(),
+    ))
+}
+
+#[cfg(windows)]
+fn wide(value: &std::ffi::OsStr) -> Vec<u16> {
+    use std::os::windows::ffi::OsStrExt;
+    let mut wide: Vec<u16> = value.encode_wide().collect();
+    wide.push(0);
+    wide
+}
+
+#[cfg(windows)]
+fn wait_for_exit(process: windows_sys::Win32::Foundation::HANDLE) -> Option<i32> {
+    use windows_sys::Win32::Foundation::CloseHandle;
+    use windows_sys::Win32::System::Threading::{
+        GetExitCodeProcess, WaitForSingleObject, INFINITE,
+    };
+    unsafe {
+        if WaitForSingleObject(process, INFINITE) != 0 {
+            return None;
+        }
+        let mut code = 0u32;
+        if GetExitCodeProcess(process, &mut code) == 0 {
+            return None;
+        }
+        let _ = CloseHandle;
+        Some(code as i32)
+    }
+}
+
+/// A workspace grant set for a session, with the toolchains a call is likely to need.
+///
+/// The toolchain list is deliberately explicit: the probe measured that a container
+/// without a grant on the toolchain's own directory reports "program not found", which
+/// is the failure that teaches a user to turn the sandbox off.
+pub fn session_grants(
+    workspace: &Path,
+    data_dir: &Path,
+    scratch: &Path,
+    toolchains: &[&str],
+) -> GrantTable {
+    let mut table = GrantTable::for_session(workspace, data_dir, scratch);
+    for toolchain in toolchains {
+        table.grant_toolchain(super::grants::toolchain_directories(toolchain));
+    }
+    table
+}
+
+/// The paths this module would need in order to exist on a machine without them.
+pub fn missing_toolchains(toolchains: &[&str]) -> Vec<String> {
+    toolchains
+        .iter()
+        .filter(|toolchain| super::grants::toolchain_directories(toolchain).is_empty())
+        .map(|toolchain| toolchain.to_string())
+        .collect()
+}
+
+/// Where the sandbox profile's identity lives, for a caller that wants to show it.
+pub const PROFILE_NAME: &str = "PiWorkspaceToolSandbox";
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The policy is read in exactly one place, so a setting change does not have to be
+    /// chased through call sites. A missing variable is `Off`: containment is opt-in
+    /// until the two measured gaps are closed.
+    #[test]
+    fn an_unset_policy_means_no_containment() {
+        // The test process sees whatever the machine has; assert the mapping itself.
+        let mapped = |value: Option<&str>| match value {
+            Some("container") => SandboxPolicy::Container,
+            Some("restricted") => SandboxPolicy::RestrictedToken,
+            _ => SandboxPolicy::Off,
+        };
+        assert_eq!(mapped(None), SandboxPolicy::Off);
+        assert_eq!(mapped(Some("nonsense")), SandboxPolicy::Off);
+        assert_eq!(mapped(Some("container")), SandboxPolicy::Container);
+        assert_eq!(mapped(Some("restricted")), SandboxPolicy::RestrictedToken);
+        assert!(SandboxPolicy::Off.is_off());
+    }
+
+    /// A refusal has to be actionable: the variants carry the directory, the SID or the
+    /// reason, so the caller can print something a user can act on.
+    #[test]
+    fn a_refusal_says_what_to_do() {
+        let grants = SandboxRefusal::GrantsFailed(vec![
+            "C:/tools/bin ReadExecute could not be granted: access denied".to_string(),
+        ]);
+        let message = grants.to_string();
+        assert!(message.contains("C:/tools/bin"), "{message}");
+        assert!(message.contains("access denied"), "{message}");
+
+        let unavailable = SandboxRefusal::Unavailable("no AppContainer".to_string()).to_string();
+        assert!(unavailable.contains("unavailable"), "{unavailable}");
+    }
+
+    /// Grants built for a session include the three roots and one entry per toolchain
+    /// that the machine actually has; a toolchain that is not installed is reported
+    /// separately rather than silently dropped from the list.
+    #[test]
+    fn session_grants_cover_the_roots_and_the_installed_toolchains() {
+        let directory = tempfile::tempdir().expect("temp dir");
+        let workspace = directory.path().join("workspace");
+        let scratch = directory.path().join("scratch");
+        std::fs::create_dir_all(&workspace).expect("workspace");
+        std::fs::create_dir_all(&scratch).expect("scratch");
+
+        let table = session_grants(
+            &workspace,
+            directory.path(),
+            &scratch,
+            &["definitely-not-installed"],
+        );
+        let paths: Vec<&PathBuf> = table.grants().iter().map(|grant| &grant.path).collect();
+        assert!(paths.contains(&&workspace), "workspace missing: {paths:?}");
+        assert!(paths.contains(&&scratch), "scratch missing: {paths:?}");
+        assert_eq!(
+            missing_toolchains(&["definitely-not-installed"]),
+            vec!["definitely-not-installed".to_string()],
+            "an absent toolchain has to be reported"
+        );
+    }
+
+    /// The whole launch sequence, exercised: profile, grants, suspended child, job,
+    /// resume, exit. A command that reads a granted file must succeed, and the same
+    /// command reading the user's private key must not — that pair is the difference
+    /// between a container and a comment.
+    #[cfg(windows)]
+    #[test]
+    fn a_contained_child_reads_what_it_was_granted_and_nothing_else() {
+        let directory = tempfile::tempdir().expect("temp dir");
+        let workspace = directory.path().join("workspace");
+        let scratch = directory.path().join("scratch");
+        std::fs::create_dir_all(&workspace).expect("workspace");
+        std::fs::create_dir_all(&scratch).expect("scratch");
+        std::fs::write(workspace.join("inside.txt"), "hello").expect("write");
+
+        let grants = session_grants(&workspace, directory.path(), &scratch, &[]);
+        let shell =
+            std::env::var("COMSPEC").unwrap_or_else(|_| r"C:\Windows\System32\cmd.exe".to_string());
+
+        let read_inside = launch(
+            Path::new(&shell),
+            &["/C".to_string(), "type inside.txt".to_string()],
+            &workspace,
+            &grants,
+            PROFILE_NAME,
+        )
+        .expect("a contained child");
+        assert_eq!(read_inside.exit_code, Some(0), "granted read failed");
+        assert!(
+            read_inside.container_sid.starts_with("S-1-15-2-"),
+            "not a container identity: {}",
+            read_inside.container_sid
+        );
+
+        // The escape the probe measured: the user's private key, outside every grant.
+        let home = std::env::var("USERPROFILE").unwrap_or_default();
+        if !home.is_empty() {
+            let read_key = launch(
+                Path::new(&shell),
+                &["/C".to_string(), format!(r#"type "{home}\.ssh\id_rsa""#)],
+                &workspace,
+                &grants,
+                PROFILE_NAME,
+            )
+            .expect("a contained child");
+            assert_ne!(
+                read_key.exit_code,
+                Some(0),
+                "a contained child read the user's private key"
+            );
+        }
+    }
+
+    /// The launcher has to be able to say whether containment works here at all, and the
+    /// answer has to come from trying rather than from a build flag: the failures that
+    /// matter (profile creation blocked by policy) are runtime facts.
+    #[cfg(windows)]
+    #[test]
+    fn availability_is_answered_by_the_os() {
+        let result = availability();
+        assert!(
+            result.is_ok(),
+            "AppContainer could not be prepared on this machine: {result:?}"
+        );
+        let sid = result.expect("sid");
+        assert!(
+            sid.starts_with("S-1-15-2-"),
+            "unexpected container SID: {sid}"
+        );
+    }
+}

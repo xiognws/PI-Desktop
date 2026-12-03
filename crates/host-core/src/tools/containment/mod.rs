@@ -13,11 +13,14 @@
 //! are added here in the next stage so there is exactly one place to look.
 
 pub mod grants;
+pub mod sandbox;
 
 // The seam's surface for the next slice: the launcher builds a table and applies it.
 // Until then nothing inside the crate names these, so the warning would be noise.
 #[allow(unused_imports)]
 pub use grants::{toolchain_directories, Access, Grant, GrantFailure, GrantTable};
+#[allow(unused_imports)]
+pub use sandbox::{ContainedRun, SandboxPolicy, SandboxRefusal};
 
 use std::process::Command;
 
