@@ -2,6 +2,13 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const esEntries: ChangelogEntry[] = [
   {
+    version: "0.22.5",
+    date: "2026-12-03",
+    highlights: [
+      "Los recuentos de cambios de git bajo el cuadro de entrada ahora pertenecen al proyecto y no a una sola conversación: todas las sesiones del mismo checkout muestran una única cifra compartida, y al cambiar de sesión aparecen de inmediato los últimos valores conocidos en lugar de vaciarse la fila mientras git vuelve a leer.",
+    ],
+  },
+  {
     version: "0.22.4",
     date: "2026-12-03",
     highlights: [

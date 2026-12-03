@@ -2,6 +2,13 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const ptBREntries: ChangelogEntry[] = [
   {
+    version: "0.22.5",
+    date: "2026-12-03",
+    highlights: [
+      "As contagens de alterações do git sob a caixa de entrada agora pertencem ao projeto, e não a uma única conversa: todas as sessões do mesmo checkout mostram um único número compartilhado, e trocar de sessão exibe imediatamente os últimos valores conhecidos em vez de esvaziar a linha enquanto o git relê.",
+    ],
+  },
+  {
     version: "0.22.4",
     date: "2026-12-03",
     highlights: [

@@ -2,6 +2,13 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const trEntries: ChangelogEntry[] = [
   {
+    version: "0.22.5",
+    date: "2026-12-03",
+    highlights: [
+      "Giriş kutusunun altındaki git değişiklik sayıları artık tek bir konuşmaya değil projeye ait: aynı çalışma kopyasındaki tüm oturumlar tek bir sayı paylaşır ve oturum değiştirince git yeniden okunurken satır boşalmak yerine son bilinen değerler hemen görünür.",
+    ],
+  },
+  {
     version: "0.22.4",
     date: "2026-12-03",
     highlights: [

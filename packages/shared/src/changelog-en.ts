@@ -2,6 +2,13 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const enEntries: ChangelogEntry[] = [
   {
+    version: "0.22.5",
+    date: "2026-12-03",
+    highlights: [
+      "The git change counts under the composer now belong to the project rather than to one conversation: every session of the same checkout shows one shared figure, and switching sessions shows the last known counts at once instead of blanking the row while git is re-read.",
+    ],
+  },
+  {
     version: "0.22.4",
     date: "2026-12-03",
     highlights: [

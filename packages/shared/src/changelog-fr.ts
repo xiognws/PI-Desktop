@@ -2,6 +2,13 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const frEntries: ChangelogEntry[] = [
   {
+    version: "0.22.5",
+    date: "2026-12-03",
+    highlights: [
+      "Les compteurs de modifications git sous le champ de saisie appartiennent désormais au projet et non à une seule conversation : toutes les sessions d'un même checkout affichent un chiffre partagé, et changer de session montre aussitôt les derniers totaux connus au lieu de vider la ligne pendant que git relit.",
+    ],
+  },
+  {
     version: "0.22.4",
     date: "2026-12-03",
     highlights: [

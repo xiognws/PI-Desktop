@@ -19,7 +19,7 @@ export const APP_NAME = "Pi-Workspace";
  * instead of abandoning it.
  */
 export const DATA_IDENTIFIER = "PiWorkspace";
-export const APP_VERSION = "0.22.4";
+export const APP_VERSION = "0.22.5";
 
 export const APP_MENU_COMMANDS = [
   "newTask",

@@ -2,6 +2,13 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const koEntries: ChangelogEntry[] = [
   {
+    version: "0.22.5",
+    date: "2026-12-03",
+    highlights: [
+      "입력창 아래의 git 변경 줄 수가 이제 단일 대화가 아니라 프로젝트에 속합니다. 같은 체크아웃의 모든 세션이 하나의 숫자를 공유하며, 세션을 전환하면 git을 다시 읽는 동안 줄이 비는 대신 마지막으로 알려진 값이 바로 표시됩니다.",
+    ],
+  },
+  {
     version: "0.22.4",
     date: "2026-12-03",
     highlights: [

@@ -2,6 +2,13 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const zhTWEntries: ChangelogEntry[] = [
   {
+    version: "0.22.5",
+    date: "2026-12-03",
+    highlights: [
+      "輸入框下方的 git 增減行數現在歸屬於專案而非單一會話：同一專案下的所有會話共用同一份數字，切換會話時直接顯示上次的統計，而不是先清空再等 git 重新讀取。",
+    ],
+  },
+  {
     version: "0.22.4",
     date: "2026-12-03",
     highlights: [

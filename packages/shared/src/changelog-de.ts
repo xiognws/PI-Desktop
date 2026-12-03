@@ -2,6 +2,13 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const deEntries: ChangelogEntry[] = [
   {
+    version: "0.22.5",
+    date: "2026-12-03",
+    highlights: [
+      "Die Git-Änderungszahlen unter dem Eingabefeld gehören jetzt zum Projekt statt zu einem einzelnen Gespräch: alle Sitzungen desselben Checkouts zeigen dieselbe Zahl, und beim Sitzungswechsel erscheinen sofort die zuletzt bekannten Werte, statt dass die Zeile während des erneuten Einlesens leer bleibt.",
+    ],
+  },
+  {
     version: "0.22.4",
     date: "2026-12-03",
     highlights: [

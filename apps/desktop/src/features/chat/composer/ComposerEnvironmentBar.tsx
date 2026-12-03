@@ -1,24 +1,23 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { IconBranch, IconFolder, IconMonitor } from "../../../components/icons";
-import { api } from "../../../lib/api";
 import { projectNameOf } from "../../../lib/import-groups";
+import { refreshGitStats, useGitLineStats } from "../../../lib/git-line-stats";
 import { isRemoteSession } from "../../../lib/remote-session-safety";
 import { normalizeProjectPath } from "../../../lib/sidebar-preferences";
 import { useAppStore } from "../../../stores/app-store";
-
-type GitLineStats = { additions: number; deletions: number; files: number };
 
 /**
  * Where this conversation runs, in a quiet row under the composer: the
  * machine and project on the left, the branch and the working tree's line
  * totals on the right, the way an editor names its buffer's surroundings.
  *
- * The totals are git's own — staged and unstaged changes against HEAD, plus
- * untracked files — read through the same diff collector the Work Panel uses,
- * so they describe the checkout rather than the conversation. They refresh
- * when a turn settles, when the session or project changes, and when the
- * window regains focus.
+ * The totals are git's own — staged and unstaged tracked changes against HEAD,
+ * read through the same diff collector the Work Panel uses. Untracked files
+ * are deliberately left out. The numbers are owned per project by a shared
+ * store, so every session of the same checkout reads one copy and switching
+ * sessions paints the last known totals immediately; they refresh when a turn
+ * settles and when the window regains focus.
  */
 export function ComposerEnvironmentBar() {
   const { t } = useTranslation();
@@ -52,35 +51,21 @@ export function ComposerEnvironmentBar() {
     ? activeSession?.remoteHostLabel?.trim() || activeSession?.remoteHostKey || t("composerEnvironment.remote")
     : t("composerEnvironment.local");
 
-  const [stats, setStats] = useState<GitLineStats | null>(null);
-  const requestRef = useRef(0);
+  // Totals belong to the project, not to this conversation: every session of
+  // the same checkout subscribes to one stored entry, so switching sessions
+  // paints what is already known instead of blanking the row behind a refetch.
+  // The project identity is the shared cache key: local sessions use the
+  // checkout path (falling back to the project label when a session has no
+  // path yet), remote sessions their remote workspace label. Both keep working
+  // exactly as before; only the ownership of the numbers moved.
+  const gitStatsKey = remote ? projectLabel : projectPath || projectLabel;
+  const stats = useGitLineStats(gitStatsKey);
 
   const refreshStats = useCallback(() => {
     // A temporary chat owns no project, so there is no checkout to describe.
-    if (!projectLabel) {
-      requestRef.current += 1;
-      setStats(null);
-      return;
-    }
-    const request = ++requestRef.current;
-    void api
-      .workspaceDiff(activeSessionId ?? undefined)
-      .then((diff) => {
-        if (request !== requestRef.current) return;
-        setStats(
-          diff.repo && !diff.clean
-            ? {
-                additions: diff.files.reduce((sum, file) => sum + file.additions, 0),
-                deletions: diff.files.reduce((sum, file) => sum + file.deletions, 0),
-                files: diff.files.length,
-              }
-            : null,
-        );
-      })
-      .catch(() => {
-        if (request === requestRef.current) setStats(null);
-      });
-  }, [activeSessionId, projectLabel]);
+    if (!gitStatsKey) return;
+    refreshGitStats(gitStatsKey, activeSessionId);
+  }, [gitStatsKey, activeSessionId]);
 
   // A running turn is mid-edit: wait for it to settle before asking git.
   useEffect(() => {
@@ -101,10 +86,6 @@ export function ComposerEnvironmentBar() {
       document.removeEventListener("visibilitychange", onVisibility);
     };
   }, [refreshStats]);
-
-  useEffect(() => () => {
-    requestRef.current += 1;
-  }, []);
 
   return (
     <div className="composer-environment" data-testid="composer-environment">
