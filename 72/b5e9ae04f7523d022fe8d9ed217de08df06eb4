@@ -1,0 +1,18 @@
+apps/desktop/electron/main/index.ts
+  h_201ed4c689ac8b 95,631-645,654-660,1252-1254
+apps/desktop/electron/main/runtime/health-sample.ts
+  h_201ed4c689ac8b 1-160
+apps/desktop/test/health-sample.test.mjs
+  h_201ed4c689ac8b 1-138
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "72b5e9ae04f7523d022fe8d9ed217de08df06eb4",
+  "prompts": {},
+  "humans": {
+    "h_201ed4c689ac8b": {
+      "author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
