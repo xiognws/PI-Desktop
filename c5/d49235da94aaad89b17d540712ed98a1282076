@@ -1,0 +1,22 @@
+apps/desktop/electron/main/index.ts
+  h_201ed4c689ac8b 95,630-633
+apps/desktop/electron/main/ipc/session-ipc.ts
+  h_201ed4c689ac8b 26,374-377
+apps/desktop/electron/main/runtime/agent-event-batcher.ts
+  h_201ed4c689ac8b 13-17,26,28-29,70-71,74-75,77-78,82-84,89,92-109,111-123,126,128-136,147,153-162,165-167,169
+apps/desktop/electron/main/runtime/focused-session.ts
+  h_201ed4c689ac8b 1-30
+apps/desktop/test/agent-event-batcher.test.mjs
+  h_201ed4c689ac8b 19,22-23,26-30,32,39,41,47-48,74,80-81,183-226
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "c5d49235da94aaad89b17d540712ed98a1282076",
+  "prompts": {},
+  "humans": {
+    "h_201ed4c689ac8b": {
+      "author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
