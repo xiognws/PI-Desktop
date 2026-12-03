@@ -1,0 +1,35 @@
+packages/i18n/src/locales/de/index.ts
+  s_b7b29f2bdd03f8::t_ccb6ea23042b8b 343,1332-1336
+packages/i18n/src/locales/en/index.ts
+  s_b7b29f2bdd03f8::t_f0fa18edad50ef 350,2033-2037
+packages/i18n/src/locales/es/index.ts
+  s_b7b29f2bdd03f8::t_c279bc9abc2e06 343,1332-1336
+packages/i18n/src/locales/fr/index.ts
+  s_b7b29f2bdd03f8::t_1f4b87ecc29235 343,1332-1336
+packages/i18n/src/locales/ko/index.ts
+  s_b7b29f2bdd03f8::t_01202bee6a7f5b 352,2029-2033
+packages/i18n/src/locales/pt-BR/index.ts
+  s_b7b29f2bdd03f8::t_a67f5baaee091c 342,1998-2002
+packages/i18n/src/locales/tr/index.ts
+  s_b7b29f2bdd03f8::t_c764014e77ef47 352,2029-2033
+packages/i18n/src/locales/zh-CN/index.ts
+  s_b7b29f2bdd03f8::t_1c5ff2983e686e 345,2019-2023
+packages/i18n/src/locales/zh-TW/index.ts
+  s_b7b29f2bdd03f8::t_eb6a2b61938865 345,2019-2023
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "136454781cdb9a3d101555c4a0fb6bcabefcc9b4",
+  "prompts": {},
+  "sessions": {
+    "s_b7b29f2bdd03f8": {
+      "agent_id": {
+        "tool": "qoder-cn",
+        "id": "e2a14d0b-47ce-431f-9e32-6ca188928d50",
+        "model": "unknown"
+      },
+      "human_author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
