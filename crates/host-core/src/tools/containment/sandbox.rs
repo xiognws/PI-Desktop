@@ -195,6 +195,11 @@ pub struct ContainedProcess {
     pub container_sid: String,
 }
 
+// A Windows handle is a process-wide value: any thread may wait on it or close it, and
+// those are exactly the calls this type makes. The only thing stopping it from being
+// `Send` is that its fields are raw pointers.
+unsafe impl Send for ContainedProcess {}
+
 impl ContainedProcess {
     /// Wait for the child, then release every handle that belongs to this process.
     pub fn wait(mut self) -> Option<i32> {
@@ -213,6 +218,25 @@ impl ContainedProcess {
         unsafe {
             TerminateJobObject(self.job, 1);
         }
+    }
+
+    /// Move the handles out, leaving this value empty.
+    ///
+    /// Needed because a type that closes its handles on drop cannot hand its fields to a
+    /// blocking thread by moving them: `mem::replace` is the only way, and the replacement
+    /// owns nothing.
+    fn take_handles(&mut self) -> ContainedProcess {
+        std::mem::replace(
+            self,
+            ContainedProcess {
+                process: std::ptr::null_mut(),
+                thread: std::ptr::null_mut(),
+                job: std::ptr::null_mut(),
+                stdout: None,
+                stderr: None,
+                container_sid: String::new(),
+            },
+        )
     }
 
     fn close(&mut self) {
@@ -238,6 +262,70 @@ impl ContainedProcess {
 impl Drop for ContainedProcess {
     fn drop(&mut self) {
         self.close();
+    }
+}
+
+/// A contained child the async half of the product can consume.
+///
+/// The tool paths are tokio: they read a child's output while it runs and await its exit,
+/// with a timeout that must be able to kill the tree. `ContainedProcess` holds raw Windows
+/// handles and makes blocking calls — right for a probe, wrong for a runner — so this
+/// wraps it: the pipe reads become `tokio::fs::File` (a blocking read on the runtime's
+/// blocking pool, which is correct for an anonymous pipe), and the wait happens off the
+/// runtime so one slow command cannot stall every other call in the process.
+pub struct ContainedChild {
+    process: ContainedProcess,
+    /// The child's stdout, if it was captured.
+    pub stdout: Option<tokio::fs::File>,
+    /// The child's stderr, if it was captured.
+    pub stderr: Option<tokio::fs::File>,
+    /// The container identity the child runs as.
+    pub container_sid: String,
+}
+
+impl ContainedProcess {
+    /// Turn a spawned child into the shape the async tool paths consume.
+    pub fn into_async(mut self) -> ContainedChild {
+        let container_sid = self.container_sid.clone();
+        ContainedChild {
+            stdout: self.stdout.take().map(tokio::fs::File::from_std),
+            stderr: self.stderr.take().map(tokio::fs::File::from_std),
+            container_sid,
+            process: self,
+        }
+    }
+}
+
+impl ContainedChild {
+    /// Take the stdout stream, so it can be read or moved into a task.
+    pub fn take_stdout(&mut self) -> Option<tokio::fs::File> {
+        self.stdout.take()
+    }
+
+    /// Take the stderr stream.
+    pub fn take_stderr(&mut self) -> Option<tokio::fs::File> {
+        self.stderr.take()
+    }
+
+    /// Wait for the exit code without occupying a runtime worker.
+    pub async fn wait(mut self) -> Option<i32> {
+        // The pipes are dropped here: a reader left open would keep this from ever
+        // running, and by the time we wait nobody is reading any more.
+        self.stdout = None;
+        self.stderr = None;
+        // The handles go to a blocking thread; `ContainedProcess` is `Send` for the reason
+        // recorded on that impl, and waiting off the runtime is what keeps one slow tool
+        // from stalling every other call.
+        let process = self.process.take_handles();
+        tokio::task::spawn_blocking(move || process.wait())
+            .await
+            .ok()
+            .flatten()
+    }
+
+    /// End the whole tree through the job object.
+    pub fn terminate(&self) {
+        self.process.terminate();
     }
 }
 
@@ -270,6 +358,19 @@ pub fn spawn(
         profile_name,
         Capture::Pipes,
     )
+}
+
+/// Spawn a contained child whose output the async paths can read.
+#[cfg(windows)]
+pub fn spawn_for_tool(
+    program: &Path,
+    arguments: &[String],
+    working_directory: &Path,
+    grants: &GrantTable,
+    profile_name: &str,
+) -> Result<ContainedChild, SandboxRefusal> {
+    spawn(program, arguments, working_directory, grants, profile_name)
+        .map(ContainedProcess::into_async)
 }
 
 /// Launch `program` inside a container and wait for it.
@@ -498,7 +599,8 @@ fn start(
                 CloseHandle(stderr_read);
             }
             return Err(SandboxRefusal::LaunchFailed(format!(
-                "CreateProcessW failed: {}",
+                "CreateProcessW failed for {}: {}",
+                program.display(),
                 std::io::Error::last_os_error()
             )));
         }
@@ -693,6 +795,22 @@ pub const PROFILE_NAME: &str = "PiWorkspaceToolSandbox";
 mod tests {
     use super::*;
 
+    /// A profile name unique to one test.
+    ///
+    /// The launcher creates a profile when it is missing and derives the SID when it is
+    /// not; two tests doing that for the same name at the same moment raced, and the
+    /// loser's launch failed with "file not found" for a program that exists. Measured,
+    /// not guessed: the same three tests pass one at a time and fail together.
+    fn test_profile() -> String {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        format!(
+            "PiWorkspaceSandboxTest-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        )
+    }
+
     /// The policy is read in exactly one place, so a setting change does not have to be
     /// chased through call sites. A missing variable is `Off`: containment is opt-in
     /// until the two measured gaps are closed.
@@ -776,7 +894,7 @@ mod tests {
             &["/C".to_string(), "type inside.txt".to_string()],
             &workspace,
             &grants,
-            PROFILE_NAME,
+            &test_profile(),
         )
         .expect("a contained child");
         assert_eq!(read_inside.exit_code, Some(0), "granted read failed");
@@ -805,6 +923,47 @@ mod tests {
         }
     }
 
+    /// The bridge the tool paths need: a contained child read asynchronously, waited on
+    /// without blocking a runtime worker, and killed through its job.
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn a_contained_child_can_be_read_and_waited_on_asynchronously() {
+        use tokio::io::AsyncReadExt;
+
+        let directory = tempfile::tempdir().expect("temp dir");
+        let workspace = directory.path().join("workspace");
+        let scratch = directory.path().join("scratch");
+        std::fs::create_dir_all(&workspace).expect("workspace");
+        std::fs::create_dir_all(&scratch).expect("scratch");
+        let grants = session_grants(&workspace, directory.path(), &scratch, &[]);
+        let shell =
+            std::env::var("COMSPEC").unwrap_or_else(|_| r"C:\Windows\System32\cmd.exe".to_string());
+
+        let mut child = spawn_for_tool(
+            Path::new(&shell),
+            &["/C".to_string(), "echo async-hello".to_string()],
+            &workspace,
+            &grants,
+            &test_profile(),
+        )
+        .expect("a contained child");
+        assert!(child.container_sid.starts_with("S-1-15-2-"));
+
+        let mut stdout = String::new();
+        child
+            .take_stdout()
+            .expect("a stdout stream")
+            .read_to_string(&mut stdout)
+            .await
+            .expect("read the child's stdout");
+        assert!(stdout.contains("async-hello"), "stdout was {stdout:?}");
+        assert_eq!(
+            child.wait().await,
+            Some(0),
+            "the child did not exit cleanly"
+        );
+    }
+
     /// The runner's shape: a contained child whose output is read while it runs, and
     /// whose identity is the container's. Reading through the pipe is what the tool
     /// runner does, so this is the test that says the launcher can replace it.
@@ -827,7 +986,7 @@ mod tests {
             &["/C".to_string(), "echo piped-hello".to_string()],
             &workspace,
             &grants,
-            PROFILE_NAME,
+            &test_profile(),
         )
         .expect("a contained child");
 
