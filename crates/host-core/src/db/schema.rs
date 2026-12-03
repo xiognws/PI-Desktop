@@ -49,7 +49,8 @@ CREATE TABLE IF NOT EXISTS memories (
   project_path  TEXT,
   session_id    TEXT,
   kind          TEXT NOT NULL CHECK (kind IN (
-                  'fact', 'preference', 'decision', 'pitfall', 'procedure'
+                  'fact', 'preference', 'decision', 'pitfall', 'procedure',
+                  'cross_kind'
                 )),
   title         TEXT NOT NULL CHECK (
                   length(title) > 0 AND length(title) <= 200

@@ -29,7 +29,12 @@ use crate::db::{now_ms, Connection, Database, MEMORIES_FTS_DDL};
 mod consolidate;
 mod seed;
 mod tidy;
-pub use consolidate::{start_background_pass, ConsolidateOutcome};
+#[allow(unused_imports)] // Re-exported for test and downstream use
+pub use consolidate::{
+    consolidate_observations_to_mental_models,
+    start_background_pass, ConsolidateOutcome, MentalModelOutcome, MENTAL_MODEL_INTERVAL,
+    MENTAL_MODEL_THRESHOLD, RAW_OBSERVATION_INTERVAL, MAX_GROUPS, MAX_EVIDENCE, MIN_EVIDENCE,
+};
 pub use seed::seed_installation_facts;
 #[allow(unused_imports)] // TidyOutcome is the documented return type
 pub use tidy::{TidyOutcome, TidyPolicy};
@@ -80,6 +85,9 @@ pub enum MemoryKind {
     Decision,
     Pitfall,
     Procedure,
+    /// Kind used by `mental_model` rows; cross-kind, not one of the five fact
+    /// kinds (ADR 0426: a mental model generalises *across* categories).
+    CrossKind,
 }
 
 impl MemoryKind {
@@ -90,6 +98,7 @@ impl MemoryKind {
             Self::Decision => "decision",
             Self::Pitfall => "pitfall",
             Self::Procedure => "procedure",
+            Self::CrossKind => "cross_kind",
         }
     }
 
@@ -100,6 +109,7 @@ impl MemoryKind {
             "decision" => Ok(Self::Decision),
             "pitfall" => Ok(Self::Pitfall),
             "procedure" => Ok(Self::Procedure),
+            "cross_kind" => Ok(Self::CrossKind),
             other => Err(anyhow!("unknown memory kind: {other}")),
         }
     }
@@ -133,7 +143,9 @@ impl MemorySource {
 }
 
 /// Consolidation layer (ADR 0426). `Raw` is the unmodified write path;
-/// `Observation` and `MentalModel` are read-side projections only.
+/// `Observation` and `MentalModel` are produced by the background consolidation pass
+/// (`memory::consolidate`), which folds raw facts into observations and observations
+/// into cross-kind mental models.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum MemoryLayer {
@@ -1055,6 +1067,20 @@ impl Database {
                 AND evidence_ids LIKE ?2",
             params![now, pattern],
         )?)
+    }
+
+    /// Explicitly mark one memory row as `stale`, then cascade the flag to
+    /// every consolidated row that cites it as evidence (ADR 0426 s4: when a
+    /// member of `evidence_ids` changes, the row depending on it must say so).
+    /// Returns the number of dependent rows marked. `stale` is cleared only
+    /// by the next consolidation pass, never here.
+    pub fn mark_stale(&self, id: &str) -> Result<usize> {
+        let now = now_ms();
+        self.conn.execute(
+            "UPDATE memories SET stale = 1, updated_at = ?2 WHERE id = ?1",
+            params![id, now],
+        )?;
+        self.mark_dependents_stale(id, now)
     }
 
     /// Bump `use_count` for an explicit user read/get of a memory (the read

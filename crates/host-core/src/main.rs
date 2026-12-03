@@ -117,7 +117,7 @@ async fn main() -> anyhow::Result<()> {
         match crate::db::Database::open_in_dir(&data_dir) {
             Ok(handle) => memory::start_background_pass(
                 handle,
-                std::time::Duration::from_secs(6 * 3600),
+                memory::RAW_OBSERVATION_INTERVAL,
             ),
             Err(error) => tracing::warn!(error = %error, "consolidation pass not started"),
         }

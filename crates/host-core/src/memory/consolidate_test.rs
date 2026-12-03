@@ -231,3 +231,153 @@ fn a_repeated_title_inside_one_group_leaves_one_live_statement() {
         .unwrap();
     assert_eq!(live_a, 1);
 }
+
+// --- observation -> mental_model (ADR 0426 section 4) -----------------------
+
+/// Insert a live `observation` row directly. A mental model is fed by
+/// observations, not raw facts, so these tests seed that layer on purpose.
+fn observation(db: &Database, title: &str, kind: MemoryKind, body: &str) -> String {
+    let id = uuid::Uuid::new_v4().to_string();
+    let now = now_ms();
+    db.conn
+        .execute(
+            "INSERT INTO memories
+                (id, scope, project_path, session_id, kind, title, body,
+                 tags, source, confidence, pinned, use_count, created_at,
+                 updated_at, last_used_at, valid_from, layer, evidence_ids,
+                 proof_count, stale, content_hash)
+             VALUES (?1, 'project', ?2, NULL, ?3, ?4, ?5, '[]', 'agent', 0.7,
+                     0, 0, ?6, ?6, NULL, ?6, 'observation', '[]', 3, 0,
+                     hex(randomblob(32)))",
+            rusqlite::params![id, PROJECT, kind.as_str(), title, body, now],
+        )
+        .unwrap();
+    db.sync_fts_for(&id).unwrap();
+    id
+}
+
+fn mental_models(db: &Database) -> Vec<MemoryRecord> {
+    let mut stmt = db
+        .conn
+        .prepare(
+            "SELECT id, scope, project_path, session_id, kind, title, body, tags, source,
+                    confidence, pinned, use_count, created_at, updated_at, last_used_at,
+                    valid_from, valid_until, superseded_by, layer, evidence_ids, proof_count, stale
+               FROM memories WHERE layer = 'mental_model' AND superseded_by IS NULL",
+        )
+        .unwrap();
+    let rows = stmt
+        .query_map([], row_to_memory)
+        .unwrap()
+        .collect::<Result<Vec<_>, _>>()
+        .unwrap();
+    rows
+}
+
+#[test]
+fn five_cross_kind_observations_produce_one_mental_model() {
+    let (db, _dir) = db();
+    for i in 0..5 {
+        observation(
+            &db,
+            &format!("observation {i}"),
+            MemoryKind::Fact,
+            "project alpha uses sqlite",
+        );
+    }
+    let out = consolidate_observations_to_mental_models(&db).unwrap();
+    assert_eq!(out.created, 1, "one group -> one mental model");
+
+    let rows = mental_models(&db);
+    assert_eq!(rows.len(), 1);
+    assert!(
+        rows[0].title.contains("Mental model - cross-category"),
+        "title must say cross-category, got: {}",
+        rows[0].title
+    );
+    assert_eq!(rows[0].evidence_ids.len(), 5);
+}
+
+#[test]
+fn four_observations_below_threshold_produce_nothing() {
+    let (db, _dir) = db();
+    // Note: 4 is below MENTAL_MODEL_THRESHOLD (5). This is the negative
+    // control that proves the threshold is really enforced.
+    for i in 0..4 {
+        observation(
+            &db,
+            &format!("observation {i}"),
+            MemoryKind::Fact,
+            "project alpha uses sqlite",
+        );
+    }
+    let out = consolidate_observations_to_mental_models(&db).unwrap();
+    assert_eq!(out.created, 0, "four < five: no model");
+    assert!(
+        mental_models(&db).is_empty(),
+        "below threshold: zero mental_model rows"
+    );
+}
+
+#[test]
+fn a_second_pass_is_idempotent() {
+    let (db, _dir) = db();
+    for i in 0..5 {
+        observation(&db, &format!("obs {i}"), MemoryKind::Fact, "body");
+    }
+    let first = consolidate_observations_to_mental_models(&db).unwrap();
+    assert_eq!(first.created, 1);
+    let second = consolidate_observations_to_mental_models(&db).unwrap();
+    assert_eq!(second.created, 0, "no duplicate on the second pass");
+    assert_eq!(mental_models(&db).len(), 1);
+}
+
+#[test]
+fn a_mental_model_spans_multiple_kinds() {
+    let (db, _dir) = db();
+    let kinds = [
+        MemoryKind::Fact,
+        MemoryKind::Preference,
+        MemoryKind::Decision,
+        MemoryKind::Procedure,
+        MemoryKind::Fact,
+    ];
+    for (i, kind) in kinds.iter().enumerate() {
+        observation(&db, &format!("obs {i}"), *kind, "project alpha uses sqlite");
+    }
+    consolidate_observations_to_mental_models(&db).unwrap();
+    let rows = mental_models(&db);
+    assert_eq!(rows.len(), 1);
+    let body = &rows[0].body;
+    // The body names the distinct kinds it was distilled from; that is what
+    // makes this a cross-category regularity rather than a single-kind summary.
+    let mut distinct = std::collections::BTreeSet::new();
+    for kind in &kinds {
+        distinct.insert(kind.as_str());
+    }
+    for kind in distinct {
+        assert!(
+            body.contains(kind),
+            "body must mention kind {kind}, got: {body}"
+        );
+    }
+}
+
+#[test]
+fn marking_evidence_observation_stale_stales_the_mental_model() {
+    let (db, _dir) = db();
+    let mut ids = Vec::new();
+    for i in 0..5 {
+        ids.push(observation(&db, &format!("obs {i}"), MemoryKind::Fact, "body"));
+    }
+    consolidate_observations_to_mental_models(&db).unwrap();
+    assert!(!mental_models(&db)[0].stale);
+
+    // mark_stale cascades to every row citing this id in evidence_ids.
+    let affected = db.mark_stale(&ids[2]).unwrap();
+    assert!(affected >= 1, "cascade must reach the mental_model row");
+    assert!(
+        mental_models(&db)[0].stale,
+        "mental_model must be stale after its evidence changed"
+    );
+}

@@ -1,6 +1,6 @@
 # ADR 0426: Memory has three layers; recall fetches them in order and stops early
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-01
 - Extends: [ADR 0371](0371-memory-store.md) (the scored memory table),
   [ADR 0393](0393-structured-memory-is-the-store.md) (one structured store)
@@ -112,17 +112,50 @@ rule reduced to what a per-turn recall can do: we cannot run a
 
 ### 4. Consolidation is explicit and offline, never on the turn path
 
-A consolidation pass groups live raw rows (by `scope`, `project_path`,
-`session_id`, `kind` and title/keyword overlap - reusing `tidy.rs` grouping
-style), drafts one observation per cluster, and records `evidence_ids` with
-`proof_count = evidence.len()`. Re-running the pass **refines** the existing row
-in place (updates body, `proof_count`, clears `stale`) - it does not insert a
-duplicate row. `mental_model` rows are produced the same way from observations
-that are asked for often (`injected_count` is the existing signal).
+A consolidation pass groups live rows and drafts higher-layer rows. It runs on
+a background thread with **two independent passes**, each on its own clock:
 
-The pass runs where `tidy_memories` already runs (the boot/maintenance path, at
-most once a day). It is **not** wired into `recall` and **not** into the turn
-loop: a turn must never wait on consolidation.
+1. **Raw → Observation** (every 6 h, `RAW_OBSERVATION_INTERVAL`): when a
+   `(kind, scope, project_path)` group accumulates **≥ 3** live raw facts
+   (`injected_count >= 3`), the pass writes one `observation` row
+   summarising the group. A rewrite of the same title supersedes the earlier
+   raw rows, keeping the observation current; the observation's
+   `evidence_ids` track the raw rows it was built from and `proof_count`
+   tracks how many distinct raw facts back it.
+2. **Observation → Mental model** (every 24 h, `MENTAL_MODEL_INTERVAL`): when
+   a `(scope, project_path)` group accumulates **≥ 5** live observations
+   (across *all* kinds), the pass writes one `mental_model` row. The model is
+   a cross-kind generalisation — it summarises what the user has repeatedly
+   demonstrated about their work in that context, not a re-rollup of a single
+   kind. Its `evidence_ids` reference the observation rows and
+   `proof_count` tracks how many distinct observations back it.
+
+The grouping key for the model pass is deliberately `(scope, project_path)`
+**without** `kind`: the point of a mental model is to generalise across
+categories (e.g. "this user works iteratively, hits auth wall on first
+connect, and prefers concise answers" is one model drawn from facts,
+preferences, and pitfalls about the same project). The raw→observation pass
+keeps the finer `(kind, scope, project_path)` key because observation-level
+rows are still per-category and are consumed by the model pass, not directly
+by the model.
+
+Both passes are idempotent: if the existing row's evidence set is unchanged
+it is left alone; if evidence changed the row is rewritten in place (same
+`id`), which also clears `stale`. A failed group is logged and skipped; the
+pass continues.
+
+The pass runs on a background thread started at boot
+(`start_background_pass`), each on its own KV timestamp so the two passes
+tick independently. It is **not** wired into `recall` and **not** into the
+turn loop: a turn must never wait on consolidation.
+
+Stale propagation: when a raw fact is edited, the raw→observation pass
+rebuilds its observation from current evidence. When an observation is marked
+stale (via `mark_stale` or a content change to its source fact), the
+`mark_dependents_stale` cascade uses `INSTR(evidence_ids, id)` to flag every
+higher-layer row that cites it — so an observation becoming stale
+automatically marks the mental model that depends on it. The flag is cleared
+only by the next successful consolidation pass.
 
 ## Consequences
 
