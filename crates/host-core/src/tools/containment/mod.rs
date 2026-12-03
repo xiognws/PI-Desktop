@@ -23,7 +23,7 @@ pub use env::{is_secret_name, ChildEnvironment};
 #[allow(unused_imports)]
 pub use grants::{toolchain_directories, Access, Grant, GrantFailure, GrantTable};
 #[allow(unused_imports)]
-pub use sandbox::{ContainedRun, SandboxPolicy, SandboxRefusal};
+pub use sandbox::{ContainedProcess, ContainedRun, SandboxPolicy, SandboxRefusal};
 
 use std::process::Command;
 

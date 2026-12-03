@@ -103,6 +103,106 @@ pub struct ContainedRun {
 /// The child is created **suspended**, assigned to the job object that bounds the tree,
 /// and only then resumed: assigning after it has run leaves its first fork outside the
 /// limit, which is the difference between a ceiling and a decoration.
+/// A contained process that is already running.
+///
+/// Holds the raw Windows handles because the standard library cannot wrap a process it
+/// did not create: `Child` has no constructor. `wait` and `terminate` close what they
+/// own, so dropping this without waiting leaks two handles rather than a process — the
+/// job object still kills the tree when it is closed.
+pub struct ContainedProcess {
+    process: windows_sys::Win32::Foundation::HANDLE,
+    thread: windows_sys::Win32::Foundation::HANDLE,
+    job: windows_sys::Win32::Foundation::HANDLE,
+    /// The child's stdout, when it was created with pipes.
+    pub stdout: Option<std::fs::File>,
+    /// The child's stderr, when it was created with pipes.
+    pub stderr: Option<std::fs::File>,
+    /// The container identity the child runs as, as a string SID.
+    pub container_sid: String,
+}
+
+impl ContainedProcess {
+    /// Wait for the child, then release every handle that belongs to this process.
+    pub fn wait(mut self) -> Option<i32> {
+        let code = wait_for_exit(self.process);
+        self.close();
+        code
+    }
+
+    /// End the whole tree through the job object.
+    ///
+    /// Through the job and not through the process: a tool is a tree, and terminating
+    /// only the process leaves its children running with the job's limits still applied
+    /// to a parent that no longer exists.
+    pub fn terminate(&self) {
+        use windows_sys::Win32::System::JobObjects::TerminateJobObject;
+        unsafe {
+            TerminateJobObject(self.job, 1);
+        }
+    }
+
+    fn close(&mut self) {
+        use windows_sys::Win32::Foundation::CloseHandle;
+        unsafe {
+            if !self.process.is_null() {
+                CloseHandle(self.process);
+                self.process = std::ptr::null_mut();
+            }
+            if !self.thread.is_null() {
+                CloseHandle(self.thread);
+                self.thread = std::ptr::null_mut();
+            }
+            if !self.job.is_null() {
+                // KILL_ON_JOB_CLOSE: anything still inside dies with this call.
+                CloseHandle(self.job);
+                self.job = std::ptr::null_mut();
+            }
+        }
+    }
+}
+
+impl Drop for ContainedProcess {
+    fn drop(&mut self) {
+        self.close();
+    }
+}
+
+/// Whether the child's output is captured or left unattended.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Capture {
+    /// No pipes: the child writes nowhere, which is what a probe case wants.
+    None,
+    /// Pipes for stdout and stderr, which is what the tool runner needs.
+    Pipes,
+}
+
+/// Start a contained process without waiting for it.
+///
+/// The sequence, and the reason for each step, is in `launch`'s documentation: this is
+/// the same sequence with the wait removed and pipes added.
+#[cfg(windows)]
+pub fn spawn(
+    program: &Path,
+    arguments: &[String],
+    working_directory: &Path,
+    grants: &GrantTable,
+    profile_name: &str,
+) -> Result<ContainedProcess, SandboxRefusal> {
+    start(
+        program,
+        arguments,
+        working_directory,
+        grants,
+        profile_name,
+        Capture::Pipes,
+    )
+}
+
+/// Launch `program` inside a container and wait for it.
+///
+/// The child is created **suspended**, assigned to the job object that bounds the tree,
+/// and only then resumed: assigning after it has run leaves its first fork outside the
+/// limit, which is the difference between a ceiling and a decoration.
 #[cfg(windows)]
 pub fn launch(
     program: &Path,
@@ -111,19 +211,50 @@ pub fn launch(
     grants: &GrantTable,
     profile_name: &str,
 ) -> Result<ContainedRun, SandboxRefusal> {
+    let mut child = start(
+        program,
+        arguments,
+        working_directory,
+        grants,
+        profile_name,
+        Capture::None,
+    )?;
+    let container_sid = child.container_sid.clone();
+    let exit_code = child.wait();
+    Ok(ContainedRun {
+        exit_code,
+        container_sid,
+    })
+}
+
+#[cfg(windows)]
+fn start(
+    program: &Path,
+    arguments: &[String],
+    working_directory: &Path,
+    grants: &GrantTable,
+    profile_name: &str,
+    capture: Capture,
+) -> Result<ContainedProcess, SandboxRefusal> {
     use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
     use windows_sys::Win32::Security::SECURITY_CAPABILITIES;
+    use windows_sys::Win32::Storage::FileSystem::{
+        CreateFileW, FILE_ATTRIBUTE_NORMAL, FILE_GENERIC_WRITE, FILE_SHARE_READ, FILE_SHARE_WRITE,
+        OPEN_ALWAYS,
+    };
     use windows_sys::Win32::System::JobObjects::{
         AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation,
         SetInformationJobObject, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
         JOB_OBJECT_LIMIT_ACTIVE_PROCESS, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
         JOB_OBJECT_LIMIT_PROCESS_MEMORY,
     };
+    use windows_sys::Win32::System::Pipes::CreatePipe;
     use windows_sys::Win32::System::Threading::{
         CreateProcessW, DeleteProcThreadAttributeList, InitializeProcThreadAttributeList,
-        ResumeThread, UpdateProcThreadAttribute, CREATE_NO_WINDOW, CREATE_SUSPENDED,
-        EXTENDED_STARTUPINFO_PRESENT, LPPROC_THREAD_ATTRIBUTE_LIST, PROCESS_INFORMATION,
-        PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES, STARTUPINFOEXW, STARTUPINFOW,
+        ResumeThread, TerminateProcess, UpdateProcThreadAttribute, CREATE_NO_WINDOW,
+        CREATE_SUSPENDED, EXTENDED_STARTUPINFO_PRESENT, LPPROC_THREAD_ATTRIBUTE_LIST,
+        PROCESS_INFORMATION, PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES, STARTF_USESTDHANDLES,
+        STARTUPINFOEXW, STARTUPINFOW,
     };
 
     let (sid, sid_text) = container_sid(profile_name)?;
@@ -212,10 +343,51 @@ pub fn launch(
             ));
         }
 
+        // Pipes are created with inheritable handles and the read end is then made
+        // private: a child that can write to the read end can confuse whoever parses its
+        // output, and a leaked write end keeps the reader from ever seeing EOF.
+        let mut stdout_read: HANDLE = std::ptr::null_mut();
+        let mut stdout_write: HANDLE = std::ptr::null_mut();
+        let mut stderr_read: HANDLE = std::ptr::null_mut();
+        let mut stderr_write: HANDLE = std::ptr::null_mut();
+        let mut inherit_attributes: windows_sys::Win32::Security::SECURITY_ATTRIBUTES =
+            std::mem::zeroed();
+        inherit_attributes.nLength =
+            std::mem::size_of::<windows_sys::Win32::Security::SECURITY_ATTRIBUTES>() as u32;
+        inherit_attributes.bInheritHandle = 1;
+
         let mut startup: STARTUPINFOEXW = std::mem::zeroed();
         startup.StartupInfo.cb = std::mem::size_of::<STARTUPINFOEXW>() as u32;
-        startup.StartupInfo.dwFlags = 0;
         startup.lpAttributeList = list;
+        let mut inherit_handles = 0;
+
+        if capture == Capture::Pipes {
+            let ok = CreatePipe(&mut stdout_read, &mut stdout_write, &inherit_attributes, 0) != 0
+                && CreatePipe(&mut stderr_read, &mut stderr_write, &inherit_attributes, 0) != 0;
+            if !ok {
+                DeleteProcThreadAttributeList(list);
+                CloseHandle(job);
+                return Err(SandboxRefusal::LaunchFailed(
+                    "CreatePipe failed".to_string(),
+                ));
+            }
+            use windows_sys::Win32::Foundation::{SetHandleInformation, HANDLE_FLAG_INHERIT};
+            SetHandleInformation(stdout_read, HANDLE_FLAG_INHERIT, 0);
+            SetHandleInformation(stderr_read, HANDLE_FLAG_INHERIT, 0);
+            startup.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
+            startup.StartupInfo.hStdOutput = stdout_write;
+            startup.StartupInfo.hStdError = stderr_write;
+            startup.StartupInfo.hStdInput = CreateFileW(
+                wide(std::ffi::OsStr::new("NUL")).as_ptr(),
+                FILE_GENERIC_WRITE,
+                FILE_SHARE_READ | FILE_SHARE_WRITE,
+                &inherit_attributes,
+                OPEN_ALWAYS,
+                FILE_ATTRIBUTE_NORMAL,
+                std::ptr::null_mut(),
+            );
+            inherit_handles = 1;
+        }
 
         let working = wide(working_directory.as_os_str());
         let mut info: PROCESS_INFORMATION = std::mem::zeroed();
@@ -224,7 +396,7 @@ pub fn launch(
             command_line.as_mut_ptr(),
             std::ptr::null(),
             std::ptr::null(),
-            0,
+            inherit_handles,
             CREATE_NO_WINDOW | EXTENDED_STARTUPINFO_PRESENT | CREATE_SUSPENDED,
             std::ptr::null(),
             working.as_ptr(),
@@ -232,8 +404,25 @@ pub fn launch(
             &mut info,
         );
         DeleteProcThreadAttributeList(list);
+        // The parent's copy of each write end has to go, or reading stdout never sees the
+        // end of the stream.
+        if !stdout_write.is_null() {
+            CloseHandle(stdout_write);
+        }
+        if !stderr_write.is_null() {
+            CloseHandle(stderr_write);
+        }
+        if !startup.StartupInfo.hStdInput.is_null() && capture == Capture::Pipes {
+            CloseHandle(startup.StartupInfo.hStdInput);
+        }
         if created == 0 {
             CloseHandle(job);
+            if !stdout_read.is_null() {
+                CloseHandle(stdout_read);
+            }
+            if !stderr_read.is_null() {
+                CloseHandle(stderr_read);
+            }
             return Err(SandboxRefusal::LaunchFailed(format!(
                 "CreateProcessW failed: {}",
                 std::io::Error::last_os_error()
@@ -244,25 +433,37 @@ pub fn launch(
         // ceiling, and the ceiling is the only thing bounding the tree.
         if AssignProcessToJobObject(job, info.hProcess) == 0 {
             let error = std::io::Error::last_os_error();
-            windows_sys::Win32::System::Threading::TerminateProcess(info.hProcess, 1);
+            TerminateProcess(info.hProcess, 1);
             CloseHandle(info.hProcess);
             CloseHandle(info.hThread);
             CloseHandle(job);
+            if !stdout_read.is_null() {
+                CloseHandle(stdout_read);
+            }
+            if !stderr_read.is_null() {
+                CloseHandle(stderr_read);
+            }
             return Err(SandboxRefusal::LaunchFailed(format!(
                 "AssignProcessToJobObject failed: {error}"
             )));
         }
         ResumeThread(info.hThread);
 
-        let exit_code = wait_for_exit(info.hProcess);
-        CloseHandle(info.hProcess);
-        CloseHandle(info.hThread);
-        // Closing the job kills anything still in it, which is the point of
-        // KILL_ON_JOB_CLOSE: a detached child must not outlive the call that made it.
-        CloseHandle(job);
-
-        Ok(ContainedRun {
-            exit_code,
+        use std::os::windows::io::FromRawHandle;
+        Ok(ContainedProcess {
+            process: info.hProcess,
+            thread: info.hThread,
+            job,
+            stdout: if stdout_read.is_null() {
+                None
+            } else {
+                Some(std::fs::File::from_raw_handle(stdout_read as _))
+            },
+            stderr: if stderr_read.is_null() {
+                None
+            } else {
+                Some(std::fs::File::from_raw_handle(stderr_read as _))
+            },
             container_sid: sid_text,
         })
     }
@@ -528,6 +729,44 @@ mod tests {
                 "a contained child read the user's private key"
             );
         }
+    }
+
+    /// The runner's shape: a contained child whose output is read while it runs, and
+    /// whose identity is the container's. Reading through the pipe is what the tool
+    /// runner does, so this is the test that says the launcher can replace it.
+    #[cfg(windows)]
+    #[test]
+    fn a_contained_child_can_be_read_through_a_pipe() {
+        use std::io::Read;
+
+        let directory = tempfile::tempdir().expect("temp dir");
+        let workspace = directory.path().join("workspace");
+        let scratch = directory.path().join("scratch");
+        std::fs::create_dir_all(&workspace).expect("workspace");
+        std::fs::create_dir_all(&scratch).expect("scratch");
+        let grants = session_grants(&workspace, directory.path(), &scratch, &[]);
+        let shell =
+            std::env::var("COMSPEC").unwrap_or_else(|_| r"C:\Windows\System32\cmd.exe".to_string());
+
+        let mut child = spawn(
+            Path::new(&shell),
+            &["/C".to_string(), "echo piped-hello".to_string()],
+            &workspace,
+            &grants,
+            PROFILE_NAME,
+        )
+        .expect("a contained child");
+
+        let mut stdout = String::new();
+        child
+            .stdout
+            .as_mut()
+            .expect("a stdout pipe")
+            .read_to_string(&mut stdout)
+            .expect("read the child's stdout");
+        assert!(stdout.contains("piped-hello"), "stdout was {stdout:?}");
+        assert!(child.container_sid.starts_with("S-1-15-2-"));
+        assert_eq!(child.wait(), Some(0));
     }
 
     /// The launcher has to be able to say whether containment works here at all, and the
