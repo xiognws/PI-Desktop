@@ -28,6 +28,7 @@ main transcript leaves the screen, and coming back costs a session switch.
 
 ## Decision
 
+::: v-pre
 1. Every user message and every assistant turn gains a **Quote** action in its
    hover action row, beside Copy, Edit, Delete, Fork, and Retry.
 2. Quote inserts a Markdown blockquote of the message into the composer draft
@@ -96,6 +97,7 @@ main transcript leaves the screen, and coming back costs a session switch.
     `sideChat.placeholder`, `sideChat.empty`, `sideChat.addToMain`,
     `sideChat.openAsSession`. Send reuses `chat.send` and Stop reuses
     `chat.stopGenerating`.
+:::
 
 ## Preserved behavior
 

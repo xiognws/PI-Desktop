@@ -232,6 +232,7 @@ Review the current changes for defects. Do not modify files.
 
 **分阶段模式**（有阶段、产物、闸门；发出第一条消息即启动一次 run）：
 
+::: v-pre
 ```markdown
 ---
 name: feature
@@ -263,6 +264,7 @@ stages:
 ---
 Follow the repository conventions.
 ```
+:::
 
 ### 4.3 frontmatter 全字段
 

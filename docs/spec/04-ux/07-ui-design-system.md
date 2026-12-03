@@ -193,7 +193,7 @@ All color references in components use **semantic token names**, never raw hex v
 | `--color-warning` | `#ff8549` | orange-400 family | Warning, caution |
 | `--color-error` | `#ff6764` | red-400 family | Error, denied |
 | `--color-info` | `#9aa0a6` | gray-300 | Informational |
-| `--ds-diff-add` | `#2f9e63` | Added diff rows (deeper green, distinct from the brand/success green) |
+| `--ds-diff-add` | `#2f9e63` | Added diff rows (deeper green, distinct from the brand/success green) | Added rows in diffs |
 
 ### 4.3 Light theme (Qoder light)
 

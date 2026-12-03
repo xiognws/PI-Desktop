@@ -59,6 +59,27 @@ test('page structure ignores markdown inside fences', () => {
   assert.match(verifyPageStructure(['unbalanced.md'], root).join('\n'), /unbalanced code fence/)
 })
 
+test('a placeholder needs a v-pre container, because VitePress compiles the braces', () => {
+  const root = fixture({
+    'container.md': '# Title\n\n::: v-pre\n* {{number}} taken from the case\n:::\n',
+    // A fence is escaped text, not protected text: the braces still reach the
+    // compiled template, so a sample with placeholders needs the container too.
+    'fenced-vpre.md': '# Title\n\n::: v-pre\n```json\n{ "prompt": "Review {{target}}" }\n```\n:::\n',
+    // `markdown.html: false` turns raw HTML into text, so an inline `v-pre`
+    // attribute protects nothing here.
+    'inline-html.md': '# Title\n\nNamed <code v-pre>{{title}}</code> here.\n',
+    'bare.md': '# Title\n\nUses `{{title}}` directly.\n',
+    'ellipsis.md': '# Title\n\nSo `{{...}}` cannot become code.\n',
+    'fenced.md': '# Title\n\n```json\n{ "prompt": "Review {{target}}" }\n```\n',
+  })
+
+  assert.deepEqual(verifyPageStructure(['container.md'], root), [])
+  assert.deepEqual(verifyPageStructure(['fenced-vpre.md'], root), [])
+  for (const page of ['inline-html.md', 'bare.md', 'ellipsis.md', 'fenced.md']) {
+    assert.match(verifyPageStructure([page], root).join('\n'), /wrap the block in ::: v-pre/)
+  }
+})
+
 test('a decision id cannot be owned twice, and the H1 must declare it', () => {
   const duplicated = verifyAdrCatalog({
     records: catalog({

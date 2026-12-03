@@ -5622,6 +5622,7 @@ dragged the whole transcript up by the height of the opened detail, in a session
 that was sitting at the bottom — including after the turn had finished.
 ## 2026-09-16 — The delete dialog, not the menu, owns the running-task refusal (#360, D431)
 
+::: v-pre
 - Amends the renderer half of D421. The sidebar menu and the Projects index menu
   refused Delete project with a transient `project.deleteRunningBlocked` warning
   whenever any of the project's sessions was running, and returned before
@@ -5647,6 +5648,7 @@ that was sitting at the bottom — including after the turn had finished.
   and no new default. `project.deleteRunningBlocked` keeps its meaning, copy,
   and every translation. See ADR 0251, D421, and
   E2E-PROJECT-delete-running-sessions-are-named-and-stopped.
+:::
 
 ## 2026-09-16 — Plugin `workspace` fs roots follow the calling session (D432)
 
@@ -6127,6 +6129,7 @@ that was sitting at the bottom — including after the turn had finished.
 
 ## 2026-09-18 — Prompt enhancement ships a substantive rewrite with user-overridable templates (D447)
 
+::: v-pre
 - The default enhancement prompt moves from one conservative sentence to a
   structured system prompt plus a templated user message: role, analysis,
   rewrite principles, an explicit do-not list, language-following rules that
@@ -6194,6 +6197,7 @@ that was sitting at the bottom — including after the turn had finished.
   changes; the existing `prompt/enhance` payload is unchanged. See
   `04-ux/12-prompt-enhancement.md` §3 and §5, ADR 0121, and
   `06-delivery/04-e2e-test-plan.md` E2E-259.
+:::
 
 ## 2026-09-19 — Restore resizable sidebar width with collapse-below-threshold (D459)
 

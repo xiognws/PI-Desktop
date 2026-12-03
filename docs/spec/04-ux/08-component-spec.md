@@ -434,6 +434,7 @@ titles are host-owned. The editor closes if the active session changes.
 
 ### 2.5 Accessibility
 
+::: v-pre
 - Every control is keyboard-reachable with Tab
 - The title rename trigger is a real button whose accessible name is
   `Rename task {{title}}`; the inline editor is labelled with the task-name
@@ -444,6 +445,7 @@ titles are host-owned. The editor closes if the active session changes.
   capability is reachable only from IPC and plugins (ADR 0291).
 - The topbar does not render a separate running-state indicator; the Composer
   submit control and transcript working feedback remain the running-state cues.
+:::
 
 ### 2.6 MVP constraints
 

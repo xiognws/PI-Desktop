@@ -31,6 +31,7 @@ document is a *smaller* thing that a sandbox would still have to permit.
 
 **A workflow is a JSON document under the workspace: `.pi/workflows/<id>.json`.**
 
+::: v-pre
 ```json
 {
   "id": "review-change",
@@ -52,6 +53,7 @@ document is a *smaller* thing that a sandbox would still have to permit.
   "limits": { "maxSteps": 12, "maxAgents": 6 }
 }
 ```
+:::
 
 ### The document is validated before anything runs
 
@@ -72,6 +74,7 @@ document wants the whole list.
 
 ### Execution reuses what exists; it does not add a second scheduler
 
+::: v-pre
 - `delegate` becomes one subagent through the kernel super-agent's existing worker
   path, which already enforces thread ownership and a worker ceiling.
 - `fanOut` is that same call repeated over the list, bounded by `maxConcurrency`,
@@ -79,6 +82,7 @@ document wants the whole list.
 - Placeholders are substituted from declared inputs and from earlier steps'
   outputs; nothing is re-interpreted as code, so `{{...}}` cannot become an
   injection vector.
+:::
 
 The host owns the run record: a workflow run is a row with its step states, because
 "which step failed" is the only useful thing to know about a failed run of six.
@@ -127,6 +131,7 @@ implementation the reference-before-you-write rule forbids.
 
 ## Delivery slices
 
+::: v-pre
 1. **Document, validation, discovery.** Done: `.pi/workflows/*.json` parsing with the
    rules above, `workflows.list` / `workflows.validate`.
 2. **Runner.** Done as an executor with a [`Delegate`] seam: order, `{{...}}`
@@ -165,3 +170,4 @@ implementation the reference-before-you-write rule forbids.
    needs a wider delegation-control change.
 4. **Resume.** A run that died mid-way continues from its step states instead of
    starting over.
+:::

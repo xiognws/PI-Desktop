@@ -27,6 +27,7 @@ the existing runtime launch resolver, and calls agent-runtime directly for a
 single completion. The completion has no session history, tools, attachments,
 durable turn, or transcript side effect.
 
+::: v-pre
 The completion context is a built-in system prompt plus one user message built
 from a user template whose `{{draft}}` placeholder receives the draft. The user
 template is overridable through `AppSettings.promptEnhancementUserTemplate`, and
@@ -41,6 +42,7 @@ it must be a string within `PROMPT_ENHANCEMENT_TEMPLATE_MAX_LENGTH` and carry th
 draft variable, and a stored system-prompt override is dropped. The renderer
 substitutes every occurrence of the placeholder and strips one matching pair of
 wrapping quotation marks from the model's answer.
+:::
 
 The system prompt is deliberately not overridable, and it is edited only in
 source. It carries the rewrite contract the feature is verified against —

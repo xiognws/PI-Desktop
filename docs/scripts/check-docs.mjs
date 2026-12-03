@@ -137,6 +137,30 @@ export function verifyPageStructure(relativePaths, root = docsRoot) {
       failures.push(`${relativePath}: contains the ${PLACEHOLDER} placeholder`)
     }
 
+    // VitePress compiles every `{{ … }}` into a JavaScript expression — inside a
+    // fenced block as well, because a fence is emitted as escaped text and the
+    // braces survive into the compiled template. An ellipsis body is then a
+    // syntax error that stops the site build, and any other body renders as an
+    // empty string because the name is not in page scope. This site also runs
+    // `markdown.html: false`, so raw `<code v-pre>` is text, not markup: the only
+    // thing that protects a placeholder is a `::: v-pre` container.
+    let containers = []
+    source.split('\n').forEach((line, index) => {
+      const trimmed = line.trim()
+      const open = /^:::+\s*(\S.*)?$/.exec(trimmed)
+      if (open) {
+        if (open[1]) containers.push(open[1].trim())
+        else containers.pop()
+        return
+      }
+      if (containers.includes('v-pre')) return
+      if (/\{\{[\s\S]*?\}\}/.test(line)) {
+        failures.push(
+          `${relativePath}:${index + 1}: a {{ … }} placeholder is compiled by VitePress; wrap the block in ::: v-pre`,
+        )
+      }
+    })
+
     let tableStart = 0
     let tableWidth = null
     prose.forEach((line, index) => {

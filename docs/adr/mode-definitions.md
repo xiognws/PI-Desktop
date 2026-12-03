@@ -252,7 +252,7 @@ One migration after the current schema:
   existing contract tests are the proof. Expressing Plan as a staged mode is
   left for a later change, because it would rewrite a released approval flow.
 - `goal`: stage `work` (`agent`, `loop`, artifact `goal` from a template
-  seeded with `{{run.input}}`, `inject` on compaction, gate
+  seeded with <code v-pre>{{run.input}}</code>, `inject` on compaction, gate
   `require: artifact:goal` with headings Objective, Acceptance criteria and
   Evidence). Completion stays a model self-report, as in #2141. A new Goal run
   takes its budget from the `goalBudget` app setting (Settings → Agent

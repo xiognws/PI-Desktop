@@ -1830,6 +1830,7 @@ Project drag/drop follows these patterns:
 
 ### 9.1b Sidebar session hover card
 
+::: v-pre
 - Hovering or focusing a session row reveals a multi-line hover card after
   the same 500ms delay used by the project path tooltip; the card never
   anchors to a torn-down row.
@@ -1877,6 +1878,7 @@ Project drag/drop follows these patterns:
   its listeners and dismissal guard. Escape, an outside press, scroll (any
   scroll container), resize, visibility loss, and opening a context menu still
   dismiss the card, including while text is selected.
+:::
 
 ### 9.1c Session row hover and row actions
 
