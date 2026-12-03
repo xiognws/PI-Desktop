@@ -1,0 +1,18 @@
+apps/desktop/electron/main/bootstrap/shutdown.ts
+  h_201ed4c689ac8b 24-33,314-316,344,351-413
+apps/desktop/test/quit-interrupted-turn-record.test.mjs
+  h_201ed4c689ac8b 1-224
+docs/adr/0412-session-ledger.md
+  h_201ed4c689ac8b 76-84
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "413b9f8f3ebed545a6321b61ec9c409408286f0b",
+  "prompts": {},
+  "humans": {
+    "h_201ed4c689ac8b": {
+      "author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
