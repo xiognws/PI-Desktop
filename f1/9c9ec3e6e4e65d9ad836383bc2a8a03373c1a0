@@ -1,0 +1,25 @@
+crates/host-core/src/tools/execute_code.rs
+  s_b7b29f2bdd03f8::t_510e60060d6e85 567
+  s_b7b29f2bdd03f8::t_b9772212dcaca1 564-566
+  s_b7b29f2bdd03f8::t_52b55eae3d0f35 568-570
+crates/host-core/src/tools/containment/mod.rs
+  s_b7b29f2bdd03f8::t_a164ba93c18ed3 27
+crates/host-core/src/tools/containment/sandbox.rs
+  s_b7b29f2bdd03f8::t_79d511839725db 228-254,295-303,335-345,377-407
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "f19c9ec3e6e4e65d9ad836383bc2a8a03373c1a0",
+  "prompts": {},
+  "sessions": {
+    "s_b7b29f2bdd03f8": {
+      "agent_id": {
+        "tool": "qoder-cn",
+        "id": "e2a14d0b-47ce-431f-9e32-6ca188928d50",
+        "model": "unknown"
+      },
+      "human_author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
