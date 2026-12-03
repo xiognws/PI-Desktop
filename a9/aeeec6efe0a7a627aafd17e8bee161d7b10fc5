@@ -1,0 +1,28 @@
+apps/desktop/electron/main/runtime/session-launch.ts
+  h_201ed4c689ac8b 39,41,486-500
+apps/desktop/src/components/Composer.tsx
+  h_201ed4c689ac8b 21,329-331
+apps/desktop/test/smart-mode-wiring.test.mjs
+  h_201ed4c689ac8b 113-126
+crates/host-core/src/db/tests.rs
+  h_201ed4c689ac8b 2532-2692
+crates/host-core/src/sessions.rs
+  h_201ed4c689ac8b 2141-2148,2253-2254,2256,2281,2284-2287,2292,2298-2308,2310-2312,4810-4812,4846-4848,4856-4882
+docs/spec/03-runtime/11-provider-model-system.md
+  h_201ed4c689ac8b 1075-1079,1086-1100
+packages/shared/src/smart-mode.test.ts
+  h_201ed4c689ac8b 5,38,40-42,83-90,92,94-98,352-353,394-403
+packages/shared/src/smart-mode.ts
+  h_201ed4c689ac8b 152-157,160-167,205-221
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "a9aeeec6efe0a7a627aafd17e8bee161d7b10fc5",
+  "prompts": {},
+  "humans": {
+    "h_201ed4c689ac8b": {
+      "author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
