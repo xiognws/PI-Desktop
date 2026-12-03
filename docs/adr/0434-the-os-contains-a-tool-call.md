@@ -389,9 +389,19 @@ because `icacls` reports success on a path it processed nothing in.
 
 What is **not** contained yet, stated so the ledger's "delivered" is not read as "everything":
 
-- the bash, browser and formatter tools — they call `containment::contain` for the tree
-  boundary only; moving them onto `spawn_for_tool` is mechanical but untested, and a
-  sandbox that half-applies is worse than one with a named boundary;
+- **the bash and browser tools** — they call `containment::contain` for the tree boundary
+  only. Wiring the shell was attempted and measured, and it is not a one-line change: a
+  contained git-bash fails with `STATUS_DLL_INIT_FAILED` when its executable's directory is
+  granted, and granting the installation above it makes `icacls` exceed the grant step's
+  own 20 s ceiling by walking tens of thousands of files. A shell needs a per-toolchain
+  table of the directories its loader actually reads (`usr/bin`, `usr/lib`,
+  `mingw64/bin`), which is the "known toolchains" cost this ADR predicted. Until that
+  exists, the wiring was reverted rather than shipped: with the setting on, a bash call
+  would have failed every time for a reason no user can fix;
+- the formatter is contained (one program, one file, no streaming). A rustup **shim** is
+  not: it re-executes the real binary after reading rustup's home, and a container cannot
+  write there, so a shim is recognised by name and the pass is skipped with the reason
+  instead of failing obscurely;
 - Linux (landlock + seccomp) — phase 3, and `launch` returns `Unavailable` there rather
   than pretending;
 - the per-call network grant and the audit surface — phase 4;
