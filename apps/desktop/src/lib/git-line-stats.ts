@@ -128,9 +128,3 @@ export function useGitLineStats(key: string): GitLineStats | null {
     () => null,
   );
 }
-
-/** Test seam: forget every cached project. */
-export function resetGitStatsCache(): void {
-  entries.clear();
-  emit();
-}
