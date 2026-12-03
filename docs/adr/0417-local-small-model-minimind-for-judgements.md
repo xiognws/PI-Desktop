@@ -2,10 +2,11 @@
 
 - Status: Accepted
 - Date: 2026-11-30
-- Amended: 2026-12-01 — model changed from MiniMind 64M to a Qwen3 1.7B-class
-  instruct model; transport changed from Ollama HTTP to in-process llama.cpp FFI
-  (`crates/llama-sys`), validated on this machine (load 3.2 s, 1.6 s per 9-token
-  routing decision with `/no_think`).
+- Amended: 2026-12-03 — P0 shipped with `qwen3-1.7b` (`Qwen3-1.7B-Q4_K_M.gguf`)
+  through in-process llama.cpp FFI (`crates/llama-sys`). No external Ollama daemon
+  is required; the Ollama results below are historical candidate screening only.
+  Real `superagent.pump` E2E produced an accepted dispatch decision with no rule
+  fallback; the first request includes model load and graph setup (~37.8 s here).
 
 ## Context
 
@@ -20,8 +21,8 @@ judgements that currently ride on the session's large model provider:
 | Memory re-rank / semantic de-dup | `crates/host-core/src/memory.rs:546` (FTS5 bm25), `skill_overlap.rs` (regex + freq) | keyword-only today |
 | Context compaction | `crates/agent-core/src/compaction.rs:378` | **NOT a candidate** — input reaches thousands of tokens; keep on the large model |
 
-These are exactly the shape a ~64M-parameter local model fits: short in →
-structured JSON out, low latency, offline, no per-call remote cost. The existing
+These are the shape a small instruct model fits: short prompt in → structured
+JSON out, low latency, offline, no per-call remote cost. The existing
 `TurnRouter` / `ProviderJudge` already accept an independent `provider + model`
 (`runtime.rs:149/153`, `TurnRouter::new(provider, model)`), so a local model is a
 **config-level plug-in**, not a provider-abstraction change.
@@ -64,11 +65,11 @@ not a general assistant.
    machine 2026-12-01 via `ollama create` from the bundled Q8 GGUF. The authors'
    own "for entertainment" / near-random-baseline warning applies: 64M cannot
    follow a strict JSON format or write a mission sentence, so the local layer
-   would be silent-degraded to the rule fallback at best. The router therefore
-   runs on a real instruct model — top pick `qwen3:4b` (Q4_K_M ~2.6 GB),
-   fallbacks `gemma3:4b-it` / `phi4-mini:3.8b`, minimum viable `qwen3:1.7b` —
-   with `think:false` passed for the Qwen3 thinking-mode variants. See the
-   research note in § Rationale.
+   would be silent-degraded to the rule fallback at best. P0 therefore ships
+   `qwen3-1.7b` with `Qwen3-1.7B-Q4_K_M.gguf`; the `/no_think` soft switch and the
+   `ThinkFilter` keep generation short and directly answerable. Larger instruct
+   models such as `qwen3:4b` remain upgrade candidates but are not required for
+   the shipped router. See the research note in § Rationale.
 
 4. **Training is a LoRA adapter, not a re-pretrain.** Fine-tune on PI-Desktop's
    own accumulated decision data (historical router dispatch/ignore decisions,
@@ -150,28 +151,29 @@ action, worker{name,mission}, reason}]}` where `dispatch` requires a self-
 written mission sentence. That is semantic understanding + constrained JSON +
 short coherent generation → needs a real **instruct** model.
 
-**Candidates (Ollama tags, Q4_K_M unless noted):**
+**Candidates (historical Ollama screening tags, Q4_K_M unless noted):**
 
 | model | params | ~size | notes |
 |---|---|---|---|
 | `qwen3:0.6b` | 0.6B | 0.5 GB | too close to MiniMind; JSON unreliable |
-| `qwen3:1.7b` | 1.7B | 1.2 GB | minimum viable; fast; `think:false` needed |
+| **`qwen3:1.7b`** | 1.7B | 1.2 GB | **shipped P0 default**; `/no_think` needed |
 | `gemma3:4b-it` / `gemma3:e4b` | 4B | 3.3 GB | strong structured output, small file |
 | `phi4-mini:3.8b` | 3.8B | 2.5 GB | function-calling tuned, small |
-| **`qwen3:4b`** | 4B | 2.6 GB | **recommended top pick** |
+| `qwen3:4b` | 4B | 2.6 GB | upgrade candidate; not needed for shipped P0 |
 | `llama3.1:8b` | 8B | 4.9 GB | overkill for routing, high latency |
 
-**Recommendation: `qwen3:4b`** — best-in-class instruction/JSON at 4B, small
-file, runs in ~3 GB RAM, CPU-OK on a mid-range laptop (or fast on any 8 GB
-GPU). Fallbacks: `gemma3:4b-it` (slightly smaller file), `phi4-mini:3.8b`
-(fastest reliable). Minimum acceptable: `qwen3:1.7b`. All Qwen3 sizes are
-hybrid thinking/non-thinking; the router must pass `think: false` (or the
-`/no_think` soft switch) so it answers directly and stays low-latency. The
-`ollama run`/`create` flow is identical; only the model name and the 2.6 GB
-size change vs the MiniMind plan.
+**Shipped choice: `qwen3-1.7b`.** It is the smallest model that followed the
+real router prompt and authored a dispatch mission during candidate screening;
+P0 uses its Q4_K_M GGUF through llama.cpp FFI, with the model name and weight
+path defaulted in `LocalInferenceBackend`. `qwen3:4b` remains an upgrade
+candidate for higher judgement quality at roughly double the bundle size. All
+Qwen3 sizes are hybrid thinking/non-thinking; the router uses `/no_think` plus
+`ThinkFilter` so it answers directly without leaking trace text into the
+decision.
 
-**Measured on this host (Ollama 0.30.6, RTX A4000), same real router prompt
-(`ROUTER_SYSTEM_PROMPT` + one trigger, `num_predict` 200–300, temp 0):**
+**Historical candidate screening on this host (Ollama 0.30.6, RTX A4000), same
+real router prompt (`ROUTER_SYSTEM_PROMPT` + one trigger, `num_predict` 200–300,
+temp 0). This table is not the shipped transport:**
 
 | Model | `think` | Output | Latency |
 |---|---|---|---|
@@ -179,11 +181,11 @@ size change vs the MiniMind plan.
 | `qwen3:1.7b` (Q4_K_M) | default | correct JSON, correct `passthrough` | 25.7 s (incl. cold load) |
 | `qwen3:1.7b` (Q4_K_M) | `false` | correct JSON, `dispatch` + mission | **2.5 s** |
 
-So the model swap is empirically validated, and `think:false` is **mandatory**
-for the router (25.7 s → 2.5 s, a 10× speedup). Note `think` is a top-level
-body field on Ollama's `/v1/chat/completions`, not inside `options` — the
-`LocalInferenceBackend` must set it there. The 25.7 s first-call includes
-cold model load; steady-state (warm) is the ~2.5 s class.
+This validated the model capability floor, not a runtime requirement: Ollama
+was only the screening harness. The shipped in-process FFI path uses the same
+GGUF and suppresses thinking locally. The 25.7 s first-call in this historical
+table includes cold model load; the shipped path's first `superagent.pump` call
+also pays load and graph setup (~37.8 s measured end-to-end).
 
 
 ## Consequences
@@ -196,11 +198,12 @@ cold model load; steady-state (warm) is the ~2.5 s class.
   mission sentences; the 64M substrate in this ADR's original plan does not.
   A later LoRA on *our own* decision data can narrow further and improve as the
   app accrues decisions.
-- No new build-time native dependency: the llama.cpp runtime is fetched by
+- No external inference daemon: the llama.cpp runtime is fetched by
   `scripts/fetch-llama-runtime.ps1` at build time and shipped as an
-  `extraResource`; `crates/llama-sys` loads it with `LoadLibraryExW` at
-  start-up and degrades to the rule fallback when the DLLs are absent. The
-  sidecar binary itself links no Rust FFI crate against the runtime.
+  `extraResource`; `crates/llama-sys` resolves the exported C ABI from those
+  DLLs in-process and degrades to the rule fallback when they are absent.
+  `scripts/check-llama-runtime.mjs` fails packaging early rather than shipping
+  an incomplete bundle.
 - Safe by construction: rule fallback + (later) offline eval gate.
 
 ### Negative / tradeoffs
@@ -219,8 +222,9 @@ cold model load; steady-state (warm) is the ~2.5 s class.
   no weights or DLLs are committed.
 - The in-process llama.cpp backend is **built**: `crates/llama-sys` loads the
   fetched DLLs at start-up, a single worker thread owns runtime + model +
-  context, and `/no_think` in the system prompt keeps routing decisions to
-  ~9 tokens (~1.3–1.6 s measured). A failed load degrades to the rule
+  context, and `/no_think` in the system prompt keeps routing decisions short.
+  The first real pump pays model load and graph setup (~37.8 s measured);
+  later calls reuse the loaded engine. A failed load degrades to the rule
   fallback; the main model is never blocked.
 
 ## Alternatives considered
@@ -233,15 +237,16 @@ cold model load; steady-state (warm) is the ~2.5 s class.
      Rust sidecar (`nubo-proto.exe`) via `llama.cpp.rs` / `candle` + Q4 GGUF
      weights in `resources/models/`. No external process; offline; the
      "Ollama must be running" failure surface disappears. ONNX Runtime is
-     deliberately **not** chosen — llama.cpp has the more mature Qwen-style 64M
-     + GGUF + LoRA path. Ollama / LM Studio remain as optional user-supplied
-     backends for validation and for users who already run them.
-3. **Bake a larger local model (e.g. 1-3B) for the judgements.**
-   - Rejected for v1: 6-8× the bundle weight and 10-20× the RAM/latency for
-     tasks a 64M LoRA already covers; keep the model as small as the task allows.
+     deliberately **not** chosen — llama.cpp has the more mature Qwen-style GGUF
+     + LoRA path. Ollama / LM Studio remain optional user-supplied backends for
+     screening and for users who already run them; neither is a runtime dependency.
+3. **Bake a larger local model (e.g. 4B) for the judgements.**
+   - Not chosen for P0: roughly double the bundle weight, RAM and latency for a
+     task `qwen3-1.7b` already passes. Revisit if judgement quality on the real
+     router prompt proves insufficient; the shipped GGUF path makes it a swap.
 4. **Embedding/vector model for memory recall instead of FTS5.**
-   - Out of scope here: a separate concern (semantic search vs. the 64M
-     generator). Tracked as follow-up; do not conflate with this ADR.
+   - Out of scope here: a separate concern (semantic search vs. the judgement
+     model).
 
 ## The driver: what actually triggers a decision
 
