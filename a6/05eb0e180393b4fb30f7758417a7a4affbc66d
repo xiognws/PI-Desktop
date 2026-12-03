@@ -1,0 +1,19 @@
+docs/adr/0434-the-os-contains-a-tool-call.md
+  s_b7b29f2bdd03f8::t_f2abf521c33040 392-413
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "a605eb0e180393b4fb30f7758417a7a4affbc66d",
+  "prompts": {},
+  "sessions": {
+    "s_b7b29f2bdd03f8": {
+      "agent_id": {
+        "tool": "qoder-cn",
+        "id": "e2a14d0b-47ce-431f-9e32-6ca188928d50",
+        "model": "unknown"
+      },
+      "human_author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
