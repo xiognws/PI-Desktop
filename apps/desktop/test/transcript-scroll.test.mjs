@@ -235,3 +235,32 @@ test("adaptive prefetch uses read latency but remains finitely bounded", () => {
   assert.equal(isHistoryPrefetchPosition({ ...geometry, clientHeight: 0 }, false,
     { upwardSpeed: 1000, latencyMs: 10000 }), false);
 });
+
+test("native anchoring covers the read, the follow writer covers the tail", async () => {
+  // A row under `content-visibility: auto` reports an estimate until it is laid
+  // out. While the reader owns the viewport nothing compensates for that flip
+  // except native anchoring; while follow is pinned the writer owns scrollTop
+  // and anchoring would pull against it every frame of a growing turn.
+  const { readFileSync } = await import("node:fs");
+  const styles = readFileSync(new URL("../src/styles/chat-shell.css", import.meta.url), "utf8");
+  const component = readFileSync(
+    new URL("../src/features/chat/transcript/ChatTranscript.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.match(styles, /\.thread-scroll\[data-follow="false"\] \{\s*overflow-anchor: auto;/);
+  assert.match(styles, /\.thread-scroll\[data-follow="true"\] \{\s*overflow-anchor: none;/);
+  assert.match(component, /data-follow=\{showJump \? "false" : "true"\}/);
+});
+
+test("a history hold never writes a jump larger than the viewport", async () => {
+  // Restoring a held text anchor is a sub-viewport nudge. A row that has not
+  // been laid out yet (or a rect the browser could not measure) yields a delta
+  // of a whole screen, and writing it is the "it jumped far back" report.
+  const { readFileSync } = await import("node:fs");
+  const hook = readFileSync(
+    new URL("../src/features/chat/transcript/hooks/useTranscriptHistoryPaging.ts", import.meta.url),
+    "utf8",
+  );
+  assert.match(hook, /const nudge =\n?\s*Number\.isFinite\(delta\) && rect\.height > 0 && Math\.abs\(delta\) <= scroller\.clientHeight;/);
+  assert.match(hook, /else if \(!nudge\) \{\s*held\.point = contentPoint\(scroller, content, held\.position\);/);
+});

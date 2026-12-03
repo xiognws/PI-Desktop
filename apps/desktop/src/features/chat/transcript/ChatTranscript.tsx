@@ -498,10 +498,18 @@ function TranscriptBody({
           onReleaseFollow={releaseFollow}
         />
       ) : null}
+      {/*
+        Which side owns the scroll position. `content-visibility: auto` on the
+        rows means a row that has not been laid out yet reports an estimated
+        height, so the browser's own anchoring is the only compensation that runs
+        between two wheel events; pinned follow writes `scrollTop` itself, where
+        anchoring would tug against it.
+      */}
       <div
         className="thread-scroll"
         ref={scrollRef}
         data-scroll-owner="transcript"
+        data-follow={showJump ? "false" : "true"}
         onContextMenu={onContextMenu}
         onScroll={handleScroll}
         role="log"

@@ -2429,11 +2429,16 @@ Renderer: `apps/desktop/src/components/Markdown.tsx` + `apps/desktop/src/lib/shi
 - **Links**: plain click previews in the work panel; modified click keeps
   `target="_blank"` so main routes through `shell.openExternal` after the
   http(s)/mailto allowlist (D330); in-window navigation stays blocked.
-- **Long transcript behavior**: `.thread-scroll` sets `overflow-anchor: none`
-  (pinned-follow owns the scroll position), `.message-row` and
-  `.tool-activity-group` use `content-visibility: auto` with an intrinsic size so
-  far-offscreen rows skip layout and paint, and offscreen Mermaid diagrams defer
-  loading and layout until they approach the viewport.
+- **Long transcript behavior**: `.thread-scroll` owns native scroll anchoring by
+  ownership of the position — `overflow-anchor: none` while pinned-follow writes
+  `scrollTop` (`data-follow="true"`), `overflow-anchor: auto` while the reader
+  holds the viewport (`data-follow="false"`), because `.message-row` and
+  `.tool-activity-group` use `content-visibility: auto` and a row that has not
+  been laid out yet reports an estimated height. Walking up into unmeasured
+  history without anchoring slides the reader's text by the whole estimate error
+  per row (measured: 444px worst step, −2664px accumulated over 25 wheel steps;
+  0px with anchoring on). Offscreen Mermaid diagrams defer loading and layout
+  until they approach the viewport.
 - **Bounded first commit**: activating a session whose history exceeds the
   initial mount budget mounts only the newest entries in that commit, with a
   spacer holding the remaining scroll height, and expands to the steady-state

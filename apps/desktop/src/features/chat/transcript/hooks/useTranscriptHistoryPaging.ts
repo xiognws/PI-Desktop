@@ -142,11 +142,21 @@ export function useTranscriptHistoryPaging({ scrollRef, contentRef, visible, sou
     const rect = held.point && resolveTranscriptTextAnchor(row, held.point);
     if (held.point && rect) {
       const delta = rect.top - scroller.getBoundingClientRect().top - held.point.offset;
-      const target = scroller.scrollTop + delta;
-      if (Math.abs(delta) > 0.5) scroller.scrollTop = target;
-      // A physically unreachable text offset must not cause repeated writes.
-      if (target < 0 || target > scroller.scrollHeight - scroller.clientHeight) {
-        held.point.offset += target - scroller.scrollTop;
+      // A nudge is sub-viewport by definition. A row that has not been laid out
+      // yet reports a placeholder rect, and writing that delta throws the reader
+      // to wherever the estimate sits - the "it jumped a screen backwards" case.
+      // Anything at or beyond one viewport is not a layout correction: re-anchor
+      // on the text the reader currently has instead of writing it.
+      const nudge = Number.isFinite(delta) && rect.height > 0 && Math.abs(delta) <= scroller.clientHeight;
+      if (nudge && Math.abs(delta) > 0.5) {
+        const target = scroller.scrollTop + delta;
+        scroller.scrollTop = target;
+        // A physically unreachable text offset must not cause repeated writes.
+        if (target < 0 || target > scroller.scrollHeight - scroller.clientHeight) {
+          held.point.offset += target - scroller.scrollTop;
+        }
+      } else if (!nudge) {
+        held.point = contentPoint(scroller, content, held.position);
       }
     } else {
       restoreTranscriptReadingPosition(scroller, content, held.position);

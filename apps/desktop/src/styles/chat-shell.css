@@ -297,7 +297,13 @@
   /* Keep the content axis stable when the scrollbar appears, but do not reserve
    * a second empty gutter on the left of the conversation. */
   scrollbar-gutter: stable;
-  /* Pinned-follow drives the scroll position; native anchoring fights it. */
+  /* Pinned-follow drives the scroll position; native anchoring fights it. While
+   * the reader owns the viewport it is the opposite: rows carry
+   * `content-visibility: auto`, so a row that has not been laid out yet reports
+   * an estimated height, and every first layout above the reader is a real
+   * height change. Without anchoring the content slides under the pointer on
+   * every such flip, which reads as drift and as "one notch jumped a screen".
+   * The split is by ownership, not by preference. */
   overflow-anchor: none;
   /* Hide the transcript across the Composer reserve instead of covering it with
    * an opaque dock band (issue #728, revised by D624). The gradient resolves
@@ -319,6 +325,18 @@
     #000 calc(100% - var(--composer-dock-height, 168px) - 16px),
     transparent calc(100% - var(--composer-dock-height, 168px) + 2px)
   );
+}
+
+/* Ownership decides anchoring: while the reader scrolls (follow released), the
+   browser keeps their text still as rows above finish laying out; while follow
+   is pinned, the follow writer owns `scrollTop` and anchoring would tug against
+   it on every frame of a growing turn. */
+.thread-scroll[data-follow="false"] {
+  overflow-anchor: auto;
+}
+
+.thread-scroll[data-follow="true"] {
+  overflow-anchor: none;
 }
 
 /* Floats above the docked composer fade when the user scrolls away from latest */

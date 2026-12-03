@@ -8,9 +8,15 @@
   display: flex;
   gap: 12px;
   padding: 12px 0;
-  /* Skip layout/paint for far-offscreen rows in long transcripts. */
+  /* Skip layout/paint for far-offscreen rows in long transcripts. `auto` keeps
+     the size a row measured last time, so only a row that has never been laid
+     out falls back to the estimate; 220px is the mixed-row midpoint for this
+     transcript (a prompt is ~48px, a two-paragraph answer ~200px, a code reply
+     more), and the estimate is only ever wrong once per row. The scroll shell
+     compensates for that first layout with native anchoring while the reader
+     owns the viewport (`.thread-scroll[data-follow=false]`). */
   content-visibility: auto;
-  contain-intrinsic-size: auto 140px;
+  contain-intrinsic-size: auto 220px;
   /* Paint containment clips descendants to the padding box, which squared off
      the deliberate bleed of the disclosure row chrome: both disclosure headers
      pull their hover fill 4px past the column edge, and the two collapse-rail
