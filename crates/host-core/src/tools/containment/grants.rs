@@ -141,6 +141,34 @@ impl GrantTable {
     /// The applier is injected so this can be tested without a container: the part
     /// worth testing is which grants are asked for and what happens when one fails,
     /// not the ACL call itself.
+    /// Apply every grant that this identity does not already hold.
+    ///
+    /// The same call as [`apply`], with the process-wide cache in front of it: a grant is a
+    /// property of a profile, and re-walking a toolchain tree for every command is what made
+    /// the shell path spend its whole timeout inside `icacls`.
+    pub fn apply_once(
+        &self,
+        cache: &GrantCache,
+        identity: &str,
+        mut apply: impl FnMut(&Path, Access) -> Result<(), String>,
+    ) -> Vec<GrantFailure> {
+        let mut failures = Vec::new();
+        for grant in &self.grants {
+            if cache.contains(identity, &grant.path) {
+                continue;
+            }
+            match apply(&grant.path, grant.access) {
+                Ok(()) => cache.remember(identity, &grant.path),
+                Err(error) => failures.push(GrantFailure {
+                    path: grant.path.clone(),
+                    access: grant.access,
+                    error,
+                }),
+            }
+        }
+        failures
+    }
+
     pub fn apply(
         &self,
         mut apply: impl FnMut(&Path, Access) -> Result<(), String>,
@@ -192,7 +220,7 @@ pub fn apply_to_sid(sid: &str, table: &GrantTable) -> Vec<GrantFailure> {
     use std::os::windows::process::CommandExt;
 
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    table.apply(|path, access| {
+    table.apply_once(shared_cache(), sid, |path, access| {
         // `icacls /C` exits successfully on a path it could not process, so a grant on
         // a directory that does not exist would look applied and then fail much later as
         // "program not found". Measured: a missing path reports success and processes
@@ -252,6 +280,127 @@ pub fn apply_to_sid(sid: &str, table: &GrantTable) -> Vec<GrantFailure> {
             .unwrap_or_else(|| format!("icacls exited with {:?}", output.status.code()));
         Err(detail)
     })
+}
+
+/// Where a toolchain keeps the files its loader reads, relative to the directory holding
+/// its executable or above it.
+///
+/// This is a table rather than a guess because the guesses were measured and wrong: a
+/// contained git-bash with only its executable's directory granted fails with
+/// `STATUS_DLL_INIT_FAILED` before printing a line, and granting the installation above it
+/// makes `icacls` walk tens of thousands of files past the grant step's own ceiling. What a
+/// shell actually reads is a handful of named directories, so they are named here.
+#[derive(Clone, Copy, Debug)]
+pub struct ToolchainLayout {
+    /// `Some(process name)` when this layout applies to a program with that name.
+    pub program: &'static str,
+    /// Candidates relative to the executable's directory, then above it.
+    pub relative: &'static [&'static str],
+}
+
+/// The layouts this product knows. A toolchain that is not listed still runs when its own
+/// directory is enough; it is not silently given more.
+pub const TOOLCHAIN_LAYOUTS: &[ToolchainLayout] = &[
+    // MSYS/Git for Windows: the shell itself lives in `usr/bin`, its libraries in
+    // `usr/lib`, and the DLLs its loader needs in `mingw64/bin` beside them.
+    ToolchainLayout {
+        program: "bash",
+        relative: &["", "../lib", "../../mingw64/bin", "../../bin"],
+    },
+    // A CPython install keeps its standard library beside the executable and its native
+    // extensions in `DLLs`; a virtualenv puts `Lib` one level up.
+    ToolchainLayout {
+        program: "python",
+        relative: &["", "Lib", "DLLs", "../Lib", "../../lib"],
+    },
+    // Node only needs its own directory and, for a global install, the sibling lib tree.
+    ToolchainLayout {
+        program: "node",
+        relative: &["", "../lib/node_modules", "../../lib"],
+    },
+];
+
+/// The directories to grant for `program`, using the table when the program is known and
+/// its own directory when it is not.
+///
+/// Only directories that exist are returned: the applier refuses a grant on a missing path
+/// (it would otherwise report success and apply nothing), and a candidate that is absent is
+/// not a missing permission.
+pub fn layout_directories(program: &Path) -> Vec<PathBuf> {
+    let Some(directory) = program.parent() else {
+        return Vec::new();
+    };
+    let name = program
+        .file_stem()
+        .map(|stem| stem.to_string_lossy().to_ascii_lowercase())
+        .unwrap_or_default();
+    let relative: &[&str] = TOOLCHAIN_LAYOUTS
+        .iter()
+        .find(|layout| layout.program == name)
+        .map(|layout| layout.relative)
+        .unwrap_or(&[""]);
+
+    let mut directories: Vec<PathBuf> = Vec::new();
+    for suffix in relative {
+        let candidate = if suffix.is_empty() {
+            directory.to_path_buf()
+        } else {
+            directory.join(suffix)
+        };
+        // `..` in a join produces a path that canonicalise resolves; do it once and keep
+        // the result, so the grant list holds real paths rather than ones with `..` in them.
+        let candidate = std::fs::canonicalize(&candidate).unwrap_or(candidate);
+        if candidate.is_dir() && !directories.contains(&candidate) {
+            directories.push(candidate);
+        }
+    }
+    directories
+}
+
+/// What has already been granted to a container identity in this process.
+///
+/// `icacls` walks a tree: for a shell toolchain that is tens of thousands of files and tens
+/// of seconds. Grants do not need repeating for every call - they are properties of a
+/// profile, not of a command - so one process-wide set remembers what was applied.
+///
+/// The cache is deliberately not persisted: a restart re-applies, which costs one walk per
+/// profile and cannot go stale.
+#[derive(Debug, Default)]
+pub struct GrantCache {
+    applied: std::sync::Mutex<std::collections::HashSet<(String, PathBuf)>>,
+}
+
+impl GrantCache {
+    /// Whether this (identity, path) pair was already applied in this process.
+    pub fn contains(&self, identity: &str, path: &Path) -> bool {
+        self.applied
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .contains(&(identity.to_string(), path.to_path_buf()))
+    }
+
+    /// Remember a successful application.
+    pub fn remember(&self, identity: &str, path: &Path) {
+        self.applied
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .insert((identity.to_string(), path.to_path_buf()));
+    }
+
+    /// Forget everything, for a test that needs a cold start.
+    #[cfg(test)]
+    pub fn clear(&self) {
+        self.applied
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .clear();
+    }
+}
+
+/// The process-wide cache the shell and snippet paths share.
+pub fn shared_cache() -> &'static GrantCache {
+    static CACHE: std::sync::OnceLock<GrantCache> = std::sync::OnceLock::new();
+    CACHE.get_or_init(GrantCache::default)
 }
 
 /// The directories a toolchain needs, resolved from PATH.
@@ -427,6 +576,131 @@ mod tests {
         let failures = apply_to_sid("S-1-15-2-1-2-3-4-5-6-7", &table);
         assert_eq!(failures.len(), 1, "a missing directory was not reported");
         assert_eq!(failures[0].path, missing);
+    }
+
+    /// The layout table is what the shell wiring was missing: a contained git-bash with
+    /// only its own directory granted could not load its DLLs. The table names the
+    /// directories, and only the ones that exist.
+    #[test]
+    fn a_known_toolchain_gets_its_layout_directories() {
+        let root = tempfile::tempdir().expect("temp dir");
+        let installation = root.path().join("Git");
+        let program = installation.join("usr/bin/bash.exe");
+        std::fs::create_dir_all(program.parent().expect("parent")).expect("usr/bin");
+        std::fs::create_dir_all(installation.join("usr/lib")).expect("usr/lib");
+        std::fs::create_dir_all(installation.join("mingw64/bin")).expect("mingw64/bin");
+        std::fs::write(&program, b"").expect("bash");
+
+        let directories = layout_directories(&program);
+        // The layout canonicalises, so the expectations do too: a grant list of canonical
+        // paths compared against plain ones would disagree on every Windows host.
+        let canonical =
+            |relative: &str| std::fs::canonicalize(installation.join(relative)).expect("canonical");
+        assert!(
+            directories.contains(&canonical("usr/bin")),
+            "{directories:?}"
+        );
+        assert!(
+            directories.contains(&canonical("usr/lib")),
+            "{directories:?}"
+        );
+        assert!(
+            directories.contains(&canonical("mingw64/bin")),
+            "the DLL directory was not granted: {directories:?}"
+        );
+        // A candidate that does not exist is not granted: the applier refuses such a path.
+        assert!(
+            !directories.contains(&installation.join("bin")),
+            "a missing directory was granted: {directories:?}"
+        );
+        assert!(
+            !directories.contains(&std::fs::canonicalize(&installation).expect("canonical")),
+            "the installation root was granted, which is the walk that timed out: {directories:?}"
+        );
+    }
+
+    /// An unknown program gets its own directory and nothing else: the table does not
+    /// invent permissions for toolchains it has never seen.
+    #[test]
+    fn an_unknown_toolchain_gets_only_its_own_directory() {
+        let root = tempfile::tempdir().expect("temp dir");
+        let program = root.path().join("bin/tool.exe");
+        std::fs::create_dir_all(program.parent().expect("parent")).expect("bin");
+        std::fs::write(&program, b"").expect("tool");
+        let directories = layout_directories(&program);
+        assert_eq!(
+            directories,
+            vec![std::fs::canonicalize(root.path().join("bin")).expect("canonical")]
+        );
+    }
+
+    /// Grants are a property of a profile, not of a command: applying the same table again
+    /// must cost nothing. Measured motivation - a repeated `icacls` walk of a toolchain tree
+    /// took longer than the call's own timeout.
+    #[test]
+    fn a_grant_is_applied_once_per_identity() {
+        let directory = tempfile::tempdir().expect("temp dir");
+        let mut table = GrantTable::default();
+        table.grant(Grant {
+            path: directory.path().to_path_buf(),
+            access: Access::Read,
+        });
+        let cache = GrantCache::default();
+        let mut applications = 0usize;
+        for _ in 0..3 {
+            let failures = table.apply_once(&cache, "S-1-15-2-1", |_, _| {
+                applications += 1;
+                Ok(())
+            });
+            assert!(failures.is_empty());
+        }
+        assert_eq!(applications, 1, "the grant was applied more than once");
+    }
+
+    /// A different identity is a different profile and gets its own grants.
+    #[test]
+    fn a_different_identity_is_granted_separately() {
+        let directory = tempfile::tempdir().expect("temp dir");
+        let mut table = GrantTable::default();
+        table.grant(Grant {
+            path: directory.path().to_path_buf(),
+            access: Access::Read,
+        });
+        let cache = GrantCache::default();
+        let mut applications = 0usize;
+        let mut counter = |_: &Path, _: Access| {
+            applications += 1;
+            Ok(())
+        };
+        assert!(table
+            .apply_once(&cache, "S-1-15-2-1", &mut counter)
+            .is_empty());
+        assert!(table
+            .apply_once(&cache, "S-1-15-2-2", &mut counter)
+            .is_empty());
+        assert_eq!(applications, 2);
+    }
+
+    /// A grant that failed must not be remembered: the next call has to try again rather
+    /// than believe a permission it never obtained.
+    #[test]
+    fn a_failed_grant_is_retried_and_reported() {
+        let directory = tempfile::tempdir().expect("temp dir");
+        let mut table = GrantTable::default();
+        table.grant(Grant {
+            path: directory.path().to_path_buf(),
+            access: Access::Read,
+        });
+        let cache = GrantCache::default();
+        let first = table.apply_once(&cache, "S-1-15-2-1", |_, _| Err("denied".to_string()));
+        assert_eq!(first.len(), 1);
+        let mut applications = 0usize;
+        let second = table.apply_once(&cache, "S-1-15-2-1", |_, _| {
+            applications += 1;
+            Ok(())
+        });
+        assert!(second.is_empty());
+        assert_eq!(applications, 1, "a failed grant was remembered as applied");
     }
 
     #[test]
