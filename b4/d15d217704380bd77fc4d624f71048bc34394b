@@ -1,0 +1,35 @@
+apps/desktop/src/styles/sessions.css
+  s_b7b29f2bdd03f8::t_9588301b0dd627 974,1172
+apps/desktop/src/styles/surfaces.css
+  s_b7b29f2bdd03f8::t_fe9d3ffe2cc41b 110-111,120,146,157,176,212,314-315,364,393-394,401-402
+apps/desktop/src/styles/tokens.css
+  s_b7b29f2bdd03f8::t_b44ba9fb6735ae 153-159,161-164,320-325
+apps/desktop/src/styles/turn-changes.css
+  s_b7b29f2bdd03f8::t_233151f3553265 32-33,35,44-49,73,85-86,103,105,125-150,173-174,180-195,208-209,219-220,228-229
+apps/desktop/test/chat-review-entry.test.mjs
+  s_b7b29f2bdd03f8::t_f2a4fc0b27516f 272-278
+apps/desktop/test/turn-changes-card.test.mjs
+  s_b7b29f2bdd03f8::t_f86a574047f0f7 256-298
+docs/spec/04-ux/07-ui-design-system.md
+  s_b7b29f2bdd03f8::t_9fef028de9be34 196,216
+packages/i18n/src/locales/de/index.ts
+  s_b7b29f2bdd03f8::t_ac2ab13e4abfd2 2040
+packages/i18n/src/locales/zh-TW/index.ts
+  s_b7b29f2bdd03f8::t_34db851fe65815 2040
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "b4d15d217704380bd77fc4d624f71048bc34394b",
+  "prompts": {},
+  "sessions": {
+    "s_b7b29f2bdd03f8": {
+      "agent_id": {
+        "tool": "qoder-cn",
+        "id": "e2a14d0b-47ce-431f-9e32-6ca188928d50",
+        "model": "unknown"
+      },
+      "human_author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
