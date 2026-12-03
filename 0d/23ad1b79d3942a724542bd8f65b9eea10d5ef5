@@ -1,0 +1,16 @@
+docs/adr/0417-local-small-model-minimind-for-judgements.md
+  h_201ed4c689ac8b 5-9,24-25,68-72,154,159,162,165-172,174-176,184-188,201,203-206,225-227,240-246,248-249
+docs/adr/README.md
+  h_201ed4c689ac8b 457
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "0d23ad1b79d3942a724542bd8f65b9eea10d5ef5",
+  "prompts": {},
+  "humans": {
+    "h_201ed4c689ac8b": {
+      "author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
