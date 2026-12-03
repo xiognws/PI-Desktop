@@ -1,0 +1,16 @@
+crates/host-core/src/tools/containment/mod.rs
+  h_201ed4c689ac8b 26
+crates/host-core/src/tools/containment/sandbox.rs
+  h_201ed4c689ac8b 106-205,214-238,241-244,251,254-257,346-358,362-390,399,407-417,420-425,436,440-445,452-466,734-771
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "8b535dd9917f0eaf7942faa236a234de77b26e71",
+  "prompts": {},
+  "humans": {
+    "h_201ed4c689ac8b": {
+      "author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
