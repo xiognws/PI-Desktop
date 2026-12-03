@@ -68,6 +68,8 @@ test('a placeholder needs a v-pre container, because VitePress compiles the brac
     // `markdown.html: false` turns raw HTML into text, so an inline `v-pre`
     // attribute protects nothing here.
     'inline-html.md': '# Title\n\nNamed <code v-pre>{{title}}</code> here.\n',
+    // ... and an inline-in-container case: still text, still wrong.
+    'inline-container.md': '# Title\n\n::: v-pre\nNamed <span v-pre>{{title}}</span> here.\n:::\n',
     'bare.md': '# Title\n\nUses `{{title}}` directly.\n',
     'ellipsis.md': '# Title\n\nSo `{{...}}` cannot become code.\n',
     'fenced.md': '# Title\n\n```json\n{ "prompt": "Review {{target}}" }\n```\n',
@@ -75,6 +77,7 @@ test('a placeholder needs a v-pre container, because VitePress compiles the brac
 
   assert.deepEqual(verifyPageStructure(['container.md'], root), [])
   assert.deepEqual(verifyPageStructure(['fenced-vpre.md'], root), [])
+  assert.match(verifyPageStructure(['inline-container.md'], root).join('\n'), /inline v-pre is text/)
   for (const page of ['inline-html.md', 'bare.md', 'ellipsis.md', 'fenced.md']) {
     assert.match(verifyPageStructure([page], root).join('\n'), /wrap the block in ::: v-pre/)
   }

@@ -137,6 +137,18 @@ export function verifyPageStructure(relativePaths, root = docsRoot) {
       failures.push(`${relativePath}: contains the ${PLACEHOLDER} placeholder`)
     }
 
+    // `markdown.html: false` means an inline `<code v-pre>` is text, not markup:
+    // it protects nothing and shows its own tag on the page. A placeholder inside
+    // a code span therefore needs the `::: v-pre` container around the block.
+    prose.forEach((line, index) => {
+      if (line === null) return
+      if (/<(code|span)\s+v-pre>/.test(line)) {
+        failures.push(
+          `${relativePath}:${index + 1}: inline v-pre is text under markdown.html:false; wrap the block in ::: v-pre`,
+        )
+      }
+    })
+
     // VitePress compiles every `{{ … }}` into a JavaScript expression — inside a
     // fenced block as well, because a fence is emitted as escaped text and the
     // braces survive into the compiled template. An ellipsis body is then a

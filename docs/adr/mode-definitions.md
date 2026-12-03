@@ -1,7 +1,5 @@
 # ADR: User-definable modes as staged workflows
 
-::: v-pre
-
 - Status: Implemented candidate
 - Date: 2026-11-07
 - Supersedes: hard-coded `Mode = "plan" | "goal" | "agent"` behavior
@@ -59,6 +57,7 @@ Review the current changes for defects. Do not modify files.
 **Staged mode**: stages, artifacts and gates. Sending the first message in this
 mode starts a run.
 
+::: v-pre
 ```markdown
 ---
 name: feature
@@ -90,6 +89,7 @@ stages:
 ---
 Follow the repository conventions.
 ```
+:::
 
 ### 2. Fields
 
@@ -245,6 +245,7 @@ One migration after the current schema:
 
 ### 9. Builtins and compatibility
 
+::: v-pre
 - `agent`: a simple mode.
 - `plan`: a simple `contract` mode that keeps the ADR 0053 proposal pipeline
   unchanged (EnterPlanMode, SubmitPlan, approval, queued execution). Its
@@ -252,7 +253,7 @@ One migration after the current schema:
   existing contract tests are the proof. Expressing Plan as a staged mode is
   left for a later change, because it would rewrite a released approval flow.
 - `goal`: stage `work` (`agent`, `loop`, artifact `goal` from a template
-  seeded with <code v-pre>{{run.input}}</code>, `inject` on compaction, gate
+  seeded with `{{run.input}}`, `inject` on compaction, gate
   `require: artifact:goal` with headings Objective, Acceptance criteria and
   Evidence). Completion stays a model self-report, as in #2141. A new Goal run
   takes its budget from the `goalBudget` app setting (Settings → Agent
@@ -267,6 +268,7 @@ One migration after the current schema:
 - IPC / RACP `mode` stays a string. Old clients that send `plan`, `goal` or
   `agent` keep working. Builtin labels are localized; user labels are shown as
   written.
+:::
 
 ## Consequences
 
@@ -296,4 +298,3 @@ One migration after the current schema:
 4. Project-level definitions. Rejected because of the repository-supplied
    workflow risk (same reason as D202).
 
-:::
