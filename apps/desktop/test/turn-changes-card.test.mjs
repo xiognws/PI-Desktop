@@ -253,3 +253,46 @@ test("the card stays borderless and the Review tab honors focus requests", async
   assert.doesNotMatch(reviewTab, /scrollIntoView/);
   assert.doesNotMatch(historyPanel, /scrollIntoView/);
 });
+
+test("an opened diff scrolls inside a bounded box instead of growing the turn", async () => {
+  const css = await readFile(new URL("../src/styles/turn-changes.css", import.meta.url), "utf8");
+  // Long lines stay on one line inside the box; wrapping them into a second
+  // column is what made a wide diff unreadable.
+  assert.match(
+    css,
+    /\.turn-changes-file-body \.review-change-diff \{[\s\S]*?max-height: min\(50vh, 28rem\)[\s\S]*?overflow: auto/,
+  );
+  assert.match(
+    css,
+    /\.turn-changes-file-body \.review-change-diff \.diff-line-text \{[\s\S]*?white-space: pre[\s\S]*?overflow-wrap: normal/,
+  );
+  // The Copy action stays outside that box, so it is always reachable.
+  const actions = css.match(/\.turn-changes-file-actions \{([^}]*)\}/)?.[1];
+  assert.ok(actions);
+  assert.doesNotMatch(actions, /position: sticky/);
+});
+
+test("the row reads as one target and the path carries the hierarchy", async () => {
+  const css = await readFile(new URL("../src/styles/turn-changes.css", import.meta.url), "utf8");
+  // The Review shortcut only appears when the row is hovered or focused; touch
+  // devices keep it visible.
+  assert.match(
+    css,
+    /\.turn-changes-file-head:hover \.turn-changes-open,[\s\S]*?\.turn-changes-open:focus-visible \{[\s\S]*?opacity: 1/,
+  );
+  assert.match(css, /@media \(hover: none\) \{[\s\S]*?\.turn-changes-open \{[\s\S]*?opacity: 1/);
+  // The path is the content: primary ink at a step above the small chrome.
+  const path = css.match(/\.turn-changes-path \{([^}]*)\}/)?.[1];
+  assert.ok(path);
+  assert.match(path, /color: var\(--ds-text-primary\)/);
+  assert.match(path, /font-size: var\(--text-sm-plus\)/);
+  // The unchanged-lines fold is read at muted ink, not below it.
+  const gap = css.match(/\.diff-line-gap \{([^}]*)\}/)?.[1];
+  assert.ok(gap);
+  assert.match(gap, /color: var\(--ds-text-muted\)/);
+  // The diff body sits one 12px step in from the row, matching the activity
+  // groups instead of a deeper one-off indent.
+  const body = css.match(/\.turn-changes-file-body \{([^}]*)\}/)?.[1];
+  assert.ok(body);
+  assert.match(body, /padding: 4px 0 2px 24px/);
+});

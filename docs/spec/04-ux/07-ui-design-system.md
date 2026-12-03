@@ -193,6 +193,7 @@ All color references in components use **semantic token names**, never raw hex v
 | `--color-warning` | `#ff8549` | orange-400 family | Warning, caution |
 | `--color-error` | `#ff6764` | red-400 family | Error, denied |
 | `--color-info` | `#9aa0a6` | gray-300 | Informational |
+| `--ds-diff-add` | `#2f9e63` | Added diff rows (deeper green, distinct from the brand/success green) |
 
 ### 4.3 Light theme (Qoder light)
 
@@ -212,6 +213,7 @@ Cool gray surfaces with the deeper green accent step — no blue-slate surfaces.
 | `--color-border-subtle` | `color-mix(#1f2328 5%, transparent)` | Sidebar edge / dividers |
 | `--color-accent` | `#15803d` | Primary accent, CTA (deeper green; pairs with white ink) |
 | `--color-success` / warning / error | green-600 / orange-600 / red-600 | Status |
+| `--ds-diff-add` | `#0b743c` | Added diff rows (deeper green that clears 4.5:1 on white) |
 
 **Invariant:** never paint chrome text with raw `gray-0` (`#fff`) under `data-theme="light"`. Use `--ds-text-primary` / `--ds-text-secondary`.
 

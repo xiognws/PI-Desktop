@@ -1535,7 +1535,7 @@
   background: transparent;
   color: var(--ds-text-primary);
   font: inherit;
-  font-size: 11px;
+  font-size: var(--text-2xs);
   cursor: pointer;
 }
 
@@ -1564,8 +1564,8 @@
   background: transparent;
   color: var(--ds-text-secondary);
   font: inherit;
-  font-size: 13px;
-  line-height: 1;
+  font-size: var(--text-md);
+  line-height: var(--leading-none);
   cursor: pointer;
 }
 
@@ -1579,7 +1579,7 @@
   background: transparent;
   color: var(--ds-text-secondary);
   font: inherit;
-  font-size: 11px;
+  font-size: var(--text-2xs);
   text-decoration: underline;
   cursor: pointer;
 }

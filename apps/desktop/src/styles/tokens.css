@@ -150,10 +150,18 @@
     change survives syntax colouring and a glance — a coloured sign or a
     coloured line number alone does not. The ink mixes toward the page (white on
     dark, black on light) so it stays legible in the theme it sits in.
+
+    Added lines use a deeper step of the same green family rather than the
+    brand accent (`--ds-accent`, #4ade80) or success (#40c977): all three sat
+    within a few hue degrees, so a diff tint read as the same green as the send
+    button and every active state. A darker green keeps the "one accent family,
+    no rainbow status colours" rule while leaving "what this change added"
+    distinct at a glance.
   */
-  --ds-diff-add-bg: color-mix(in srgb, var(--ds-success) 18%, transparent);
-  --ds-diff-add-rail: var(--ds-success);
-  --ds-diff-add-ink: color-mix(in srgb, var(--ds-success) 62%, #ffffff);
+  --ds-diff-add: #2f9e63;
+  --ds-diff-add-bg: color-mix(in srgb, var(--ds-diff-add) 20%, transparent);
+  --ds-diff-add-rail: var(--ds-diff-add);
+  --ds-diff-add-ink: color-mix(in srgb, var(--ds-diff-add) 55%, #ffffff);
   --ds-diff-del-bg: color-mix(in srgb, var(--ds-error) 18%, transparent);
   --ds-diff-del-rail: var(--ds-error);
   --ds-diff-del-ink: color-mix(in srgb, var(--ds-error) 62%, #ffffff);
@@ -309,10 +317,12 @@
   --ds-warning: #e25507;
   --ds-error: #e02e2a;
   /* Diff rows — same derivation as the dark block, mixed toward black instead
-     of white so the row keeps contrast on a light canvas. */
-  --ds-diff-add-bg: color-mix(in srgb, var(--ds-success) 14%, transparent);
-  --ds-diff-add-rail: var(--ds-success);
-  --ds-diff-add-ink: color-mix(in srgb, var(--ds-success) 70%, #000000);
+     of white so the row keeps contrast on a light canvas. The add step is a
+     deeper green than the light accent so it clears 4.5:1 on white. */
+  --ds-diff-add: #0b743c;
+  --ds-diff-add-bg: color-mix(in srgb, var(--ds-diff-add) 16%, transparent);
+  --ds-diff-add-rail: var(--ds-diff-add);
+  --ds-diff-add-ink: color-mix(in srgb, var(--ds-diff-add) 62%, #000000);
   --ds-diff-del-bg: color-mix(in srgb, var(--ds-error) 14%, transparent);
   --ds-diff-del-rail: var(--ds-error);
   --ds-diff-del-ink: color-mix(in srgb, var(--ds-error) 70%, #000000);

@@ -971,7 +971,7 @@
 
 .sidebar-session-hover-card-compose-error {
   color: var(--ds-danger-text, #d64545);
-  font-size: 11px;
+  font-size: var(--text-2xs);
 }
 
 .sidebar-session-hover-card-title {
@@ -1169,7 +1169,7 @@
   flex: none;
   margin-left: auto;
   color: var(--ds-text-secondary);
-  font-size: 11px;
+  font-size: var(--text-2xs);
 }
 
 .sidebar-session-hover-card-exchanges li[data-status="failed"] .sidebar-session-hover-card-exchange-meta {

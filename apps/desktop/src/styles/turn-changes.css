@@ -29,13 +29,22 @@
   white-space: nowrap;
 }
 
+/* The file count trails the heading as one line instead of competing with it:
+   the paths below are the content, the count is a qualifier. */
 .turn-changes-meta {
+  display: inline-flex;
   min-width: 0;
   overflow: hidden;
   color: var(--ds-text-muted);
   font-size: var(--text-2xs);
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.turn-changes-meta::before {
+  content: "·";
+  margin-inline-end: 6px;
+  color: var(--ds-text-faint);
 }
 
 .turn-changes-total {
@@ -61,7 +70,7 @@
   display: flex;
   min-width: 0;
   align-items: center;
-  gap: 2px;
+  gap: 8px;
 }
 
 /* The row itself is the disclosure: chevron, file glyph, path, counts, then a
@@ -73,7 +82,8 @@
   align-items: center;
   justify-content: flex-start;
   gap: 6px;
-  padding: 5px 6px;
+  min-height: 30px;
+  padding: 4px 6px;
   border-radius: var(--radius-sm);
   color: var(--ds-text-primary);
   text-align: left;
@@ -90,9 +100,9 @@
   min-width: 0;
   flex: 1;
   overflow: hidden;
-  color: var(--ds-text-secondary);
+  color: var(--ds-text-primary);
   font-family: var(--font-mono);
-  font-size: var(--text-xs-plus);
+  font-size: var(--text-sm-plus);
   line-height: var(--leading-compact-plus);
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -112,6 +122,32 @@
   color: var(--ds-text-primary);
 }
 
+/* The Review shortcut is supplementary: the row itself opens the diff. It
+   stays invisible until the row is hovered or the button is focused, so the row
+   reads as one target instead of two adjacent ones; touch keeps it visible. */
+.turn-changes-open {
+  flex: 0 0 24px;
+  height: 24px;
+  min-width: 24px;
+  padding: 0;
+  border-radius: var(--radius-sm);
+  color: var(--ds-text-faint);
+  opacity: 0;
+  transition: opacity var(--motion-duration-fast) var(--motion-ease-out);
+}
+
+.turn-changes-file-head:hover .turn-changes-open,
+.turn-changes-file-head:focus-within .turn-changes-open,
+.turn-changes-open:focus-visible {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .turn-changes-open {
+    opacity: 1;
+  }
+}
+
 .turn-changes-counts {
   margin-left: auto;
   gap: 6px;
@@ -128,29 +164,35 @@
   opacity: 0.55;
 }
 
-/* A small shortcut to the Review panel; the row's own click is the diff. */
-.turn-changes-open {
-  flex: 0 0 24px;
-  height: 24px;
-  min-width: 24px;
-  padding: 0;
-  border-radius: var(--radius-sm);
-  color: var(--ds-text-faint);
-}
-
 .turn-changes-file-header:focus-visible,
 .turn-changes-open:focus-visible {
   outline: 1.5px solid color-mix(in oklab, var(--ds-focus) 78%, transparent);
   outline-offset: 1px;
 }
 
-/* The diff opens under the row, inset to align with the path text. */
+/* The diff opens under the row, inset one step to sit under the path text (the
+   same 12px step the activity groups use). */
 .turn-changes-file-body {
   display: flex;
   min-width: 0;
   flex-direction: column;
   margin: 2px 0 4px;
-  padding: 4px 0 2px 34px;
+  padding: 4px 0 2px 24px;
+}
+
+/* An opened file keeps the turn from growing past a few screens: the diff
+   scrolls inside its own box (both axes, so long lines stay on one line instead
+   of wrapping into an unreadable column), while the Copy action below stays
+   outside the box and always reachable. */
+.turn-changes-file-body .review-change-diff {
+  max-height: min(50vh, 28rem);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.turn-changes-file-body .review-change-diff .diff-line-text {
+  white-space: pre;
+  overflow-wrap: normal;
 }
 
 .turn-changes-record + .turn-changes-record {
@@ -163,6 +205,8 @@
   font-size: var(--text-xs-plus);
 }
 
+/* The Copy action sits outside the scroll box, so it is always reachable while
+   the diff above scrolls. */
 .turn-changes-file-actions {
   display: flex;
   min-height: 24px;
@@ -172,7 +216,8 @@
 }
 
 /* The "N unchanged lines" fold between two hunks, the way an editor hides the
-   untouched region instead of leaving it implicit. */
+   untouched region instead of leaving it implicit. Muted rather than faint ink
+   keeps the count readable at this size on both themes. */
 .diff-line-gap {
   display: flex;
   align-items: center;
@@ -180,8 +225,8 @@
   margin: 2px 0;
   padding: 2px 8px;
   border-radius: var(--radius-3xs);
-  background: color-mix(in oklab, var(--ds-text-primary) 3.5%, transparent);
-  color: var(--ds-text-faint);
+  background: color-mix(in oklab, var(--ds-text-primary) 5.5%, transparent);
+  color: var(--ds-text-muted);
   font-family: var(--font-mono);
   font-size: var(--text-2xs);
   line-height: var(--leading-compact);

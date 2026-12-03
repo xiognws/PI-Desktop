@@ -55,9 +55,9 @@ export function AutoCollapseSettledGroupsRow({
   saveSettings: (patch: Partial<AppSettings>) => Promise<void>;
 }) {
   const { t } = useTranslation();
-  // The switch also governs the turn's own process disclosure, which every
-  // layout renders, so it stays visible in `flat` too - a hidden switch that
-  // still decides what the reader sees is worse than no switch.
+  // The switch decides each settled batch of tool calls and every finished
+  // Thinking row; it is visible in `flat` too, where batches render without a
+  // wrapper and the rows are the only target it has.
   const collapse = resolveAutoCollapseSettledGroups(settings);
   return (
     <SettingsRow

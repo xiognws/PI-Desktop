@@ -269,8 +269,13 @@ test("the change is visible in the turn itself, not one click away", async (t) =
 test("diff tints come from one token derivation, in both themes", () => {
   assert.equal(tokensStylesSource.match(/--ds-diff-add-bg:/g)?.length, 2);
   assert.equal(tokensStylesSource.match(/--ds-diff-del-bg:/g)?.length, 2);
-  assert.match(tokensStylesSource, /--ds-diff-add-bg: color-mix\(in srgb, var\(--ds-success\) 18%/);
-  assert.match(tokensStylesSource, /--ds-diff-add-bg: color-mix\(in srgb, var\(--ds-success\) 14%/);
+  // Added lines carry a deeper step of the same green family so a diff does not
+  // read as the same green as the brand accent and the success states.
+  assert.match(tokensStylesSource, /--ds-diff-add: #2f9e63;/);
+  assert.match(tokensStylesSource, /--ds-diff-add: #0b743c;/);
+  assert.match(tokensStylesSource, /--ds-diff-add-bg: color-mix\(in srgb, var\(--ds-diff-add\) 20%/);
+  assert.match(tokensStylesSource, /--ds-diff-add-bg: color-mix\(in srgb, var\(--ds-diff-add\) 16%/);
+  assert.doesNotMatch(tokensStylesSource, /--ds-diff-add-(?:bg|rail|ink): [^;]*var\(--ds-success\)/);
   const addRule = workPanelStylesSource.match(/\n\.diff-line\.add \{[\s\S]*?\n\}/)?.[0];
   const delRule = workPanelStylesSource.match(/\n\.diff-line\.del \{[\s\S]*?\n\}/)?.[0];
   assert.ok(addRule && delRule, "expected the shared .diff-line add/del rules");
