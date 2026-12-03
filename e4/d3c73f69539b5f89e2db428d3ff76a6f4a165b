@@ -1,0 +1,19 @@
+crates/host-core/src/rpc/mod.rs
+  s_b7b29f2bdd03f8::t_020f38fe760ed6 6063-6069
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "e4d3c73f69539b5f89e2db428d3ff76a6f4a165b",
+  "prompts": {},
+  "sessions": {
+    "s_b7b29f2bdd03f8": {
+      "agent_id": {
+        "tool": "qoder-cn",
+        "id": "e2a14d0b-47ce-431f-9e32-6ca188928d50",
+        "model": "unknown"
+      },
+      "human_author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
