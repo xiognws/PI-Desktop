@@ -245,8 +245,17 @@ fn binary(directory: &Path, root: &Path, name: &str, project_relative: &str) -> 
 }
 
 /// Run `plan` on `file`. Never returns an error: every failure is an `Outcome`.
+///
+/// When the sandbox is on, the formatter runs inside it. A formatter is the easiest of
+/// the process tools to contain - one program, one file, no streaming - which is why it
+/// goes first: it proves the seam on a path whose failure mode is "the file is left as it
+/// was written" rather than "the user's command did not run".
 pub fn run(plan: &Plan, root: &Path, file: &Path) -> Outcome {
     let started = Instant::now();
+    if super::containment::sandbox::effective() != super::containment::sandbox::SandboxPolicy::Off
+    {
+        return run_contained(plan, root, file);
+    }
     let child = Command::new(&plan.program)
         .args(&plan.args)
         .arg(file)
@@ -318,6 +327,86 @@ pub fn run(plan: &Plan, root: &Path, file: &Path) -> Outcome {
                 }
             }
         }
+    }
+}
+
+/// Run the formatter inside the container the policy asked for.
+///
+/// Fail-closed like every other contained path: a formatter that cannot be contained is
+/// not run at all. Formatting is advisory, so that shows up as "the file was left alone"
+/// with the reason attached - never as a silent unsandboxed run.
+fn run_contained(plan: &Plan, root: &Path, file: &Path) -> Outcome {
+    use super::containment::grants::GrantTable;
+    use super::containment::sandbox;
+
+    let mut grants = GrantTable::for_session(root, root, root);
+    let mut candidates = Vec::new();
+    if let Some(parent) = plan.program.parent() {
+        candidates.push(parent.to_path_buf());
+        candidates.push(parent.join("Lib"));
+        if let Some(above) = parent.parent() {
+            candidates.push(above.join("Lib"));
+        }
+    }
+    // Only directories that exist: the applier refuses a grant on a missing path, which
+    // would turn "this toolchain has no Lib directory" into a failed formatting run.
+    grants.grant_toolchain(candidates.into_iter().filter(|path| path.is_dir()));
+
+    // A rustup shim is not a formatter: it re-executes the real binary after reading its
+    // own home directory, and a container cannot write there (measured with cargo). Running
+    // it would report "exited with 1" for a reason nobody can act on, so it is named here.
+    if plan
+        .program
+        .parent()
+        .is_some_and(|parent| parent.join("rustup.exe").is_file())
+    {
+        return Outcome::Failed {
+            name: plan.name,
+            message: "not run: this is a rustup shim, which cannot run inside the sandbox"
+                .to_string(),
+        };
+    }
+
+    let arguments: Vec<String> = plan
+        .args
+        .iter()
+        .cloned()
+        .chain(std::iter::once(file.display().to_string()))
+        .collect();
+    let mut child = match sandbox::spawn(
+        &plan.program,
+        &arguments,
+        root,
+        &grants,
+        sandbox::PROFILE_NAME,
+    ) {
+        Ok(child) => child,
+        Err(refusal) => {
+            return Outcome::Failed {
+                name: plan.name,
+                message: one_line(&format!(
+                    "not run: the sandbox could not be established ({refusal})"
+                )),
+            }
+        }
+    };
+
+    // The wait happens on another thread so a hanging formatter cannot hold the call.
+    let (sender, receiver) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let code = child.wait();
+        let _ = sender.send(code);
+    });
+    match receiver.recv_timeout(FORMAT_TIMEOUT) {
+        Ok(Some(0)) => Outcome::Formatted(plan.name),
+        Ok(other) => Outcome::Failed {
+            name: plan.name,
+            message: format!("exited with {other:?} inside the sandbox"),
+        },
+        Err(_) => Outcome::Failed {
+            name: plan.name,
+            message: format!("timed out after {}s", FORMAT_TIMEOUT.as_secs()),
+        },
     }
 }
 
@@ -506,6 +595,52 @@ line-length = 88
         let plan = detect(root, &file).expect("a plan");
         assert_eq!(plan.name, "gofmt");
         assert_eq!(plan.args, vec!["-w"]);
+    }
+
+    /// The contained path, exercised directly: the policy is a setting the process reads,
+    /// so a test that set it would race every other test in the binary. Calling the
+    /// contained entry point is the honest way to prove it formats inside the container.
+    #[cfg(windows)]
+    #[test]
+    fn the_formatter_formats_inside_the_container() {
+        let dir = scratch();
+        let root = dir.path();
+        std::fs::write(
+            root.join("a.rs"),
+            "pub fn add(left:u64,right:u64)->u64{left+right}
+",
+        )
+        .expect("write");
+        // A real toolchain binary, not the rustup shim in `~/.cargo/bin`: the shim re-reads
+        // rustup's home and a container cannot write there, so it is refused by the code
+        // above. Scanning the toolchains is how this test reaches the binary that formats.
+        let home = std::env::var("USERPROFILE").unwrap_or_default();
+        let rustfmt = std::fs::read_dir(std::path::Path::new(&home).join(".rustup/toolchains"))
+            .ok()
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|entry| entry.path().join("bin/rustfmt.exe"))
+            .find(|candidate| candidate.is_file());
+        let Some(program) = rustfmt else {
+            return; // no toolchain on this machine: the probe suite covers that case
+        };
+        let plan = Plan {
+            name: "rustfmt",
+            program,
+            args: Vec::new(),
+        };
+        let file = root.join("a.rs");
+        let outcome = run_contained(&plan, root, &file);
+        assert!(
+            matches!(outcome, Outcome::Formatted(_)),
+            "the contained formatter did not format: {outcome:?}"
+        );
+        let formatted = std::fs::read_to_string(&file).expect("read");
+        assert!(
+            formatted.contains("left: u64"),
+            "the file was not reformatted: {formatted:?}"
+        );
     }
 
     #[test]
