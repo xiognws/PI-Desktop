@@ -11,6 +11,7 @@ import { WORK_TURN_STEPS,
   snapshotFromTemplate,
   type SmartModeTemplate,
   type SmartTurnSignals,
+  withSmartPair,
 } from "./smart-mode.js";
 
 const template: SmartModeTemplate = {
@@ -346,5 +347,42 @@ describe("the app-wide pair", () => {
     // Unset switches keep the defaults: supervision, delegation on.
     expect(fromSettings?.policy.turnRouting).toBe(false);
     expect(fromSettings?.policy.delegateToSub).toBe(true);
+  });
+
+  it("re-points a session that still names the previous pair", () => {
+    // The reported failure: the pair was edited to the free cheap model, the
+    // settings page showed it, and an older session kept delegating to the model
+    // it had frozen months of turns ago. A launch reconciles the session against
+    // the settings, so this is the value it must produce.
+    const frozen = snapshotFromTemplate({
+      ...template,
+      main: { providerId: "old-strong", modelId: "old-strong-1" },
+      sub: { providerId: "old-cheap", modelId: "old-cheap-1" },
+    });
+    const live = smartTemplateFromSettings({
+      smartModeMainProviderId: "workbuddy",
+      smartModeMainModelId: "deepseek-v4.1-flash",
+      smartModeSubProviderId: "workbuddy",
+      smartModeSubModelId: "hy4flash-free",
+    });
+    const reconciled = withSmartPair(frozen, { main: live!.main, sub: live!.sub });
+    expect(reconciled.main).toEqual({ providerId: "workbuddy", modelId: "deepseek-v4.1-flash" });
+    expect(reconciled.sub).toEqual({ providerId: "workbuddy", modelId: "hy4flash-free" });
+    // The session's own policy and label travel with the snapshot: only the two
+    // bindings are the settings' business.
+    expect(reconciled.policy).toEqual(frozen.policy);
+    expect(reconciled.templateId).toBe(frozen.templateId);
+    expect(reconciled).not.toBe(frozen);
+    expect(frozen.sub).toEqual({ providerId: "old-cheap", modelId: "old-cheap-1" });
+  });
+
+  it("leaves a session that already matches alone, by identity", () => {
+    const current = snapshotFromTemplate(template);
+    // Identity is the signal the launch uses to decide whether a repair is due;
+    // a copy would make every turn rewrite every session.
+    expect(withSmartPair(current, { main: template.main, sub: template.sub })).toBe(current);
+    expect(
+      withSmartPair(current, { main: template.main, sub: { providerId: "cheap", modelId: "other" } }),
+    ).not.toBe(current);
   });
 });

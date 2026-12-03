@@ -782,6 +782,7 @@ OpenAI Responses 适配器会把 `response.completed` 和
 一次会话可以跑在一对模型上，而不是一个：`main` 负责规划、判断与回答，`sub` 承接机械回合与被派发的工作。ADR 0405。
 
 - **选择。** 这一对属于应用级设置（`smartModeMainProviderId/ModelId`、`smartModeSubProviderId/ModelId`、`smartModeTurnRouting`、`smartModeDelegateToSub`）。输入框的 `智能模式` 条目只在两半都配置好时出现，选中后把快照写入 `sessions.smart_mode_json`；直接选一个模型会清掉它。快照是具体绑定而非设置副本：保存模型对或路由开关会同步到每个跑在模型对上的会话（`sessions.syncSmartPair`），因此改动对已经打开的会话在下一回合就生效。此前改动只到达新建会话，而设置页却显示新的模型对——这正是被报告为"我的修改没生效"的现象。
+- **启动时修复。** 上述同步只在设置**发生变化**时执行，所以在没有这条同步的构建上改过的模型对，会一直冻结在更老的会话里：那些会话委派出去的工作仍跑在旧的便宜模型上，而设置页显示的是新的一对。因此回合启动时会先按设置校正会话快照：该回合直接用新的一对，并且只有确实不同时才通过 `sessions.syncSmartPair` 写回。两半都必须先经 `providerCanServe` 判定可用——坏掉的新一对不能替换掉能用的一对；已经一致的快照原样返回，所以稳态既不写盘也不产生拷贝。
 - **路由。** `decideTurnTier` 是确定性的、不额外发请求：附件数、分阶段模式、粘连升级、首回合、提示词长度、代码标记与两份意图词表共同决定档位；质量规则先于省钱规则执行。
 - **派发。** 这一对的 `sub` 绑定无需模型自身的 `availableForSubagents` 开关即进入委派目录，`delegationDefaultModel` 让未指定 `model` 的 `Task` 落到它上面；显式 `Task.model` 仍然优先，目录外的键仍然被拒。
 - **拆分是强制的。** 启动参数同时带 `smartTurn.tier == "main"` 与非空 `delegationDefaultModel` 时，`sidecar` 置上 `TurnConfig::delegate_mechanical`：该回合在收到一份 `Task`/`TaskWait` 报告之前，`ORCHESTRATOR_TOOLS`（`Task*` 系列、`TodoWrite`、`ToolSearch`、`Skill`、`memory`、`asktool`）以外的每个工具都被拒，并回一条说清「改用 `Task` 且省略 `model`」的工具错误；委派失败不算报告、不开放工具；拒用不计入工具失败连击。只靠提示词已被实测证伪：三个 `main` 回合里 87 次直接工具调用、零次委派。

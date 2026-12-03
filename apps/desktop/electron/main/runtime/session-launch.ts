@@ -36,9 +36,11 @@ import {
   ErrorCodes as SharedErrorCodes,
   type SmartCapabilities,
   type SmartTier,
+  smartTemplateFromSettings,
   trustedExtensionAgentKeyFromProviderId,
   type UserSkillRecord,
   type UserSubagentRecord,
+  withSmartPair,
 } from "@pi-workspace/shared";
 import { kernelRuntimeRequested } from "../agent-sidecar-launch";
 import { getActiveRemoteHostsBoot } from "../bootstrap/remote-hosts";
@@ -57,7 +59,7 @@ import type { LoadedSkillDocument } from "../skill-document";
 import type { UserMcpRuntime } from "../user-mcp";
 import type { RuntimeState } from "./context";
 import type { RuntimeProvider } from "./provider-catalog";
-import type { SmartRouting } from "./smart-routing";
+import { providerCanServe, type SmartRouting } from "./smart-routing";
 
 const ErrorCodes = {
   ...SharedErrorCodes,
@@ -462,6 +464,60 @@ export function createSessionLaunchRuntime({
       { includeDisabled: false },
     );
     for (const row of providers.providers) modelsDevCatalog.configureAccount(row);
+    // A session keeps its own copy of the pair so a turn has a concrete binding,
+    // and the settings page is where a pair is edited for everyone. Those two
+    // used to be reconciled only at the moment the settings changed, so a pair
+    // edited while a build without that sync was running left every older
+    // session dialling the old cheap model — reported as "the sub model I picked
+    // is ignored; the explorer still runs on the previous one". Settings are
+    // authoritative, so a launch that finds the session behind repoints it for
+    // this turn and repairs the stored copy.
+    const settingsPair = smartTemplateFromSettings(settings as Parameters<typeof smartTemplateFromSettings>[0]);
+    if (
+      session.smartMode &&
+      settingsPair &&
+      providerCanServe(
+        providers.providers.find((row) => row.id === settingsPair.main.providerId),
+        settingsPair.main.modelId,
+      ) &&
+      providerCanServe(
+        providers.providers.find((row) => row.id === settingsPair.sub.providerId),
+        settingsPair.sub.modelId,
+      )
+    ) {
+      const reconciled = withSmartPair(session.smartMode, settingsPair);
+      if (reconciled !== session.smartMode) {
+        logger.app("session", "info", "smart pair re-applied from settings", {
+          sessionId,
+          data: {
+            from: {
+              main: `${session.smartMode.main.providerId}/${session.smartMode.main.modelId}`,
+              sub: `${session.smartMode.sub.providerId}/${session.smartMode.sub.modelId}`,
+            },
+            to: {
+              main: `${settingsPair.main.providerId}/${settingsPair.main.modelId}`,
+              sub: `${settingsPair.sub.providerId}/${settingsPair.sub.modelId}`,
+            },
+          },
+        });
+        session.smartMode = reconciled;
+        // Fire and forget: this turn already runs on the corrected pair, and a
+        // repair that cannot be stored must not fail the turn.
+        void runtimeState.host
+          ?.call("sessions.syncSmartPair", {
+            main: settingsPair.main,
+            sub: settingsPair.sub,
+            ...(typeof settings.smartModeTurnRouting === "boolean"
+              ? { turnRouting: settings.smartModeTurnRouting }
+              : {}),
+          })
+          .catch((error: unknown) => {
+            logger.app("session", "warn", "smart pair repair not stored", {
+              data: String(error),
+            });
+          });
+      }
+    }
     // Smart mode decides the tier before anything is resolved, from signals that
     // are already in hand: a `sub` turn rewrites the overrides so the rest of
     // this function resolves the cheap binding through exactly the same path a

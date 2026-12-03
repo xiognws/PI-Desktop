@@ -1003,6 +1003,15 @@ answers; `sub` takes mechanical turns and delegated work. ADR 0405.
   that is already open. Before that, an edit reached only newly created sessions
   while the settings page showed the new pair — reported as "my change was
   ignored".
+- **Repair at launch.** That sync runs when the settings *change*, so a pair edited
+  while a build without it was running stayed frozen in older sessions, and their
+  delegated work kept running on the old cheap model while the settings page showed
+  the new one. A launch therefore reconciles the session's snapshot against the
+  settings before it reads a binding: the fresh pair is used for that turn and, when
+  it differs, written back through `sessions.syncSmartPair`. Both halves have to
+  resolve through `providerCanServe` first — a broken new pair must not replace a
+  working one — and a snapshot that already matches is left untouched, so the
+  steady state costs nothing and writes nothing.
 - **Routing.** `decideTurnTier` is deterministic and adds no request. The default
   is sub-first: the strong half is paid for a prompt that asks for judgement
   (`HEAVY_INTENT`), for a job too large to be a quick exchange

@@ -329,6 +329,24 @@ export function smartPairIsDegenerate(snapshot: SmartModeSnapshot): boolean {
   return sameSmartBinding(snapshot.main, snapshot.sub);
 }
 
+/**
+ * Re-point a frozen snapshot at the pair the settings hold.
+ *
+ * The policy travels with the snapshot and the template label is cosmetic, so
+ * only the two bindings move. A snapshot that already matches is returned as the
+ * same object, which is what lets a caller test "did this change anything?" by
+ * identity and skip the repair entirely.
+ */
+export function withSmartPair(
+  snapshot: SmartModeSnapshot,
+  pair: { main: SmartBinding; sub: SmartBinding },
+): SmartModeSnapshot {
+  if (sameSmartBinding(snapshot.main, pair.main) && sameSmartBinding(snapshot.sub, pair.sub)) {
+    return snapshot;
+  }
+  return { ...snapshot, main: { ...pair.main }, sub: { ...pair.sub } };
+}
+
 /** Everything the router is allowed to look at. All of it exists before dispatch. */
 /** The two capabilities a routing decision has to respect. */
 export type SmartCapabilities = {
