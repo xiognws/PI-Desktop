@@ -2,6 +2,13 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const zhTWEntries: ChangelogEntry[] = [
   {
+    version: "0.22.4",
+    date: "2026-12-03",
+    highlights: [
+      "智慧模式現在嚴格依設定裡配置的主副模型執行：会话裡若還留著舊的一對，下一回合就會改用設定裡的那一對，並記住它。",
+    ],
+  },
+  {
     version: "0.22.3",
     date: "2026-12-03",
     highlights: [

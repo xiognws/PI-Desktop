@@ -2,6 +2,13 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const enEntries: ChangelogEntry[] = [
   {
+    version: "0.22.4",
+    date: "2026-12-03",
+    highlights: [
+      "Smart mode now runs the pair set in Settings, not a copy frozen into the conversation: a session that still names an older main or sub model adopts the configured pair on its next turn and keeps it.",
+    ],
+  },
+  {
     version: "0.22.3",
     date: "2026-12-03",
     highlights: [

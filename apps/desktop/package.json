@@ -1,6 +1,6 @@
 {
   "name": "@pi-workspace/desktop",
-  "version": "0.22.3",
+  "version": "0.22.4",
   "desktopName": "pi-workspace.desktop",
   "private": true,
   "description": "Pi-Workspace Electron application",

@@ -2,6 +2,13 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const zhCNEntries: ChangelogEntry[] = [
   {
+    version: "0.22.4",
+    date: "2026-12-03",
+    highlights: [
+      "智能模式现在严格按设置里配置的主副模型运行：会话里如果还留着旧的一对，下一回合就会改用设置里的那一对，并记住它。",
+    ],
+  },
+  {
     version: "0.22.3",
     date: "2026-12-03",
     highlights: [

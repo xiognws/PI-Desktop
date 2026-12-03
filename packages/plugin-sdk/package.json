@@ -1,6 +1,6 @@
 {
   "name": "@pi-workspace/plugin-sdk",
-  "version": "0.22.3",
+  "version": "0.22.4",
   "private": true,
   "type": "module",
   "main": "./dist/index.js",

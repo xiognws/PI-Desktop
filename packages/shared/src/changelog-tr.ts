@@ -2,6 +2,13 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const trEntries: ChangelogEntry[] = [
   {
+    version: "0.22.4",
+    date: "2026-12-03",
+    highlights: [
+      "Akıllı mod artık konuşmaya donmuş bir kopyayı değil, Ayarlar'da seçilen model çiftini kullanıyor: eski bir ana veya alt model gösteren oturum, sonraki turda yapılandırılmış çifti benimser ve korur.",
+    ],
+  },
+  {
     version: "0.22.3",
     date: "2026-12-03",
     highlights: [

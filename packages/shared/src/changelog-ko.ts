@@ -2,6 +2,13 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const koEntries: ChangelogEntry[] = [
   {
+    version: "0.22.4",
+    date: "2026-12-03",
+    highlights: [
+      "스마트 모드는 이제 대화에 고정된 사본이 아니라 설정에 지정한 모델 쌍으로 실행됩니다. 이전 주 모델이나 부 모델을 가리키던 세션은 다음 턴에 설정된 쌍을 채택하고 그대로 유지합니다.",
+    ],
+  },
+  {
     version: "0.22.3",
     date: "2026-12-03",
     highlights: [

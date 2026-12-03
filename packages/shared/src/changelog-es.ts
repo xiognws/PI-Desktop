@@ -2,6 +2,13 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const esEntries: ChangelogEntry[] = [
   {
+    version: "0.22.4",
+    date: "2026-12-03",
+    highlights: [
+      "El modo inteligente ahora usa el par configurado en Ajustes y no una copia congelada en la conversación: una sesión que aún apunta a un modelo principal o secundario anterior adopta el par configurado en su siguiente turno y lo conserva.",
+    ],
+  },
+  {
     version: "0.22.3",
     date: "2026-12-03",
     highlights: [

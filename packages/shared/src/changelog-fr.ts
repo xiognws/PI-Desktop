@@ -2,6 +2,13 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const frEntries: ChangelogEntry[] = [
   {
+    version: "0.22.4",
+    date: "2026-12-03",
+    highlights: [
+      "Le mode intelligent utilise désormais la paire définie dans les réglages, et non une copie figée dans la conversation : une session qui désigne encore un ancien modèle principal ou secondaire adopte la paire configurée au tour suivant et la conserve.",
+    ],
+  },
+  {
     version: "0.22.3",
     date: "2026-12-03",
     highlights: [

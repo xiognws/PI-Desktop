@@ -2,6 +2,13 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const ptBREntries: ChangelogEntry[] = [
   {
+    version: "0.22.4",
+    date: "2026-12-03",
+    highlights: [
+      "O modo inteligente agora usa o par definido nas Configurações, e não uma cópia congelada na conversa: uma sessão que ainda aponta para um modelo principal ou secundário antigo adota o par configurado no próximo turno e o mantém.",
+    ],
+  },
+  {
     version: "0.22.3",
     date: "2026-12-03",
     highlights: [

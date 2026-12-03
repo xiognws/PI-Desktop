@@ -2,6 +2,13 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const deEntries: ChangelogEntry[] = [
   {
+    version: "0.22.4",
+    date: "2026-12-03",
+    highlights: [
+      "Der Smart-Modus nutzt jetzt das in den Einstellungen gewählte Modellpaar statt einer in die Unterhaltung eingefrorenen Kopie: Eine Sitzung mit älterem Haupt- oder Nebenmodell übernimmt beim nächsten Zug das konfigurierte Paar und behält es.",
+    ],
+  },
+  {
     version: "0.22.3",
     date: "2026-12-03",
     highlights: [
