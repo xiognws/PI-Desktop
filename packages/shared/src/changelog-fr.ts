@@ -2,6 +2,13 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const frEntries: ChangelogEntry[] = [
   {
+    version: "0.22.3",
+    date: "2026-12-03",
+    highlights: [
+      "WorkBuddy n'échoue plus avec une erreur de transport au démarrage : la passerelle garde son port local, une liste de modèles lente est relue au lieu de redémarrer le processus, et un tour attend la passerelle avant de l'appeler.",
+    ],
+  },
+  {
     version: "0.22.2",
     date: "2026-12-02",
     highlights: [

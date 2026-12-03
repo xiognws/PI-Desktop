@@ -2,6 +2,13 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const enEntries: ChangelogEntry[] = [
   {
+    version: "0.22.3",
+    date: "2026-12-03",
+    highlights: [
+      "WorkBuddy no longer fails with a transport error at startup: the gateway keeps its loopback port, a slow model list is re-read instead of restarting the process, and a turn waits for the gateway before it dials it.",
+    ],
+  },
+  {
     version: "0.22.2",
     date: "2026-12-02",
     highlights: [

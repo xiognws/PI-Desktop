@@ -2,6 +2,13 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const zhTWEntries: ChangelogEntry[] = [
   {
+    version: "0.22.3",
+    date: "2026-12-03",
+    highlights: [
+      "WorkBuddy 啟動時不再回報 transport 錯誤：閘道不再每次啟動換一個回環埠，模型清單慢就在背景重讀而不是重啟進程，提問會先等閘道起來再撥號。",
+    ],
+  },
+  {
     version: "0.22.2",
     date: "2026-12-02",
     highlights: [

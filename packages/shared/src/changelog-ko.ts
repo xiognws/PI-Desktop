@@ -2,6 +2,13 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const koEntries: ChangelogEntry[] = [
   {
+    version: "0.22.3",
+    date: "2026-12-03",
+    highlights: [
+      "WorkBuddy가 시작할 때 더 이상 전송 오류로 실패하지 않습니다. 게이트웨이가 루프백 포트를 유지하고, 느린 모델 목록은 프로세스를 재시작하는 대신 다시 읽으며, 턴은 게이트웨이에 접속하기 전에 게이트웨이를 기다립니다.",
+    ],
+  },
+  {
     version: "0.22.2",
     date: "2026-12-02",
     highlights: [

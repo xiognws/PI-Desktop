@@ -2,6 +2,13 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const trEntries: ChangelogEntry[] = [
   {
+    version: "0.22.3",
+    date: "2026-12-03",
+    highlights: [
+      "WorkBuddy artık açılışta taşıma hatası vermiyor: ağ geçidi yerel bağlantı noktasını koruyor, yavaş gelen model listesi süreç yeniden başlatılmadan tekrar okunuyor ve bir tur ağ geçidine bağlanmadan önce onu bekliyor.",
+    ],
+  },
+  {
     version: "0.22.2",
     date: "2026-12-02",
     highlights: [

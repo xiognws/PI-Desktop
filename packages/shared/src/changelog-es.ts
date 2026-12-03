@@ -2,6 +2,13 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const esEntries: ChangelogEntry[] = [
   {
+    version: "0.22.3",
+    date: "2026-12-03",
+    highlights: [
+      "WorkBuddy ya no falla con un error de transporte al arrancar: la puerta de enlace conserva su puerto local, una lista de modelos lenta se vuelve a leer en lugar de reiniciar el proceso, y un turno espera a la puerta de enlace antes de llamarla.",
+    ],
+  },
+  {
     version: "0.22.2",
     date: "2026-12-02",
     highlights: [

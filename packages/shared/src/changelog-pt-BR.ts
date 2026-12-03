@@ -2,6 +2,13 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const ptBREntries: ChangelogEntry[] = [
   {
+    version: "0.22.3",
+    date: "2026-12-03",
+    highlights: [
+      "O WorkBuddy não falha mais com erro de transporte ao iniciar: o gateway mantém a porta local, uma lista de modelos lenta é relida em vez de reiniciar o processo, e um turno espera o gateway antes de chamá-lo.",
+    ],
+  },
+  {
     version: "0.22.2",
     date: "2026-12-02",
     highlights: [

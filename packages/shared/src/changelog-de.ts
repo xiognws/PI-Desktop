@@ -2,6 +2,13 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const deEntries: ChangelogEntry[] = [
   {
+    version: "0.22.3",
+    date: "2026-12-03",
+    highlights: [
+      "WorkBuddy scheitert beim Start nicht mehr an einem Transportfehler: Das Gateway behält seinen Loopback-Port, eine langsame Modellliste wird erneut gelesen statt den Prozess neu zu starten, und ein Turn wartet auf das Gateway, bevor er es anspricht.",
+    ],
+  },
+  {
     version: "0.22.2",
     date: "2026-12-02",
     highlights: [
