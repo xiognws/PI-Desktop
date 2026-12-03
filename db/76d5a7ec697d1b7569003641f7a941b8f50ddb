@@ -1,0 +1,20 @@
+apps/desktop/src/components/Markdown.tsx
+  h_201ed4c689ac8b 244-281,319
+apps/desktop/src/styles/prose.css
+  h_201ed4c689ac8b 650-655,689-715
+apps/desktop/test/markdown-prose-style.test.mjs
+  h_201ed4c689ac8b 202,205-216
+docs/spec/04-ux/08-component-spec.md
+  h_201ed4c689ac8b 2394-2398
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "db76d5a7ec697d1b7569003641f7a941b8f50ddb",
+  "prompts": {},
+  "humans": {
+    "h_201ed4c689ac8b": {
+      "author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
