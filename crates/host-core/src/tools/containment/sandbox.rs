@@ -22,7 +22,26 @@ use std::path::Path;
 
 use super::grants::{apply_to_sid, GrantTable};
 
-/// What kind of containment a call asks for.
+/// Which mechanism carries the isolation.
+///
+/// Two mechanisms, because one of them cannot start every program. AppContainer builds a
+/// lowbox token and denies reads as well as writes, which is the stronger boundary and
+/// what `execute_code` and the formatter use. It also cannot start the MSYS runtime: a
+/// contained `bash.exe` exits `0xC0000142` with every directory it loads from granted,
+/// and Microsoft's MXC refuses it the same way. A **write-restricted token** has no such
+/// problem, because reads never leave the user's own ACLs; writes must additionally pass a
+/// check against a SID created for the sandbox alone. That is the trade: the shell keeps
+/// the promise about data (nothing is written outside the workspace) and drops the promise
+/// about secrets (a readable file is readable).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mechanism {
+    /// A lowbox (AppContainer) token: reads and writes are both denied outside the grants.
+    Container,
+    /// A write-restricted token: reads are the user's, writes need the sandbox SID.
+    WriteRestricted,
+}
+
+/// What a call asks for when it needs the sandbox.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum SandboxPolicy {
     /// No OS containment. Permissions and approvals still apply; they are policy in this
@@ -474,6 +493,7 @@ pub fn spawn(
         grants,
         profile_name,
         Capture::Pipes,
+        Mechanism::Container,
     )
 }
 
@@ -488,6 +508,54 @@ pub fn spawn_for_tool(
 ) -> Result<ContainedChild, SandboxRefusal> {
     spawn(program, arguments, working_directory, grants, profile_name)
         .map(ContainedProcess::into_async)
+}
+
+/// Whether this program is an MSYS shell, which no containment on Windows can start.
+///
+/// Measured, and MSYS names its own reason: with a write-restricted token it prints
+/// `cygheap_user::init: NtSetInformationToken (TokenDefaultDacl), 0xC0000022` and then
+/// `fatal error - NtCreateDirectoryObject(\BaseNamedObjects\msys-2.0...), 0xC0000022`.
+/// A restricted token cannot be modified and a named kernel object cannot be created under
+/// it, so the shell dies in its own initialisation. The same failure appears under an
+/// AppContainer and under both MXC backends - `0xC0000142`, the loader's version of the
+/// same refusal.
+pub fn is_unsupported_by_sandbox(program: &Path) -> bool {
+    let name = program
+        .file_stem()
+        .map(|stem| stem.to_string_lossy().to_ascii_lowercase())
+        .unwrap_or_default();
+    matches!(name.as_str(), "bash" | "sh" | "dash" | "zsh" | "fish")
+        || program.components().any(|component| {
+            component
+                .as_os_str()
+                .to_string_lossy()
+                .eq_ignore_ascii_case("usr")
+        })
+}
+
+/// Spawn a child under a write-restricted token, with readable pipes.
+///
+/// The shell's entry point. Reads stay the user's; writes outside the grants are refused by
+/// the second check, which is what keeps a command from editing the repository it was
+/// pointed at.
+#[cfg(windows)]
+pub fn spawn_write_restricted_for_tool(
+    program: &Path,
+    arguments: &[String],
+    working_directory: &Path,
+    grants: &GrantTable,
+    profile_name: &str,
+) -> Result<ContainedChild, SandboxRefusal> {
+    start(
+        program,
+        arguments,
+        working_directory,
+        grants,
+        profile_name,
+        Capture::Pipes,
+        Mechanism::WriteRestricted,
+    )
+    .map(ContainedProcess::into_async)
 }
 
 /// Launch `program` inside a container and wait for it.
@@ -510,6 +578,7 @@ pub fn launch(
         grants,
         profile_name,
         Capture::None,
+        Mechanism::Container,
     )?;
     let container_sid = child.container_sid.clone();
     let exit_code = child.wait();
@@ -527,6 +596,7 @@ fn start(
     grants: &GrantTable,
     profile_name: &str,
     capture: Capture,
+    mechanism: Mechanism,
 ) -> Result<ContainedProcess, SandboxRefusal> {
     use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
     use windows_sys::Win32::Security::SECURITY_CAPABILITIES;
@@ -541,19 +611,36 @@ fn start(
         JOB_OBJECT_LIMIT_PROCESS_MEMORY,
     };
     use windows_sys::Win32::System::Pipes::CreatePipe;
+    // Not exported by `windows-sys` at this version.
+    const CREATE_UNICODE_ENVIRONMENT: u32 = 0x0000_0400;
+    /// `STARTF_USESHOWWINDOW`: the window state in `wShowWindow` is meaningful.
+    const STARTF_USESHOWWINDOW: u32 = 0x0000_0001;
+    /// `SW_HIDE`.
+    const SW_HIDE: u16 = 0;
+
     use windows_sys::Win32::System::Threading::{
-        CreateProcessW, DeleteProcThreadAttributeList, InitializeProcThreadAttributeList,
-        ResumeThread, TerminateProcess, UpdateProcThreadAttribute, CREATE_NO_WINDOW,
-        CREATE_SUSPENDED, EXTENDED_STARTUPINFO_PRESENT, LPPROC_THREAD_ATTRIBUTE_LIST,
-        PROCESS_INFORMATION, PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES, STARTF_USESTDHANDLES,
-        STARTUPINFOEXW, STARTUPINFOW,
+        CreateProcessAsUserW, CreateProcessW, DeleteProcThreadAttributeList,
+        InitializeProcThreadAttributeList, ResumeThread, TerminateProcess,
+        UpdateProcThreadAttribute, CREATE_NO_WINDOW, CREATE_SUSPENDED,
+        EXTENDED_STARTUPINFO_PRESENT, LPPROC_THREAD_ATTRIBUTE_LIST, PROCESS_INFORMATION,
+        PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES, STARTF_USESTDHANDLES, STARTUPINFOEXW,
+        STARTUPINFOW,
     };
 
-    let (sid, sid_text) = container_sid(profile_name)?;
+    // One SID per mechanism: sharing one would let a container's read grants double as the
+    // shell's write grants, and the shell's write grants would widen the container.
+    //
+    // The write-restricted path cannot reuse the container's SID. Measured: Windows refuses
+    // `CreateRestrictedToken` with `ERROR_INVALID_PARAMETER` when the restricted SID is an
+    // AppContainer SID, and accepts a synthetic SID that was never a real principal.
+    let (sid, sid_text) = match mechanism {
+        Mechanism::Container => container_sid(profile_name)?,
+        Mechanism::WriteRestricted => write_restricted_sid(profile_name)?,
+    };
 
     // Grants before the child exists: a container that starts before its grants applied
     // produces "program not found" for a tool that is installed.
-    let failures = apply_to_sid(&sid_text, grants);
+    let failures = apply_to_sid(sid, &sid_text, grants);
     if !failures.is_empty() {
         return Err(SandboxRefusal::GrantsFailed(
             failures.iter().map(ToString::to_string).collect(),
@@ -601,38 +688,49 @@ fn start(
             ));
         }
 
-        let mut size = 0usize;
-        InitializeProcThreadAttributeList(std::ptr::null_mut(), 1, 0, &mut size);
-        let mut buffer = vec![0u8; size];
-        let list = buffer.as_mut_ptr() as LPPROC_THREAD_ATTRIBUTE_LIST;
-        if InitializeProcThreadAttributeList(list, 1, 0, &mut size) == 0 {
-            CloseHandle(job);
-            return Err(SandboxRefusal::LaunchFailed(
-                "InitializeProcThreadAttributeList failed".to_string(),
-            ));
-        }
+        // The attribute list carries the container SID. A write-restricted child has no
+        // attribute list at all; it is identified by its token, and the list is what the
+        // container path needs instead.
+        let mut attribute_buffer: Vec<u8> = Vec::new();
+        let mut list: LPPROC_THREAD_ATTRIBUTE_LIST = std::ptr::null_mut();
+        let mut capabilities: Option<SECURITY_CAPABILITIES> = None;
+        if mechanism == Mechanism::Container {
+            let mut size = 0usize;
+            InitializeProcThreadAttributeList(std::ptr::null_mut(), 1, 0, &mut size);
+            attribute_buffer = vec![0u8; size];
+            list = attribute_buffer.as_mut_ptr() as LPPROC_THREAD_ATTRIBUTE_LIST;
+            if InitializeProcThreadAttributeList(list, 1, 0, &mut size) == 0 {
+                CloseHandle(job);
+                return Err(SandboxRefusal::LaunchFailed(
+                    "InitializeProcThreadAttributeList failed".to_string(),
+                ));
+            }
 
-        let mut capabilities = SECURITY_CAPABILITIES {
-            AppContainerSid: sid,
-            Capabilities: std::ptr::null_mut(),
-            CapabilityCount: 0,
-            Reserved: 0,
-        };
-        let updated = UpdateProcThreadAttribute(
-            list,
-            0,
-            PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES as usize,
-            (&mut capabilities as *mut SECURITY_CAPABILITIES).cast(),
-            std::mem::size_of::<SECURITY_CAPABILITIES>(),
-            std::ptr::null_mut(),
-            std::ptr::null_mut(),
-        );
-        if updated == 0 {
-            DeleteProcThreadAttributeList(list);
-            CloseHandle(job);
-            return Err(SandboxRefusal::LaunchFailed(
-                "UpdateProcThreadAttribute failed".to_string(),
-            ));
+            capabilities = Some(SECURITY_CAPABILITIES {
+                AppContainerSid: sid,
+                Capabilities: std::ptr::null_mut(),
+                CapabilityCount: 0,
+                Reserved: 0,
+            });
+            // The attribute keeps a pointer to `capabilities`, so it has to stay alive
+            // until `CreateProcessW` has consumed it - which is why the option lives in
+            // this scope rather than inside the branch.
+            let updated = UpdateProcThreadAttribute(
+                list,
+                0,
+                PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES as usize,
+                (capabilities.as_mut().expect("just set") as *mut SECURITY_CAPABILITIES).cast(),
+                std::mem::size_of::<SECURITY_CAPABILITIES>(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+            );
+            if updated == 0 {
+                DeleteProcThreadAttributeList(list);
+                CloseHandle(job);
+                return Err(SandboxRefusal::LaunchFailed(
+                    "UpdateProcThreadAttribute failed".to_string(),
+                ));
+            }
         }
 
         // Pipes are created with inheritable handles and the read end is then made
@@ -657,7 +755,9 @@ fn start(
             let ok = CreatePipe(&mut stdout_read, &mut stdout_write, &inherit_attributes, 0) != 0
                 && CreatePipe(&mut stderr_read, &mut stderr_write, &inherit_attributes, 0) != 0;
             if !ok {
-                DeleteProcThreadAttributeList(list);
+                if !list.is_null() {
+                    DeleteProcThreadAttributeList(list);
+                }
                 CloseHandle(job);
                 return Err(SandboxRefusal::LaunchFailed(
                     "CreatePipe failed".to_string(),
@@ -683,19 +783,60 @@ fn start(
 
         let working = wide(working_directory.as_os_str());
         let mut info: PROCESS_INFORMATION = std::mem::zeroed();
-        let created = CreateProcessW(
-            std::ptr::null(),
-            command_line.as_mut_ptr(),
-            std::ptr::null(),
-            std::ptr::null(),
-            inherit_handles,
-            CREATE_NO_WINDOW | EXTENDED_STARTUPINFO_PRESENT | CREATE_SUSPENDED,
-            std::ptr::null(),
-            working.as_ptr(),
-            &startup as *const STARTUPINFOEXW as *const STARTUPINFOW,
-            &mut info,
-        );
-        DeleteProcThreadAttributeList(list);
+        let created = match mechanism {
+            Mechanism::Container => CreateProcessW(
+                std::ptr::null(),
+                command_line.as_mut_ptr(),
+                std::ptr::null(),
+                std::ptr::null(),
+                inherit_handles,
+                CREATE_NO_WINDOW | EXTENDED_STARTUPINFO_PRESENT | CREATE_SUSPENDED,
+                std::ptr::null(),
+                working.as_ptr(),
+                &startup as *const STARTUPINFOEXW as *const STARTUPINFOW,
+                &mut info,
+            ),
+            Mechanism::WriteRestricted => {
+                // `ChildEnvironment` from zero rather than inherited: a sandboxed tool has no
+                // business carrying the host's secrets, and MSYS initialises by writing to
+                // `TEMP`, which has to point somewhere the token may write.
+                let environment = crate::tools::containment::env::ChildEnvironment::for_tool(
+                    |name| std::env::var(name).ok(),
+                    working_directory,
+                    &[],
+                );
+                let block = environment_block(environment.vars());
+                // `CreateProcessAsUserW` takes a plain `STARTUPINFOW`: the struct was sized
+                // for `STARTUPINFOEXW` because the container path needs it, and a `cb` that
+                // describes a larger struct is not accepted here.
+                startup.StartupInfo.cb = std::mem::size_of::<STARTUPINFOW>() as u32;
+                // Measured: `CREATE_NO_WINDOW` on this path makes the child exit
+                // `0xC0000142` before it prints anything, while the same child with the
+                // flag dropped starts normally. The window is hidden instead, which is
+                // what the flag was for.
+                startup.StartupInfo.dwFlags |= STARTF_USESHOWWINDOW;
+                startup.StartupInfo.wShowWindow = SW_HIDE;
+                let token = write_restricted_token(sid)?;
+                let created = CreateProcessAsUserW(
+                    token,
+                    std::ptr::null(),
+                    command_line.as_mut_ptr(),
+                    std::ptr::null(),
+                    std::ptr::null(),
+                    inherit_handles,
+                    CREATE_SUSPENDED | CREATE_UNICODE_ENVIRONMENT,
+                    block.as_ptr().cast(),
+                    working.as_ptr(),
+                    &startup.StartupInfo,
+                    &mut info,
+                );
+                CloseHandle(token);
+                created
+            }
+        };
+        if !list.is_null() {
+            DeleteProcThreadAttributeList(list);
+        }
         // The parent's copy of each write end has to go, or reading stdout never sees the
         // end of the stream.
         if !stdout_write.is_null() {
@@ -775,6 +916,144 @@ pub fn launch(
     Err(SandboxRefusal::Unavailable(
         "no containment mechanism is wired for this platform yet".to_string(),
     ))
+}
+
+/// A restricted version of this process's token whose writes must also satisfy `sid`.
+///
+/// `WRITE_RESTRICTED` is the whole point: Windows keeps the ordinary access check for every
+/// operation, and adds a second one against the restricted SID list **for writes only**.
+/// `DISABLE_MAX_PRIVILEGE` drops the administrator privileges the user may hold, so the
+/// sandbox is never wider than an ordinary user.
+#[cfg(windows)]
+fn write_restricted_token(
+    sid: windows_sys::Win32::Foundation::HANDLE,
+) -> Result<windows_sys::Win32::Foundation::HANDLE, SandboxRefusal> {
+    use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
+    use windows_sys::Win32::Security::{
+        CreateRestrictedToken, DISABLE_MAX_PRIVILEGE, SID_AND_ATTRIBUTES,
+    };
+    use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+
+    /// Not exported by `windows-sys` at this version.
+    const WRITE_RESTRICTED: u32 = 0x0000_0008;
+
+    unsafe {
+        let mut primary: HANDLE = std::ptr::null_mut();
+        // The three access rights `OpenProcessToken` needs to produce a restricted copy:
+        // assign it as a primary token, duplicate it, and read it. Spelled here because
+        // windows-sys does not export them for this call.
+        const TOKEN_ASSIGN_PRIMARY: u32 = 0x0001;
+        const TOKEN_DUPLICATE: u32 = 0x0002;
+        const TOKEN_QUERY: u32 = 0x0008;
+        if OpenProcessToken(
+            GetCurrentProcess(),
+            TOKEN_ASSIGN_PRIMARY | TOKEN_DUPLICATE | TOKEN_QUERY,
+            &mut primary,
+        ) == 0
+        {
+            return Err(SandboxRefusal::LaunchFailed(format!(
+                "OpenProcessToken failed: {}",
+                std::io::Error::last_os_error()
+            )));
+        }
+        // `SID_AND_ATTRIBUTES` with no attributes: a plain restricted SID, not a deny-only
+        // one. The attribute set is what makes the second check a *requirement* rather than
+        // a prohibition.
+        let restricted_sids = [SID_AND_ATTRIBUTES {
+            Sid: sid,
+            Attributes: 0,
+        }];
+        let mut restricted: HANDLE = std::ptr::null_mut();
+        let ok = CreateRestrictedToken(
+            primary,
+            DISABLE_MAX_PRIVILEGE | WRITE_RESTRICTED,
+            0,
+            std::ptr::null(),
+            0,
+            std::ptr::null(),
+            1,
+            restricted_sids.as_ptr(),
+            &mut restricted,
+        );
+        CloseHandle(primary);
+        if ok == 0 {
+            return Err(SandboxRefusal::LaunchFailed(format!(
+                "CreateRestrictedToken failed: {}",
+                std::io::Error::last_os_error()
+            )));
+        }
+        Ok(restricted)
+    }
+}
+
+/// The SID the shell's writes must satisfy: synthetic, stable, and never a real principal.
+///
+/// Derived from the profile name so the same installation keeps the same SID across runs -
+/// the grants written into ACLs have to keep matching - and from nothing else, so no user,
+/// group or container can obtain it in a token.
+#[cfg(windows)]
+fn write_restricted_sid(
+    profile_name: &str,
+) -> Result<(windows_sys::Win32::Foundation::HANDLE, String), SandboxRefusal> {
+    use windows_sys::Win32::Foundation::HANDLE;
+    use windows_sys::Win32::Security::{AllocateAndInitializeSid, PSID, SECURITY_NT_AUTHORITY};
+
+    // FNV-1a over the profile name: no dependency, deterministic across runs (the grants
+    // written into ACLs have to keep matching), and derived from nothing a user, group or
+    // container could hold in a token.
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for byte in format!("pi-workspace-write-sandbox|{profile_name}").bytes() {
+        hash ^= u64::from(byte);
+        hash = hash.wrapping_mul(0x100_0000_01b3);
+    }
+    let sub = |shift: u32| ((hash >> shift) & 0x7fff_ffff) as u32;
+
+    let mut sid: PSID = std::ptr::null_mut();
+    // S-1-5-21-a-b-c-d: a domain-shaped SID built from the hash. Nothing validates it
+    // against a directory, because it is not meant to name anybody - only to appear in an
+    // ACL and in this token's restricted list.
+    let allocated = unsafe {
+        AllocateAndInitializeSid(
+            &SECURITY_NT_AUTHORITY,
+            5,
+            21,
+            sub(0),
+            sub(7),
+            sub(14),
+            sub(21),
+            0,
+            0,
+            0,
+            &mut sid as *mut PSID as *mut *mut std::ffi::c_void,
+        )
+    };
+    if allocated == 0 {
+        return Err(SandboxRefusal::LaunchFailed(format!(
+            "AllocateAndInitializeSid failed: {}",
+            std::io::Error::last_os_error()
+        )));
+    }
+    let text = format!("S-1-5-21-{}-{}-{}-{}", sub(0), sub(7), sub(14), sub(21));
+    Ok((sid as HANDLE, text))
+}
+
+/// A UTF-16 environment block, `KEY=VALUE` repeated and double-NUL terminated.
+///
+/// Only the write-restricted path uses one. It can: the restriction that refused an
+/// environment block was `SECURITY_CAPABILITIES` on an AppContainer launch, and this path
+/// passes no attribute list at all.
+#[cfg(windows)]
+fn environment_block(variables: &[(String, String)]) -> Vec<u16> {
+    let mut block: Vec<u16> = Vec::new();
+    for (name, value) in variables {
+        block.extend(format!("{name}={value}").encode_utf16());
+        block.push(0);
+    }
+    block.push(0);
+    if block.len() == 1 {
+        block.push(0);
+    }
+    block
 }
 
 /// Create the container profile (or reuse it) and return its SID as a handle and text.

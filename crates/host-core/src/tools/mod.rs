@@ -3577,6 +3577,130 @@ fn bash_success_result(
     }))
 }
 
+/// Run one command under the shell's containment and return the same shape the
+/// unsandboxed path returns.
+///
+/// **Write-restricted, not AppContainer.** Measured: a contained `bash.exe` exits
+/// `0xC0000142` under AppContainer and under both MXC backends, because the MSYS runtime
+/// cannot initialise there; a write-restricted token has no such problem, since reads stay
+/// the user's own ACLs. What it buys is the promise that matters for a shell: nothing is
+/// written outside the workspace and the session's scratch directory.
+///
+/// One-shot only. A session runner talks to a long-lived interpreter over a control pipe,
+/// which a token-restricted child cannot be handed, and a background runner outlives the
+/// call whose grants would bound it.
+async fn bash_contained(
+    program: &Path,
+    args: &[String],
+    root: &Path,
+    scratch: Option<&Path>,
+    timeout_ms: u64,
+    options: &BashExecutionOptions,
+    budgets: ShellBudgets,
+) -> Result<Value, (String, String)> {
+    use crate::tools::containment::grants::GrantTable;
+    use crate::tools::containment::sandbox;
+
+    // A POSIX shell is refused by name rather than run outside the boundary the caller
+    // asked for, and the reason is MSYS's own: with any restricted token it reports
+    // `NtSetInformationToken (TokenDefaultDacl) 0xC0000022` and then
+    // `NtCreateDirectoryObject(\BaseNamedObjects\msys-2.0...) 0xC0000022`. A write-restricted
+    // token denies exactly those two things - the token cannot be modified, and a named
+    // kernel object cannot be created - so the shell dies before it prints a byte. The
+    // same is true under an AppContainer and under both MXC backends. Running it
+    // uncontained would be the one thing a sandbox must never do: silently not apply.
+    if sandbox::is_unsupported_by_sandbox(program) {
+        return Err((
+            "SANDBOX_UNSUPPORTED_SHELL".to_string(),
+            "the sandbox is on and this call uses a POSIX shell (git-bash). MSYS needs to              modify its own token's default DACL and to create a named directory object,              and every Windows containment available here refuses both              (NtSetInformationToken/TokenDefaultDacl and NtCreateDirectoryObject,              0xC0000022). Switch the shell to PowerShell, or turn the sandbox off for this              call."
+                .to_string(),
+        ));
+    }
+
+    // Only writes need granting: a readable directory is readable, and a shell that cannot
+    // read its own DLLs never starts at all.
+    let grants = GrantTable::for_session(root, root, scratch.unwrap_or(root));
+    let mut child = sandbox::spawn_write_restricted_for_tool(
+        program,
+        args,
+        root,
+        &grants,
+        sandbox::PROFILE_NAME,
+    )
+    .map_err(|refusal| {
+        (
+            "SANDBOX_REFUSED".to_string(),
+            format!("this call asked for the sandbox and it could not be established: {refusal}"),
+        )
+    })?;
+
+    // Both pipes are drained while the command runs: waiting first deadlocks as soon as a
+    // command writes more than the OS pipe buffer.
+    let stdout_task = tokio::spawn(read_bounded(child.take_stdout(), budgets.stdout.max_bytes));
+    let stderr_task = tokio::spawn(read_bounded(child.take_stderr(), budgets.stderr.max_bytes));
+    let exit = child
+        .wait_with_timeout(Duration::from_millis(timeout_ms))
+        .await;
+    let (stdout_raw, stdout_total) = join_bounded(stdout_task).await;
+    let (stderr_raw, stderr_total) = join_bounded(stderr_task).await;
+
+    if exit.timed_out {
+        return Err((
+            "TIMEOUT".to_string(),
+            format!("command timed out after {timeout_ms} ms inside the sandbox"),
+        ));
+    }
+
+    let stdout = String::from_utf8_lossy(&stdout_raw).to_string();
+    let stderr = String::from_utf8_lossy(&stderr_raw).to_string();
+    let (stdout, budget_out) = truncate_with_spill(&stdout, budgets.stdout, scratch, "bash-stdout");
+    let (stderr, budget_err) = truncate_with_spill(&stderr, budgets.stderr, scratch, "bash-stderr");
+    Ok(json!({
+        "exitCode": exit.code,
+        "stdout": stdout,
+        "stderr": stderr,
+        "truncated": budget_out
+            || budget_err
+            || stdout_total > stdout_raw.len()
+            || stderr_total > stderr_raw.len(),
+        "commandShellId": options.command_shell_id,
+        "sandbox": "write-restricted",
+    }))
+}
+
+/// Read a contained child's stream up to `limit` bytes, dropping the rest but counting it.
+async fn read_bounded(stream: Option<tokio::fs::File>, limit: usize) -> (Vec<u8>, usize) {
+    use tokio::io::AsyncReadExt;
+    let Some(mut stream) = stream else {
+        return (Vec::new(), 0);
+    };
+    let mut kept = Vec::new();
+    let mut total = 0usize;
+    let mut buffer = [0u8; 8192];
+    loop {
+        match stream.read(&mut buffer).await {
+            Ok(0) => break,
+            Ok(read) => {
+                total += read;
+                let room = limit.saturating_sub(kept.len());
+                if room > 0 {
+                    kept.extend_from_slice(&buffer[..read.min(room)]);
+                }
+            }
+            Err(_) => break,
+        }
+    }
+    (kept, total)
+}
+
+/// Join a bounded read, giving up rather than waiting on a stream nobody will close.
+async fn join_bounded(task: tokio::task::JoinHandle<(Vec<u8>, usize)>) -> (Vec<u8>, usize) {
+    match tokio::time::timeout(PIPE_DRAIN_TIMEOUT, task).await {
+        Ok(Ok(value)) => value,
+        _ => (Vec::new(), 0),
+    }
+}
+
 enum BashStop {
     Exited(Result<Result<ExitStatus, std::io::Error>, tokio::task::JoinError>),
     TimedOut,
@@ -3664,6 +3788,26 @@ async fn tool_bash(
         }
         None => inline_invocation,
     };
+
+    // Sandbox path: a contained one-shot command. The session fast path is skipped
+    // deliberately - it reuses a long-lived interpreter over a control pipe, and a
+    // contained child has no way to be handed that pipe. A background task is skipped for a
+    // different reason: it outlives the call whose grants would bound it.
+    if !options.run_in_background
+        && crate::tools::containment::sandbox::effective()
+            != crate::tools::containment::sandbox::SandboxPolicy::Off
+    {
+        return bash_contained(
+            &invocation.program,
+            &invocation.args,
+            root,
+            scratch,
+            timeout_ms,
+            &options,
+            budgets,
+        )
+        .await;
+    }
 
     // Session fast path: reuse one runner and one interpreter per session
     // instead of spawning both per call. It declines (NotApplicable) for
@@ -4197,6 +4341,102 @@ mod tests {
         assert_eq!(
             windows_tool_runner_creation_flags(false),
             WINDOWS_CREATE_NO_WINDOW,
+        );
+    }
+
+    /// The shell's containment, called directly because the policy is process-wide.
+    ///
+    /// Two facts, both measured: a containable shell starts and cannot write outside the
+    /// workspace, and a POSIX shell is refused rather than run uncontained.
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn a_contained_shell_starts_and_cannot_write_outside_the_workspace() {
+        let directory = tempfile::tempdir().expect("temp dir");
+        let root = directory.path();
+        // Beside the workspace, not inside it, and a path with no spaces: `cmd` receives
+        // the whole `&` chain as one argument, and quoting it again would nest quotes.
+        let outside = root
+            .parent()
+            .expect("a parent directory")
+            .join(format!("pi-sandbox-escape-{}.txt", std::process::id()));
+        let _ = std::fs::remove_file(&outside);
+
+        // `cmd` rather than the default shell: git-bash cannot be contained at all, which
+        // the test below records. This one proves the mechanism itself works.
+        let cmd = Path::new(r"C:\Windows\System32\cmd.exe");
+        assert!(cmd.exists(), "cmd is missing");
+        assert!(
+            !outside.display().to_string().contains(' '),
+            "the escape path contains a space: {}",
+            outside.display()
+        );
+        let command = format!("echo contained-ok & echo escape > {}", outside.display());
+        let arguments = vec!["/C".to_string(), command];
+        let options = BashExecutionOptions::local("cmd".to_string(), Some(30_000));
+        let budgets = ShellBudgets {
+            stdout: BUDGET_SHELL,
+            stderr: BUDGET_SHELL_ERR,
+        };
+        let result = bash_contained(cmd, &arguments, root, Some(root), 30_000, &options, budgets)
+            .await
+            .expect("a contained command");
+
+        assert_eq!(result["sandbox"], "write-restricted", "{result}");
+        assert!(
+            result["stdout"]
+                .as_str()
+                .unwrap_or_default()
+                .contains("contained-ok"),
+            "the shell did not start inside the containment: {result}"
+        );
+        assert!(
+            !outside.exists(),
+            "the contained shell wrote outside the workspace: {}",
+            outside.display()
+        );
+    }
+
+    /// A POSIX shell cannot be contained here, so asking for containment must fail with the
+    /// reason MSYS itself reports rather than quietly running the command outside the
+    /// boundary.
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn a_posix_shell_is_refused_with_the_reason_msys_gives() {
+        let directory = tempfile::tempdir().expect("temp dir");
+        let shell_id = "git-bash";
+        let resolved = shell::resolve_shell(shell_id).expect("a shell");
+        let invocation = shell::build_invocation_for_platform(
+            shell::current_platform(),
+            shell_id,
+            resolved.program,
+            "echo should-not-run",
+        )
+        .expect("an invocation");
+        let options = BashExecutionOptions::local(shell_id.to_string(), Some(5_000));
+        let budgets = ShellBudgets {
+            stdout: BUDGET_SHELL,
+            stderr: BUDGET_SHELL_ERR,
+        };
+        let refusal = bash_contained(
+            &invocation.program,
+            &invocation.args,
+            directory.path(),
+            Some(directory.path()),
+            5_000,
+            &options,
+            budgets,
+        )
+        .await
+        .expect_err("a POSIX shell was contained");
+        assert_eq!(
+            refusal.0, "SANDBOX_UNSUPPORTED_SHELL",
+            "the refusal code is not stable: {}",
+            refusal.1
+        );
+        assert!(
+            refusal.1.contains("TokenDefaultDacl"),
+            "the refusal does not carry the measurement: {}",
+            refusal.1
         );
     }
 

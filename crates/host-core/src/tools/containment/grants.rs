@@ -216,71 +216,126 @@ impl GrantTable {
 /// the one that behaves unpredictably. `(OI)(CI)` makes the grant inherit, which is
 /// what a toolchain directory needs — its binaries live in subdirectories.
 #[cfg(windows)]
-pub fn apply_to_sid(sid: &str, table: &GrantTable) -> Vec<GrantFailure> {
-    use std::os::windows::process::CommandExt;
-
-    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    table.apply_once(shared_cache(), sid, |path, access| {
-        // `icacls /C` exits successfully on a path it could not process, so a grant on
-        // a directory that does not exist would look applied and then fail much later as
-        // "program not found". Measured: a missing path reports success and processes
-        // nothing.
+pub fn apply_to_sid(
+    sid: windows_sys::Win32::Foundation::HANDLE,
+    sid_text: &str,
+    table: &GrantTable,
+) -> Vec<GrantFailure> {
+    table.apply_once(shared_cache(), sid_text, |path, access| {
+        // A grant on a directory that does not exist is a missing permission, not a
+        // missing file: report it instead of applying nothing and calling that success.
         if !path.exists() {
             return Err("path does not exist".to_string());
         }
-        let mut child = std::process::Command::new("icacls")
-            .arg(path)
-            .arg("/grant")
-            .arg(format!("*{sid}:{}", access.icacls_rights()))
-            .arg("/T")
-            .arg("/C")
-            .arg("/Q")
-            .creation_flags(CREATE_NO_WINDOW)
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::piped())
-            .stderr(std::process::Stdio::piped())
-            .spawn()
-            .map_err(|error| format!("icacls could not be started: {error}"))?;
-        // A grant that never finishes must not hang the call that needs the sandbox.
-        // `icacls` on a path it cannot walk has been measured to sit for minutes, so it
-        // is bounded here rather than trusted to return.
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
-        loop {
-            match child.try_wait() {
-                Ok(Some(_)) => break,
-                Ok(None) if std::time::Instant::now() >= deadline => {
-                    let _ = child.kill();
-                    let _ = child.wait();
-                    return Err("icacls did not finish within 20s".to_string());
-                }
-                Ok(None) => std::thread::sleep(std::time::Duration::from_millis(50)),
-                Err(error) => return Err(format!("icacls could not be watched: {error}")),
-            }
-        }
-        let output = child
-            .wait_with_output()
-            .map_err(|error| format!("icacls output could not be read: {error}"))?;
-        if output.status.success() {
-            return Ok(());
-        }
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        let stdout = String::from_utf8_lossy(&output.stdout);
-        let detail = stderr
-            .lines()
-            .map(str::trim)
-            .find(|line| !line.is_empty())
-            .map(str::to_string)
-            .or_else(|| {
-                stdout
-                    .lines()
-                    .map(str::trim)
-                    .find(|line| !line.is_empty())
-                    .map(str::to_string)
-            })
-            .unwrap_or_else(|| format!("icacls exited with {:?}", output.status.code()));
-        Err(detail)
+        grant_ace(sid, path, access)
     })
 }
+
+/// Add one inheritable allow-ACE for `sid` on `path`.
+///
+/// Inheritable rather than recursive: Windows computes inherited ACEs at access-check time,
+/// so a directory tree needs no walk and no per-file write. That is the difference between
+/// a grant that returns in milliseconds and `icacls /T` over a toolchain, which was measured
+/// to run past its own 20 s ceiling.
+#[cfg(windows)]
+fn grant_ace(
+    sid: windows_sys::Win32::Foundation::HANDLE,
+    path: &Path,
+    access: Access,
+) -> Result<(), String> {
+    use windows_sys::Win32::Foundation::{LocalFree, ERROR_SUCCESS};
+    use windows_sys::Win32::Security::Authorization::{
+        GetNamedSecurityInfoW, SetEntriesInAclW, SetNamedSecurityInfoW, EXPLICIT_ACCESS_W,
+        GRANT_ACCESS, NO_MULTIPLE_TRUSTEE, SE_FILE_OBJECT, TRUSTEE_IS_SID, TRUSTEE_IS_UNKNOWN,
+    };
+    use windows_sys::Win32::Security::{
+        ACL, DACL_SECURITY_INFORMATION, SUB_CONTAINERS_AND_OBJECTS_INHERIT,
+    };
+
+    let access_mask: u32 = match access {
+        Access::Read => FILE_GENERIC_READ | FILE_GENERIC_EXECUTE,
+        Access::ReadExecute => FILE_GENERIC_READ | FILE_GENERIC_EXECUTE,
+        Access::Modify => FILE_GENERIC_READ | FILE_GENERIC_EXECUTE | FILE_GENERIC_WRITE | DELETE,
+    };
+
+    let wide_path = wide(path.as_os_str());
+
+    unsafe {
+        let mut old_dacl: *mut ACL = std::ptr::null_mut();
+        let mut descriptor: *mut std::ffi::c_void = std::ptr::null_mut();
+        let read = GetNamedSecurityInfoW(
+            wide_path.as_ptr(),
+            SE_FILE_OBJECT,
+            DACL_SECURITY_INFORMATION,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            &mut old_dacl,
+            std::ptr::null_mut(),
+            &mut descriptor,
+        );
+        if read != ERROR_SUCCESS {
+            return Err(format!("GetNamedSecurityInfoW failed: {read}"));
+        }
+
+        let mut entry: EXPLICIT_ACCESS_W = std::mem::zeroed();
+        entry.grfAccessPermissions = access_mask;
+        entry.grfAccessMode = GRANT_ACCESS;
+        entry.grfInheritance = SUB_CONTAINERS_AND_OBJECTS_INHERIT;
+        entry.Trustee.pMultipleTrustee = std::ptr::null_mut();
+        entry.Trustee.MultipleTrusteeOperation = NO_MULTIPLE_TRUSTEE;
+        entry.Trustee.TrusteeForm = TRUSTEE_IS_SID;
+        entry.Trustee.TrusteeType = TRUSTEE_IS_UNKNOWN;
+        entry.Trustee.ptstrName = sid.cast();
+
+        let mut new_dacl: *mut ACL = std::ptr::null_mut();
+        let merged = SetEntriesInAclW(1, &entry, old_dacl, &mut new_dacl);
+        if merged != ERROR_SUCCESS {
+            if !descriptor.is_null() {
+                LocalFree(descriptor as _);
+            }
+            return Err(format!("SetEntriesInAclW failed: {merged}"));
+        }
+
+        let written = SetNamedSecurityInfoW(
+            wide_path.as_ptr(),
+            SE_FILE_OBJECT,
+            DACL_SECURITY_INFORMATION,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            new_dacl,
+            std::ptr::null_mut(),
+        );
+        if !new_dacl.is_null() {
+            LocalFree(new_dacl as _);
+        }
+        if !descriptor.is_null() {
+            LocalFree(descriptor as _);
+        }
+        if written != ERROR_SUCCESS {
+            return Err(format!("SetNamedSecurityInfoW failed: {written}"));
+        }
+    }
+    Ok(())
+}
+
+/// A NUL-terminated UTF-16 copy of `value`.
+#[cfg(windows)]
+fn wide(value: &std::ffi::OsStr) -> Vec<u16> {
+    use std::os::windows::ffi::OsStrExt;
+    let mut wide: Vec<u16> = value.encode_wide().collect();
+    wide.push(0);
+    wide
+}
+
+/// The file rights behind each access level.
+#[cfg(windows)]
+const FILE_GENERIC_READ: u32 = 0x0012_0089;
+#[cfg(windows)]
+const FILE_GENERIC_EXECUTE: u32 = 0x0012_00A0;
+#[cfg(windows)]
+const FILE_GENERIC_WRITE: u32 = 0x0012_0116;
+#[cfg(windows)]
+const DELETE: u32 = 0x0001_0000;
 
 /// Where a toolchain keeps the files its loader reads, relative to the directory holding
 /// its executable or above it.
@@ -546,6 +601,30 @@ mod tests {
 
     /// The applier has to reach the real ACL machinery: a table that reports success
     /// while `icacls` refused would leave every containment claim untested.
+    /// A synthetic SID for the tests: nothing resolves it, which is the point - the ACL
+    /// has to accept an identity that has no account behind it.
+    #[cfg(windows)]
+    fn test_sid() -> windows_sys::Win32::Foundation::HANDLE {
+        use windows_sys::Win32::Security::{AllocateAndInitializeSid, PSID, SECURITY_NT_AUTHORITY};
+        let mut sid: PSID = std::ptr::null_mut();
+        unsafe {
+            AllocateAndInitializeSid(
+                &SECURITY_NT_AUTHORITY,
+                5,
+                21,
+                1,
+                2,
+                3,
+                4,
+                0,
+                0,
+                0,
+                &mut sid as *mut PSID as *mut *mut std::ffi::c_void,
+            );
+        }
+        sid as windows_sys::Win32::Foundation::HANDLE
+    }
+
     #[cfg(windows)]
     #[test]
     fn granting_a_directory_to_a_container_sid_succeeds_and_reports_nothing() {
@@ -555,9 +634,9 @@ mod tests {
             path: directory.path().to_path_buf(),
             access: Access::Read,
         });
-        // A well-formed SID nothing else uses: the assertion is that icacls accepts the
+        // A well-formed SID nothing else uses: the assertion is that the ACL accepts the
         // grant, not that this identity exists.
-        let failures = apply_to_sid("S-1-15-2-1-2-3-4-5-6-7", &table);
+        let failures = apply_to_sid(test_sid(), "S-1-5-21-1-2-3-4", &table);
         assert!(failures.is_empty(), "{failures:?}");
     }
 
@@ -573,7 +652,7 @@ mod tests {
             path: missing.clone(),
             access: Access::Read,
         });
-        let failures = apply_to_sid("S-1-15-2-1-2-3-4-5-6-7", &table);
+        let failures = apply_to_sid(test_sid(), "S-1-5-21-1-2-3-4", &table);
         assert_eq!(failures.len(), 1, "a missing directory was not reported");
         assert_eq!(failures[0].path, missing);
     }

@@ -389,6 +389,28 @@ because `icacls` reports success on a path it processed nothing in.
 
 What is **not** contained yet, stated so the ledger's "delivered" is not read as "everything":
 
+- **the shell runs behind a write-restricted token, and MSYS is excluded by name.** A
+  restricted version of the caller's token with a synthetic SID in its restricted list -
+  `CreateRestrictedToken(DISABLE_MAX_PRIVILEGE | WRITE_RESTRICTED)` - starts `cmd.exe` and
+  PowerShell, captures their output, and refuses a write outside the granted workspace
+  (measured). Two details cost a bisect each and are worth recording: `CREATE_NO_WINDOW`
+  on this path makes the child exit `0xC0000142` before printing anything (the window is
+  hidden with `STARTF_USESHOWWINDOW`/`SW_HIDE` instead), and Windows refuses an
+  AppContainer SID in a restricted token's list with `ERROR_INVALID_PARAMETER`, so the SID
+  is a synthetic one derived from the profile name. **git-bash cannot be contained by any
+  mechanism here**, and MSYS names the reason itself: `cygheap_user::init:
+  NtSetInformationToken (TokenDefaultDacl), 0xC0000022` followed by
+  `NtCreateDirectoryObject(\BaseNamedObjects\msys-2.0...), 0xC0000022`. A restricted token
+  cannot be modified and a named kernel object cannot be created under it, so the shell
+  dies in its own initialisation; under AppContainer and MXC the same failure surfaces as
+  `0xC0000142`. The shell tool therefore refuses an MSYS shell with that reason when the
+  policy is on, instead of running it outside the boundary it was promised;
+- **grants are written with the ACL APIs, not `icacls`.** Two measurements forced it: a
+  synthetic SID is refused by `icacls` ("no mapping between account names and security
+  IDs"), and `icacls /T` over a toolchain tree runs past its own 20 s ceiling. One
+  inheritable ACE per path via `SetEntriesInAclW`/`SetNamedSecurityInfoW` accepts any SID,
+  needs no walk - Windows computes inherited ACEs at access-check time - and needs no
+  child process;
 - **MXC was measured too, and it changes the choice for everything except the shell.**
   Microsoft Execution Containers states a policy instead of writing ACLs, which is why it
   needs no per-toolchain grant table and why Codex uses it on Windows. Measured on a host
