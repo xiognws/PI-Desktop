@@ -2,6 +2,13 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const enEntries: ChangelogEntry[] = [
   {
+    version: "0.22.6",
+    date: "2026-12-03",
+    highlights: [
+      "Every session state now shows on the row in front of its title: a run paused on your plan approval, prompts waiting behind the current turn, and a turn a quit cut off each get their own mark. A stopped turn no longer reads as a failure, and a row whose turn finished in another window stops spinning.",
+    ],
+  },
+  {
     version: "0.22.5",
     date: "2026-12-03",
     highlights: [

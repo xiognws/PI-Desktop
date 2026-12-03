@@ -2,6 +2,13 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const trEntries: ChangelogEntry[] = [
   {
+    version: "0.22.6",
+    date: "2026-12-03",
+    highlights: [
+      "Her oturum durumu artık başlığın önünde görünüyor: plan onayınızı bekleyen bir çalışma, sıradaki turun arkasında bekleyen istemler ve kesilen bir tur kendi işaretini alıyor. Elle durdurulan tur artık hata gibi görünmüyor ve başka pencerede biten tur burada dönmeye devam etmiyor.",
+    ],
+  },
+  {
     version: "0.22.5",
     date: "2026-12-03",
     highlights: [

@@ -2,6 +2,13 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const esEntries: ChangelogEntry[] = [
   {
+    version: "0.22.6",
+    date: "2026-12-03",
+    highlights: [
+      "Cada estado de la sesión aparece ahora junto a su título: una ejecución en espera de tu aprobación del plan, mensajes en cola tras el turno actual y un turno interrumpido tienen su propia marca. Un turno detenido ya no parece un fallo, y un turno terminado en otra ventana deja de girar aquí.",
+    ],
+  },
+  {
     version: "0.22.5",
     date: "2026-12-03",
     highlights: [

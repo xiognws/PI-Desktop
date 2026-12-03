@@ -2,6 +2,13 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const deEntries: ChangelogEntry[] = [
   {
+    version: "0.22.6",
+    date: "2026-12-03",
+    highlights: [
+      "Jeder Sitzungszustand erscheint jetzt vor dem Titel: eine auf deine Planfreigabe wartende Ausführung, hinter dem laufenden Zug wartende Eingaben und ein abgebrochener Zug haben je eine eigene Marke. Ein selbst gestoppter Zug gilt nicht mehr als Fehler, und ein in einem anderen Fenster beendeter Zug dreht hier nicht weiter.",
+    ],
+  },
+  {
     version: "0.22.5",
     date: "2026-12-03",
     highlights: [

@@ -35,7 +35,7 @@ describe("changelog catalog", () => {
     // This build keeps its own release history. The catalog starts at the first
     // release this product shipped and grows from there; no third-party history
     // is carried over.
-    expect(versions).toEqual(["0.22.5", "0.22.4", "0.22.3", "0.22.2", "0.22.0", "0.21.0"]);
+    expect(versions).toEqual(["0.22.6", "0.22.5", "0.22.4", "0.22.3", "0.22.2", "0.22.0", "0.21.0"]);
     for (const version of versions) {
       expect(version).not.toMatch(/-/);
     }

@@ -2,6 +2,13 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const koEntries: ChangelogEntry[] = [
   {
+    version: "0.22.6",
+    date: "2026-12-03",
+    highlights: [
+      "이제 모든 세션 상태가 제목 앞에 표시됩니다. 계획 승인 대기, 현재 턴 뒤에 대기 중인 입력, 중단된 턴이 각각 표시되며, 직접 중지한 턴은 더 이상 실패로 보이지 않고 다른 창에서 끝난 턴은 여기서 계속 돌지 않습니다.",
+    ],
+  },
+  {
     version: "0.22.5",
     date: "2026-12-03",
     highlights: [

@@ -2,6 +2,13 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const zhCNEntries: ChangelogEntry[] = [
   {
+    version: "0.22.6",
+    date: "2026-12-03",
+    highlights: [
+      "侧栏每个会话标题前的标记现在覆盖全部状态：等方案批准、提问排队、回合被中断各自都有标记；手动停止的回合不再显示成失败；在别的窗口结束的回合不会再一直转圈。",
+    ],
+  },
+  {
     version: "0.22.5",
     date: "2026-12-03",
     highlights: [

@@ -2,6 +2,13 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const zhTWEntries: ChangelogEntry[] = [
   {
+    version: "0.22.6",
+    date: "2026-12-03",
+    highlights: [
+      "側欄每個工作階段標題前的標記現在涵蓋全部狀態：等方案核准、提問排隊、回合被中斷各自都有標記；手動停止的回合不再顯示成失敗；在其他視窗結束的回合不會再一直轉圈。",
+    ],
+  },
+  {
     version: "0.22.5",
     date: "2026-12-03",
     highlights: [

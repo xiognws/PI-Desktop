@@ -2,6 +2,13 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const frEntries: ChangelogEntry[] = [
   {
+    version: "0.22.6",
+    date: "2026-12-03",
+    highlights: [
+      "Chaque état de session s'affiche désormais devant son titre : une exécution en attente de votre approbation du plan, des messages en file derrière le tour en cours et un tour interrompu ont chacun leur marque. Un tour arrêté n'apparaît plus comme un échec, et un tour terminé dans une autre fenêtre cesse de tourner ici.",
+    ],
+  },
+  {
     version: "0.22.5",
     date: "2026-12-03",
     highlights: [

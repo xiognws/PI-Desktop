@@ -2,6 +2,13 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const ptBREntries: ChangelogEntry[] = [
   {
+    version: "0.22.6",
+    date: "2026-12-03",
+    highlights: [
+      "Todo estado da sessão agora aparece junto ao título: uma execução aguardando sua aprovação do plano, prompts na fila atrás do turno atual e um turno interrompido têm sua própria marca. Um turno parado não parece mais uma falha, e um turno concluído em outra janela para de girar aqui.",
+    ],
+  },
+  {
     version: "0.22.5",
     date: "2026-12-03",
     highlights: [
