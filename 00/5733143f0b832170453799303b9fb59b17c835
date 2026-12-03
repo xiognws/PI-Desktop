@@ -1,0 +1,18 @@
+docs/adr/mode-definitions.md
+  h_201ed4c689ac8b 60,92,248,256,271
+docs/scripts/check-docs.mjs
+  h_201ed4c689ac8b 140-151
+docs/scripts/check-docs.test.mjs
+  h_201ed4c689ac8b 71-72,80
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "005733143f0b832170453799303b9fb59b17c835",
+  "prompts": {},
+  "humans": {
+    "h_201ed4c689ac8b": {
+      "author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
