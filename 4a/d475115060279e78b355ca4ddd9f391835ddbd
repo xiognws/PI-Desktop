@@ -1,0 +1,20 @@
+apps/desktop/electron/main/providers/gateway-process.ts
+  h_201ed4c689ac8b 18-19,82-113,118,126,141-146,176,178-179
+apps/desktop/electron/main/providers/workbuddy/binary.ts
+  h_201ed4c689ac8b 1-175
+apps/desktop/test/workbuddy-binary.test.mjs
+  h_201ed4c689ac8b 1-161
+docs/spec/03-runtime/11-provider-model-system.md
+  h_201ed4c689ac8b 682-703,755
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "4ad475115060279e78b355ca4ddd9f391835ddbd",
+  "prompts": {},
+  "humans": {
+    "h_201ed4c689ac8b": {
+      "author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
