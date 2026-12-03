@@ -16,25 +16,36 @@ const { createAgentEventBatcher, isStreamedAgentEvent, AGENT_STREAM_BATCH_MS } =
   "../electron/main/runtime/agent-event-batcher.ts"
 );
 
-/** A timer the test fires by hand. */
+/** A timer and a clock the test moves by hand. */
 function fakeClock() {
   let handler = null;
+  let delay = 0;
+  let current = 0;
   const clock = {
     cleared: 0,
-    setTimeoutImpl: (next) => {
+    now: () => current,
+    advance(ms) {
+      current += ms;
+    },
+    setTimeoutImpl: (next, ms) => {
       handler = next;
+      delay = ms;
       return 1;
     },
     clearTimeoutImpl: () => {
       handler = null;
       clock.cleared += 1;
     },
+    /** Move the clock to the timer's deadline, then run it. */
     fire() {
+      current += delay;
       const next = handler;
       handler = null;
       if (next) next();
     },
     scheduled: () => handler !== null,
+    /** The delay the batcher asked for — this is what the two windows change. */
+    lastDelay: () => delay,
   };
   return clock;
 }
@@ -60,12 +71,14 @@ function terminal(sessionId, messageId) {
   };
 }
 
-function harness() {
+function harness(options = {}) {
   const sent = [];
   const clock = fakeClock();
   const batcher = createAgentEventBatcher({
     send: (envelope) => sent.push(envelope),
     intervalMs: AGENT_STREAM_BATCH_MS,
+    focusedSessionId: options.focusedSessionId,
+    now: clock.now,
     setTimeoutImpl: clock.setTimeoutImpl,
     clearTimeoutImpl: clock.clearTimeoutImpl,
   });
@@ -166,4 +179,48 @@ test("flushAll delivers immediately without waiting for the window", () => {
   batcher.flushAll();
   assert.equal(sent.length, 1);
   assert.equal(batcher.pendingCount, 0);
+});
+
+test("the focused session gets the fast window, every other session the slow one", () => {
+  let focused = "s1";
+  const { clock, batcher } = harness({ focusedSessionId: () => focused });
+
+  batcher.push(update("s1", "m1", "watched"));
+  assert.equal(clock.lastDelay(), 50, "the session on screen refreshes at the fast window");
+  batcher.flushAll();
+
+  batcher.push(update("s2", "m1", "background"));
+  assert.equal(clock.lastDelay(), 200, "a session nobody is reading falls back");
+});
+
+test("with nothing focused, every session is treated as background", () => {
+  const { clock, batcher } = harness({ focusedSessionId: () => null });
+  batcher.push(update("s1", "m1", "x"));
+  assert.equal(clock.lastDelay(), 200);
+});
+
+test("switching focus moves the fast window to the newly opened session", () => {
+  let focused = "s1";
+  const { clock, batcher } = harness({ focusedSessionId: () => focused });
+
+  batcher.push(update("s1", "m1", "before"));
+  assert.equal(clock.lastDelay(), 50);
+  batcher.flushAll();
+
+  focused = "s2";
+  batcher.push(update("s2", "m1", "after"));
+  assert.equal(clock.lastDelay(), 50, "the session the user just opened is fast");
+  batcher.flushAll();
+
+  batcher.push(update("s1", "m2", "left behind"));
+  assert.equal(clock.lastDelay(), 200, "the session left behind falls back");
+});
+
+test("a slow session still delivers at its own deadline, not at the fast one", () => {
+  const { sent, clock, batcher } = harness({ focusedSessionId: () => "s1" });
+  batcher.push(update("s2", "m1", "background"));
+  assert.equal(sent.length, 0, "nothing before the window closes");
+  clock.fire();
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].event.deltaText, "background");
 });

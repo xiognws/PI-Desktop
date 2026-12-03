@@ -23,6 +23,7 @@ import {
   type ExternalSource,
 } from "../importers";
 import type { AgentSidecar } from "../agent-sidecar";
+import { noteSessionFocused } from "../runtime/focused-session";
 import type { HostProcess } from "../host-process";
 import type { Logger } from "../logger";
 import type { PersistenceOutbox } from "../persistence-outbox";
@@ -370,6 +371,10 @@ export function registerSessionIpc({
     ) => {
       if (!host) throw hostUnavailable();
       const request = typeof input === "string" ? { id: input } : input ?? {};
+      // Reading a session is how the renderer paints a pane, so this read is the
+      // moment the user switched to it. The event batcher uses that to keep the
+      // on-screen session's text fast and let every other session fall back.
+      if (typeof request.id === "string") noteSessionFocused(request.id);
       const id = String(request.id ?? "").trim();
       if (!id) throw new Error("session id required");
       if (id.startsWith("native-pi:")) {

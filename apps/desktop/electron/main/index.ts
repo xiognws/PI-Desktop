@@ -92,6 +92,7 @@ import { createSidecarRuntime } from "./runtime/sidecar";
 import { createSuperAgentBridge } from "./super-agent-bridge";
 import { createEventPersistence } from "./runtime/event-persistence";
 import { createAgentEventBatcher, isStreamedAgentEvent } from "./runtime/agent-event-batcher";
+import { focusedSessionId } from "./runtime/focused-session";
 import { createHealthCounters, createHealthSampler } from "./runtime/health-sample";
 import { catalogs, resolveLocale } from "@pi-workspace/i18n";
 import { createPlanRuntime } from "./runtime/plans";
@@ -626,6 +627,10 @@ function deliverToRenderer(channel: string, payload: unknown) {
  */
 const agentEventBatcher = createAgentEventBatcher({
   send: (envelope) => deliverToRenderer(IPC.event.agentMessage, envelope),
+  // The session the user last opened keeps the fast window; the rest fall back
+  // to the slower one, so six streaming sessions no longer cost six times the
+  // renderer's attention for the five nobody is reading.
+  focusedSessionId: () => focusedSessionId(),
 });
 
 /**
