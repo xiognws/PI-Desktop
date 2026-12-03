@@ -1,0 +1,20 @@
+apps/desktop/electron/main/runtime/session-launch.ts
+  h_201ed4c689ac8b 467-484,487-518,521
+apps/desktop/test/smart-mode-wiring.test.mjs
+  h_201ed4c689ac8b 99-100,103-108
+docs/spec/03-runtime/11-provider-model-system.md
+  h_201ed4c689ac8b 1010-1016
+docs/zh-CN/spec/03-runtime/11-provider-model-system.md
+  h_201ed4c689ac8b 785
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "a76e55a848e9ee207211c59572f841bdc4d904a1",
+  "prompts": {},
+  "humans": {
+    "h_201ed4c689ac8b": {
+      "author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
