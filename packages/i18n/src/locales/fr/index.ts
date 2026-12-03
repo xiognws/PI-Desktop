@@ -340,6 +340,7 @@ export const fr = {
       "failedDetail": "Le service n'a pas répondu à /api/health. Redémarrer réessaie ; la raison est écrite dans le journal de l'application.",
       "restart": "Redémarrer le service",
       "openWindow": "Ouvrir dans sa propre fenêtre",
+      "allProjects": "Tous les projets",
     },
     "overview": {
       "nav": "Vue d'ensemble du pipeline",
@@ -1328,6 +1329,11 @@ export const fr = {
       "open": "Ouvrir le dossier",
       "reset": "Rétablir celui fourni"
     },
+    toolSandbox: "Bac à sable des outils",
+    toolSandboxDesc: "Derrière quelle limite une commande s'exécute. « Conteneur » refuse l'appel s'il ne peut pas être créé ; « jeton restreint » n'est pas encore disponible.",
+    toolSandboxOff: "Désactivé",
+    toolSandboxContainer: "Conteneur",
+    toolSandboxRestricted: "Jeton restreint",
     scheduledTasks: "Tâches planifiées",
     scheduledTasksDesc: "Désactiver masque les tâches planifiées et empêche de nouvelles exécutions. Les tâches existantes et leur historique sont conservés.",
     storage: {

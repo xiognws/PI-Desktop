@@ -268,6 +268,13 @@ export type AppSettings = {
   /** Text length above which a plain-text paste becomes a session file reference. */
   largePasteThreshold?: number;
   /**
+   * ADR 0434: what a tool call may reach. `off` runs it with this process' full
+   * capabilities behind policy only; `container` puts it inside the OS sandbox and
+   * refuses the call when that cannot be established; `restricted` is the documented
+   * weaker fallback and is refused today because it is not implemented.
+   */
+  toolSandbox?: "off" | "container" | "restricted";
+  /**
    * @deprecated No longer read. Compaction derives its budgets from the model
    * window instead of exposing knobs; persisted values are ignored so a
    * session disabled long ago is not stuck without a switch to re-enable it.

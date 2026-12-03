@@ -270,6 +270,23 @@ export function AgentBehaviorSettings({
           />
         </SettingsRow>
         <SettingsRow
+          title={t("settings.toolSandbox")}
+          description={t("settings.toolSandboxDesc")}
+        >
+          <SettingsMenuSelect
+            value={settings.toolSandbox ?? "off"}
+            label={t("settings.toolSandbox")}
+            onChange={(value) =>
+              void saveSettings({ toolSandbox: value as AppSettings["toolSandbox"] })
+            }
+            options={[
+              { id: "off", label: t("settings.toolSandboxOff") },
+              { id: "container", label: t("settings.toolSandboxContainer") },
+              { id: "restricted", label: t("settings.toolSandboxRestricted") },
+            ]}
+          />
+        </SettingsRow>
+        <SettingsRow
           title={t("settings.scheduledTasks")}
           description={t("settings.scheduledTasksDesc")}
         >

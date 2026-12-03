@@ -340,6 +340,7 @@ export const de = {
       "failedDetail": "Der Dienst antwortet nicht auf /api/health. Ein Neustart versucht es erneut; der Grund steht im Anwendungsprotokoll.",
       "restart": "Dienst neu starten",
       "openWindow": "In eigenem Fenster öffnen",
+      "allProjects": "Alle Projekte",
     },
     "overview": {
       "nav": "Pipeline-Übersicht",
@@ -1328,6 +1329,11 @@ export const de = {
       "open": "Ordner öffnen",
       "reset": "Mitgelieferte wiederherstellen"
     },
+    toolSandbox: "Werkzeug-Sandbox",
+    toolSandboxDesc: "Hinter welcher Grenze ein Befehl läuft. „Container“ lehnt den Aufruf ab, wenn der Container nicht hergestellt werden kann; „eingeschränktes Token“ ist noch nicht verfügbar.",
+    toolSandboxOff: "Aus",
+    toolSandboxContainer: "Container",
+    toolSandboxRestricted: "Eingeschränktes Token",
     scheduledTasks: "Geplante Aufgaben",
     scheduledTasksDesc: "Wenn deaktiviert, werden geplante Aufgaben ausgeblendet und keine neuen Ausführungen gestartet. Vorhandene Aufgaben und der Verlauf bleiben erhalten.",
     storage: {

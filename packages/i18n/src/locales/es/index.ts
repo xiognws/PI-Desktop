@@ -340,6 +340,7 @@ export const es = {
       "failedDetail": "El servicio no respondió a /api/health. Reiniciar lo intenta de nuevo; el motivo queda en el registro de la aplicación.",
       "restart": "Reiniciar servicio",
       "openWindow": "Abrir en su propia ventana",
+      "allProjects": "Todos los proyectos",
     },
     "overview": {
       "nav": "Resumen del flujo",
@@ -1328,6 +1329,11 @@ export const es = {
       "open": "Abrir carpeta",
       "reset": "Restaurar el distribuido"
     },
+    toolSandbox: "Sandbox de herramientas",
+    toolSandboxDesc: "Detrás de qué límite se ejecuta un comando. «Contenedor» rechaza la llamada si no se puede crear; «token restringido» aún no está disponible.",
+    toolSandboxOff: "Desactivado",
+    toolSandboxContainer: "Contenedor",
+    toolSandboxRestricted: "Token restringido",
     scheduledTasks: "Tareas programadas",
     scheduledTasksDesc: "Al desactivar, se ocultan las tareas programadas y se detienen las nuevas ejecuciones. Se conservan las tareas existentes y el historial.",
     storage: {
