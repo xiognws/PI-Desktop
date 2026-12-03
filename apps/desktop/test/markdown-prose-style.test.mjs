@@ -199,6 +199,18 @@ test("a code card can soft-wrap long lines in place", () => {
   assert.match(markdownSource, /t\("chat\.wrapLines"\)/);
   assert.match(
     stylesSource,
-    /\.code-block\[data-wrap="true"\] pre code \{\s*white-space: pre-wrap;\s*overflow-wrap: anywhere;/,
+    /\.code-block\[data-wrap="true"\] \.code-line-text \{\s*white-space: pre-wrap;\s*overflow-wrap: anywhere;/,
   );
+});
+
+test("a code card numbers its lines without copying the numbers", () => {
+  // Qoder's body is one row per source line: a gutter number that selection and
+  // the clipboard skip, and the tokens on a 24px box.
+  assert.match(markdownSource, /function NumberedCodeLines\(\{ code, lang \}/);
+  assert.match(markdownSource, /className="code-line-number" aria-hidden/);
+  assert.match(markdownSource, /<NumberedCodeLines code=\{code\} lang=\{lang\} \/>/);
+  // Copy still hands over the raw fence body.
+  assert.match(markdownSource, /onClick=\{\(\) => copy\(code\)\}/);
+  assert.match(stylesSource, /\.code-line \{[^}]*line-height: var\(--leading-display\);/);
+  assert.match(stylesSource, /\.code-line-number \{[^}]*user-select: none;/);
 });

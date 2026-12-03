@@ -241,6 +241,44 @@ export function HighlightedCode({
   );
 }
 
+/**
+ * Qoder's code body: one row per source line, with a non-selectable number in a
+ * gutter and the tokens in the text column (Qoder's `[data-code-line]` /
+ * `[data-code-line-content]` pair on a 24px line box). The copy path still reads
+ * the raw `code` string, so a copied snippet never carries the numbers.
+ */
+function NumberedCodeLines({ code, lang }: { code: string; lang: string }) {
+  const tokens = useHighlightedTokens(code, lang);
+  if (!tokens) {
+    return (
+      <>
+        {code.split("\n").map((line, i) => (
+          <span className="code-line" key={i}>
+            <span className="code-line-number" aria-hidden>
+              {i + 1}
+            </span>
+            <span className="code-line-text">{line || " "}</span>
+          </span>
+        ))}
+      </>
+    );
+  }
+  return (
+    <>
+      {tokens.map((line, i) => (
+        <span className="code-line" key={i}>
+          <span className="code-line-number" aria-hidden>
+            {i + 1}
+          </span>
+          <span className="code-line-text">
+            {line.length ? <TokenLine line={line} /> : " "}
+          </span>
+        </span>
+      ))}
+    </>
+  );
+}
+
 function CodeBlock({ code, lang, ...position }: { code: string; lang: string } & SourcePositionProps) {
   const { t } = useTranslation();
   const { copied, copy } = useCopy();
@@ -278,7 +316,7 @@ function CodeBlock({ code, lang, ...position }: { code: string; lang: string } &
       </div>
       <pre>
         <code>
-          <HighlightedCode code={code} lang={lang} />
+          <NumberedCodeLines code={code} lang={lang} />
         </code>
       </pre>
     </div>

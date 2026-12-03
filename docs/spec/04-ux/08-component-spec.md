@@ -2391,8 +2391,11 @@ Renderer: `apps/desktop/src/components/Markdown.tsx` + `apps/desktop/src/lib/shi
   line breaks inside the card instead of scrolling sideways, and the toggle
   reports `aria-pressed`); body `pre`/`code`/token spans have **no nested
   background**, so Shiki token colors sit on the one card surface. Body text
-  at `text-md` (13px) / 20px leading, 12px/16px padding, horizontal scroll,
-  tab-size 2.
+  at `text-md` (13px) on a 24px line box, 12px/16px padding, horizontal scroll,
+  tab-size 2. The body is one row per source line (Qoder's `data-code-line`):
+  the line number sits in a non-selectable gutter (`min-width: 2ch`, tabular
+  figures, muted ink) and the tokens fill the text column, so selecting a
+  snippet and pressing Copy still yields the raw fence body without numbers.
 - **Prose**: Qoder's conversation body — `text-base` (14px) on a 24px line
   box that scales with `--font-scale`; paragraphs have no margin of their own
   and 16px above every non-first paragraph. The answer is a list of streamed
