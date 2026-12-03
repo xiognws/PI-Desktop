@@ -30,13 +30,28 @@
  *   binaries with the unsigned bundled ones unless the wheel cache is complete.
  */
 import { spawnSync } from "node:child_process";
-import { existsSync, readdirSync, statSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { assertLlamaRuntime } from "./check-llama-runtime.mjs";
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const APP = join(REPO, "apps", "desktop");
-const RELEASE = join(APP, "release");
+
+/**
+ * Where electron-builder writes the unpacked tree and the installer.
+ *
+ * Normally `release`. The override exists because a previous run's `app.asar` can
+ * remain open in a handle long after every build process is gone — an on-access
+ * scanner, typically — and Windows then refuses to replace it. The rename test
+ * fails, `electron-builder` fails on EBUSY, and nothing visible owns the file.
+ * Writing to a fresh directory sidesteps that without deleting or killing
+ * anything, and the verification below follows the same variable.
+ */
+const rawArgs = process.argv.slice(2);
+const outFlag = rawArgs.indexOf("--out");
+const outputDir = outFlag >= 0 && rawArgs[outFlag + 1] ? rawArgs[outFlag + 1] : "release";
+const RELEASE = join(APP, outputDir);
 const UNPACKED = join(RELEASE, "win-unpacked");
 const VERIFY = join(REPO, "scripts", "verify-windows-package.ps1");
 
@@ -113,48 +128,6 @@ function printTimings() {
 
 process.on("exit", printTimings);
 
-/**
- * The newest Rust input the release binaries depend on.
- *
- * The workspace is two crates under `crates/` plus the manifests at the root, so
- * this is the whole input set: a `.rs`, `.toml` or lock file newer than the
- * binary means the binary is stale.
- */
-function newestRustInputMs() {
-  const extensions = /\.(rs|toml|lock)$/;
-  let newest = 0;
-  const roots = [join(REPO, "crates"), REPO];
-  for (const root of roots) {
-    const stack = [root];
-    while (stack.length > 0) {
-      const dir = stack.pop();
-      for (const entry of readdirSync(dir, { withFileTypes: true })) {
-        if (entry.name === "target" || entry.name === "node_modules" || entry.name.startsWith(".")) {
-          continue;
-        }
-        const full = join(dir, entry.name);
-        if (entry.isDirectory()) {
-          // Root-level directories are not Rust inputs; crates/ is walked whole.
-          if (root === REPO) continue;
-          stack.push(full);
-          continue;
-        }
-        if (!extensions.test(entry.name)) continue;
-        const mtime = statSync(full).mtimeMs;
-        if (mtime > newest) newest = mtime;
-      }
-    }
-  }
-  return newest;
-}
-
-/**
- * Whether the built AutoTest workbench is older than its own source.
- *
- * `dist` is a build product and untracked, so nothing else in the pipeline
- * notices a source change: the check is "newest file under ui/src or ui-shell
- * versus the built entry point".
- */
 function autotestUiIsStale() {
   const uiRoot = join(REPO, "services", "autotest", "ui");
   const built = join(uiRoot, "dist", "index.html");
@@ -188,11 +161,6 @@ function autotestUiIsStale() {
 }
 
 /** Whether a release binary already covers every Rust input. */
-function rustBinaryIsCurrent(exe) {
-  if (rebuildRust || !existsSync(exe)) return false;
-  return statSync(exe).mtimeMs >= newestRustInputMs();
-}
-
 function run(command, args, options = {}) {
   const result = spawnSync(command, args, {
     // pnpm refuses to run with a pipe where a terminal is expected ("stdin is
@@ -249,6 +217,10 @@ function verify() {
 if (verifyOnly) {
   process.exit(verify());
 }
+
+// ADR 0417 ships the local inference runtime as prebuilt DLLs; a partial or
+// missing staging produces a bundle whose router cannot load llama.cpp.
+assertLlamaRuntime();
 
 // 1. Refuse to destroy a tree that is in use.
 const running = runningAppCount();
@@ -322,24 +294,20 @@ if (!skipAutotestUi) {
 // this agent's terminal allows it, and redirecting TMP/TEMP does not help. Run the
 // profile from a normal shell before offering it again.
 const hostExe = join(REPO, "target", "release", "pi-desktop-host-core.exe");
-if (rustBinaryIsCurrent(hostExe)) {
-  step("build host-core (release): binary is newer than the sources");
-} else {
-  step("build host-core (release)");
-  const host = run("cargo", ["build", "--release", "-p", "host-core", "--locked"]);
-  if (host !== 0) process.exit(host);
-}
+// Cargo decides freshness, for the reason spelled out at the kernel step: the
+// mtime rule counts every crate in the tree, so touching autotest-core used to
+// force a ten-minute host-core rebuild for nothing. A build with nothing to do
+// costs about a second.
+step("build host-core (release)");
+const host = run("cargo", ["build", "--release", "-p", "host-core", "--locked"]);
+if (host !== 0) process.exit(host);
 
 // The AutoTest platform service is its own binary next to host-core: same
 // release profile, same reuse rule, so a JS-only change does not pay for it.
 const autotestExe = join(REPO, "target", "release", "pi-autotest.exe");
-if (rustBinaryIsCurrent(autotestExe)) {
-  step("build autotest-core (release): binary is newer than the sources");
-} else {
-  step("build autotest-core (release)");
-  const engine = run("cargo", ["build", "--release", "-p", "autotest-core", "--locked"]);
-  if (engine !== 0) process.exit(engine);
-}
+step("build autotest-core (release)");
+const engine = run("cargo", ["build", "--release", "-p", "autotest-core", "--locked"]);
+if (engine !== 0) process.exit(engine);
 
 // The kernel ships from `target/release` too. This script used to only check that
 // it existed, which is the one half-install the tree cannot show: the UI and
@@ -359,11 +327,17 @@ if (rebuildRust) {
     `missing ${agentExe}\nRun \`pnpm --filter @pi-workspace/desktop run build:agent-release\` first.\n`,
   );
   process.exit(3);
-} else if (!rustBinaryIsCurrent(agentExe)) {
-  process.stderr.write(
-    `stale ${agentExe}: older than the kernel sources\nRun \`pnpm --filter @pi-workspace/desktop run build:agent-release\`, or pass --rebuild-rust.\n`,
-  );
-  process.exit(3);
+} else {
+  // Let cargo decide. The mtime rule above walks every crate in the tree, so the
+  // kernel counted as stale whenever a crate it does not depend on — host-core,
+  // autotest-core — was touched. In a shared checkout that happens continuously,
+  // and every package ended up blocked behind someone else's typing. Building is
+  // a no-op when the dependency closure is unchanged, and it is the only judge
+  // that knows that closure.
+  const kernel = run("cargo", [
+    "build", "--release", "-p", "agent-core", "--bin", "nubo-proto", "--locked",
+  ]);
+  if (kernel !== 0) process.exit(kernel);
 }
 
 // The dependency-closure build above already ran the app's own `build`

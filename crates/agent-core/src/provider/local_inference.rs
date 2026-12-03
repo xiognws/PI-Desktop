@@ -39,7 +39,7 @@ use tracing::{debug, warn};
 
 use super::{BoxFuture, CancelToken, ChatRequest, Provider, ProviderStream, StreamEvent, Usage};
 use crate::error::{AgentError, ProviderErrorKind};
-use crate::message::Role;
+use crate::message::{Role, StopReason};
 
 type Result<T> = std::result::Result<T, AgentError>;
 
@@ -60,9 +60,10 @@ const DEFAULT_GGUF_RELPATH: &str = "models/Qwen3-1.7B-Q4_K_M.gguf";
 /// Bundle-relative path of the llama.cpp runtime DLLs.
 const DEFAULT_RUNTIME_RELPATH: &str = "llama";
 
-/// Tokens the router needs: `<think></think>` plus a short JSON object.
-/// Capped low on purpose 鈥?a runaway generation is a latency bug, not a feature.
-const DEFAULT_MAX_TOKENS: u32 = 128;
+/// Tokens a router decision needs: one reasoning trace plus one full decision
+/// record. 128 was measured to cut the JSON mid-string once Qwen3 spent tokens
+/// on a trace, and the router then rejected the answer as a non-decision.
+const DEFAULT_MAX_TOKENS: u32 = 1024;
 
 /// Context window for the router. Qwen3 trains on 40960, but a routing prompt
 /// is a system line plus a tool list: 4k covers it without paying for KV memory
@@ -539,21 +540,30 @@ impl Engine {
             .map_err(|e| AgentError::provider(ProviderErrorKind::Fatal, e.to_string()))?;
 
         let sampler = self.ctx.greedy_sampler();
+        // max_tokens is the ceiling the deployment configured, not a per-call
+        // cap: the router needs a whole decision record, which does not fit
+        // the default budget once the model spends tokens on a trace.
         let budget = request
             .max_output_tokens
-            .unwrap_or(config.max_tokens)
-            .min(config.max_tokens) as usize;
+            .map_or(config.max_tokens, |asked| asked.max(config.max_tokens))
+            as usize;
 
         let mut events = Vec::new();
         let mut filter = ThinkFilter::default();
         let mut generated = 0u32;
+        // The router's response assembler rejects a stream that never declares
+        // how it ended, so the reason is tracked here rather than inferred.
+        let mut stop_reason = StopReason::MaxOutputTokens;
+        let mut natural_stop = false;
 
         while (generated as usize) < budget {
             if cancel.is_cancelled() {
+                stop_reason = StopReason::Other("cancelled".into());
                 break;
             }
             let token = self.ctx.sample(&sampler);
             if self.model.is_eog(token) {
+                natural_stop = true;
                 break;
             }
             let piece = self.model.token_to_piece(token);
@@ -591,6 +601,10 @@ impl Engine {
             cache_write_tokens: 0,
             reasoning_tokens: 0,
         }));
+        if natural_stop {
+            stop_reason = StopReason::EndTurn;
+        }
+        events.push(StreamEvent::Finish(stop_reason));
         debug!(
             target: "agent_core::provider::local_inference",
             prompt_tokens = tokens.len(),
@@ -948,7 +962,7 @@ mod tests {
         let runtime_dir = root.join("target").join("llama-runtime").join("bin");
         assert!(
             model_path.is_file(),
-            "missing weights at {} 鈥?run scripts/fetch-local-model.ps1",
+            "missing weights at {} - run scripts/fetch-local-model.ps1",
             model_path.display()
         );
 
@@ -963,11 +977,16 @@ mod tests {
         });
         let mut message = Message::new(Role::User);
         message.parts.push(ContentPart::Text {
-            text: "Classify this request: \"build is red on main\". \
-                   Answer with only {\"route\":\"local\"} or {\"route\":\"remote\"}."
+            text: "Event #1 (source: chat/feishu:dev, thread: feishu:dev#m-1): \
+                   \"build is red on main\""
                 .to_string(),
         });
-        let request = ChatRequest::new(DEFAULT_LOCAL_MODEL, vec![message]);
+        let mut request = ChatRequest::new(DEFAULT_LOCAL_MODEL, vec![message]);
+        // The real router contract, not a paraphrase of it: the same prompt and
+        // the same parser the decision path uses. A test with its own toy JSON
+        // shape proves the backend can talk to the test, not to the product.
+        request.system = Some(crate::super_agent::router::ROUTER_SYSTEM_PROMPT.to_string());
+        request.max_output_tokens = Some(1024);
 
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)
@@ -980,41 +999,43 @@ mod tests {
 
         let mut text = String::new();
         let mut thinking = String::new();
+        let mut finish = None;
         while let Some(event) = runtime.block_on(stream.next()) {
             match event {
                 StreamEvent::TextDelta(piece) => text.push_str(&piece),
                 StreamEvent::ThinkingDelta(piece) => thinking.push_str(&piece),
+                StreamEvent::Finish(reason) => finish = Some(reason),
                 _ => {}
             }
         }
 
         eprintln!("router model answer: {text:?}");
         eprintln!("router model trace:   {thinking:?}");
+        // The router assembles a response only when the stream declares how it
+        // ended; without this the decision is discarded as INCOMPLETE_STREAM
+        // and the caller silently falls back to the rules.
+        assert!(
+            finish.is_some(),
+            "the backend must end the stream with StreamEvent::Finish"
+        );
 
         assert!(
             !text.contains("think"),
             "the trace marker leaked into the answer: {text:?}"
         );
         // A parrot that echoes the prompt's example JSON would pass the old
-        // `contains("route")` check without deciding anything, so the answer
-        // must parse as JSON and carry a real route value.
-        let parsed: Value = serde_json::from_str(text.trim())
-            .unwrap_or_else(|_| panic!("the model answer is not bare JSON: {text:?}"));
+        // `contains(...)` check without deciding anything, so the answer must
+        // satisfy the router's own parser — the same one the decision path uses.
+        let decisions = crate::super_agent::router::parse_router_decisions(&text)
+            .unwrap_or_else(|e| panic!("the answer fails the router contract ({e}): {text:?}"));
         assert!(
-            parsed.get("route").is_some(),
-            "the JSON answer has no route key: {text:?}"
-        );
-        let route = parsed["route"]
-            .as_str()
-            .unwrap_or_else(|| panic!("route must be a string, got: {}", parsed["route"]));
-        assert!(
-            matches!(route, "local" | "remote"),
-            "the route value must be \"local\" or \"remote\", got: {route:?}"
+            !decisions.is_empty(),
+            "the answer carried no decisions: {text:?}"
         );
         // The trace may be empty (Qwen3 honours /no_think often but not always);
         // what matters is that whatever it produced never reached the answer.
         assert!(
-            !thinking.contains("route"),
+            !thinking.contains("decisions"),
             "the routing decision leaked into the trace: {thinking:?}"
         );
     }

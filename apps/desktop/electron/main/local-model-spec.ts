@@ -16,6 +16,12 @@
 
 /** Directories the kernel resolves its own bundle-relative defaults against. */
 export type LocalModelSpec = {
+  /**
+   * Backend selector. `from_spec()` only creates the local inference provider
+   * when `kind` or `apiStyle` is `local`; without it the router reports
+   * PROVIDER_NOT_CONFIGURED (or silently uses a configured remote provider).
+   */
+  kind: "local";
   /** Absolute `<resources>` root; the kernel appends `models/…` and `llama/`. */
   resourcesRoot: string;
   /** Stable model id the router records in its decisions. */
@@ -35,7 +41,7 @@ export function localModelSpec(
 ): LocalModelSpec | undefined {
   const root = resourcesPath?.trim();
   if (!root) return undefined;
-  return { resourcesRoot: root, model: LOCAL_MODEL_ID };
+  return { kind: "local", resourcesRoot: root, model: LOCAL_MODEL_ID };
 }
 
 /**

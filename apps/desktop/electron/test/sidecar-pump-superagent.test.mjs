@@ -229,6 +229,8 @@ test("pumpSuperAgent attaches localModel spec when resourcesPath is non-empty", 
   assert.equal(calls[0].params.localModel.model, LOCAL_MODEL_ID);
   assert.equal(calls[0].params.localModel.model, "qwen3-1.7b");
   assert.equal(calls[0].params.localModel.resourcesRoot, resourcesPath);
+  // `from_spec()` only builds the local provider when kind/apiStyle is "local".
+  assert.equal(calls[0].params.localModel.kind, "local");
 });
 
 // ── 3. pumpSuperAgent omits localModel when resourcesPath is empty ──────────
