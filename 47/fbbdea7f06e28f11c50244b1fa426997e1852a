@@ -1,0 +1,37 @@
+docs/spec/08-meta/decisions-log.md
+  s_b7b29f2bdd03f8::t_6b99b86a7d1571 8822-8858
+packages/i18n/src/locales/de/index.ts
+  s_b7b29f2bdd03f8::t_8ba7cc4fd6e2ce 576-578
+packages/i18n/src/locales/en/index.ts
+  s_b7b29f2bdd03f8::t_0e0df6c880615d 583-585
+packages/i18n/src/locales/es/index.ts
+  s_b7b29f2bdd03f8::t_441a9aba2cbbd4 576-578
+packages/i18n/src/locales/fr/index.ts
+  s_b7b29f2bdd03f8::t_2c6ae604db9692 576-578
+packages/i18n/src/locales/ko/index.ts
+  s_b7b29f2bdd03f8::t_66e52a98e43db8 585-587
+packages/i18n/src/locales/pt-BR/index.ts
+  s_b7b29f2bdd03f8::t_fcec405e3f9d4a 575-577
+packages/i18n/src/locales/tr/index.ts
+  s_b7b29f2bdd03f8::t_10cc33342d6252 585-587
+packages/i18n/src/locales/zh-CN/index.ts
+  s_b7b29f2bdd03f8::t_445d833e7fb9b8 578-580
+packages/i18n/src/locales/zh-TW/index.ts
+  s_b7b29f2bdd03f8::t_784b1e6aa69854 578-580
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "47fbbdea7f06e28f11c50244b1fa426997e1852a",
+  "prompts": {},
+  "sessions": {
+    "s_b7b29f2bdd03f8": {
+      "agent_id": {
+        "tool": "qoder-cn",
+        "id": "e2a14d0b-47ce-431f-9e32-6ca188928d50",
+        "model": "unknown"
+      },
+      "human_author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
