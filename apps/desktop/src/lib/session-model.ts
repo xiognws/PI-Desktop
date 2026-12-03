@@ -53,13 +53,17 @@ export function inheritedSessionModelBinding({
   providers,
   recentModels = [],
 }: {
-  draft?: SessionModelRef | null;
+  draft?: (SessionModelRef & { smartMode?: SmartModeSnapshot | null }) | null;
   settings?: SessionModelSettings | null;
   providers: readonly SessionModelProvider[];
   recentModels?: readonly RecentModel[];
 }): SessionModelRef & { smartMode?: SmartModeSnapshot | null } {
   if (draft?.providerId && draft.modelId) {
-    return { providerId: draft.providerId, modelId: draft.modelId };
+    return {
+      providerId: draft.providerId,
+      modelId: draft.modelId,
+      ...(draft.smartMode ? { smartMode: draft.smartMode } : {}),
+    };
   }
   const fallbackCandidates = providers.flatMap(provider =>
     (provider.models?.length ? provider.models.map(model => model.id) : [provider.defaultModelId])

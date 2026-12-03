@@ -13,8 +13,8 @@ import {
 import type { RecentModel } from "./recent-models";
 import { DEFAULT_SMART_POLICY, type SmartModeSnapshot } from "@pi-workspace/shared";
 
-const smart = (): SmartModeSnapshot => ({
-  templateId: "tpl-1",
+const smart = (templateId = "tpl-1"): SmartModeSnapshot => ({
+  templateId,
   templateName: "tpl",
   main: { providerId: "anthropic", modelId: "claude" },
   sub: { providerId: "anthropic", modelId: "haiku" },
@@ -185,6 +185,24 @@ describe("inheritedSessionModelBinding", () => {
     // The draft takes precedence and no smartMode is carried over.
     expect(result).toEqual({ providerId: "openai", modelId: "gpt-4o" });
     expect(result.smartMode).toBeUndefined();
+  });
+
+  test("draft's own smartMode survives the early-return path", () => {
+    // A new chat's draft carries the main model + smart pair from the last
+    // pick. The draft early-return must keep smartMode, otherwise the new
+    // session drops back to a plain single-model binding.
+    const draftSmart = smart("tpl-draft");
+    const result = inheritedSessionModelBinding({
+      draft: { providerId: "anthropic", modelId: "claude-3-5-sonnet", smartMode: draftSmart },
+      settings: null,
+      providers,
+      recentModels: [{ providerId: "openai", modelId: "gpt-4o", smartMode: smart("tpl-recent") }],
+    });
+    expect(result).toEqual({
+      providerId: "anthropic",
+      modelId: "claude-3-5-sonnet",
+      smartMode: draftSmart,
+    });
   });
 
   test("old-format recents (no smartMode field) load and inherit without a smartMode", () => {
