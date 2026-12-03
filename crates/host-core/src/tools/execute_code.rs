@@ -372,7 +372,21 @@ pub async fn execute(
     // the bundled interpreter is the one running.
     let using_bundled_python =
         python_executable.is_some_and(|bundled| bundled == program.as_path());
+    // ADR 0434's amendment: the snippet gets an environment built for it, not this
+    // process'. A credential nobody granted is invisible; the plumbing a toolchain needs
+    // is named in `containment::env` instead of inherited by accident. No credential is
+    // granted to a snippet today, which is why the list is empty - when provider-backed
+    // injection lands it comes from the product's own store, per call.
+    let environment = super::containment::env::ChildEnvironment::for_tool(
+        |name| std::env::var(name).ok(),
+        &dir,
+        &[],
+    );
+    environment.apply(command.as_std_mut());
     if !using_bundled_python {
+        // Applied after the build, never inherited: these are defaults that make a
+        // system python speak UTF-8, and the bundled interpreter's own variables must
+        // not reach a system one (tools/mod.rs).
         super::strip_inherited_python_env(&mut command);
     }
     super::containment::contain(command.as_std_mut());
