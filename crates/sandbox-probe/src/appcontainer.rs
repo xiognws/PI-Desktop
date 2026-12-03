@@ -48,10 +48,15 @@ const CREATE_UNICODE_ENVIRONMENT: u32 = 0x0000_0400;
 
 /// Everything one AppContainer launch needs, resolved once per run.
 pub struct Container {
+    /// The container's SID, read by the diagnosis entry point that builds its own
+    /// `CreateProcessW` instead of going through `launch`.
+    #[allow(dead_code)]
     pub name: String,
     /// String form (`S-1-15-2-…`), used for the `icacls` grants.
     pub sid_string: String,
-    sid: *mut std::ffi::c_void,
+    /// The SID handle. Public because the diagnosis entry point builds its own
+    /// `CreateProcessW` rather than going through `launch`, whose command line is fixed.
+    pub sid: *mut std::ffi::c_void,
 }
 
 impl Drop for Container {

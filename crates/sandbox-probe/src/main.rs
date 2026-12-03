@@ -19,6 +19,8 @@
 #[cfg(windows)]
 mod appcontainer;
 mod cases;
+#[cfg(windows)]
+mod diag;
 mod win;
 
 use std::path::PathBuf;
@@ -98,6 +100,17 @@ fn main() -> ExitCode {
                 }
             }
         }
+        // `diag <program> [args...]` runs one program inside the container and prints its
+        // exit code and output: the question "why does this exact program refuse to start"
+        // cannot be answered by the fixed cases.
+        "diag" => {
+            let Some(program) = args.next() else {
+                eprintln!("diag needs a program");
+                return ExitCode::from(2);
+            };
+            let rest: Vec<String> = args.collect();
+            ExitCode::from(diag::run(std::path::Path::new(&program), &rest) as u8)
+        }
         "baseline" => run(&[Containment::Baseline]),
         "restricted" => run(&[Containment::RestrictedToken]),
         "appcontainer" => run(&[Containment::AppContainer]),
@@ -116,7 +129,7 @@ fn main() -> ExitCode {
 
 fn usage() {
     eprintln!(
-        "sandbox-probe\n  all | baseline | restricted | appcontainer | child <case>\n\
+        "sandbox-probe\n  all | baseline | restricted | appcontainer | child <case> | diag <program>\n\
          environment:\n  SANDBOX_PROBE_ROOT  where workspaces and probe scratch live"
     );
 }

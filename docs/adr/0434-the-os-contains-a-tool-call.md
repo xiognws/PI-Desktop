@@ -398,6 +398,19 @@ What is **not** contained yet, stated so the ledger's "delivered" is not read as
   `mingw64/bin`), which is the "known toolchains" cost this ADR predicted. Until that
   exists, the wiring was reverted rather than shipped: with the setting on, a bash call
   would have failed every time for a reason no user can fix;
+- **why the shell is not contained, measured rather than assumed.** With the grants
+  confirmed effective (a contained `cmd` reads `bash.exe` from the granted directory and
+  prints the confirmation) and `usr/bin`, `usr/lib`, `mingw64/bin`, `bin` and `usr/share`
+  all granted, a direct launch of `bash.exe` inside the container still exits
+  `0xC0000142` (`STATUS_DLL_INIT_FAILED`) before printing a byte. In the same container,
+  `cmd.exe` and `powershell.exe` both run and return output. The difference is the MSYS
+  runtime, not the permission set: `msys-2.0.dll` initialises its own file system view
+  (`/proc`, `/dev`), a shared heap and named objects, and an AppContainer's object
+  namespace does not give it those. Granting more directories cannot change that, and the
+  inherited `PATH` cannot be trimmed either - any non-empty environment block alongside
+  `SECURITY_CAPABILITIES` is refused with error 203, as recorded above. So a contained
+  shell is available on this host only as `cmd`/`powershell`, and the POSIX shell stays
+  outside the sandbox until a mechanism that MSYS can initialise under exists;
 - the formatter is contained (one program, one file, no streaming). A rustup **shim** is
   not: it re-executes the real binary after reading rustup's home, and a container cannot
   write there, so a shim is recognised by name and the pass is skipped with the reason
