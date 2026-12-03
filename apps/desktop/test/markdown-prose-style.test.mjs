@@ -69,7 +69,7 @@ test("chat prose follows the Qoder heading ramp and content rules", () => {
   assert.match(stylesSource, /\.code-block-lang\s*\{[^}]*font-size:\s*var\(--text-sm\)/);
   assert.match(stylesSource, /\.code-block-lang\s*\{[\s\S]*?font-family:\s*var\(--font-mono\)/);
   assert.match(stylesSource, /\.code-block-icon\s*\{[^}]*width:\s*24px/);
-  assert.match(stylesSource, /\.thinking-prose\s*\{[\s\S]*?font-size:\s*var\(--text-sm-plus\)/);
+  assert.match(stylesSource, /\.thinking-prose\s*\{[\s\S]*?font-size:\s*var\(--text-sm\)/);
 });
 
 test("markdown renderer still streams by memoized blocks", () => {

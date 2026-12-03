@@ -1303,6 +1303,18 @@
   pointer-events: auto;
 }
 
+/* A no-hover pointer has no way to reveal a bar that only paints on hover, so
+   the actions would be unreachable on a touch screen. They move into the flow
+   there instead of floating under the reply: the lifted bar overlaps the next
+   row's first line, while an in-flow row costs 24px and stays tappable. */
+@media (hover: none) {
+  .message-actions {
+    position: static;
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+
 .message-timestamp {
   font-size: var(--text-sm);
   font-variant-numeric: tabular-nums;
@@ -2891,7 +2903,11 @@
   padding: 2px 4px;
   border-radius: var(--radius-sm);
   color: var(--ds-text-secondary);
-  font-size: var(--text-sm-plus);
+  /* Qoder's process row label: 13px on a 20px line, 24px minimum height, 2px
+     vertical padding (`min-h-6 py-0.5 text-[13px] leading-5`). It is one step
+     above the nested leaf rows, which keep their 12px override below. */
+  font-size: var(--text-md);
+  line-height: var(--leading-code);
   text-align: left;
 }
 

@@ -24,8 +24,14 @@
   background: var(--ds-bg-tertiary);
   padding: 10px 13px;
   color: var(--ds-text-primary);
-  font-size: var(--text-sm);
-  line-height: var(--leading-caption);
+  /* Qoder sizes the prompt from the same conversation body step as the answer:
+     the plate's own `text-xs leading-4` is overridden by
+     `html[data-font-size] [data-chat-session-conversation-viewport]
+     [data-part-type=text]`, which lands 13px/24px on the default "small" step
+     and 14px/24px on "medium". A prompt must never read smaller than the
+     reply it produced, so it takes Pi's body step and body leading. */
+  font-size: var(--text-base);
+  line-height: var(--leading-display);
 }
 
 /* Turn rhythm (Qoder): prompt → reply 24px, reply → next prompt 20px. The

@@ -38,11 +38,14 @@ test("user turns keep a compact right-aligned plate", () => {
     userBubbleStyles,
     /width:\s*max-content;[\s\S]*?max-width:\s*100%;[\s\S]*?background:\s*var\(--ds-bg-tertiary\);/,
   );
-  // Qoder's plate: uniform 16px squircle, 10px/13px padding, 12px/16px text.
+  // Qoder's plate: uniform 16px squircle, 10px/13px padding, and the
+  // conversation body step (the plate's 12px class is overridden by the
+  // font-size ladder, so a prompt never reads smaller than its reply).
   assert.match(userBubbleStyles, /border-radius:\s*var\(--radius-lg\);/);
   assert.match(userBubbleStyles, /corner-shape:\s*squircle;/);
   assert.match(userBubbleStyles, /padding:\s*10px 13px;/);
-  assert.match(userBubbleStyles, /font-size:\s*var\(--text-sm\);/);
+  assert.match(userBubbleStyles, /font-size:\s*var\(--text-base\);/);
+  assert.match(userBubbleStyles, /line-height:\s*var\(--leading-display\);/);
   assert.doesNotMatch(userBubbleStyles, /border-bottom-right-radius/);
   assert.doesNotMatch(userBubbleStyles, /var\(--ds-accent\)/);
 });
@@ -405,6 +408,16 @@ test("transcript density and hover actions are quiet", () => {
     /\.message-actions \{[\s\S]*?opacity:\s*0;[\s\S]*?\.message-row:hover \.message-actions/,
   );
   assert.match(stylesSource, /\.message-row\.user \.message-actions \{[\s\S]*?justify-content:\s*flex-end;/);
+});
+
+test("touch reveals the message actions in flow instead of leaving them hover-only", () => {
+  // The bar floats under the reply and only paints on hover; with no hover
+  // there is nothing to reveal it, so it would be unreachable on touch. It
+  // moves back into the flow there, where it is visible and tappable.
+  assert.match(
+    stylesSource,
+    /@media \(hover: none\) \{[\s\S]*?\.message-actions \{[\s\S]*?position: static;[\s\S]*?opacity: 1;[\s\S]*?pointer-events: auto;/,
+  );
 });
 
 test("transcript markup uses dedicated user text and assistant turn surfaces", () => {
