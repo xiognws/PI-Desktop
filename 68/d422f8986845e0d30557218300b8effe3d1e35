@@ -1,0 +1,27 @@
+docs/adr/0433-a-workflow-is-a-document-the-host-runs.md
+  s_b7b29f2bdd03f8::t_286f9b4e0c4875 80,132,139
+docs/project/autotest-agent-native-tools.md
+  s_b7b29f2bdd03f8::t_09aa370a41936b 390,399
+docs/spec/04-ux/09-interaction-patterns.md
+  s_b7b29f2bdd03f8::t_69aa421695ee1c 1840
+docs/spec/08-meta/decisions-log.md
+  s_b7b29f2bdd03f8::t_918ab6370b246a 5637,6153
+docs/zh-CN/spec/04-ux/08-component-spec.md
+  s_b7b29f2bdd03f8::t_5e6b8cf5d304ec 301
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "68d422f8986845e0d30557218300b8effe3d1e35",
+  "prompts": {},
+  "sessions": {
+    "s_b7b29f2bdd03f8": {
+      "agent_id": {
+        "tool": "qoder-cn",
+        "id": "e2a14d0b-47ce-431f-9e32-6ca188928d50",
+        "model": "unknown"
+      },
+      "human_author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
