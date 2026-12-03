@@ -20,7 +20,7 @@ function makeCalls(overrides = {}) {
   const calls = {
     configureSuperAgent: async () => ({ superagent: { session: { id: "router-main" } } }),
     submitSuperAgentTrigger: async () => ({ outcome: "Queued" }),
-    pumpSuperAgent: async () => ({ pump: { routed: 1, pending: 0 } }),
+    pumpSuperAgent: async () => ({ batch: 0, dispatched: [], delivered: 0, ignored: 0, requeued: 0, undecided: 0 }),
     ...overrides,
   };
   return calls;
@@ -30,7 +30,7 @@ function logs() {
   const out = [];
   return {
     out,
-    log: (level, message, extra) => out.push({ level, message, extra }),
+    log: (level, message, extra) => out.push({ level, message, extra: { ...extra } }),
   };
 }
 
@@ -57,7 +57,7 @@ test("bridge is inert before configure()", async () => {
     },
     pumpSuperAgent: async (p) => {
       pumpCalls.push(p);
-      return { pump: { routed: 1, pending: 0 } };
+      return { batch: 1, dispatched: [["w-1", "worker-1"]], delivered: 0, ignored: 0, requeued: 0, undecided: 0 };
     },
   });
   const bridge = createSuperAgentBridge({ calls, log: logs().log });
@@ -80,7 +80,7 @@ test("only turn_end events produce a trigger", async () => {
     },
     pumpSuperAgent: async (p) => {
       pumpCalls.push(p);
-      return { pump: { routed: 1, pending: 0 } };
+      return { batch: 1, dispatched: [["w-1", "worker-1"]], delivered: 0, ignored: 0, requeued: 0, undecided: 0 };
     },
   });
   const bridge = createSuperAgentBridge({ calls, log: logs().log });
@@ -103,7 +103,7 @@ test("turn_end produces one trigger and one pump", async () => {
     },
     pumpSuperAgent: async (p) => {
       pumpCalls.push(p);
-      return { pump: { routed: 1, pending: 0 } };
+      return { batch: 1, dispatched: [["w-1", "worker-1"]], delivered: 0, ignored: 0, requeued: 0, undecided: 0 };
     },
   });
   const { log, out } = logs();
@@ -120,8 +120,14 @@ test("turn_end produces one trigger and one pump", async () => {
   assert.equal(submitCalls[0].threadKey.source, "chat");
   assert.match(submitCalls[0].content, /event=turn_end/);
   assert.match(submitCalls[0].content, /fp=/);
-  // The bridge logged the pump completion.
-  assert.ok(out.some((l) => l.message === "super-agent pump completed"));
+  // The summary must come from the flat Rust response, not a nonexistent
+  // `result.pump` object.
+  const done = out.filter((l) => l.message === "super-agent pump completed");
+  assert.equal(done.length, 1);
+  assert.deepEqual(
+    { batch: done[0].extra.batch, dispatched: done[0].extra.dispatched, undecided: done[0].extra.undecided },
+    { batch: 1, dispatched: 1, undecided: 0 },
+  );
 });
 
 test("stale turn_end is dropped without a trigger or pump", async () => {
@@ -134,7 +140,7 @@ test("stale turn_end is dropped without a trigger or pump", async () => {
     },
     pumpSuperAgent: async (p) => {
       pumpCalls.push(p);
-      return { pump: { routed: 1, pending: 0 } };
+      return { batch: 1, dispatched: [["w-1", "worker-1"]], delivered: 0, ignored: 0, requeued: 0, undecided: 0 };
     },
   });
   const { log, out } = logs();
@@ -156,7 +162,7 @@ test("non-Queued trigger outcome does not drive a pump", async () => {
     submitSuperAgentTrigger: async () => ({ outcome: "Dropped" }),
     pumpSuperAgent: async (p) => {
       pumpCalls.push(p);
-      return { pump: { routed: 1, pending: 0 } };
+      return { batch: 1, dispatched: [["w-1", "worker-1"]], delivered: 0, ignored: 0, requeued: 0, undecided: 0 };
     },
   });
   const bridge = createSuperAgentBridge({ calls, log: logs().log });
@@ -174,9 +180,10 @@ test("pump failure is logged, not thrown, and bridge keeps working", async () =>
     pumpSuperAgent: async () => {
       if (pumpFailures === 0) {
         pumpFailures++;
-        throw new Error("sidecar gone");
+        // Mirrors rpcErrorFromWire for an RpcError::app from the kernel: the code is carried as errorCode.
+        throw Object.assign(new Error("PROVIDER_NOT_CONFIGURED"), { code: -32000, errorCode: "PROVIDER_NOT_CONFIGURED" });
       }
-      return { pump: { routed: 1, pending: 0 } };
+      return { batch: 1, dispatched: [["w-1", "worker-1"]], delivered: 0, ignored: 0, requeued: 0, undecided: 0 };
     },
   });
   const { log, out } = logs();
@@ -185,7 +192,7 @@ test("pump failure is logged, not thrown, and bridge keeps working", async () =>
 
   bridge.observe(turnEnd(Date.now()));
   await flush();
-  assert.ok(out.some((l) => l.message.includes("super-agent pump failed; triggers kept")));
+  assert.ok(out.some((l) => l.level === "warn" && l.message.includes("super-agent pump failed") && l.message.includes("PROVIDER_NOT_CONFIGURED")));
 
   // A second turn still pumps successfully.
   bridge.observe(turnEnd(Date.now()));
@@ -226,7 +233,7 @@ test("multiple turn_end events each drive their own pump (no dedup)", async () =
   const calls = makeCalls({
     pumpSuperAgent: async (p) => {
       pumpCalls.push(p);
-      return { pump: { routed: 1, pending: 0 } };
+      return { batch: 1, dispatched: [["w-1", "worker-1"]], delivered: 0, ignored: 0, requeued: 0, undecided: 0 };
     },
   });
   const bridge = createSuperAgentBridge({ calls, log: logs().log });
@@ -281,4 +288,135 @@ test("distinct turns produce distinct fingerprints", async () => {
   assert.equal(submitCalls.length, 2);
   const fp = (t) => t.content.match(/fp=([0-9a-f]+)/)[1];
   assert.notEqual(fp(submitCalls[0]), fp(submitCalls[1]));
+});
+
+test("rule fallback is logged as a warn with its reason", async () => {
+  const calls = makeCalls({
+    pumpSuperAgent: async () => ({
+      batch: 2,
+      dispatched: [],
+      delivered: 0,
+      ignored: 1,
+      requeued: 0,
+      undecided: 1,
+      fallback: "rules",
+      reason: "router provider failed",
+    }),
+  });
+  const { log, out } = logs();
+  const bridge = createSuperAgentBridge({ calls, log });
+  await bridge.configure();
+
+  bridge.observe(turnEnd(Date.now()));
+  await flush();
+
+  const warnings = out.filter((l) => l.level === "warn" && l.message.includes("fallback"));
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0].message, /not the local model/);
+  assert.equal(warnings[0].extra.fallback, "rules");
+  assert.equal(warnings[0].extra.reason, "router provider failed");
+  assert.equal(warnings[0].extra.batch, 2);
+  assert.equal(warnings[0].extra.undecided, 1);
+});
+
+test("pump summary counts come from the flat response", async () => {
+  let pumpCalls = 0;
+  const calls = makeCalls({
+    pumpSuperAgent: async () => {
+      pumpCalls++;
+      return {
+        batch: 7,
+        dispatched: [["w-1", "first"], ["w-2", "second"], ["w-3", "third"]],
+        delivered: 2,
+        ignored: 1,
+        requeued: 0,
+        undecided: 4,
+      };
+    },
+  });
+  const { log, out } = logs();
+  const bridge = createSuperAgentBridge({ calls, log });
+  await bridge.configure();
+
+  bridge.observe(turnEnd(Date.now()));
+  await flush();
+
+  assert.equal(pumpCalls, 1);
+  const done = out.filter((l) => l.message === "super-agent pump completed");
+  assert.equal(done.length, 1);
+  assert.equal(done[0].level, "info");
+  assert.deepEqual(
+    {
+      batch: done[0].extra.batch,
+      dispatched: done[0].extra.dispatched,
+      ignored: done[0].extra.ignored,
+      undecided: done[0].extra.undecided,
+    },
+    { batch: 7, dispatched: 3, ignored: 1, undecided: 4 },
+  );
+});
+test("a non-empty pump clears only its own snapshot, leaving later triggers pending", async () => {
+  let resolveFirst;
+  const first = new Promise((resolve) => { resolveFirst = resolve; });
+  let releaseSecond;
+  const gate = new Promise((resolve) => { releaseSecond = resolve; });
+  let pumpCount = 0;
+  const calls = makeCalls({
+    pumpSuperAgent: async () => {
+      pumpCount += 1;
+      if (pumpCount === 1) return first;
+      if (pumpCount === 2) { await gate; return { batch: 0, dispatched: [], delivered: 0, ignored: 0, requeued: 0, undecided: 0 }; }
+      return { batch: 0, dispatched: [], delivered: 0, ignored: 0, requeued: 0, undecided: 0 };
+    },
+  });
+  const { log, out } = logs();
+  const bridge = createSuperAgentBridge({ calls, log });
+  await bridge.configure();
+
+  bridge.observe(turnEnd(Date.now(), "s-1", "t-1"));
+  await flush();
+  assert.equal(pumpCount, 1);
+
+  // T2 arrives while T1's pump is still in flight; its own pump is gated so we
+  // can observe the queue after T1 resolves with a NON-empty batch.
+  bridge.observe(turnEnd(Date.now(), "s-1", "t-2"));
+  await flush();
+  assert.equal(pumpCount, 2);
+
+  resolveFirst({ batch: 1, dispatched: [["worker-1", "fix-ci"]], delivered: 1, ignored: 0, requeued: 0, undecided: 0 });
+  await flush();
+
+  // The old wholesale clear (pending = []) dropped T2 here: even though T2's
+  // pump was already running, its marker would be gone and this third trigger
+  // would leave the queue empty and produce a stale pending count.
+  bridge.observe(turnEnd(Date.now(), "s-1", "t-3"));
+  await flush();
+  releaseSecond();
+  await flush();
+  await flush();
+  await flush();
+
+  const done = out.filter((l) => l.message === "super-agent pump completed");
+  assert.equal(done.length, 3);
+  assert.equal(pumpCount, 3);
+  // T1's non-empty pump must leave T2's marker in the queue; under the old
+  // wholesale clear this logged 0 and T2 was silently dropped.
+  const t1 = done.find((l) => l.extra.batch === 1);
+  assert.equal(t1.extra.pending, 1, "T2 stays pending after T1's non-empty batch");
+  assert.deepEqual(done.filter((l) => l !== t1).map((l) => l.extra.pending), [0, 0], "no leaked/duplicated pending state");
+});
+test("logged pending count is zero after a successful non-empty pump", async () => {
+  const calls = makeCalls({
+    pumpSuperAgent: async () => ({ batch: 1, dispatched: [["worker-1", "fix-ci"]], delivered: 1, ignored: 0, requeued: 0, undecided: 0 }),
+  });
+  const { log, out } = logs();
+  const bridge = createSuperAgentBridge({ calls, log });
+  await bridge.configure();
+
+  bridge.observe(turnEnd(Date.now(), "s-1", "t-1"));
+  await flush();
+
+  const done = out.filter((l) => l.message === "super-agent pump completed");
+  assert.equal(done.length, 1);
+  assert.equal(done[0].extra.pending, 0);
 });

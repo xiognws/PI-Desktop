@@ -57,13 +57,66 @@ export interface CreateSuperAgentBridgeOptions {
    */
   maxPerPump?: number;
   /**
-   * When true, a pump error or a trigger-submission failure logs and drops
-   * the trigger instead of surfacing it to the user. The supervisor is a
-   * background feature; it must never break the main session.
+   * Diagnostic sink for lifecycle events (configuration, triggers, pumps).
+   * Failures are always logged and never surfaced to the caller: the
+   * supervisor is a background feature; it must never break the main session.
    */
   log: (level: "info" | "warn" | "error", message: string, extra?: Record<string, unknown>) => void;
 }
 
+/**
+ * The flat result of `superagent.pump` (`crates/agent-core/src/sidecar.rs`,
+ * `superagent_pump`). There is no top-level `pump` object: every field below is
+ * top-level, and fields marked optional only appear on some success paths.
+ */
+export interface SuperAgentPumpUsage {
+  inputTokens: number;
+  outputTokens: number;
+}
+
+/** `(workerId, workerName)` pair; `ApplyReport::dispatched` is a Rust tuple vec. */
+export type SuperAgentPumpDispatch = [string, string];
+
+export type SuperAgentWorkerStatus = "running" | "waiting" | "settled" | "stopped" | "failed";
+
+/** `WorkerView` and `WorkerReport` both serialise `threadKey` as a transparent string. */
+export interface SuperAgentPumpWorker {
+  id: string;
+  sessionId: string;
+  name: string;
+  threadKey: string;
+  status: SuperAgentWorkerStatus;
+  provisional: boolean;
+  turns: number;
+  toolCalls: number;
+  reportReady: boolean;
+}
+
+export interface SuperAgentPumpReport {
+  workerId: string;
+  name: string;
+  threadKey: string;
+  status: SuperAgentWorkerStatus;
+  text: string;
+  atMs: number;
+}
+
+export interface SuperAgentPumpResult {
+  batch: number;
+  dispatched: SuperAgentPumpDispatch[];
+  delivered: number;
+  ignored: number;
+  requeued: number;
+  undecided: number;
+  /** Present only on the rule-fallback path: the local model did not decide. */
+  fallback?: string;
+  reason?: string;
+  /** Count of unread worker reports, not the reports themselves. */
+  reports?: number;
+  driving?: number;
+  workers?: SuperAgentPumpWorker[];
+  usage?: SuperAgentPumpUsage;
+}
 /**
  * The default router session. The id is stable across runs so the
  * `super-agent/<id>/` isolation root and the decision log keep accumulating in
@@ -170,33 +223,46 @@ export function createSuperAgentBridge({
       }
       if (!enqueued) return;
 
-      pending.push({ id: trigger.threadKey.sourceId, at: envelope.ts, content: trigger.content });
+      const entry: PendingTrigger = { id: trigger.threadKey.sourceId, at: envelope.ts, content: trigger.content };
+      pending.push(entry);
       if (pending.length > maxPerPump) {
         // Drop the oldest so a burst never grows the queue unboundedly.
-        pending = pending.slice(-maxPerPump);
+        pending.splice(0, pending.length - maxPerPump);
       }
       lastPumpAt = now();
-      void pumpOnce(lastPumpAt);
+      void pumpOnce(lastPumpAt, [...pending]);
     })();
   }
 
-  async function pumpOnce(pumpAt: number): Promise<void> {
+  async function pumpOnce(pumpAt: number, covered: PendingTrigger[]): Promise<void> {
     try {
-      const result = (await calls.pumpSuperAgent({ sessionId })) as
-        | { pump?: { routed?: number; pending?: number } }
-        | undefined;
-      // Clear the local pending list when the router reports an empty pending
-      // queue; otherwise keep whatever the router is still holding so the next
-      // trigger re-drives it.
-      const pendingCount = typeof result?.pump?.pending === "number" ? result.pump.pending : pending.length;
-      if (pendingCount === 0) pending = [];
-      log("info", "super-agent pump completed", {
-        routed: result?.pump?.routed ?? 0,
-        pending: pendingCount,
+      const result = (await calls.pumpSuperAgent({ sessionId })) as SuperAgentPumpResult | undefined;
+      // Remove only the entries this pump covered; anything queued after the
+      // snapshot stays pending. A rejected pump keeps everything.
+      for (const entry of covered) {
+        const at = pending.indexOf(entry);
+        if (at !== -1) pending.splice(at, 1);
+      }
+
+      const summary: Record<string, unknown> = {
+        batch: result?.batch ?? 0,
+        dispatched: result?.dispatched?.length ?? 0,
+        ignored: result?.ignored ?? 0,
+        undecided: result?.undecided ?? 0,
+        pending: pending.length,
         at: pumpAt,
-      });
+      };
+      if (result?.fallback !== undefined) {
+        log("warn", "super-agent pump completed via rule fallback (not the local model)", {
+          ...summary,
+          fallback: result.fallback,
+          reason: result.reason,
+        });
+        return;
+      }
+      log("info", "super-agent pump completed", summary);
     } catch (error) {
-      log("warn", "super-agent pump failed; triggers kept for next round", {
+      log("warn", "super-agent pump failed (e.g. PROVIDER_NOT_CONFIGURED); triggers kept for next round", {
         error: error instanceof Error ? error.message : String(error),
       });
     }
