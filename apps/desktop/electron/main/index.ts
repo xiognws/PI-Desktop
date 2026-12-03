@@ -92,6 +92,7 @@ import { createSidecarRuntime } from "./runtime/sidecar";
 import { createSuperAgentBridge } from "./super-agent-bridge";
 import { createEventPersistence } from "./runtime/event-persistence";
 import { createAgentEventBatcher, isStreamedAgentEvent } from "./runtime/agent-event-batcher";
+import { createHealthCounters, createHealthSampler } from "./runtime/health-sample";
 import { catalogs, resolveLocale } from "@pi-workspace/i18n";
 import { createPlanRuntime } from "./runtime/plans";
 import { createModeServices } from "./runtime/mode-services";
@@ -627,6 +628,21 @@ const agentEventBatcher = createAgentEventBatcher({
   send: (envelope) => deliverToRenderer(IPC.event.agentMessage, envelope),
 });
 
+/**
+ * Counters and a minute-by-minute sample of what this process is carrying.
+ *
+ * A run killed from outside leaves no exit reason and no dump; the sample is
+ * what turns "it vanished" into numbers (memory per process, live turns, agent
+ * events per second) that a later run can be compared against.
+ */
+const healthCounters = createHealthCounters();
+const healthSampler = createHealthSampler({
+  counters: healthCounters,
+  runningTurns: () => activeTurns.size,
+  appMetrics: () => app.getAppMetrics(),
+  log: (sample) => logger.app("diagnostics", "info", "runtime.health.sample", { data: { ...sample } }),
+});
+
 function sendToRenderer(channel: string, payload: unknown) {
   applicationLifecycle?.traySessions.observeEvent(channel, payload);
   applicationLifecycle?.taskbarUnreadBadge.observeEvent(channel, payload);
@@ -635,9 +651,13 @@ function sendToRenderer(channel: string, payload: unknown) {
       theme: applicationAppearanceState.appThemePreference,
     });
   }
-  if (channel === IPC.event.agentMessage && isStreamedAgentEvent(payload)) {
-    agentEventBatcher.push(payload);
-    return;
+  if (channel === IPC.event.agentMessage) {
+    healthCounters.agentEvent();
+    if (isStreamedAgentEvent(payload)) {
+      healthCounters.streamEvent();
+      agentEventBatcher.push(payload);
+      return;
+    }
   }
   deliverToRenderer(channel, payload);
 }
@@ -1229,6 +1249,9 @@ app.on("web-contents-created", (_event, contents) => {
 // used to own this handler is gone (ADR 0399), the gen-UI denial is not.
 void app.whenReady().then(() => {
   installGenUiPermissionHandlers({ targetSession: session.defaultSession });
+  // Starts with the app, not with a window: a run that dies while its window is
+  // hidden must still leave the last sample behind.
+  healthSampler.start();
 });
 
 // Autotest 服务：独立进程跑 uvicorn，只监听 loopback。启动成功后把端口写进
