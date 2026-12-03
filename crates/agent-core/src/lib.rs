@@ -36,6 +36,7 @@ pub mod builtin_tools;
 pub mod cancel;
 pub mod checkpoint;
 pub mod compaction;
+pub mod health;
 pub mod context;
 pub mod delegate;
 pub mod delivery;

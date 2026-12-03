@@ -220,6 +220,11 @@ async fn serve() -> ExitCode {
 
     tracing::info!(target: "agent_core::sidecar", "serving NDJSON JSON-RPC on stdin");
 
+    // One line a minute about our own working set: Windows has already filed a
+    // leak warning for this binary, and a slope in the log is what turns that
+    // into a measurement. Detached, so it can never fail or delay a turn.
+    agent_core::health::spawn_reporter();
+
     let (writer_tx, mut writer_rx) = tokio::sync::mpsc::unbounded_channel::<String>();
     let writer = tokio::spawn(async move {
         let mut stdout = tokio::io::stdout();
