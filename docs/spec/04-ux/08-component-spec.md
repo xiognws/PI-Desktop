@@ -1026,8 +1026,11 @@ settled turn's work reads as a list of headings that each state composition and
 count, under its visible narration.
 With `Show thinking` on, Thinking rows expand by default in every display mode and
 collapse only on user action. An expanded Thinking row shows its full reasoning
-markdown; a collapsed one shows only the Thinking indicator, with no summary or
-excerpt. With `Show thinking` off, no completed reasoning row renders; only a live
+markdown; a collapsed one keeps Qoder's label: a 120-character plain-text
+projection of the reasoning itself, re-projected only at settled block
+boundaries while the thought streams, so the folded row still says what it was
+about. A thought with no text yet falls back to the localized `Thinking`
+indicator. With `Show thinking` off, no completed reasoning row renders; only a live
 whole-run TextShimmer `Thinking` indicator remains while reasoning is actively
 streaming, and empty thinking-only containers are omitted. The stored reasoning is
 retained and reappears when the preference is turned back on.
@@ -1958,7 +1961,10 @@ Single message render — either user (plaintext) or assistant (markdown streami
   (`width: min(max-content, 100%)`) rather than stretching to that ceiling, so
   short prompts read as chat turns, not full-width blocks; inline file
   chips use a definite 240px name cap so a pasted file plus a short prompt
-  stays compact. User body is plaintext with
+  stays compact. A prompt taller than Qoder's 100px plate is clamped
+  (`max-height: 100px; overflow: hidden`) and opens on click or Enter without
+  collapsing back; a link, a file chip, or a text selection inside the plate
+  keeps its own action. User body is plaintext with
   preserved hard newlines (`white-space: pre-wrap`);
   only trailing/leading composer trim is applied, never internal newline
   collapse. Serialized `@path` file references render as compact leaf-name
@@ -2377,14 +2383,22 @@ Renderer: `apps/desktop/src/components/Markdown.tsx` + `apps/desktop/src/lib/shi
   `--radius-xs`, 12px block margin, no border since D297 — dark `#282c34`,
   light `#fafafa`, matching One Dark Pro / One Light). Header is a 36px band
   filled with `--ds-code-head-bg` (no rule), holding a 24px icon chip and a
-  `text-sm` medium mono lowercase language label on the left, a 24px copy
-  control on the right; body `pre`/`code`/token spans have **no nested
+  `text-sm` medium mono lowercase language label on the left, a soft-wrap
+  toggle and a 24px copy control on the right (Qoder's `data-wrap`: a wrapped
+  line breaks inside the card instead of scrolling sideways, and the toggle
+  reports `aria-pressed`); body `pre`/`code`/token spans have **no nested
   background**, so Shiki token colors sit on the one card surface. Body text
   at `text-md` (13px) / 20px leading, 12px/16px padding, horizontal scroll,
   tab-size 2.
 - **Prose**: Qoder's conversation body — `text-base` (14px) on a 24px line
   box that scales with `--font-scale`; paragraphs have no margin of their own
-  and 16px above every non-first paragraph. Monotonic heading ramp: h1
+  and 16px above every non-first paragraph. The answer is a list of streamed
+  markdown blocks (`[data-markdown-stream-block]`, Qoder's shape): a block
+  boundary holds its own top space instead of collapsing into the paragraph
+  above — a block-leading paragraph starts 12px down, a block-leading heading
+  28 / 24 / 20 / 16 by level — and the newest block fades in over 0.16s
+  (`opacity .85 → 1`, no motion under `prefers-reduced-motion`). Monotonic
+  heading ramp: h1
   `text-lg` / 32px above / 12px below, h2 `text-base` / 32 / 8, h3
   `text-md` / 24 / 8, h4 `text-md` medium-plus / 20 / 4, h5 `text-sm`
   secondary / 16 / 4, h6 `text-xs` uppercase muted / 16 / 4. Lists indent

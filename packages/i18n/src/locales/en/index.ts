@@ -1142,6 +1142,8 @@ export const en = {
     webSearchMore_other: "+{{count}} more sources",
     thinkingShow: "Show thinking",
     thinkingHide: "Hide thinking",
+    expandPrompt: "Show full prompt",
+    wrapLines: "Wrap long lines",
     untitledTask: "New task",
   },
   session: {

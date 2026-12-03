@@ -1139,6 +1139,8 @@ export const tr = {
     webSearchMore_other: "+{{count}} kaynak daha",
     thinkingShow: "Düşünmeyi göster",
     thinkingHide: "Düşünmeyi gizle",
+    expandPrompt: "İstemin tamamını göster",
+    wrapLines: "Uzun satırları sar",
     untitledTask: "Yeni görev",
   },
   session: {

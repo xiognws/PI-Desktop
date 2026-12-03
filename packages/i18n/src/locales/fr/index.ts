@@ -1130,6 +1130,8 @@ export const fr = {
     "webSearchMore_other": "+{{count}} autres sources",
     "thinkingShow": "Afficher la réflexion",
     "thinkingHide": "Masquer la réflexion",
+    expandPrompt: "Afficher l'invite complète",
+    wrapLines: "Passer les longues lignes à la ligne",
     "untitledTask": "Nouvelle tâche"
   },
   "session": {

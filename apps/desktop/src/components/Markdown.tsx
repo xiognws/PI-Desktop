@@ -53,6 +53,7 @@ import {
   IconGlobe,
   IconImage,
   IconWorkflow,
+  IconWrapText,
 } from "./icons";
 import { TooltipButton } from "./ui";
 import { ContextMenu, useContextMenu } from "./ContextMenu";
@@ -243,8 +244,11 @@ export function HighlightedCode({
 function CodeBlock({ code, lang, ...position }: { code: string; lang: string } & SourcePositionProps) {
   const { t } = useTranslation();
   const { copied, copy } = useCopy();
+  // Qoder's code card can soft-wrap a long line in place (`data-wrap`), which
+  // keeps a wide log inside the prose column instead of a horizontal scroll.
+  const [wrap, setWrap] = useState(false);
   return (
-    <div className="code-block" {...position}>
+    <div className="code-block" data-wrap={wrap ? "true" : undefined} {...position}>
       <div className="code-block-head">
         <span className="code-block-head-title">
           <span className="code-block-icon" aria-hidden>
@@ -252,14 +256,25 @@ function CodeBlock({ code, lang, ...position }: { code: string; lang: string } &
           </span>
           <span className="code-block-lang">{lang || "text"}</span>
         </span>
-        <TooltipButton
-          className={`code-copy-btn ${copied ? "copied" : ""}`}
-          tooltip={copied ? t("chat.copied") : t("chat.copy")}
-          ariaLabel={t("chat.copy")}
-          onClick={() => copy(code)}
-        >
-          {copied ? <IconCheck size={13} /> : <IconCopy size={13} />}
-        </TooltipButton>
+        <span className="code-block-actions">
+          <TooltipButton
+            className={`code-wrap-btn ${wrap ? "active" : ""}`}
+            tooltip={t("chat.wrapLines")}
+            ariaLabel={t("chat.wrapLines")}
+            aria-pressed={wrap}
+            onClick={() => setWrap((previous) => !previous)}
+          >
+            <IconWrapText size={13} />
+          </TooltipButton>
+          <TooltipButton
+            className={`code-copy-btn ${copied ? "copied" : ""}`}
+            tooltip={copied ? t("chat.copied") : t("chat.copy")}
+            ariaLabel={t("chat.copy")}
+            onClick={() => copy(code)}
+          >
+            {copied ? <IconCheck size={13} /> : <IconCopy size={13} />}
+          </TooltipButton>
+        </span>
       </div>
       <pre>
         <code>
@@ -969,6 +984,7 @@ const Block = memo(function MarkdownBlock({
   renderDiagrams,
   workspaceRoot,
   baseDir,
+  streamActive = false,
 }: {
   raw: string;
   originalRaw: string;
@@ -976,6 +992,7 @@ const Block = memo(function MarkdownBlock({
   renderDiagrams: boolean;
   workspaceRoot?: string | null;
   baseDir?: string;
+  streamActive?: boolean;
 }) {
   const context = useMemo(
     () => ({
@@ -1001,29 +1018,38 @@ const Block = memo(function MarkdownBlock({
     [sourceOffset],
   );
   return (
-    <Profiler
-      id="transcript-markdown-block"
-      onRender={(_id, phase, actualDuration, baseDuration, startTime, commitTime) => {
-        recordRenderDiagnostic("markdown-react-render", {
-          sourceLength: raw.length,
-          durationMs: actualDuration,
-          baseDurationMs: baseDuration,
-          startTime,
-          commitTime,
-          renderPhase: phase,
-        });
-      }}
+    // Qoder's transcript is a list of streamed blocks, each its own markdown
+    // body: the wrapper is what lets a block boundary own its top space and
+    // what the newest block animates on (see `prose.css`).
+    <div
+      className="markdown-block"
+      data-markdown-stream-block="true"
+      data-markdown-stream-active={streamActive ? "true" : undefined}
     >
-      <MarkdownBlockContext.Provider value={context}>
-        <ReactMarkdown
-          remarkPlugins={remarkPlugins}
-          rehypePlugins={positionedRehypePlugins}
-          components={markdownComponents}
-        >
-          {raw}
-        </ReactMarkdown>
-      </MarkdownBlockContext.Provider>
-    </Profiler>
+      <Profiler
+        id="transcript-markdown-block"
+        onRender={(_id, phase, actualDuration, baseDuration, startTime, commitTime) => {
+          recordRenderDiagnostic("markdown-react-render", {
+            sourceLength: raw.length,
+            durationMs: actualDuration,
+            baseDurationMs: baseDuration,
+            startTime,
+            commitTime,
+            renderPhase: phase,
+          });
+        }}
+      >
+        <MarkdownBlockContext.Provider value={context}>
+          <ReactMarkdown
+            remarkPlugins={remarkPlugins}
+            rehypePlugins={positionedRehypePlugins}
+            components={markdownComponents}
+          >
+            {raw}
+          </ReactMarkdown>
+        </MarkdownBlockContext.Provider>
+      </Profiler>
+    </div>
   );
 });
 
@@ -1091,7 +1117,7 @@ export const Markdown = memo(function Markdown({
       <MarkdownBaseDirContext.Provider value={baseDir ?? ""}>
         {fullSourceTooLarge ? (
           <div
-            className="markdown-plain-fallback"
+            className="markdown-block markdown-plain-fallback"
             data-source-start={0}
             data-source-end={source.length}
           >
@@ -1106,7 +1132,7 @@ export const Markdown = memo(function Markdown({
           if (tailTooLarge) {
             return (
               <div
-                className="markdown-plain-fallback"
+                className="markdown-block markdown-plain-fallback"
                 key={i}
                 data-source-start={start}
                 data-source-end={start + raw.length}
@@ -1125,6 +1151,7 @@ export const Markdown = memo(function Markdown({
               renderDiagrams={renderDiagrams}
               workspaceRoot={workspaceRoot}
               baseDir={baseDir}
+              streamActive={streaming && i === blocks.length - 1}
             />
           );
         })}

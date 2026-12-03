@@ -1135,6 +1135,8 @@ export const zhTW = {
     webSearchMore_other: "還有 {{count}} 個來源",
     thinkingShow: "顯示思考過程",
     thinkingHide: "隱藏思考過程",
+    expandPrompt: "展開完整提問",
+    wrapLines: "長行自動換行",
     untitledTask: "新建任務",
   },
   session: {

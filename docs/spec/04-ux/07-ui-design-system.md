@@ -176,7 +176,7 @@ All color references in components use **semantic token names**, never raw hex v
 | Token | Hex | Tailwind mapping | Usage |
 |---|---|---|---|
 | `--color-bg-primary` | `#141619` | Qoder charcoal page | Main surface |
-| `--color-bg-sidebar` / under | `#070809` (dark) / `#f6f7f8` (light) | Qoder rail / light gray-75 | Sidebar rail |
+| `--color-bg-sidebar` / under | `#070809` (dark) / `#f7f7f7` (light) | Qoder rail / neutral light rail | Sidebar rail |
 | `--ds-bg-sidebar-image` | `none` (optional `<image>`) | — | Sidebar `background-image` only (gradients / pictures). `--ds-bg-sidebar` stays a color for glass tint, borders, and `color-mix` |
 | `--color-bg-secondary` | `#1d2024` | Qoder `gray-800` | Elevated surfaces, composer |
 | `--color-bg-tertiary` | `#26292e` | Qoder `gray-750` | Hover / opaque elevated |
@@ -197,20 +197,20 @@ All color references in components use **semantic token names**, never raw hex v
 
 ### 4.3 Light theme (Qoder light)
 
-Cool gray surfaces with the deeper green accent step — no blue-slate surfaces. Chrome components must consume semantic `--ds-*` tokens so light ink stays dark on `#f6f7f8` / `#ffffff`.
+Neutral gray surfaces with the deeper green accent step — no cool-blue tint. The near-white steps are pure neutral (R=G=B), matching Qoder's paper: a subtly cool rail under a white pane reads as "cold white" beside Qoder's neutral surfaces. Chrome components must consume semantic `--ds-*` tokens so light ink stays dark on `#f7f7f7` / `#ffffff`.
 
 | Token | Hex / value | Usage |
 |---|---|---|
 | `--color-bg-primary` | `#ffffff` | Main surface |
-| `--color-bg-secondary` / sidebar | `#f6f7f8` | Sidebar surface |
+| `--color-bg-secondary` / sidebar | `#fafafa` / `#f7f7f7` | Secondary surface / sidebar rail |
 | `--color-bg-tertiary` | `#f3f4f6` | Nested / hover base |
-| `--color-bg-inset` | `#eaedef` | Code blocks, inset |
-| `--color-text-primary` | `#1f2328` | Body + brand |
-| `--color-text-secondary` | `color-mix(#1f2328 74%, transparent)` | Nav items, chips, thread titles |
-| `--color-text-muted` | `#6a7077` | Section labels |
-| `--color-text-faint` | `#a9aeb5` | Placeholder |
-| `--color-border-default` | `color-mix(#1f2328 8%, transparent)` | Default borders |
-| `--color-border-subtle` | `color-mix(#1f2328 5%, transparent)` | Sidebar edge / dividers |
+| `--color-bg-inset` | `#ededed` | Code blocks, inset |
+| `--color-text-primary` | `#141414` | Body + brand |
+| `--color-text-secondary` | `color-mix(#141414 74%, transparent)` | Nav items, chips, thread titles |
+| `--color-text-muted` | `#6c6c6c` | Section labels |
+| `--color-text-faint` | `#ababab` | Placeholder |
+| `--color-border-default` | `color-mix(#141414 8%, transparent)` | Default borders |
+| `--color-border-subtle` | `color-mix(#141414 5%, transparent)` | Sidebar edge / dividers |
 | `--color-accent` | `#15803d` | Primary accent, CTA (deeper green; pairs with white ink) |
 | `--color-success` / warning / error | green-600 / orange-600 / red-600 | Status |
 | `--ds-diff-add` | `#0b743c` | Added diff rows (deeper green that clears 4.5:1 on white) |
@@ -225,7 +225,7 @@ opacity-only changes, so actions remain legible in dark and light themes.
 
 Light-surface polish (D148):
 
-- Docked work panel uses quiet inset paper (`#fbfcfc`) with a white header band and a combined create trigger in the header so the tool column stays on content without any divider (D297 removed the remaining edge rules).
+- Docked work panel uses quiet inset paper (`#fafafa`) with a white header band and a combined create trigger in the header so the tool column stays on content without any divider (D297 removed the remaining edge rules).
 - The work-panel header spends one control gap (`--ds-work-panel-control-gap`, 4px) on the whole row: the tab strip to the action group, `+` to maximize, and — through the tokenized 44px safe lane the panel header reserves for the viewport-fixed panel toggle — the action group to that toggle. The three buttons read as one group with no divider between the maximize control and the collapse toggle. Because maximize sits between them, the `+` trigger still keeps more than 24px of visual separation from the toggle hit target on supported window sizes. All three are the shared chrome icon control — 28px square on a transparent seat, hover wash on pointer, dimmed when disabled — so `+`, maximize, and the collapse toggle stay quiet icons instead of filled or raised squares. The toggle's `aria-pressed` state changes glyph and ink only.
 - Shared form fields, browser URL, settings segment tracks, and shortcut keycaps use `--ds-tile` fills with no stroke (D297); focus lifts to white with an accent-tinted ring. An Unbound shortcut uses a localized text state instead of an empty keycap and keeps its recorder and restore controls keyboard-focusable.
 - Settings toggles keep the green on-track and a white knob in both themes.
@@ -316,20 +316,20 @@ The following CSS custom properties stub is the canonical bridge between spec to
 /* Light theme */
 :root[data-theme="light"] {
   --color-bg-primary:       #FFFFFF;
-  --color-bg-secondary:     #f6f7f8;
+  --color-bg-secondary:     #fafafa;
   --color-bg-tertiary:      #f3f4f6;
-  --color-bg-inset:         #eaedef;
-  --color-text-primary:     #1f2328;
-  --color-text-secondary:   color-mix(in oklab, #1f2328 74%, transparent);
-  --color-text-muted:       #6a7077;
-  --color-border-default:   color-mix(in oklab, #1f2328 8%, transparent);
-  --color-border-subtle:    color-mix(in oklab, #1f2328 5%, transparent);
+  --color-bg-inset:         #ededed;
+  --color-text-primary:     #141414;
+  --color-text-secondary:   color-mix(in oklab, #141414 74%, transparent);
+  --color-text-muted:       #6c6c6c;
+  --color-border-default:   color-mix(in oklab, #141414 8%, transparent);
+  --color-border-subtle:    color-mix(in oklab, #141414 5%, transparent);
   --color-accent:           #15803d;
   --color-accent-hover:     #16934a;
   --color-success:          #00a240;
   --color-warning:          #e25507;
   --color-error:            #e02e2a;
-  --color-info:             #6a7077;
+  --color-info:             #6c6c6c;
 }
 
 /* Tailwind v4 theme extension (in tailwind config) */
@@ -381,6 +381,12 @@ The Font size row (D343 / ADR 0180) persists an optional multiplier in
 `--font-scale` on the root so every `--text-*` token (and `--leading-row`)
 scales in proportion. Shared Lucide icons use the same multiplier. Window
 zoom remains independent. The UI never asks for a px value.
+
+The four presets mirror Qoder's conversation ladder as multipliers of the 14px
+body, so the answer body lands on its px at every step: `small` 0.925 (13px),
+`default` 1 (14px, also Qoder's medium), `large` 1.15 (≈16px), `xl` 1.275
+(≈18px). Because Pi scales the whole ramp rather than only the transcript, a
+step also moves chrome; the ratio, not the scope, is what is ported.
 
 ### 5.2 Type scale
 

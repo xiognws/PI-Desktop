@@ -364,3 +364,17 @@ test("settings offers the canonical thinking levels for explicit overrides", () 
   assert.match(settingsSource, /if \(!row\.info\) continue;/);
   assert.match(settingsSource, /const publishedLevels =/);
 });
+
+test("a folded thought is labelled with its own reasoning, not a constant word", async () => {
+  const sharedSource = await readFile(
+    new URL("../src/features/chat/transcript/shared.tsx", import.meta.url),
+    "utf8",
+  );
+  // Qoder projects the reasoning text into the collapsed row (120 chars,
+  // re-projected only at settled block boundaries).
+  assert.match(sharedSource, /import \{ ThinkingSummaryTracker \} from "\.\/thinking-summary";/);
+  assert.match(sharedSource, /const tracker = useMemo\(\(\) => new ThinkingSummaryTracker\(\), \[\]\);/);
+  assert.match(sharedSource, /const label = summary \|\| t\("chat\.thinking", \{ defaultValue: "Thinking" \}\);/);
+  assert.match(sharedSource, /<TextShimmer text=\{label\} active=\{streaming && !open\} \/>/);
+  assert.match(stylesSource, /\.tool-row\.thinking \.tool-row-name \{[^}]*text-overflow: ellipsis;/);
+});

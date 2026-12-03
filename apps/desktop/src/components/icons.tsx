@@ -100,6 +100,7 @@ import {
   Volume2,
   Webhook,
   Workflow,
+  WrapText,
   Wrench,
   X,
   Zap,
@@ -191,6 +192,8 @@ export const IconCopy = icon(Copy);
 /* Chat context menus: hand a message's rendered text to the platform selection. */
 export const IconTextSelect = icon(TextSelect);
 export const IconCode = icon(Code2);
+/* Code-block chrome: soft-wrap a long line inside the card (Qoder `data-wrap`). */
+export const IconWrapText = icon(WrapText);
 export const IconDatabase = icon(Database);
 export const IconCheck = icon(Check);
 export const IconBell = icon(Bell);

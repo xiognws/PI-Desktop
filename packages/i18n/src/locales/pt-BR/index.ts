@@ -1129,6 +1129,8 @@ export const ptBR = {
     webSearchMore_other: "+{{count}} fontes adicionais",
     thinkingShow: "Mostrar raciocínio",
     thinkingHide: "Ocultar raciocínio",
+    expandPrompt: "Mostrar o prompt completo",
+    wrapLines: "Quebrar linhas longas",
     untitledTask: "Tarefa sem título"
   },
   session: {

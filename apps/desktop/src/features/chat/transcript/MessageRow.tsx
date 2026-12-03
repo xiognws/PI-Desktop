@@ -4,6 +4,7 @@ import {
   useEffect,
   useRef,
   useState,
+  type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
   type ReactNode,
 } from "react";
@@ -39,6 +40,12 @@ import {
   useTranscriptMenu,
 } from "./TranscriptMenu";
 import { getExtraMessageAttachments } from "./extra-attachments";
+
+/*
+  Qoder's collapsed prompt plate height (`max-h-[100px]`): a prompt taller than
+  this is clamped and offered an expand affordance.
+*/
+const PROMPT_CLAMP_PX = 100;
 
 /**
  * The typed form of a Skill or `@agent` invocation (ADR 0346): each validated
@@ -118,6 +125,45 @@ export const MessageRow = memo(function MessageRow({
   useEffect(() => () => editRequest.current?.abort(), []);
   const [editValue, setEditValue] = useState(editSeed);
   const [retryingEdit, setRetryingEdit] = useState(false);
+  /*
+    Qoder clamps a long prompt to a 100px plate (`max-h-[100px]`) so one pasted
+    log cannot own the viewport, and expands it on click without collapsing back.
+    Overflow is measured rather than guessed, and re-measured when the plate's
+    box changes, because a transcript row paints with `content-visibility: auto`
+    and has no layout until it is near the viewport.
+  */
+  const [promptExpanded, setPromptExpanded] = useState(false);
+  const [promptOverflows, setPromptOverflows] = useState(false);
+  const promptRef = useRef<HTMLDivElement | null>(null);
+  const promptClampable = isUser && !isSessionMessage && !editing && !promptExpanded;
+  useEffect(() => {
+    const element = promptRef.current;
+    if (!promptClampable || !element) {
+      setPromptOverflows(false);
+      return;
+    }
+    const measure = () => {
+      setPromptOverflows(element.scrollHeight > PROMPT_CLAMP_PX);
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [promptClampable, message.content, message.attachments]);
+  const expandPrompt = () => {
+    // A drag that selects text inside the plate is not a request to expand it.
+    const selection = window.getSelection();
+    if (
+      selection &&
+      !selection.isCollapsed &&
+      selection.anchorNode &&
+      promptRef.current?.contains(selection.anchorNode)
+    ) {
+      return;
+    }
+    setPromptExpanded(true);
+  };
   const copyLabel = t("chat.copy");
   const editLabel = t("chat.editMessage");
   const deleteLabel = t("chat.deleteMessage");
@@ -278,7 +324,29 @@ export const MessageRow = memo(function MessageRow({
       <div className="message-col">
         {message.sessionMessage ? <SessionMessageOrigin origin={message.sessionMessage} /> : null}
         {isUser || displayed ? (
-          <div className="message-bubble">
+          <div
+            ref={promptRef}
+            className={`message-bubble${promptOverflows ? " is-clamped" : ""}`}
+            {...(promptOverflows
+              ? {
+                  role: "button",
+                  tabIndex: 0,
+                  "aria-expanded": false,
+                  "aria-label": t("chat.expandPrompt"),
+                  title: t("chat.expandPrompt"),
+                  onClick: (event: ReactMouseEvent<HTMLDivElement>) => {
+                    // A link or a chip inside the prompt keeps its own action.
+                    if ((event.target as HTMLElement).closest("a, button")) return;
+                    expandPrompt();
+                  },
+                  onKeyDown: (event: ReactKeyboardEvent<HTMLDivElement>) => {
+                    if (event.key !== "Enter" && event.key !== " ") return;
+                    event.preventDefault();
+                    setPromptExpanded(true);
+                  },
+                }
+              : {})}
+          >
             {editing && editableUserMessage ? (
               <form
                 className="message-edit"

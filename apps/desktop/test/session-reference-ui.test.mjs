@@ -104,6 +104,7 @@ const shared = load(new URL("../src/features/chat/transcript/shared.tsx", import
   "../../../lib/thinking-visibility": { resolveShowThinking: () => true },
   "../../../lib/transcript-search-context": { TranscriptSearchContext: React.createContext(null) },
   "../../../lib/assistant-turns": { messageThinking: () => "" },
+  "./thinking-summary": { ThinkingSummaryTracker: class { update() { return ""; } } },
   "../../../lib/use-referenced-image-data-url": { useReferencedImageDataUrl: () => undefined },
   "../../../lib/chat-links": { isHtmlFilePath: () => false },
   "../../../lib/context-usage": {

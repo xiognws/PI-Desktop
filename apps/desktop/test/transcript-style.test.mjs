@@ -800,3 +800,24 @@ test("regenerate history pager and stable revision family are wired", async () =
   assert.match(sharedSource, /revisionRootId\?: string/);
   assert.match(sharedSource, /MessageRevisionSummary/);
 });
+
+test("a long prompt is clamped at Qoder's 100px plate and opens on request", async () => {
+  const rowSource = await readFile(
+    new URL("../src/features/chat/transcript/MessageRow.tsx", import.meta.url),
+    "utf8",
+  );
+  // Qoder's `max-h-[100px]` plate: one pasted log cannot own the viewport, and
+  // the prompt opens on click / Enter without collapsing back.
+  assert.match(rowSource, /const PROMPT_CLAMP_PX = 100;/);
+  assert.match(rowSource, /setPromptOverflows\(element\.scrollHeight > PROMPT_CLAMP_PX\)/);
+  assert.match(rowSource, /className=\{`message-bubble\$\{promptOverflows \? " is-clamped" : ""\}`\}/);
+  assert.match(rowSource, /"aria-label": t\("chat\.expandPrompt"\)/);
+  assert.match(rowSource, /if \(event\.key !== "Enter" && event\.key !== " "\) return;/);
+  // A link, a chip, or a text selection inside the prompt is not a request.
+  assert.match(rowSource, /closest\("a, button"\)/);
+  assert.match(rowSource, /selection\.isCollapsed/);
+  assert.match(
+    stylesSource,
+    /\.message-row\.user \.message-bubble\.is-clamped \{\s*max-height: 100px;\s*overflow: hidden;\s*cursor: pointer;/,
+  );
+});

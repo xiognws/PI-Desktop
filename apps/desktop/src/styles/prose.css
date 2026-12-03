@@ -51,6 +51,67 @@
   margin-bottom: 0 !important;
 }
 
+/*
+  Stream blocks. Qoder renders the answer as a list of
+  `[data-markdown-stream-block]` markdown bodies rather than one flat document, so
+  a block boundary keeps its own top space instead of collapsing into the
+  previous paragraph's margin: the first paragraph starts 12px below the block
+  above it, and a heading that opens a block keeps its own opening step
+  (28/24/20/16). Inside a block the ordinary prose rhythm is unchanged.
+*/
+.prose-chat > .markdown-block:first-child > :first-child {
+  margin-top: 0 !important;
+}
+
+.prose-chat > .markdown-block:last-child > :last-child {
+  margin-bottom: 0 !important;
+}
+
+.prose-chat > .markdown-block:not(:first-child) > :is(p, div):first-child {
+  margin-top: 12px !important;
+}
+
+.prose-chat > .markdown-block:not(:first-child) > h1:first-child {
+  margin-top: 28px !important;
+}
+
+.prose-chat > .markdown-block:not(:first-child) > h2:first-child {
+  margin-top: 24px !important;
+}
+
+.prose-chat > .markdown-block:not(:first-child) > h3:first-child {
+  margin-top: 20px !important;
+}
+
+.prose-chat > .markdown-block:not(:first-child) > :is(h4, h5, h6):first-child {
+  margin-top: 16px !important;
+}
+
+/*
+  A block that has just started receives the stream. Qoder fades it in over
+  0.16s (`opacity: .85 → 1`) so the next paragraph arrives instead of appearing;
+  the attribute is only ever on the newest block, so settled prose never
+  re-animates — and a re-mount of the transcript does not replay it.
+*/
+@keyframes markdown-stream-block-enter {
+  from {
+    opacity: 0.85;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.prose-chat > .markdown-block[data-markdown-stream-active="true"] {
+  animation: markdown-stream-block-enter 0.16s ease-out both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .prose-chat > .markdown-block[data-markdown-stream-active="true"] {
+    animation: none;
+  }
+}
+
 /* Qoder's paragraph rhythm: no margins of its own, 16px above every
    paragraph that is not the first child. Headings and lists carry their own
    bottom/top space, and adjacent block margins collapse to the larger value. */
@@ -550,6 +611,46 @@
   color: var(--ds-text-muted);
   transition: background var(--motion-duration-fast) var(--motion-ease-out), color var(--motion-duration-fast) var(--motion-ease-out), opacity var(--motion-duration-fast) var(--motion-ease-out);
   opacity: 0.75;
+}
+
+/* Code-card action group: the soft-wrap toggle sits beside copy and follows the
+   same 24px seat, so the head keeps one control rhythm. */
+.code-block-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+}
+
+.code-block .code-wrap-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: var(--radius-2xs);
+  color: var(--ds-text-muted);
+  opacity: 0.75;
+  transition: background var(--motion-duration-fast) var(--motion-ease-out), color var(--motion-duration-fast) var(--motion-ease-out), opacity var(--motion-duration-fast) var(--motion-ease-out);
+}
+
+.code-block .code-wrap-btn:hover,
+.code-block:focus-within .code-wrap-btn {
+  color: var(--ds-text-secondary);
+  background: var(--ds-code-hover-bg);
+}
+
+.code-block .code-wrap-btn.active {
+  color: var(--ds-text-primary);
+  background: var(--ds-code-hover-bg);
+  opacity: 1;
+}
+
+/* A wrapped line keeps its tokens but breaks inside the card instead of
+   scrolling sideways (Qoder `[data-wrap=true] code`). */
+.code-block[data-wrap="true"] pre code {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .code-block:hover .code-copy-btn,

@@ -11,12 +11,19 @@ export const MIN_FONT_SCALE = 0.8;
 export const MAX_FONT_SCALE = 1.5;
 export const FONT_SCALE_STEP = 0.025;
 
-/** Named Appearance presets; any step in the min/max range is also valid. */
+/**
+ * Named Appearance presets; any step in the min/max range is also valid.
+ *
+ * The four steps are Qoder's conversation ladder expressed as multipliers of the
+ * 14px body: its `small` is a 13px body, `medium` 14px (the default here too),
+ * `large` 16px, `extraLarge` 18px. Keeping the ratios means the body lands on
+ * Qoder's px at every step even though Pi scales the whole `--text-*` ramp.
+ */
 export const FONT_SCALE_PRESETS = {
-  small: 0.85,
+  small: 0.925,
   default: 1,
   large: 1.15,
-  xl: 1.25,
+  xl: 1.275,
 } as const;
 
 export type FontScalePreset = keyof typeof FONT_SCALE_PRESETS;

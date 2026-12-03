@@ -3,6 +3,7 @@ import {
   useCallback,
   useContext,
   useId,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -27,6 +28,7 @@ import { TranscriptSearchContext } from "../../../lib/transcript-search-context"
 import { disclosureKey, useAutomaticDisclosure } from "./disclosure";
 export { useAutomaticDisclosure } from "./disclosure";
 import { messageThinking as thinkingText } from "../../../lib/assistant-turns";
+import { ThinkingSummaryTracker } from "./thinking-summary";
 import { useReferencedImageDataUrl } from "../../../lib/use-referenced-image-data-url";
 import { useVerifiedChatText } from "../../../hooks/use-verified-chat-text";
 import { isHtmlFilePath } from "../../../lib/chat-links";
@@ -750,6 +752,14 @@ export const ThinkingRow = memo(function ThinkingRow({
     ) : null;
   }
   const text = thinkingText(message);
+  // Qoder labels a folded thought with a projection of the reasoning itself
+  // rather than a constant word, and re-projects it only at settled block
+  // boundaries while it streams (see `thinking-summary.ts`).
+  const tracker = useMemo(() => new ThinkingSummaryTracker(), []);
+  // Keyed on the reasoning text, exactly as Qoder projects it (`Qs0.update`):
+  // an unrelated re-render reuses the last label instead of re-projecting.
+  const summary = useMemo(() => tracker.update(text), [tracker, text]);
+  const label = summary || t("chat.thinking", { defaultValue: "Thinking" });
   return (
     <div className={`tool-row thinking ${open ? "open" : ""}`}>
       <button
@@ -764,10 +774,7 @@ export const ThinkingRow = memo(function ThinkingRow({
           <IconSparkles size={15} aria-hidden />
         </span>
         <span className="tool-row-name">
-          <TextShimmer
-            text={t("chat.thinking", { defaultValue: "Thinking" })}
-            active={streaming && !open}
-          />
+          <TextShimmer text={label} active={streaming && !open} />
         </span>
         <span className="tool-row-caret" aria-hidden>
           <IconChevronRight size={12} />

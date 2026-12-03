@@ -32,17 +32,19 @@ test("streaming prose chat stabilizes line wrapping against orphan-rebalancing r
 
 test("streaming cursor attaches to inline leaf blocks and list items instead of container lists", () => {
   // List cursor must be placed on inline content, never on nested ul/ol containers.
+  // Every selector descends through the last stream block, so the caret lands on
+  // the leaf inside the newest block rather than on its wrapper.
   assert.match(
     messagesCss,
-    /\.assistant-turn-fragment\.smooth-cursor \.prose-chat > :is\(ul, ol\):last-child li:last-child:not\(:has\(ul, ol\)\):not\(:has\(p\)\)::after/,
+    /\.assistant-turn-fragment\.smooth-cursor \.prose-chat > \.markdown-block:last-child > :is\(ul, ol\):last-child li:last-child:not\(:has\(ul, ol\)\):not\(:has\(p\)\)::after/,
   );
   assert.match(
     messagesCss,
-    /\.assistant-turn-fragment\.smooth-cursor \.prose-chat > :is\(ul, ol\):last-child li:last-child > p:last-child::after/,
+    /\.assistant-turn-fragment\.smooth-cursor \.prose-chat > \.markdown-block:last-child > :is\(ul, ol\):last-child li:last-child > p:last-child::after/,
   );
   assert.doesNotMatch(messagesCss, /li:last-child > :last-child::after/);
   assert.match(
     messagesCss,
-    /\.assistant-turn-fragment\.smooth-cursor \.prose-chat > :last-child:not\(ul\):not\(ol\)/,
+    /\.assistant-turn-fragment\.smooth-cursor \.prose-chat > \.markdown-block:last-child > :last-child:not\(ul\):not\(ol\)/,
   );
 });

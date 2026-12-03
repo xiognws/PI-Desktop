@@ -1135,6 +1135,8 @@ export const zhCN = {
     webSearchMore_other: "还有 {{count}} 个来源",
     thinkingShow: "显示思考过程",
     thinkingHide: "隐藏思考过程",
+    expandPrompt: "展开完整提问",
+    wrapLines: "长行自动换行",
     untitledTask: "新建任务",
   },
   session: {

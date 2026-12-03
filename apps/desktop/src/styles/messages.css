@@ -3110,6 +3110,17 @@
   color: var(--ds-text-secondary);
 }
 
+/* A folded thought is labelled with a projection of the reasoning (up to 120
+   characters), so that label is one truncated line: it must never wrap the row
+   into a paragraph or push the caret off the band. */
+.tool-row.thinking .tool-row-name {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
 .tool-row-header:hover .tool-row-name {
   color: var(--ds-text-primary);
 }
@@ -3883,11 +3894,11 @@
   text-wrap: wrap;
 }
 
-.assistant-turn-fragment.smooth-cursor .prose-chat > :last-child:not(ul):not(ol):not(blockquote):not(pre):not(table):not(.table-wrap)::after,
-.assistant-turn-fragment.smooth-cursor .prose-chat > :is(ul, ol):last-child li:last-child:not(:has(ul, ol)):not(:has(p))::after,
-.assistant-turn-fragment.smooth-cursor .prose-chat > :is(ul, ol):last-child li:last-child > p:last-child::after,
-.assistant-turn-fragment.smooth-cursor .prose-chat > blockquote:last-child > p:last-child::after,
-.assistant-turn-fragment.smooth-cursor .prose-chat > pre:last-child > code::after {
+.assistant-turn-fragment.smooth-cursor .prose-chat > .markdown-block:last-child > :last-child:not(ul):not(ol):not(blockquote):not(pre):not(table):not(.table-wrap)::after,
+.assistant-turn-fragment.smooth-cursor .prose-chat > .markdown-block:last-child > :is(ul, ol):last-child li:last-child:not(:has(ul, ol)):not(:has(p))::after,
+.assistant-turn-fragment.smooth-cursor .prose-chat > .markdown-block:last-child > :is(ul, ol):last-child li:last-child > p:last-child::after,
+.assistant-turn-fragment.smooth-cursor .prose-chat > .markdown-block:last-child > blockquote:last-child > p:last-child::after,
+.assistant-turn-fragment.smooth-cursor .prose-chat > .markdown-block:last-child > pre:last-child > code::after {
   content: "";
   display: inline-block;
   width: 2px;
@@ -3899,11 +3910,11 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .assistant-turn-fragment.smooth-cursor .prose-chat > :last-child:not(ul):not(ol):not(blockquote):not(pre):not(table):not(.table-wrap)::after,
-  .assistant-turn-fragment.smooth-cursor .prose-chat > :is(ul, ol):last-child li:last-child:not(:has(ul, ol)):not(:has(p))::after,
-  .assistant-turn-fragment.smooth-cursor .prose-chat > :is(ul, ol):last-child li:last-child > p:last-child::after,
-  .assistant-turn-fragment.smooth-cursor .prose-chat > blockquote:last-child > p:last-child::after,
-  .assistant-turn-fragment.smooth-cursor .prose-chat > pre:last-child > code::after {
+  .assistant-turn-fragment.smooth-cursor .prose-chat > .markdown-block:last-child > :last-child:not(ul):not(ol):not(blockquote):not(pre):not(table):not(.table-wrap)::after,
+  .assistant-turn-fragment.smooth-cursor .prose-chat > .markdown-block:last-child > :is(ul, ol):last-child li:last-child:not(:has(ul, ol)):not(:has(p))::after,
+  .assistant-turn-fragment.smooth-cursor .prose-chat > .markdown-block:last-child > :is(ul, ol):last-child li:last-child > p:last-child::after,
+  .assistant-turn-fragment.smooth-cursor .prose-chat > .markdown-block:last-child > blockquote:last-child > p:last-child::after,
+  .assistant-turn-fragment.smooth-cursor .prose-chat > .markdown-block:last-child > pre:last-child > code::after {
     animation: none;
     opacity: 0.7;
   }

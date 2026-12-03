@@ -1139,6 +1139,8 @@ export const ko = {
     webSearchMore_other: "출처 {{count}}개 더",
     thinkingShow: "생각 표시",
     thinkingHide: "생각 숨기기",
+    expandPrompt: "전체 프롬프트 보기",
+    wrapLines: "긴 줄 바꿈",
     untitledTask: "새 작업",
   },
   session: {

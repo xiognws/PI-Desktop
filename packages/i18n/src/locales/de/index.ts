@@ -1130,6 +1130,8 @@ export const de = {
     "webSearchMore_other": "+{{count}} weitere Quellen",
     "thinkingShow": "Denken anzeigen",
     "thinkingHide": "Denken ausblenden",
+    expandPrompt: "Vollständige Eingabe anzeigen",
+    wrapLines: "Lange Zeilen umbrechen",
     "untitledTask": "Neue Aufgabe"
   },
   "session": {

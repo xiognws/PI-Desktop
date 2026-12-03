@@ -26,9 +26,10 @@ describe("font scale", () => {
     expect(normalizeFontScale(0.5)).toBe(0.8);
     expect(normalizeFontScale(2)).toBe(1.5);
     expect(normalizeFontScale(1.12)).toBe(1.125);
-    expect(normalizeFontScale(FONT_SCALE_PRESETS.small)).toBe(0.85);
+    // The presets land the 14px body on Qoder's 13 / 14 / 16 / 18px steps.
+    expect(normalizeFontScale(FONT_SCALE_PRESETS.small)).toBe(0.925);
     expect(normalizeFontScale(FONT_SCALE_PRESETS.large)).toBe(1.15);
-    expect(normalizeFontScale(FONT_SCALE_PRESETS.xl)).toBe(1.25);
+    expect(normalizeFontScale(FONT_SCALE_PRESETS.xl)).toBe(1.275);
   });
 
   it("migrates the unreleased px field as px / 14", () => {

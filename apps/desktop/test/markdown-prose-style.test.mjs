@@ -157,3 +157,48 @@ test("light theme only re-inks the Shiki plate and its controls", () => {
     /:root\[data-theme="light"\] \.code-block \.code-copy-btn\s*\{/,
   );
 });
+
+test("streamed answers are a list of blocks, newest one fades in", () => {
+  // Qoder renders each streamed block as its own markdown body, so a block
+  // boundary owns its top space instead of collapsing into the previous
+  // paragraph's margin.
+  assert.match(markdownSource, /className="markdown-block"/);
+  assert.match(markdownSource, /data-markdown-stream-block="true"/);
+  assert.match(markdownSource, /streamActive=\{streaming && i === blocks\.length - 1\}/);
+  assert.match(
+    stylesSource,
+    /\.prose-chat > \.markdown-block:not\(:first-child\) > :is\(p, div\):first-child \{\s*margin-top: 12px !important;/,
+  );
+  assert.match(
+    stylesSource,
+    /\.prose-chat > \.markdown-block:not\(:first-child\) > h1:first-child \{\s*margin-top: 28px !important;/,
+  );
+  // The newest block receives the stream with Qoder's 0.16s opacity fade.
+  assert.match(stylesSource, /@keyframes markdown-stream-block-enter \{[\s\S]*?opacity: 0\.85;/);
+  assert.match(
+    stylesSource,
+    /\.prose-chat > \.markdown-block\[data-markdown-stream-active="true"\] \{\s*animation: markdown-stream-block-enter 0\.16s ease-out both;/,
+  );
+  assert.match(
+    stylesSource,
+    /prefers-reduced-motion: reduce\) \{\s*\.prose-chat > \.markdown-block\[data-markdown-stream-active="true"\] \{\s*animation: none;/,
+  );
+  // The streaming caret still lands on the last element inside the last block.
+  assert.match(
+    stylesSource,
+    /\.assistant-turn-fragment\.smooth-cursor \.prose-chat > \.markdown-block:last-child > :last-child:not\(ul\)/,
+  );
+});
+
+test("a code card can soft-wrap long lines in place", () => {
+  // Qoder's `data-wrap` toggle: the line breaks inside the card instead of
+  // scrolling sideways.
+  assert.match(markdownSource, /const \[wrap, setWrap\] = useState\(false\);/);
+  assert.match(markdownSource, /data-wrap=\{wrap \? "true" : undefined\}/);
+  assert.match(markdownSource, /aria-pressed=\{wrap\}/);
+  assert.match(markdownSource, /t\("chat\.wrapLines"\)/);
+  assert.match(
+    stylesSource,
+    /\.code-block\[data-wrap="true"\] pre code \{\s*white-space: pre-wrap;\s*overflow-wrap: anywhere;/,
+  );
+});

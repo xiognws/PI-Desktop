@@ -34,6 +34,26 @@
   line-height: var(--leading-display);
 }
 
+/* A prompt taller than Qoder's 100px plate is clamped one-way: the plate reads
+   as cut-off prose until the user clicks it (or presses Enter on it), and an
+   expanded prompt stays expanded. The pointer affordance is the plate itself, so
+   a link or chip inside it keeps its own action. */
+.message-row.user .message-bubble.is-clamped {
+  max-height: 100px;
+  overflow: hidden;
+  cursor: pointer;
+  transition: background-color var(--motion-duration-fast) var(--motion-ease-out);
+}
+
+.message-row.user .message-bubble.is-clamped:hover {
+  background: var(--ds-bg-hover);
+}
+
+.message-row.user .message-bubble.is-clamped:focus-visible {
+  outline: 2px solid var(--ds-focus);
+  outline-offset: 2px;
+}
+
 /* Turn rhythm (Qoder): prompt → reply 24px, reply → next prompt 20px. The
    user row owns the 24px side of the first gap and the 20px side of the
    second, so consecutive rows never need a margin trick. */
