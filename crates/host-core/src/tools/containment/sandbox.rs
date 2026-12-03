@@ -37,18 +37,57 @@ pub enum SandboxPolicy {
     RestrictedToken,
 }
 
+/// The policy the user chose, cached where the tool layer can read it.
+///
+/// The choice lives in the settings blob, which the tools layer has no handle on: it runs
+/// inside whichever call reached it, with no database and no session. Caching the parsed
+/// value here is the smallest way to keep one source of truth without threading a database
+/// through every tool call.
+static CONFIGURED: std::sync::OnceLock<std::sync::RwLock<SandboxPolicy>> =
+    std::sync::OnceLock::new();
+
+fn configured_cell() -> &'static std::sync::RwLock<SandboxPolicy> {
+    CONFIGURED.get_or_init(|| std::sync::RwLock::new(SandboxPolicy::Off))
+}
+
+/// Record the user's choice. Called whenever settings load or change.
+pub fn configure(settings: &serde_json::Value) {
+    let policy = parse_policy(
+        settings
+            .get("toolSandbox")
+            .and_then(serde_json::Value::as_str),
+    );
+    *configured_cell()
+        .write()
+        .unwrap_or_else(|error| error.into_inner()) = policy;
+}
+
+/// The policy in force. An environment variable wins, because a developer testing the
+/// sandbox should not have to change the user's saved settings to do it.
+pub fn effective() -> SandboxPolicy {
+    match std::env::var("PI_TOOL_SANDBOX").ok().as_deref() {
+        Some(value) => parse_policy(Some(value)),
+        None => *configured_cell()
+            .read()
+            .unwrap_or_else(|error| error.into_inner()),
+    }
+}
+
+fn parse_policy(value: Option<&str>) -> SandboxPolicy {
+    match value {
+        Some("container") => SandboxPolicy::Container,
+        Some("restricted") => SandboxPolicy::RestrictedToken,
+        _ => SandboxPolicy::Off,
+    }
+}
+
 impl SandboxPolicy {
-    /// Read the requested policy from the environment, for a build that is being tried
-    /// out rather than shipped.
+    /// Read the requested policy from the environment alone, ignoring settings.
     ///
-    /// One variable, one place: when the runner is wired up this becomes a setting, and
-    /// the mapping stays in a single function instead of spreading through call sites.
+    /// Kept for the tests and for a build being tried out; callers that serve a user ask
+    /// [`effective`] instead, which also honours the saved setting.
     pub fn from_environment() -> Self {
-        match std::env::var("PI_TOOL_SANDBOX").as_deref() {
-            Ok("container") => SandboxPolicy::Container,
-            Ok("restricted") => SandboxPolicy::RestrictedToken,
-            _ => SandboxPolicy::Off,
-        }
+        parse_policy(std::env::var("PI_TOOL_SANDBOX").ok().as_deref())
     }
 
     pub fn is_off(self) -> bool {
@@ -1079,6 +1118,34 @@ mod tests {
         assert!(stdout.contains("piped-hello"), "stdout was {stdout:?}");
         assert!(child.container_sid.starts_with("S-1-15-2-"));
         assert_eq!(child.wait(), Some(0));
+    }
+
+    /// The saved setting reaches the decision, and an unusable value falls back to off
+    /// rather than to something a user never chose.
+    #[test]
+    fn the_saved_setting_decides_the_policy() {
+        // This test owns the cached policy: no other test in the crate reads it without
+        // setting it first, and the environment override is checked separately below.
+        configure(&serde_json::json!({ "toolSandbox": "container" }));
+        if std::env::var("PI_TOOL_SANDBOX").is_err() {
+            assert_eq!(effective(), SandboxPolicy::Container);
+        }
+        configure(&serde_json::json!({ "toolSandbox": "restricted" }));
+        if std::env::var("PI_TOOL_SANDBOX").is_err() {
+            assert_eq!(effective(), SandboxPolicy::RestrictedToken);
+        }
+        configure(&serde_json::json!({ "toolSandbox": "nonsense" }));
+        if std::env::var("PI_TOOL_SANDBOX").is_err() {
+            assert_eq!(
+                effective(),
+                SandboxPolicy::Off,
+                "an unknown value is not a choice"
+            );
+        }
+        configure(&serde_json::json!({}));
+        if std::env::var("PI_TOOL_SANDBOX").is_err() {
+            assert_eq!(effective(), SandboxPolicy::Off);
+        }
     }
 
     /// The audit log stores these names, so they are part of a contract: renaming a

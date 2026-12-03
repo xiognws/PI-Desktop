@@ -915,6 +915,15 @@ fn normalize_settings_value(mut value: Value) -> Value {
                 Value::String(tools::shell::default_shell_id().into()),
             );
         }
+        // ADR 0434: the sandbox is a user setting, and an unusable value falls back to
+        // the documented default rather than reaching the decision layer as a surprise.
+        let valid_tool_sandbox = object
+            .get("toolSandbox")
+            .and_then(Value::as_str)
+            .is_some_and(|value| matches!(value, "off" | "container" | "restricted"));
+        if !valid_tool_sandbox {
+            object.insert("toolSandbox".into(), Value::String("off".into()));
+        }
         let valid_large_paste_threshold = object
             .get("largePasteThreshold")
             .and_then(Value::as_i64)
@@ -1070,6 +1079,16 @@ fn validate_settings_value(value: &Value) -> Result<(), JsonRpcError> {
     let Some(object) = value.as_object() else {
         return Ok(());
     };
+    if object
+        .get("toolSandbox")
+        .is_some_and(|value| !matches!(value.as_str(), Some("off" | "container" | "restricted")))
+    {
+        return Err(rpc_err(
+            1002,
+            "toolSandbox must be off, container or restricted",
+            "INVALID_PARAMS",
+        ));
+    }
     if object
         .get("scheduledTasksEnabled")
         .is_some_and(|enabled| !enabled.is_boolean())
@@ -2913,6 +2932,7 @@ async fn handle_request(
                 json!({
                     "defaultMode": "agent",
                     "defaultCommandShell": tools::shell::default_shell_id(),
+                    "toolSandbox": "off",
                     "theme": "dark",
                     "enterToSend": true,
                     "largePasteThreshold": DEFAULT_LARGE_PASTE_THRESHOLD,
@@ -2924,6 +2944,9 @@ async fn handle_request(
                     "onboardingDismissed": false
                 })
             }));
+            // The sandbox decision is made in the tools layer, which has no settings
+            // handle; this caches the parsed choice where it can be read.
+            crate::tools::containment::sandbox::configure(&settings);
             // Repair on read: a binding whose provider row is already gone —
             // deleted by a build that did not prune, an uninstalled plugin, or
             // synced bundle — is dropped here and the store is corrected, so
@@ -2998,6 +3021,9 @@ async fn handle_request(
             st.db
                 .set_setting("app", &settings)
                 .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?;
+            // The tools layer decides containment and cannot see settings, so the choice
+            // is cached as it is saved rather than re-read on every tool call.
+            crate::tools::containment::sandbox::configure(&settings);
             // Keep the marketplace channel in memory aligned with settings.
             // Legacy source values are ignored, so this remains the official
             // channel; the renderer owns remote refresh timing.
@@ -6065,7 +6091,7 @@ async fn handle_request(
                 // tool because this is where the session, and therefore the audit row,
                 // lives - an uncontained run that leaves no trace is the failure mode this
                 // exists to prevent.
-                let sandbox_policy = crate::tools::containment::sandbox::SandboxPolicy::from_environment();
+                let sandbox_policy = crate::tools::containment::sandbox::effective();
                 execute_audit["sandboxPolicy"] = json!(format!("{sandbox_policy:?}"));
                 let _ = audit::append(&st.db, "tool_execute", Some(&p.session_id), execute_audit);
 

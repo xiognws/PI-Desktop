@@ -345,7 +345,7 @@ pub async fn execute(
     // decision layer here means the setting is never silently ignored - it either
     // contains the call or refuses it with the reason.
     let decision = super::containment::sandbox::decide(
-        super::containment::sandbox::SandboxPolicy::from_environment(),
+        super::containment::sandbox::effective(),
         super::containment::sandbox::availability(),
         "execute_code asked for containment",
     )
