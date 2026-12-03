@@ -1,0 +1,18 @@
+apps/desktop/electron/main/index.ts
+  h_201ed4c689ac8b 94,591-597,616,618-642
+apps/desktop/electron/main/runtime/agent-event-batcher.ts
+  h_201ed4c689ac8b 1-125
+apps/desktop/test/agent-event-batcher.test.mjs
+  h_201ed4c689ac8b 1-169
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "14b3b4a2cf418a8fab5d498e1c37547adba7d442",
+  "prompts": {},
+  "humans": {
+    "h_201ed4c689ac8b": {
+      "author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
