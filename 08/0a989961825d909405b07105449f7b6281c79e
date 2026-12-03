@@ -1,0 +1,23 @@
+apps/desktop/electron/main/runtime/session-launch.ts
+  s_b7b29f2bdd03f8::t_b7a65e06a147ad 39,43,62,467-520
+apps/desktop/test/smart-mode-wiring.test.mjs
+  s_b7b29f2bdd03f8::t_f6bd1e18a747cd 94-109
+docs/spec/03-runtime/11-provider-model-system.md
+  s_b7b29f2bdd03f8::t_497d20555ef92f 1006-1014
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "080a989961825d909405b07105449f7b6281c79e",
+  "prompts": {},
+  "sessions": {
+    "s_b7b29f2bdd03f8": {
+      "agent_id": {
+        "tool": "qoder-cn",
+        "id": "e2a14d0b-47ce-431f-9e32-6ca188928d50",
+        "model": "unknown"
+      },
+      "human_author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
