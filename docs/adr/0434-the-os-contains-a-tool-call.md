@@ -389,6 +389,18 @@ because `icacls` reports success on a path it processed nothing in.
 
 What is **not** contained yet, stated so the ledger's "delivered" is not read as "everything":
 
+- **MXC was measured too, and it changes the choice for everything except the shell.**
+  Microsoft Execution Containers states a policy instead of writing ACLs, which is why it
+  needs no per-toolchain grant table and why Codex uses it on Windows. Measured on a host
+  at Windows 11 25H2 (26200.9711) through `mxc-sdk` 1.1.0: a contained `cmd.exe` runs and
+  returns output under both `process` and `processcontainer` containment, while
+  `bash.exe` still exits `0xC0000142` under both. The shell therefore fails to initialise
+  under every containment mechanism this host offers - AppContainer directly, MXC
+  `process`, and MXC `processcontainer` - and the cause is the MSYS runtime, not the
+  permission model. MXC remains the better mechanism for the tools that do work inside it:
+  it enforces reads as well as writes, and it leaves the filesystem untouched, so a
+  sandbox can be narrowed, widened or discarded per call without an ACL write and without
+  a walk over the tree;
 - **the bash and browser tools** — they call `containment::contain` for the tree boundary
   only. Wiring the shell was attempted and measured, and it is not a one-line change: a
   contained git-bash fails with `STATUS_DLL_INIT_FAILED` when its executable's directory is

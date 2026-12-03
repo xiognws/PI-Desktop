@@ -20,6 +20,8 @@
 mod appcontainer;
 mod cases;
 #[cfg(windows)]
+mod mxc_probe;
+#[cfg(windows)]
 mod diag;
 mod win;
 
@@ -111,6 +113,16 @@ fn main() -> ExitCode {
             let rest: Vec<String> = args.collect();
             ExitCode::from(diag::run(std::path::Path::new(&program), &rest) as u8)
         }
+        // `mxc <program> [args...]` asks Microsoft's containment the same question the
+        // AppContainer entry point answers, with a policy instead of ACL grants.
+        "mxc" => {
+            let Some(program) = args.next() else {
+                eprintln!("mxc needs a program");
+                return ExitCode::from(2);
+            };
+            let rest: Vec<String> = args.collect();
+            ExitCode::from(mxc_probe::run(std::path::Path::new(&program), &rest) as u8)
+        }
         "baseline" => run(&[Containment::Baseline]),
         "restricted" => run(&[Containment::RestrictedToken]),
         "appcontainer" => run(&[Containment::AppContainer]),
@@ -129,7 +141,7 @@ fn main() -> ExitCode {
 
 fn usage() {
     eprintln!(
-        "sandbox-probe\n  all | baseline | restricted | appcontainer | child <case> | diag <program>\n\
+        "sandbox-probe\n  all | baseline | restricted | appcontainer | child <case> | diag <program> | mxc <program>\n\
          environment:\n  SANDBOX_PROBE_ROOT  where workspaces and probe scratch live"
     );
 }
