@@ -1,0 +1,21 @@
+crates/sandbox-probe/src/appcontainer.rs
+  s_b7b29f2bdd03f8::t_d058425646e492 51-53,57-59
+docs/adr/0434-the-os-contains-a-tool-call.md
+  s_b7b29f2bdd03f8::t_9f6ae0857fa8aa 401-413
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "1282f40a0a1fe024999289096fec511863d94e56",
+  "prompts": {},
+  "sessions": {
+    "s_b7b29f2bdd03f8": {
+      "agent_id": {
+        "tool": "qoder-cn",
+        "id": "e2a14d0b-47ce-431f-9e32-6ca188928d50",
+        "model": "unknown"
+      },
+      "human_author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
