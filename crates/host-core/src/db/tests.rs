@@ -2529,3 +2529,164 @@ fn a_turn_closed_as_aborted_without_a_boundary_gets_one_on_the_next_open() {
         record.text
     );
 }
+
+#[test]
+fn a_turn_the_previous_run_left_running_is_reported_as_an_unread_result() {
+    // The session list is where a person decides what to open next, and a turn a
+    // quit cut off used to leave nothing there: the transcript got its
+    // "Interrupted:" sentence, the row stayed as if the session were idle history.
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("pi.sqlite");
+    let started = now_ms() - 40 * 60 * 1000;
+    {
+        let db = Database::open(&path).unwrap();
+        db.conn()
+            .execute(
+                "INSERT INTO sessions (id, title, created_at, updated_at) VALUES ('s-5', 'cut off', ?1, ?1)",
+                params![started],
+            )
+            .unwrap();
+        db.conn()
+            .execute(
+                "INSERT INTO turns (id, session_id, status, started_at) VALUES ('t-5', 's-5', 'running', ?1)",
+                params![started],
+            )
+            .unwrap();
+        db.conn()
+            .execute(
+                "INSERT INTO messages (id, session_id, turn_id, seq, role, text, created_at)
+                 VALUES ('m-cut', 's-5', 't-5', 1, 'assistant', 'working on it', ?1)",
+                params![started + 60_000],
+            )
+            .unwrap();
+        crate::session_ledger::append(&db, "s-5", Some("t-5"), "turn-start", "Asked: keep going")
+            .unwrap();
+    }
+
+    let db = Database::open(&path).unwrap();
+    let (kind, code, read_at): (String, Option<String>, Option<i64>) = db
+        .conn()
+        .query_row(
+            "SELECT kind, error_code, read_at FROM notifications WHERE turn_id = 't-5'",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .expect("the interrupted turn was reported as a result");
+    assert_eq!(kind, "task.failed");
+    assert_eq!(code.as_deref(), Some("INTERRUPTED_TURN"));
+    assert!(
+        read_at.is_none(),
+        "a result nobody has looked at stays unread"
+    );
+}
+
+#[test]
+fn picking_one_model_stores_the_opt_out_marker() {
+    // Smart mode is on by default, so a stored NULL cannot mean "off" — otherwise the
+    // next turn would adopt the settings pair and overrule the model just chosen.
+    let dir = tempfile::tempdir().unwrap();
+    let db = Database::open(&dir.path().join("pi.sqlite")).unwrap();
+    let session = crate::sessions::create_session_with_thinking(
+        &db,
+        Some("chat".into()),
+        Some("agent".into()),
+        Some("main-p".into()),
+        Some("main-m".into()),
+        None,
+        None,
+    )
+    .unwrap();
+    crate::sessions::configure_session_full(
+        &db,
+        &session.id,
+        "agent",
+        Some("main-p"),
+        Some("main-m"),
+        None,
+        None,
+        None,
+        None,
+        crate::sessions::SmartModeWrite::Clear,
+    )
+    .unwrap();
+    let raw: Option<String> = db
+        .conn()
+        .query_row(
+            "SELECT smart_mode_json FROM sessions WHERE id = ?1",
+            [&session.id],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(
+        raw.as_deref(),
+        Some(crate::sessions::SMART_MODE_OPTED_OUT_JSON)
+    );
+}
+
+#[test]
+fn the_settings_pair_is_adopted_by_a_session_nobody_configured() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = Database::open(&dir.path().join("pi.sqlite")).unwrap();
+    let fresh = crate::sessions::create_session_with_thinking(
+        &db,
+        Some("never configured".into()),
+        Some("agent".into()),
+        Some("legacy-p".into()),
+        Some("legacy-m".into()),
+        None,
+        None,
+    )
+    .unwrap();
+    let opted_out = crate::sessions::create_session_with_thinking(
+        &db,
+        Some("picked one model".into()),
+        Some("agent".into()),
+        Some("other-p".into()),
+        Some("other-m".into()),
+        None,
+        None,
+    )
+    .unwrap();
+    crate::sessions::configure_session_full(
+        &db,
+        &opted_out.id,
+        "agent",
+        Some("other-p"),
+        Some("other-m"),
+        None,
+        None,
+        None,
+        None,
+        crate::sessions::SmartModeWrite::Clear,
+    )
+    .unwrap();
+
+    let updated =
+        crate::sessions::sync_smart_pair(&db, ("main-p", "main-m"), ("sub-p", "sub-m"), Some(true))
+            .unwrap();
+    assert_eq!(
+        updated, 1,
+        "only the session that never chose follows the settings"
+    );
+
+    let adopted: String = db
+        .conn()
+        .query_row(
+            "SELECT smart_mode_json FROM sessions WHERE id = ?1",
+            [&fresh.id],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert!(adopted.contains("\"main-m\""), "{adopted}");
+    assert!(adopted.contains("\"sub-m\""), "{adopted}");
+
+    let kept: String = db
+        .conn()
+        .query_row(
+            "SELECT smart_mode_json FROM sessions WHERE id = ?1",
+            [&opted_out.id],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(kept, crate::sessions::SMART_MODE_OPTED_OUT_JSON);
+}

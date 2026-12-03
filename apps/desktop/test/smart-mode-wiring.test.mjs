@@ -110,3 +110,17 @@ test("a launch repairs a session whose pair predates the settings", () => {
   assert.match(launch, /host\s*\n?\s*\?\.call\("sessions\.syncSmartPair"/);
   assert.match(launch, /smart pair re-applied from settings/);
 });
+
+test("smart mode is on by default, and a session that picked one model stays off", () => {
+  // On by default: a session nobody configured adopts the settings pair, so a
+  // first turn is already supervised instead of running on whatever model the
+  // session was created with.
+  assert.match(launch, /if \(settingsPair && !session\.smartMode\)/);
+  assert.match(launch, /session\.smartMode = snapshotFromTemplate\(settingsPair\);/);
+  assert.match(launch, /smart pair adopted from settings/);
+  // The stored opt-out marker is a decision: the settings pair must not overrule it.
+  assert.match(launch, /!isSmartModeOptedOut\(session\.smartMode\)/);
+  // And the chip reads a real pair, not merely "not null", so an opted-out session
+  // does not render as if smart mode were on.
+  assert.match(composer, /normalizeSmartSnapshot\(activeSession\?\.smartMode/);
+});

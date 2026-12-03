@@ -2138,6 +2138,14 @@ pub fn configure_session_with_mode_snapshot(
     )
 }
 
+/// What a cleared snapshot stores instead of `NULL`.
+///
+/// Smart mode is on by default, so a stored `NULL` cannot mean "off": the next
+/// turn would adopt the settings pair again and overrule the user who picked one
+/// model. The marker keeps the two states apart, and a reader that wants a pair
+/// treats it as none.
+pub const SMART_MODE_OPTED_OUT_JSON: &str = r#"{"enabled":false}"#;
+
 /// What a configure call does with the session's Smart-mode snapshot.
 ///
 /// Three states rather than `Option`: a call that never mentioned smart mode
@@ -2220,7 +2228,6 @@ pub fn configure_session_full(
                  fast_mode = COALESCE(?8, fast_mode),
                  smart_mode_json = CASE ?10
                      WHEN 0 THEN smart_mode_json
-                     WHEN 1 THEN NULL
                      ELSE ?11
                  END,
                  mode_snapshot_hash = ?9,
@@ -2243,8 +2250,10 @@ pub fn configure_session_full(
                 SmartModeWrite::Set(_) => 2,
             },
             match smart_mode {
+                // An explicit "off" is stored, not cleared: see SMART_MODE_OPTED_OUT_JSON.
+                SmartModeWrite::Clear => Some(SMART_MODE_OPTED_OUT_JSON),
                 SmartModeWrite::Set(raw) => Some(raw),
-                _ => None,
+                SmartModeWrite::Keep => None,
             }
         ])?;
     if changed == 0 {
@@ -2269,24 +2278,38 @@ pub fn sync_smart_pair(
     sub: (&str, &str),
     turn_routing: Option<bool>,
 ) -> Result<usize> {
-    let rows: Vec<(String, String)> = {
+    let rows: Vec<(String, Option<String>)> = {
         let conn = db.conn();
         let mut statement = conn.prepare_cached(
-            "SELECT id, smart_mode_json FROM sessions
-             WHERE smart_mode_json IS NOT NULL AND deleted_at IS NULL",
+            // Every live session, not only the ones that already carry a pair:
+            // smart mode is on by default, so a session nobody configured takes
+            // the pair the next time the settings change.
+            "SELECT id, smart_mode_json FROM sessions WHERE deleted_at IS NULL",
         )?;
         let mut rows = statement.query([])?;
         let mut collected = Vec::new();
         while let Some(row) = rows.next()? {
-            collected.push((row.get::<_, String>(0)?, row.get::<_, String>(1)?));
+            collected.push((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?));
         }
         collected
     };
     let mut updated = 0usize;
     for (id, raw) in rows {
-        let Ok(mut value) = serde_json::from_str::<serde_json::Value>(&raw) else {
-            continue;
+        // `NULL` is a session nobody configured, which adopts the pair; the stored
+        // opt-out marker is a decision and is left alone.
+        let mut value = match raw {
+            // Nobody configured this session: it adopts the pair.
+            None => serde_json::json!({}),
+            Some(raw) => {
+                let Ok(parsed) = serde_json::from_str::<serde_json::Value>(&raw) else {
+                    continue;
+                };
+                parsed
+            }
         };
+        if value.get("enabled").and_then(serde_json::Value::as_bool) == Some(false) {
+            continue;
+        }
         let Some(entry) = value.as_object_mut() else {
             continue;
         };
@@ -4784,7 +4807,9 @@ mod tests {
         let updated =
             sync_smart_pair(&db, ("p-new", "strong-new"), ("p-new", "cheap-new"), Some(false))
                 .unwrap();
-        assert_eq!(updated, 1, "only the session that runs on a pair follows");
+        // Two, not one: smart mode is on by default, so the session nobody
+        // configured adopts the pair here as well. The one that opted out does not.
+        assert_eq!(updated, 2, "every session that never chose follows the settings");
 
         let raw: String = db
             .conn()
@@ -4818,8 +4843,9 @@ mod tests {
         assert_eq!(value["policy"]["turnRouting"], false, "left exactly as it was");
         assert_eq!(value["sub"]["modelId"], "m-y");
 
-        // A session with no pair is untouched: there is no second half to point anywhere.
-        let plain_raw: Option<String> = db
+        // A session that never chose anything now runs on the pair, with the switch
+        // the settings page carries.
+        let plain_raw: String = db
             .conn()
             .query_row(
                 "SELECT smart_mode_json FROM sessions WHERE id = ?1",
@@ -4827,7 +4853,33 @@ mod tests {
                 |row| row.get(0),
             )
             .unwrap();
-        assert!(plain_raw.is_none());
+        let plain_value: serde_json::Value = serde_json::from_str(&plain_raw).unwrap();
+        assert_eq!(plain_value["main"]["modelId"], "m-x");
+        assert_eq!(plain_value["sub"]["modelId"], "m-y");
+
+        // The stored opt-out marker is a decision, not an empty slot: the settings
+        // pair must not be adopted into a session whose user picked one model.
+        let opted_out = create_session(&db, Some("single".into()), None, None, None, None).unwrap();
+        db.conn()
+            .execute(
+                "UPDATE sessions SET smart_mode_json = ?2 WHERE id = ?1",
+                params![opted_out.id, SMART_MODE_OPTED_OUT_JSON],
+            )
+            .unwrap();
+        let updated = sync_smart_pair(&db, ("p-z", "m-z"), ("p-w", "m-w"), Some(true)).unwrap();
+        assert_eq!(
+            updated, 2,
+            "the pair session and the adopting one, never the opt-out"
+        );
+        let kept: String = db
+            .conn()
+            .query_row(
+                "SELECT smart_mode_json FROM sessions WHERE id = ?1",
+                params![opted_out.id],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(kept, SMART_MODE_OPTED_OUT_JSON);
     }
 
     #[test]

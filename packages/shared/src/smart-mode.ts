@@ -149,17 +149,22 @@ export type SmartModePolicy = {
  * `Task`, and every report comes back to the main model for review. That is what
  * `delegateToSub` configures, and it is on by default.
  *
- * Routing whole turns to the cheap half is therefore off by default. It was the
- * first shape of this feature and it failed in the field: a cheap turn that
- * answered with a sentence instead of calling a tool ended the turn, nothing
- * escalated, and the strong half never saw the work it was supposed to own. The
- * switch stays for measuring that trade-off, not as a supported default.
+ * Routing whole turns to the cheap half is on as well, and it is a different
+ * decision from delegation: a turn nobody objected to (short, no code markers, no
+ * tool intent) is answered by the cheap half end to end, and `delegateToSub` still
+ * governs the turns the main model owns. It was off while a cheap turn could end
+ * on a sentence with nothing escalating; the kernel's narration nudge closes that
+ * hole, so the cheap half may take plain conversational turns again.
  */
 export const DEFAULT_SMART_POLICY: SmartModePolicy = {
-  // Off by default: the main model supervises and delegates the execution through
-  // `Task`, which is the shape this feature is documented to have. The cheap half still
-  // does the work — it just does it with somebody reading the report.
-  turnRouting: false,
+  // Whole-turn routing is on by default, together with `delegateToSub`: the pair
+  // supervises and delegates, and a plain conversational turn is answered by the
+  // cheap half. It was off while the cheap half could end a turn on a sentence
+  // ("let me read the file:") with nothing escalating — that failure is corrected
+  // now by the kernel's narration nudge, which sends such a turn back to take the
+  // step in the same turn. A user who does not want the pair simply picks one
+  // model, which clears the session's snapshot.
+  turnRouting: true,
   escalateAfterToolErrors: 2,
   escalateAfterTotalToolErrors: 8,
   escalateAfterSteps: 120,
@@ -196,6 +201,23 @@ export type SmartModeSnapshot = {
   sub: SmartBinding;
   policy: SmartModePolicy;
 };
+
+/**
+ * Whether a stored Smart-mode value is the explicit "I picked one model" marker.
+ *
+ * A session that was never configured and a session the user switched away from
+ * both read as "no pair", and the difference decides whether the settings pair may
+ * be adopted on the next turn. The marker is a stored `{"enabled":false}` so the
+ * two never blur again, and smart mode can then be on by default without
+ * overruling a choice somebody already made.
+ */
+export function isSmartModeOptedOut(value: unknown): boolean {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    (value as { enabled?: unknown }).enabled === false
+  );
+}
 
 /** `providerId/modelId`, the key shape the delegation catalog already uses. */
 export function smartBindingKey(binding: SmartBinding): string {

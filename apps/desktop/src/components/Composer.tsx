@@ -18,6 +18,7 @@ import {
   imageGenerationBindings,
   isImageGenerationModel,
   normalizeLargePasteThreshold,
+  normalizeSmartSnapshot,
   smartTemplateFromSettings,
   snapshotFromTemplate,
 } from "@pi-workspace/shared";
@@ -325,7 +326,9 @@ export function Composer({
   // Smart mode's pair, from settings. `null` unless both halves are configured,
   // so a half-set template never becomes a selectable mode.
   const smartTemplate = smartTemplateFromSettings(settings);
-  const smartPairActive = (activeSession?.smartMode ?? null) !== null;
+  // A snapshot the user opted out of is stored as `{ enabled: false }`, so "not
+  // null" is not the test: only a real pair counts as an active smart session.
+  const smartPairActive = normalizeSmartSnapshot(activeSession?.smartMode ?? null) !== null;
   // Provider labels for the pair: the two halves may come from different providers,
   // so the model ids alone are ambiguous once that is allowed.
   const providerLabelOf = (id: string) => {

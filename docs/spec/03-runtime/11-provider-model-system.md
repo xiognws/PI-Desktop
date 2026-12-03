@@ -1072,32 +1072,32 @@ answers; `sub` takes mechanical turns and delegated work. ADR 0405.
 - **Sub availability.** The cheap half must be enabled, reachable (`baseUrl`),
   listed on its provider and able to sign a request. Otherwise the turn stays on
   `main` and the decision records `downgradedFrom: "sub"`.
-- **Supervision is the default; routing is the experiment.** `turnRouting`
-  defaults to `off`: every turn stays on `main`, which owns it and reaches the
-  pair's `sub` binding only through `Task` (`delegationDefaultModel`). Routing
-  whole turns to the cheap half is opt-in, and the audit that settled the default
-  is the reason: 70 of 93 turns of one day on the cheap half, 29 of them aborted,
-  and one session where thirteen consecutive turns ran unsupervised because every
-  prompt was short. With routing on, a simple, mechanical or first turn is served
-  by `sub`, and these hand it back to `main`:
+- **Routing and delegation are both on by default.** `turnRouting` defaults to
+  `on` together with `delegateToSub`: a plain conversational turn is served by
+  `sub` end to end, and a turn that needs work stays on `main`, which owns it and
+  dispatches the execution through `Task` (`delegationDefaultModel`). These hand a
+  turn back to `main`:
   * a prompt that follows a turn of `WORK_TURN_STEPS` (40) tool calls or more
     (`work-followup`) — the only signal that survives a three-word prompt;
   * a prompt that says "continue" after a turn that did any work at all
     (`continuation-main`) — "继续会话id=…" is twenty characters and can stand for
     hundreds of calls;
   * a turn that trips a brake mid-flight (below).
-  A routed turn with nothing behind it stays cheap. The stored switch is retired
-  once: a settings record written while the old default was `on` cannot be told
-  apart from a deliberate choice, so `settings.get` clears it a single time,
-  stamps that it did, and points the sessions already on a pair at the supervised
-  shape. A `true` chosen afterwards is honoured — the retirement runs once. The supervised turn's prompt
-  carries the `smart_orchestrator` section: state the goal, decompose into
-  checkable steps, hand the mechanical ones to the cheap half, verify each report
-  before the next step, take a step over when it stalls, and never end a turn by
-  announcing the next step. Routing whole turns to the cheap half is an opt-in
-  cost experiment, because a routed turn that stalls has no supervisor: it ends
-  where a turn always ends — when the model stops calling tools — and nothing
-  escalates a turn that is no longer running.
+  Routing was default-off while a cheap turn could end on "Let me read the file:"
+  with nothing escalating; the kernel now sends such a turn back to take the step
+  in the same turn (`NARRATION_NUDGE`, §5e.3 of the agent runtime), which is what
+  makes a whole turn safe to hand to the cheap half.
+  **Opting out is picking one model.** Naming a single model in the composer
+  stores the session's explicit opt-out marker (`{"enabled": false}`) instead of
+  clearing the snapshot, so "never configured" and "the user switched away" stay
+  distinguishable. A session with no snapshot at all — nobody has chosen anything
+  for it — adopts the settings pair on its next turn, and a launch re-applies the
+  settings pair to a session that already carries one; the opt-out marker is left
+  alone by both. The supervised turn's prompt carries the `smart_orchestrator`
+  section: state the goal, decompose into checkable steps, hand the mechanical
+  ones to the cheap half, verify each report before the next step, take a step
+  over when it stalls, and never end a turn by announcing the next step.
+
 - **Brakes.** A `sub` turn hands the rest of itself to `main` on any of: two
   consecutive tool failures (`tool-errors`), eight failures in total
   (`tool-errors-total`), 120 model steps (`steps`), or the configured share of the

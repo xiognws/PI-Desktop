@@ -36,7 +36,9 @@ import {
   ErrorCodes as SharedErrorCodes,
   type SmartCapabilities,
   type SmartTier,
+  isSmartModeOptedOut,
   smartTemplateFromSettings,
+  snapshotFromTemplate,
   trustedExtensionAgentKeyFromProviderId,
   type UserSkillRecord,
   type UserSubagentRecord,
@@ -481,7 +483,21 @@ export function createSessionLaunchRuntime({
     const settingsPair = smartTemplateFromSettings(
       settings as Parameters<typeof smartTemplateFromSettings>[0],
     );
-    if (session.smartMode && settingsPair) {
+    // Smart mode is on by default: a session nobody configured runs on the
+    // settings pair from its first turn. `null` is "never configured" — a user who
+    // picked one model stores the opt-out marker instead, and that choice is not
+    // overruled here or anywhere else.
+    if (settingsPair && !session.smartMode) {
+      session.smartMode = snapshotFromTemplate(settingsPair);
+      logger.app("session", "info", "smart pair adopted from settings", {
+        sessionId,
+        data: {
+          main: `${settingsPair.main.providerId}/${settingsPair.main.modelId}`,
+          sub: `${settingsPair.sub.providerId}/${settingsPair.sub.modelId}`,
+        },
+      });
+    }
+    if (session.smartMode && settingsPair && !isSmartModeOptedOut(session.smartMode)) {
       const reconciled = withSmartPair(session.smartMode, settingsPair);
       if (reconciled !== session.smartMode) {
         const unservable = (

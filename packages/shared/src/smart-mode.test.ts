@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { WORK_TURN_STEPS,
   DEFAULT_SMART_POLICY,
   decideTurnTier,
+  isSmartModeOptedOut,
   normalizeSmartPolicy,
   normalizeSmartSnapshot,
   normalizeSmartTemplate,
@@ -34,11 +35,11 @@ const signals = (patch: Partial<SmartTurnSignals> = {}): SmartTurnSignals => ({
 });
 
 /**
- * The turn router as an opt-in policy.
+ * The router as it ships.
  *
- * Routing whole turns to the cheap model is no longer the default — the main
- * model supervises and delegates the execution instead — so every routing rule
- * below has to ask for the router explicitly.
+ * Whole-turn routing is on by default together with delegation; `ROUTING_OFF` is
+ * the shape a user gets by picking one model, and the rules below are the same
+ * under both policies.
  */
 const ROUTING_ON = { ...DEFAULT_SMART_POLICY, turnRouting: true };
 const routeTurn = (patch: Partial<SmartTurnSignals> = {}) =>
@@ -79,18 +80,22 @@ describe("smart mode policy normalization", () => {
 });
 
 describe("turn routing", () => {
-  it("supervises by default, and the work still goes to the cheap half", () => {
-    // The pair's documented shape: the main model holds the turn and dispatches the
-    // execution with `Task`. Whole-turn routing stays available as the cost experiment
-    // it turned out to be — an audit of one day found 70 of 93 turns on the cheap half,
-    // 29 of them aborted, and one session with thirteen unsupervised turns in a row.
-    expect(DEFAULT_SMART_POLICY.turnRouting).toBe(false);
+  it("routes and delegates by default, and only a plain turn is cheap", () => {
+    // Both switches are on: the main model holds the turn it was given, dispatches
+    // the execution with `Task` when the turn needs work, and a plain conversational
+    // prompt is answered by the cheap half end to end. Routing used to default off
+    // after an audit found cheap turns ending on a sentence with nothing escalating;
+    // the kernel now sends such a turn back to take the step (the narration nudge),
+    // which is what makes the cheap half safe to hand a whole turn again.
+    expect(DEFAULT_SMART_POLICY.turnRouting).toBe(true);
     expect(DEFAULT_SMART_POLICY.delegateToSub).toBe(true);
-    expect(decideTurnTier(signals())).toEqual({ tier: "main", reason: "smart-off" });
+    expect(decideTurnTier(signals())).toEqual({ tier: "sub", reason: "simple-turn" });
 
-    // With routing on, the same prompt is cheap — that switch is the experiment.
-    expect(ROUTING_ON.turnRouting).toBe(true);
-    expect(routeTurn({})).toEqual({ tier: "sub", reason: "simple-turn" });
+    // A turn that asks for work still goes to the supervising half.
+    expect(decideTurnTier(signals({ prompt: "跑一下测试" }))).toEqual({
+      tier: "main",
+      reason: "tool-intent",
+    });
     expect(routeTurn({ prompt: "重构这个模块的分层" })).toEqual({
       tier: "main",
       reason: "heavy-intent",
@@ -344,8 +349,8 @@ describe("the app-wide pair", () => {
       smartModeSubProviderId: "b",
       smartModeSubModelId: "b-1",
     });
-    // Unset switches keep the defaults: supervision, delegation on.
-    expect(fromSettings?.policy.turnRouting).toBe(false);
+    // Unset switches keep the defaults: routing on, delegation on.
+    expect(fromSettings?.policy.turnRouting).toBe(true);
     expect(fromSettings?.policy.delegateToSub).toBe(true);
   });
 
@@ -384,5 +389,15 @@ describe("the app-wide pair", () => {
     expect(
       withSmartPair(current, { main: template.main, sub: { providerId: "cheap", modelId: "other" } }),
     ).not.toBe(current);
+  });
+});
+
+describe("the opt-out marker", () => {
+  it("tells a session that picked one model apart from one never configured", () => {
+    expect(isSmartModeOptedOut({ enabled: false })).toBe(true);
+    expect(isSmartModeOptedOut({ ...DEFAULT_SMART_POLICY, enabled: false })).toBe(true);
+    expect(isSmartModeOptedOut(null)).toBe(false);
+    expect(isSmartModeOptedOut(undefined)).toBe(false);
+    expect(isSmartModeOptedOut(template ? snapshotFromTemplate(template) : null)).toBe(false);
   });
 });
