@@ -56,6 +56,80 @@ impl SandboxPolicy {
     }
 }
 
+/// What a call will actually be run under, once the policy has been checked against
+/// what this machine can do.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum EffectiveContainment {
+    /// Runs with this process' full capabilities; the audit record says why.
+    Uncontained,
+    /// Runs inside the named container profile.
+    Contained { profile: String },
+}
+
+/// A containment decision, plus the record that has to be written before the call runs.
+///
+/// The record is built here rather than at the audit call site so an uncontained run
+/// cannot be started without one existing: the shape of "no decision without a record" is
+/// a function that returns both.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ContainmentDecision {
+    pub effective: EffectiveContainment,
+    pub reason: String,
+}
+
+impl ContainmentDecision {
+    /// The audit payload for this decision. Contained runs are recorded too — "which
+    /// container" is the question asked after an incident, not before one.
+    pub fn audit_payload(&self) -> serde_json::Value {
+        let (kind, profile) = match &self.effective {
+            EffectiveContainment::Uncontained => ("uncontained", serde_json::Value::Null),
+            EffectiveContainment::Contained { profile } => {
+                ("contained", serde_json::Value::String(profile.clone()))
+            }
+        };
+        serde_json::json!({
+            "kind": kind,
+            "profile": profile,
+            "reason": self.reason,
+        })
+    }
+}
+
+/// Decide how a call runs, or refuse to run it.
+///
+/// The three rules, all of them from ADR 0434's fail-closed clause:
+///
+/// * `Off` runs uncontained and says so in the record.
+/// * `Container` either runs contained or **fails**: there is no quiet fallback to
+///   uncontained, because a boundary that turns itself off is worse than no boundary —
+///   it is trusted.
+/// * `RestrictedToken` fails everywhere, because it is not implemented. Reporting it as a
+///   degradation that works would be the same lie in a different place.
+pub fn decide(
+    policy: SandboxPolicy,
+    availability: Result<String, SandboxRefusal>,
+    reason: &str,
+) -> Result<ContainmentDecision, SandboxRefusal> {
+    match policy {
+        SandboxPolicy::Off => Ok(ContainmentDecision {
+            effective: EffectiveContainment::Uncontained,
+            reason: format!("containment is off for this call: {reason}"),
+        }),
+        SandboxPolicy::Container => match availability {
+            Ok(_) => Ok(ContainmentDecision {
+                effective: EffectiveContainment::Contained {
+                    profile: PROFILE_NAME.to_string(),
+                },
+                reason: reason.to_string(),
+            }),
+            Err(refusal) => Err(refusal),
+        },
+        SandboxPolicy::RestrictedToken => Err(SandboxRefusal::Unavailable(
+            "the restricted-token fallback is not implemented, so it cannot be used".to_string(),
+        )),
+    }
+}
+
 /// Why a contained launch did not happen.
 ///
 /// Every variant carries enough to act on: the ADR requires a call to *fail* rather than
@@ -767,6 +841,74 @@ mod tests {
         assert!(stdout.contains("piped-hello"), "stdout was {stdout:?}");
         assert!(child.container_sid.starts_with("S-1-15-2-"));
         assert_eq!(child.wait(), Some(0));
+    }
+
+    /// Off is allowed to run uncontained — and the record says why, so "it ran without a
+    /// sandbox" is a fact in the audit log rather than an absence.
+    #[test]
+    fn a_call_with_containment_off_is_recorded_as_uncontained() {
+        let decision = decide(
+            SandboxPolicy::Off,
+            Ok("S-1-15-2-1".to_string()),
+            "the setting is off",
+        )
+        .expect("off never fails");
+        assert_eq!(decision.effective, EffectiveContainment::Uncontained);
+        let payload = decision.audit_payload();
+        assert_eq!(payload["kind"], "uncontained");
+        assert!(payload["reason"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("setting is off"));
+    }
+
+    /// The fail-closed rule: a requested container that cannot be created refuses the
+    /// call instead of running it bare. This is the assertion that stops the sandbox from
+    /// becoming a setting that silently does nothing.
+    #[test]
+    fn a_container_that_cannot_be_created_refuses_the_call() {
+        let refusal = decide(
+            SandboxPolicy::Container,
+            Err(SandboxRefusal::Unavailable(
+                "no AppContainer here".to_string(),
+            )),
+            "policy asked for a container",
+        );
+        match refusal {
+            Err(SandboxRefusal::Unavailable(reason)) => assert!(reason.contains("no AppContainer")),
+            other => panic!("expected a refusal, got {other:?}"),
+        }
+    }
+
+    /// And when the container can be created, the decision names the profile it will run
+    /// in — the audit record has to answer "which container" afterwards.
+    #[test]
+    fn a_container_that_can_be_created_names_its_profile() {
+        let decision = decide(
+            SandboxPolicy::Container,
+            Ok("S-1-15-2-1".to_string()),
+            "requested by the session setting",
+        )
+        .expect("a working container");
+        assert_eq!(
+            decision.effective,
+            EffectiveContainment::Contained {
+                profile: PROFILE_NAME.to_string()
+            }
+        );
+        assert_eq!(decision.audit_payload()["kind"], "contained");
+    }
+
+    /// An unimplemented degradation must refuse, not pretend. Same rule as above, applied
+    /// to the fallback: if it ran, the record would claim a boundary that does not exist.
+    #[test]
+    fn the_unimplemented_fallback_refuses_rather_than_pretending() {
+        let refusal = decide(
+            SandboxPolicy::RestrictedToken,
+            Ok("S-1-15-2-1".to_string()),
+            "policy asked for the fallback",
+        );
+        assert!(matches!(refusal, Err(SandboxRefusal::Unavailable(_))));
     }
 
     /// The launcher has to be able to say whether containment works here at all, and the

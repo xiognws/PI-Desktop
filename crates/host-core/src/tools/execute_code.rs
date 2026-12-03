@@ -340,6 +340,33 @@ pub async fn execute(
     python_executable: Option<&Path>,
 ) -> Result<Value, ToolError> {
     let request = parse_request(args)?;
+    // Fail closed before anything is written: a call that asked for the sandbox must not
+    // run uncontained because the contained path is not wired yet. Consulting the
+    // decision layer here means the setting is never silently ignored - it either
+    // contains the call or refuses it with the reason.
+    let decision = super::containment::sandbox::decide(
+        super::containment::sandbox::SandboxPolicy::from_environment(),
+        super::containment::sandbox::availability(),
+        "execute_code asked for containment",
+    )
+    .map_err(|refusal| {
+        ToolError::new(
+            "SANDBOX_REFUSED",
+            format!("this call will not run without the sandbox it asked for: {refusal}"),
+        )
+    })?;
+    if !matches!(
+        decision.effective,
+        super::containment::sandbox::EffectiveContainment::Uncontained
+    ) {
+        // The decision stands, but this tool has no pipe bridge to a contained child yet.
+        // Refusing is the fail-closed half of that gap; wiring the bridge is the next
+        // slice, and until then a requested container never degrades to no container.
+        return Err(ToolError::new(
+            "SANDBOX_REFUSED",
+            "contained execution is not wired into this tool yet; this call was refused              rather than run uncontained",
+        ));
+    }
     let scratch = scratch.ok_or_else(|| {
         ToolError::new(
             "SCRATCH_UNAVAILABLE",
