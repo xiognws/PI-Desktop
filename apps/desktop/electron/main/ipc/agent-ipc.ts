@@ -17,6 +17,7 @@ import type { ComposerCommandService } from "./composer-ipc";
 import type { IpcRegistrar } from "./types";
 import { hostUnavailable } from "./host-unavailable";
 import { rewindCut } from "../rewind-cut";
+import { awaitInAppGateways } from "../providers/gateway-readiness.ts";
 
 export type AgentIpcDependencies = {
   registrar: IpcRegistrar;
@@ -37,6 +38,14 @@ export type AgentIpcDependencies = {
   approvedExecutionIdsBySession: Map<string, string>;
   claimedExecutionSessions: Map<string, string>;
   resolveAgentRuntimeLaunch: (...args: any[]) => Promise<any>;
+  /**
+   * Bring every enabled in-app gateway up, or answer immediately when they serve.
+   *
+   * The prompt path calls this before it resolves the provider row: the row names
+   * a loopback port, a boot may still be rewriting it, and a turn that reads it
+   * first dials the port a previous run used.
+   */
+  ensureInAppProviders?: () => Promise<void>;
   acquireSessionOperation: (sessionId: string) => Promise<() => void>;
   finishTurn: FinishTurn;
   /**
@@ -113,6 +122,7 @@ export function registerAgentIpc({
   composerCommandService,
   loadComposerTemplatesCached,
   modeRuns,
+  ensureInAppProviders,
 }: AgentIpcDependencies): void {
   let host: HostProcess | null = null;
   let sidecar: AgentSidecar | null = null;
@@ -338,26 +348,40 @@ export function registerAgentIpc({
       session = refreshed.session ?? session;
     }
 
-    const launch = await resolveAgentRuntimeLaunch(
-      req.sessionId,
-      session,
-      settings,
-      {
-        // Smart mode's routing inputs. The router reads the prompt, never sends
-        // it anywhere: this is the same text the turn is about to carry.
-        smart: {
-          prompt: sessionMessage?.content ?? req.content,
-          attachments: req.attachments?.length ?? 0,
-          // A document can wait for the strong half; a picture cannot, because a
-          // text-only model would answer about something it never saw.
-          imageAttachments:
-            req.attachments?.filter((attachment) => attachment.kind === "image").length ?? 0,
-          stagedMode:
-            Boolean(modeOrigin) ||
-            (typeof session.mode === "string" && session.mode !== "agent"),
+    const launch = await (async () => {
+      // A turn freezes the provider row's endpoint into its launch, so the row
+      // has to be current *before* it is read. A boot that is still bringing the
+      // in-app gateway up leaves the row naming the previous run's port, and a
+      // turn resolved against that fails as `provider error (transport)` while
+      // the gateway it wants is starting. Bounded: a gateway that will not start
+      // must fail the turn with the provider's own error, not hold the composer.
+      if (ensureInAppProviders) {
+        await awaitInAppGateways({
+          ensure: ensureInAppProviders,
+          log: (level, message, data) => logger.app("provider", level, message, { data }),
+        });
+      }
+      return await resolveAgentRuntimeLaunch(
+        req.sessionId,
+        session,
+        settings,
+        {
+          // Smart mode's routing inputs. The router reads the prompt, never sends
+          // it anywhere: this is the same text the turn is about to carry.
+          smart: {
+            prompt: sessionMessage?.content ?? req.content,
+            attachments: req.attachments?.length ?? 0,
+            // A document can wait for the strong half; a picture cannot, because a
+            // text-only model would answer about something it never saw.
+            imageAttachments:
+              req.attachments?.filter((attachment) => attachment.kind === "image").length ?? 0,
+            stagedMode:
+              Boolean(modeOrigin) ||
+              (typeof session.mode === "string" && session.mode !== "agent"),
+          },
         },
-      },
-    );
+      );
+    })();
     sidecar.setProjectInstructionRoot(req.sessionId, launch.workspaceRoot ?? launch.projectPath);
 
     // Open a durable turn row, then persist the user message under it.

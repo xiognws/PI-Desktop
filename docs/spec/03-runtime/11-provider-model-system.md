@@ -635,6 +635,14 @@ endpoint the application owns.
    handle that is replaced is stopped first: a handle dropped without being
    stopped keeps its port for the rest of the session, and the provider can then
    never bind its default port again.
+9. A turn waits for the gateway before it resolves the provider. The launch
+   freezes the row's endpoint for the whole turn, so a prompt that resolves it
+   during a boot would dial the port the previous run used and fail as a
+   transport error while the gateway it wanted was still starting. The prompt
+   path therefore waits for the enabled gateways to serve first, for at most
+   30 s: immediate in the steady state, reported at info when it lasts a second
+   or more, and abandoned with a warning — a gateway that will not start must
+   fail the turn with the provider's own error, not hold the composer.
 
 The row registration is an idempotent upsert performed on every boot: create the
 row when it is absent, update the fields the application owns when it is

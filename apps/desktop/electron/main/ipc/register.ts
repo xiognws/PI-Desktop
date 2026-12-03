@@ -532,6 +532,9 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     approvedExecutionIdsBySession,
     claimedExecutionSessions,
     resolveAgentRuntimeLaunch,
+    // A turn freezes the provider row's endpoint when it launches, so the
+    // gateways have to be serving — and their rows rewritten — before that read.
+    ensureInAppProviders: () => inAppProviders.ensure(),
     acquireSessionOperation,
     finishTurn,
     lockAbortReason,
