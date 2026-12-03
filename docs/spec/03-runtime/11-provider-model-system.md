@@ -679,6 +679,28 @@ remove.
 - `GET /{product}/v1/credits` exists only for a descriptor that carries
   `creditsPath`.
 
+**The stored credential is decrypted by the vendor's own app.** WorkBuddy keeps
+its token as an encrypted envelope that only the desktop app's Electron can open
+(its `electron_browser_workbuddy_storage` binding), so the gateway needs that
+binary on disk to sign a request. The bridge looks in
+`%LOCALAPPDATA%\Programs\WorkBuddy` and in the Windows uninstall records only, so
+an install kept anywhere else reads as "no signed-in account" and every turn
+fails `not_signed_in` while the token is still valid and unexpired.
+
+Main therefore resolves that binary itself, in this order: an explicit
+`WORKBUDDY_ELECTRON_BIN`, the profile and program roots
+(`%LOCALAPPDATA%\Programs`, `%PROGRAMFILES%`, `%ProgramW6432%`,
+`%ProgramFiles(x86)%`), each fixed drive's `Program Files`, `Program Files (x86)`
+and `Apps` folders, then the uninstall records. The drive sweep comes before the
+registry walk on purpose: `reg.exe query /s` over three uninstall roots costs
+seconds, and a gateway start must not. The resolved path is handed to the gateway
+child as `WORKBUDDY_ELECTRON_BIN`, which the bridge honours before any discovery
+of its own. A configured value is never replaced.
+
+A missing app is reported, not fatal: the gateway still starts and serves the
+catalog, and only the credential read is refused, so the log names the cause
+instead of leaving an unexplained 401.
+
 ### 8b.5 Credit read
 
 The credits route reads the two billing endpoints the plugin's core already
@@ -730,6 +752,7 @@ upstream refuses for credit reports the insufficient-credit error on that turn.
 | a request refused for credit (402 / hard credit) | the turn's own error, with insufficient-credit copy |
 | credit read failed | an error state in the settings card and in the popover — never a number |
 | provider has no credit surface | nothing; the indicator is absent, not empty-styled |
+| WorkBuddy's desktop app is not on disk | the gateway still starts and lists models; the turn reports `not_signed_in`, and a warning names `WORKBUDDY_ELECTRON_BIN` |
 
 ### 8b.7 Settings keys
 

@@ -15,6 +15,8 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import type { StartGateway, StartGatewayInput, SupervisorLogger } from "./in-app-providers.ts";
 import type { InAppProvider } from "./types.ts";
+import { resolveWorkBuddyElectronBinary, WORKBUDDY_ELECTRON_BIN_ENV } from "./workbuddy/binary.ts";
+import { WORKBUDDY_PRODUCT } from "./workbuddy/index.ts";
 
 /**
  * Where the bridge keeps its own state (local API key, saved catalog).
@@ -77,10 +79,43 @@ function watchOutput(child: PipedChild, log: SupervisorLogger): void {
   child.stderr?.on("data", (chunk: unknown) => log("warn", String(chunk).trimEnd()));
 }
 
+/**
+ * The environment a gateway child inherits.
+ *
+ * WorkBuddy is the one in-app product whose gateway has to run a local app to
+ * read its own credentials, and it cannot find an install that the vendor
+ * placed outside `%LOCALAPPDATA%\Programs\WorkBuddy`. Resolving the binary here
+ * keeps that repair outside the vendored bridge and out of the user's
+ * environment.
+ */
+export async function gatewayEnvironment(
+  provider: InAppProvider,
+  log: SupervisorLogger,
+  resolveBinary: typeof resolveWorkBuddyElectronBinary = resolveWorkBuddyElectronBinary,
+): Promise<NodeJS.ProcessEnv> {
+  const env: NodeJS.ProcessEnv = { ...process.env };
+  if (provider.product !== WORKBUDDY_PRODUCT) return env;
+  if ((env[WORKBUDDY_ELECTRON_BIN_ENV] ?? "").trim() !== "") return env;
+  const binary = await resolveBinary({ env });
+  if (binary === undefined) {
+    // Not fatal: the gateway still starts and serves the catalog; only reading
+    // the stored credential needs the app. Say so once, so a later 401 has a
+    // cause in the log instead of looking like an expired login.
+    log("warn", "workbuddy: desktop app not found; credential decryption will fail", {
+      expected: WORKBUDDY_ELECTRON_BIN_ENV,
+    });
+    return env;
+  }
+  env[WORKBUDDY_ELECTRON_BIN_ENV] = binary;
+  log("info", "workbuddy: desktop app resolved for credential decryption", { path: binary });
+  return env;
+}
+
 async function spawnUtilityProcess(
   entry: string,
   provider: InAppProvider,
   log: SupervisorLogger,
+  env: NodeJS.ProcessEnv,
 ): Promise<GatewayChild | null> {
   const electron = await import("electron").catch(() => undefined);
   const utilityProcess = electron?.utilityProcess;
@@ -88,6 +123,7 @@ async function spawnUtilityProcess(
   const child = utilityProcess.fork(entry, [], {
     serviceName: `pi-in-app-${provider.id.replace(/[^a-zA-Z0-9._-]/g, "_")}`,
     stdio: "pipe",
+    env,
   });
   watchOutput(child, log);
   return {
@@ -102,8 +138,12 @@ async function spawnUtilityProcess(
   };
 }
 
-function spawnForkedChild(entry: string, log: SupervisorLogger): GatewayChild {
-  const child = fork(entry, [], { stdio: "pipe" });
+function spawnForkedChild(
+  entry: string,
+  log: SupervisorLogger,
+  env: NodeJS.ProcessEnv,
+): GatewayChild {
+  const child = fork(entry, [], { stdio: "pipe", env });
   watchOutput(child, log);
   return {
     post: (message) => {
@@ -133,9 +173,10 @@ export function createGatewayStarter(options: {
 }): StartGateway {
   const readyTimeoutMs = options.readyTimeoutMs ?? 15_000;
   return async (input: StartGatewayInput) => {
+    const env = await gatewayEnvironment(input.provider, options.log);
     const child =
-      (await spawnUtilityProcess(options.entry, input.provider, options.log)) ??
-      spawnForkedChild(options.entry, options.log);
+      (await spawnUtilityProcess(options.entry, input.provider, options.log, env)) ??
+      spawnForkedChild(options.entry, options.log, env);
     // Record the process exit before the handshake, so a gateway that dies right
     // after `ready` is still reported to whoever arms a restart on it.
     let exitCode: number | null | undefined;
