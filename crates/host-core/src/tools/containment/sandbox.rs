@@ -18,7 +18,7 @@
 //! those are answered, a launcher that is correct but unused is the honest state; a
 //! launcher wired in by default would break every `cargo` command a user runs.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use super::grants::{apply_to_sid, GrantTable};
 
@@ -939,7 +939,8 @@ mod tests {
             &scratch,
             &["definitely-not-installed"],
         );
-        let paths: Vec<&PathBuf> = table.grants().iter().map(|grant| &grant.path).collect();
+        let paths: Vec<&std::path::PathBuf> =
+            table.grants().iter().map(|grant| &grant.path).collect();
         assert!(paths.contains(&&workspace), "workspace missing: {paths:?}");
         assert!(paths.contains(&&scratch), "scratch missing: {paths:?}");
         assert_eq!(
@@ -1078,6 +1079,18 @@ mod tests {
         assert!(stdout.contains("piped-hello"), "stdout was {stdout:?}");
         assert!(child.container_sid.starts_with("S-1-15-2-"));
         assert_eq!(child.wait(), Some(0));
+    }
+
+    /// The audit log stores these names, so they are part of a contract: renaming a
+    /// variant silently changes what every earlier row means.
+    #[test]
+    fn the_policy_names_written_to_the_audit_log_are_stable() {
+        assert_eq!(format!("{:?}", SandboxPolicy::Off), "Off");
+        assert_eq!(format!("{:?}", SandboxPolicy::Container), "Container");
+        assert_eq!(
+            format!("{:?}", SandboxPolicy::RestrictedToken),
+            "RestrictedToken"
+        );
     }
 
     /// Off is allowed to run uncontained — and the record says why, so "it ran without a

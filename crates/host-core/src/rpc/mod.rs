@@ -6060,6 +6060,13 @@ async fn handle_request(
                 if let Some(shell_id) = result.command_shell_id.as_deref() {
                     execute_audit["commandShellId"] = json!(shell_id);
                 }
+                // ADR 0434: which boundary a call ran behind is part of the record, not a
+                // detail to reconstruct later. The decision is read here as well as in the
+                // tool because this is where the session, and therefore the audit row,
+                // lives - an uncontained run that leaves no trace is the failure mode this
+                // exists to prevent.
+                let sandbox_policy = crate::tools::containment::sandbox::SandboxPolicy::from_environment();
+                execute_audit["sandboxPolicy"] = json!(format!("{sandbox_policy:?}"));
                 let _ = audit::append(&st.db, "tool_execute", Some(&p.session_id), execute_audit);
 
                 serde_json::to_value(result).map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))
