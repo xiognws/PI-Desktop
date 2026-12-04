@@ -1,0 +1,22 @@
+crates/autotest-core/src/knowledge/recipe.rs
+  h_201ed4c689ac8b 129-140,148,152-153,157-165,400-403,416-440
+crates/autotest-core/src/knowledge/recipe_citations.rs
+  h_201ed4c689ac8b 148-194,199-213,232,257-269,271-273,275-295,298-331,399-438,445-448,470-483,486,488-494,507-521,534-537,553-556,563-564,566-571,574-575,582,636,644,650-659,800,804-806,814-815,827-828,839-843,847-848,852-853,859-860,864-874,884-903,905,909-911,917-920,923,926
+crates/autotest-core/src/knowledge/recipe_citations_tests.rs
+  h_201ed4c689ac8b 10,12-14,126-433
+crates/autotest-core/src/knowledge/recipe_routes.rs
+  h_201ed4c689ac8b 298,312-313,366-367,370-371
+crates/autotest-core/src/workflow/recipe_calls.rs
+  h_201ed4c689ac8b 128-132,169,174,204-206,210-214,236,240-241,455-474,476,478-484,560-569,621-627,630-639,649,691-693,698-705,708-709,712-716,719-725,730,735-737,739-741,784-811,1184-1332
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "80e6d0884b245fa4a9c9e143595eabb519bd8d80",
+  "prompts": {},
+  "humans": {
+    "h_201ed4c689ac8b": {
+      "author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
