@@ -73,17 +73,19 @@ export function startupSplashHtml(copy: StartupSplashCopy, icon: string | null, 
     -webkit-app-region: drag;
   }
   .mark {
-    display: block; width: 72px; height: 72px; margin-bottom: 4px;
+    display: block; flex: none; width: 72px; height: 72px; margin-bottom: 4px;
     filter: drop-shadow(0 10px 22px ${palette.shadow});
   }
   .mark-tile {
     border-radius: 20px;
     background: linear-gradient(135deg, #6ea8ff, #a78bfa);
   }
-  .name { font-size: 15px; font-weight: 600; letter-spacing: 0.01em; }
-  .tagline { font-size: 12.5px; color: ${palette.muted}; }
+  .name { flex: none; font-size: 15px; font-weight: 600; letter-spacing: 0.01em; }
+  .tagline { flex: none; font-size: 12.5px; color: ${palette.muted}; }
+  /* flex: none matters here — the card is a column flex container, and a 4px bar
+     with the default shrink collapses to zero height inside it. */
   .track {
-    width: 148px; height: 3px; margin-top: 8px; border-radius: 999px;
+    flex: none; width: 148px; height: 4px; margin-top: 8px; border-radius: 999px;
     background: ${palette.track}; overflow: hidden;
   }
   .bar {
@@ -93,7 +95,7 @@ export function startupSplashHtml(copy: StartupSplashCopy, icon: string | null, 
   }
   @keyframes sweep { from { transform: translateX(-100%); } to { transform: translateX(360%); } }
   @media (prefers-reduced-motion: reduce) { .bar { animation: none; width: 100%; opacity: 0.55; } }
-  .starting { font-size: 11.5px; color: ${palette.faint}; }
+  .starting { flex: none; font-size: 11.5px; color: ${palette.faint}; }
 </style></head>
 <body>
   <main class="card" role="status" aria-live="polite" aria-busy="true">
