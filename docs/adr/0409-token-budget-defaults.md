@@ -96,7 +96,7 @@ places — **a failure costs the turn it happened in, never the model identity b
 | --- | --- | --- |
 | Dispatch | A provider that is disabled, has no base URL, does not list the model, or cannot sign a request cannot serve a turn. The turn is planned on `main` with `downgraded: true` instead of being sent to a model that would fail it. | `apps/desktop/electron/main/runtime/smart-routing.ts` `providerCanServe` / `planTurn` |
 | Turn failed or produced no text | The next `stickyMainTurns` turns (default 1) stay on `main`, then the ladder unwinds one turn at a time. Failure and silence count the same: a cheap turn that said nothing is evidence, not a guess. | `smart-routing.ts` `closeTurn`; policy in `packages/shared/src/smart-mode.ts` |
-| Tool errors / budget consumed | Routing escalates after `escalateAfterToolErrors` (default 2) tool errors, or when `escalateAfterBudgetUsed` (default 0.6) of the turn's budget is gone. | same policy object |
+| Tool errors / budget consumed | Routing escalates after `escalateAfterToolErrors` (default 3) tool errors, or when `escalateAfterBudgetUsed` (default 0.6) of the turn's budget is gone. | same policy object |
 | Provider error inside the turn | Retried on the retry budgets below. When they are exhausted the turn ends in error — there is **no** mid-turn swap to `main`, and no code path that re-runs the turn on it. | `crates/agent-core/src/retry.rs`, `turn.rs` |
 
 ### The main model

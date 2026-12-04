@@ -141,6 +141,37 @@ export type SmartModePolicy = {
 };
 
 /**
+ * The policy this build shipped before the thresholds were re-measured.
+ *
+ * A session snapshots its policy, which is what keeps an edited template from rewriting
+ * conversations that already exist. It also means a session that never changed anything
+ * would keep a rule this build no longer believes in. A policy identical to this one is
+ * therefore read as "nobody chose these numbers" and carried forward; anything else is a
+ * decision someone made and is left exactly as it is.
+ *
+ * Templates are not migrated: a template is a saved artifact the user can see and edit in
+ * settings, so its numbers are theirs even when they match the old defaults.
+ */
+const PREVIOUS_DEFAULT_POLICY: SmartModePolicy = {
+  turnRouting: true,
+  escalateAfterToolErrors: 2,
+  escalateAfterTotalToolErrors: 8,
+  escalateAfterSteps: 120,
+  escalateAfterBudgetUsed: 0.6,
+  stickyMainTurns: 1,
+  simplePromptChars: 600,
+  mainPromptChars: 1800,
+  delegateToSub: true,
+};
+
+/** Carry an untouched session policy forward; leave a customised one alone. */
+export function migrateSmartPolicy(policy: SmartModePolicy): SmartModePolicy {
+  const keys = Object.keys(PREVIOUS_DEFAULT_POLICY) as (keyof SmartModePolicy)[];
+  const untouched = keys.every((key) => policy[key] === PREVIOUS_DEFAULT_POLICY[key]);
+  return untouched ? { ...DEFAULT_SMART_POLICY } : policy;
+}
+
+/**
  * The pair is a supervisor and a worker, not two turn routers.
  *
  * The main model owns every turn: it holds the plan, makes the calls that need
@@ -165,9 +196,17 @@ export const DEFAULT_SMART_POLICY: SmartModePolicy = {
   // step in the same turn. A user who does not want the pair simply picks one
   // model, which clears the session's snapshot.
   turnRouting: true,
-  escalateAfterToolErrors: 2,
-  escalateAfterTotalToolErrors: 8,
-  escalateAfterSteps: 120,
+  // Two consecutive failures handed the turn over on a rule the cheap half did not
+  // deserve: measured over eight days, 75 of 92 hand-overs were this brake, and the
+  // cheap half's tool-error rate (10.6%) was *lower* than the strong half's (14.4%).
+  // At ten percent per call, two in a row is ordinary in any turn of twenty steps.
+  escalateAfterToolErrors: 3,
+  // Spread-out failures are still evidence, but eight of them is a short turn's worth
+  // of ordinary flakiness. Twelve keeps the escape hatch for a genuinely stuck turn.
+  escalateAfterTotalToolErrors: 12,
+  // Past eighty steps the "cheap" attempt has been long enough to look like real work,
+  // and every further step pays the full prompt again on the cheaper-but-slower half.
+  escalateAfterSteps: 80,
   escalateAfterBudgetUsed: 0.6,
   stickyMainTurns: 1,
   simplePromptChars: 600,
@@ -328,7 +367,7 @@ export function normalizeSmartSnapshot(input: unknown): SmartModeSnapshot | null
     templateName: typeof raw.templateName === "string" ? raw.templateName : "",
     main: { providerId: raw.main.providerId, modelId: raw.main.modelId },
     sub: { providerId: raw.sub.providerId, modelId: raw.sub.modelId },
-    policy: normalizeSmartPolicy(raw.policy),
+    policy: migrateSmartPolicy(normalizeSmartPolicy(raw.policy)),
   };
 }
 
@@ -469,6 +508,12 @@ const TOOL_INTENT = [
   "open the file", "read the file", "edit", "write the file", "delete", "execute",
   "运行", "测试", "构建", "编译", "安装", "提交", "推送", "搜索", "查一下代码", "打开",
   "读取", "修改", "删除", "执行", "跑一下", "跑一下测试", "改名", "重命名", "重构一下",
+  // Surfaces the shell grew after this list was written. Each is driven through tools the
+  // cheap half would then be trusted with unsupervised: a browser it has to navigate, a
+  // hook whose command it would approve, a plugin manifest it would edit.
+  "browser", "web page", "element", "annotate", "hook", "webhook", "plugin", "skill",
+  "workbench", "autotest",
+  "浏览器", "网页", "页面元素", "标注", "钩子", "插件", "技能", "工作台", "自动化测试",
 ] as const;
 
 const CODE_MARKERS = ["```", "Traceback", "Exception", " at ", "\n    at ", "SELECT ", "def ", "function ", "class "] as const;

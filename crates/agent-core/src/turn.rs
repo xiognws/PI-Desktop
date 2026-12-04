@@ -212,6 +212,28 @@ pub struct EscalationTarget {
     pub after_budget_used: f32,
 }
 
+/// Content a killed or unreachable child leaves in its result.
+///
+/// These are the environment refusing to finish in time: `exec::run` appends
+/// `[timed out, the child was killed]`, and the host bridge answers an unanswered call
+/// with ``host call `x` timed out after N ms``. Neither is a mistake in the call the
+/// model wrote, so neither is evidence that the cheap model cannot do the work.
+const ENVIRONMENT_FAILURE_MARKERS: [&str; 2] = ["[timed out, the child was killed]", "timed out after"];
+
+/// Whether a failed call is evidence the model is struggling, rather than the machine.
+///
+/// Counted by the hand-over brake. A killed child would otherwise end a cheap turn that
+/// was doing exactly what it was told: rebuilding a project takes minutes, and two of
+/// those in a row is a normal turn, not a stuck one.
+fn failure_is_model_quality(result: &ToolResult) -> bool {
+    if !result.is_error {
+        return false;
+    }
+    !ENVIRONMENT_FAILURE_MARKERS
+        .iter()
+        .any(|marker| result.content.contains(marker))
+}
+
 impl EscalationTarget {
     /// Why this turn should hand over now, if it should.
     ///
@@ -499,6 +521,9 @@ impl TurnEngine {
         let mut escalated = false;
         let mut consecutive_tool_errors: usize = 0;
         let mut total_tool_errors: usize = 0;
+        // Failures the machine caused (a killed child, an unanswered host call). Reported
+        // so "the brake never fired" stays distinguishable from "the turn never failed".
+        let mut environment_failures: usize = 0;
         // Whether a delegate has reported in this turn, which is what reopens the
         // worker's tools to the orchestrating half.
         let mut delegate_reported = false;
@@ -1100,11 +1125,15 @@ impl TurnEngine {
                 if gate_indices.contains(&index) {
                     continue;
                 }
-                if result.is_error {
+                if failure_is_model_quality(result) {
                     consecutive_tool_errors += 1;
                     total_tool_errors += 1;
-                } else {
+                } else if !result.is_error {
                     consecutive_tool_errors = 0;
+                } else {
+                    // The machine gave up, the call did not go wrong: neither a mistake
+                    // to count nor a success to clear the streak.
+                    environment_failures += 1;
                 }
             }
             // A report that arrived is what reopens the worker's tools for the
@@ -1242,6 +1271,7 @@ impl TurnEngine {
                 total_tool_errors,
                 after_total_tool_errors = target.after_total_tool_errors,
                 consecutive_tool_errors,
+                environment_failures,
                 escalated,
                 "smart-mode cheap turn finished"
             );
@@ -2062,6 +2092,48 @@ mod escalation_tests {
             target(1, 0.0).trigger(1, 0, 0, Some(10)),
             Some("tool-errors")
         );
+    }
+
+    fn failed(content: &str) -> crate::message::ToolResult {
+        crate::message::ToolResult {
+            call_id: "c1".into(),
+            name: "Bash".into(),
+            content: content.into(),
+            is_error: true,
+            truncated: false,
+        }
+    }
+
+    fn ok(content: &str) -> crate::message::ToolResult {
+        crate::message::ToolResult {
+            call_id: "c2".into(),
+            name: "Bash".into(),
+            content: content.into(),
+            is_error: false,
+            truncated: false,
+        }
+    }
+
+    #[test]
+    fn a_killed_child_is_not_a_mistake_the_model_made() {
+        // Measured over one morning: 311 failures, 41% of them calls the tool timeout
+        // killed after 30 s or more. Two of those in a row used to hand the whole turn,
+        // and the next one, to the paid model.
+        let killed = failed("pnpm build\n[timed out, the child was killed]");
+        let unanswered = failed("host call `fs.read` timed out after 5000 ms");
+        assert!(!crate::turn::failure_is_model_quality(&killed));
+        assert!(!crate::turn::failure_is_model_quality(&unanswered));
+        // A real mistake still counts: the model wrote the call, and it was wrong.
+        assert!(crate::turn::failure_is_model_quality(&failed(
+            "old_string not found in crates/agent-core/src/turn.rs"
+        )));
+        assert!(crate::turn::failure_is_model_quality(&failed(
+            "rg: illegal option -- z"
+        )));
+        // Success is never evidence, whatever it says.
+        assert!(!crate::turn::failure_is_model_quality(&ok(
+            "npx tsc: timed out after nothing"
+        )));
     }
 
     #[test]

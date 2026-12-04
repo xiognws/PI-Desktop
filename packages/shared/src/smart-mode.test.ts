@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { WORK_TURN_STEPS,
   DEFAULT_SMART_POLICY,
   decideTurnTier,
+  migrateSmartPolicy,
   isSmartModeOptedOut,
   normalizeSmartPolicy,
   normalizeSmartSnapshot,
@@ -290,29 +291,35 @@ describe("in-turn escalation", () => {
   });
 
   it("waits for evidence: repeated tool failures or a spent budget", () => {
-    expect(shouldEscalate({ onSub: true, consecutiveToolErrors: 1, steps: 1, stepBudget: 100 }))
-      .toEqual({ escalate: false });
     expect(shouldEscalate({ onSub: true, consecutiveToolErrors: 2, steps: 1, stepBudget: 100 }))
+      .toEqual({ escalate: false });
+    // Three in a row: at a measured ten percent failure rate, two in a row is ordinary
+    // in any turn of twenty steps, and it used to end the cheap attempt (75 of 92
+    // hand-overs over eight days came from this one rule).
+    expect(shouldEscalate({ onSub: true, consecutiveToolErrors: 3, steps: 1, stepBudget: 100 }))
       .toEqual({ escalate: true, reason: "tool-errors" });
     expect(shouldEscalate({ onSub: true, consecutiveToolErrors: 0, steps: 60, stepBudget: 100 }))
       .toEqual({ escalate: true, reason: "budget" });
-    // A turn with no declared budget never escalates on a ratio it cannot compute.
-    expect(shouldEscalate({ onSub: true, consecutiveToolErrors: 0, steps: 90, stepBudget: 0 }))
+    // A turn with no declared budget never escalates on a ratio it cannot compute; the
+    // absolute step ceiling still governs it, and 80 is where that now sits.
+    expect(shouldEscalate({ onSub: true, consecutiveToolErrors: 0, steps: 79, stepBudget: 0 }))
       .toEqual({ escalate: false });
+    expect(shouldEscalate({ onSub: true, consecutiveToolErrors: 0, steps: 90, stepBudget: 0 }))
+      .toEqual({ escalate: true, reason: "steps" });
   });
 
   it("stops a turn whose failures are spread out, or that simply runs too long", () => {
     // 135 failures, none of them in a row: the consecutive trigger never fired on the
     // live turn. Total failures and an absolute step ceiling are what can fire.
     expect(
-      shouldEscalate({ onSub: true, consecutiveToolErrors: 1, totalToolErrors: 8, steps: 3, stepBudget: 0 }),
+      shouldEscalate({ onSub: true, consecutiveToolErrors: 1, totalToolErrors: 12, steps: 3, stepBudget: 0 }),
     ).toEqual({ escalate: true, reason: "tool-errors-total" });
     expect(
-      shouldEscalate({ onSub: true, consecutiveToolErrors: 0, totalToolErrors: 1, steps: 120, stepBudget: 0 }),
+      shouldEscalate({ onSub: true, consecutiveToolErrors: 0, totalToolErrors: 1, steps: 80, stepBudget: 0 }),
     ).toEqual({ escalate: true, reason: "steps" });
     // Under both limits the turn keeps its cheap attempt.
     expect(
-      shouldEscalate({ onSub: true, consecutiveToolErrors: 1, totalToolErrors: 7, steps: 119, stepBudget: 0 }),
+      shouldEscalate({ onSub: true, consecutiveToolErrors: 1, totalToolErrors: 11, steps: 79, stepBudget: 0 }),
     ).toEqual({ escalate: false });
   });
 });
@@ -399,5 +406,86 @@ describe("the opt-out marker", () => {
     expect(isSmartModeOptedOut(null)).toBe(false);
     expect(isSmartModeOptedOut(undefined)).toBe(false);
     expect(isSmartModeOptedOut(template ? snapshotFromTemplate(template) : null)).toBe(false);
+  });
+});
+
+describe("smart-mode policy migration", () => {
+  it("carries a session that never touched the thresholds forward", () => {
+    // What every session stored before the thresholds were re-measured.
+    const stored = {
+      ...DEFAULT_SMART_POLICY,
+      escalateAfterToolErrors: 2,
+      escalateAfterTotalToolErrors: 8,
+      escalateAfterSteps: 120,
+    };
+    const migrated = migrateSmartPolicy(stored);
+    expect(migrated.escalateAfterToolErrors).toBe(3);
+    expect(migrated.escalateAfterTotalToolErrors).toBe(12);
+    expect(migrated.escalateAfterSteps).toBe(80);
+  });
+
+  it("leaves a policy someone actually chose alone", () => {
+    const chosen = {
+      ...DEFAULT_SMART_POLICY,
+      escalateAfterToolErrors: 2,
+      escalateAfterTotalToolErrors: 20,
+      escalateAfterSteps: 120,
+    };
+    expect(migrateSmartPolicy(chosen)).toEqual(chosen);
+  });
+
+  it("reaches a session through the snapshot a session actually loads", () => {
+    const snapshot = normalizeSmartSnapshot({
+      templateId: "t",
+      templateName: "T",
+      main: { providerId: "p", modelId: "m" },
+      sub: { providerId: "q", modelId: "n" },
+      policy: {
+        ...DEFAULT_SMART_POLICY,
+        escalateAfterToolErrors: 2,
+        escalateAfterTotalToolErrors: 8,
+        escalateAfterSteps: 120,
+      },
+    });
+    expect(snapshot?.policy.escalateAfterSteps).toBe(80);
+  });
+
+  it("does not rewrite a saved template", () => {
+    const stored = normalizeSmartTemplate({
+      id: "t",
+      name: "T",
+      main: { providerId: "p", modelId: "m" },
+      sub: { providerId: "q", modelId: "n" },
+      policy: {
+        ...DEFAULT_SMART_POLICY,
+        escalateAfterToolErrors: 2,
+        escalateAfterTotalToolErrors: 8,
+        escalateAfterSteps: 120,
+      },
+    });
+    expect(stored?.policy.escalateAfterSteps).toBe(120);
+  });
+});
+
+describe("intents the shell grew after the classifier was written", () => {
+  const main = (prompt: string) => decideTurnTier(signals({ prompt }));
+
+  it("sends browser, hook, plugin and skill work to the main model", () => {
+    for (const prompt of [
+      "打开浏览器把这个页面的元素标注一下",
+      "configure a PreToolUse hook that runs the license checker",
+      "给这个插件加一个设置页",
+      "把这个技能的描述改短一点",
+      "annotate the element under the cursor",
+    ]) {
+      expect(main(prompt).tier, prompt).toBe("main");
+      expect(main(prompt).reason, prompt).toBe("tool-intent");
+    }
+  });
+
+  it("still keeps ordinary conversation on the cheap half", () => {
+    for (const prompt of ["谢谢，很有帮助", "今天几号了", "这个功能挺不错的"]) {
+      expect(main(prompt).tier, prompt).toBe("sub");
+    }
   });
 });

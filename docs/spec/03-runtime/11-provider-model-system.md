@@ -1115,15 +1115,31 @@ answers; `sub` takes mechanical turns and delegated work. ADR 0405.
   ones to the cheap half, verify each report before the next step, take a step
   over when it stalls, and never end a turn by announcing the next step.
 
-- **Brakes.** A `sub` turn hands the rest of itself to `main` on any of: two
-  consecutive tool failures (`tool-errors`), eight failures in total
-  (`tool-errors-total`), 120 model steps (`steps`), or the configured share of the
+- **Brakes.** A `sub` turn hands the rest of itself to `main` on any of: three
+  consecutive tool failures (`tool-errors`), twelve failures in total
+  (`tool-errors-total`), 80 model steps (`steps`), or the configured share of the
   step budget (`budget`). The consecutive count alone was not enough: a live turn
   recorded 135 failures with successes in between and never escalated, and another
   spent 758 steps without handing over. The reasons are distinct in the log so
-  "stuck" and "long" stay tellable apart. Every armed turn also logs its counters
-  when it ends, because a brake that never fired and a brake that was never armed
-  look identical from the outside.
+  "stuck" and "long" stay tellable apart. Every armed turn also logs its counters —
+  including the failures the machine caused — when it ends, because a brake that
+  never fired and a brake that was never armed look identical from the outside.
+- **What counts as a failure.** Only a failure the model is answerable for counts
+  toward the brakes: a call it wrote wrong, an anchor that does not exist, a path
+  that is not there. A child the tool timeout killed
+  (`[timed out, the child was killed]`) or a host call that went unanswered is the
+  machine giving up, and it neither adds to the streak nor clears it. Measured over
+  eight days of real use, 75 of 92 hand-overs came from the consecutive brake, and
+  41% of 311 failures in one morning were killed children — two long commands in a
+  row were handing a working turn to the paid half, and the sticky rule then kept
+  the next turn there too. The cheap half's own tool-error rate (10.6%) was lower
+  than the strong half's (14.4%), so "it failed twice" was never evidence about the
+  model at all.
+- **Threshold migrations.** A session snapshots its policy; a snapshot that still
+  equals the previous default set is read as untouched and carried forward to the
+  current defaults, while one that carries any other value is a decision and is left
+  alone. Templates are never migrated — a saved template is visible and editable, so
+  its numbers are the user's even when they match an old default.
 - **In-turn escalation.** With routing on, a `sub` turn hands the rest of itself
   to `main` when it is stuck: `afterToolErrors` consecutive tool failures, or
   `afterBudgetUsed` of the step budget spent when the launch named a ceiling
