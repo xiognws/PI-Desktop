@@ -1,0 +1,21 @@
+docs/spec/06-delivery/04-e2e-test-plan.md
+  s_b7b29f2bdd03f8::t_bd4015d19b680d 20273-20287
+docs/zh-CN/spec/06-delivery/04-e2e-test-plan.md
+  s_b7b29f2bdd03f8::t_ef70a9fb3ae65a 10458-10468
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "210509f34797730f2835d0a5f157f2a7a53b26d6",
+  "prompts": {},
+  "sessions": {
+    "s_b7b29f2bdd03f8": {
+      "agent_id": {
+        "tool": "qoder-cn",
+        "id": "e2a14d0b-47ce-431f-9e32-6ca188928d50",
+        "model": "unknown"
+      },
+      "human_author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
