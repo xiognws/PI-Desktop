@@ -1,0 +1,18 @@
+apps/desktop/electron/main/ipc/session-ipc.ts
+  h_201ed4c689ac8b 282
+crates/host-core/src/rpc/mod.rs
+  h_201ed4c689ac8b 3376-3386,3425
+crates/host-core/src/sessions.rs
+  h_201ed4c689ac8b 1512-1514,1538,1571,1609-1610,1615-1617,1631-1633,1648,4851-4877
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "953b5dd1f9640ef06012341937d73b116585051c",
+  "prompts": {},
+  "humans": {
+    "h_201ed4c689ac8b": {
+      "author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
