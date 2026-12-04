@@ -1,0 +1,44 @@
+apps/desktop/electron/main/host-boot-diagnostics.ts
+  h_201ed4c689ac8b 7-11
+apps/desktop/electron/main/host-process.ts
+  h_201ed4c689ac8b 64-67
+apps/desktop/electron/main/runtime/lifecycle.ts
+  h_201ed4c689ac8b 14,95-97,132,193
+apps/desktop/src/features/app/AppShell.tsx
+  h_201ed4c689ac8b 5,8,19,135
+apps/desktop/src/features/app/useAppShellRuntime.tsx
+  h_201ed4c689ac8b 278
+apps/desktop/test/host-boot-diagnostics.test.mjs
+  h_201ed4c689ac8b 77,79-81,83-85,89-91,96-97,100,103,108-109,114-115
+apps/desktop/test/plugin-restore-notifies-renderer.test.mjs
+  h_201ed4c689ac8b 66-68
+crates/host-core/src/db/mode_runs_migration.rs
+  h_201ed4c689ac8b 249-256,258,262-267,272-287
+crates/host-core/src/db/repositories.rs
+  h_201ed4c689ac8b 100-102,266-286,289
+crates/host-core/src/db/tool_image_storage_migration.rs
+  h_201ed4c689ac8b 113,122-125
+docs/adr/0441-a-newer-database-is-opened-not-refused.md
+  h_201ed4c689ac8b 1-70
+docs/adr/README.md
+  h_201ed4c689ac8b 480
+docs/spec/03-runtime/04-data-storage.md
+  h_201ed4c689ac8b 736-739
+docs/spec/03-runtime/07-process-model.md
+  h_201ed4c689ac8b 165-171
+docs/zh-CN/spec/03-runtime/07-process-model.md
+  h_201ed4c689ac8b 114-117
+packages/shared/src/types/platform.ts
+  h_201ed4c689ac8b 30
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "b69b69a2f49526bb8175d063690ee2e32e1b1372",
+  "prompts": {},
+  "humans": {
+    "h_201ed4c689ac8b": {
+      "author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
