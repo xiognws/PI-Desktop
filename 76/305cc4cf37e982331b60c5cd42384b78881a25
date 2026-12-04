@@ -1,0 +1,19 @@
+docs/spec/01-product/03-capability-parity.md
+  s_b7b29f2bdd03f8::t_7cd55ed3857ea3 19-23,35,58
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "76305cc4cf37e982331b60c5cd42384b78881a25",
+  "prompts": {},
+  "sessions": {
+    "s_b7b29f2bdd03f8": {
+      "agent_id": {
+        "tool": "qoder-cn",
+        "id": "e2a14d0b-47ce-431f-9e32-6ca188928d50",
+        "model": "unknown"
+      },
+      "human_author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
