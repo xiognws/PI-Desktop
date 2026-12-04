@@ -1152,6 +1152,21 @@ export const es = {
     "renameSave": "Guardar",
     "renameSaving": "Guardando…"
   },
+  workItems: {
+    sectionTitle: "Elementos de trabajo",
+    stageQueued: "En cola",
+    stageWorking: "En curso",
+    stageIdle: "Esperando un evento",
+    stageAwaitingReview: "Pendiente de revisión",
+    stageFailed: "Falló",
+    stageStopped: "Detenido",
+    eventCount_one: "{{count}} evento",
+    eventCount_other: "{{count}} eventos",
+    stop: "Detener",
+    stopAria: "Detener {{title}}",
+    loadFailed: "No se pudieron leer los elementos de trabajo.",
+    stopFailed: "No se pudo detener este elemento.",
+  },
   backgroundTasks: {
     running: "En ejecución",
     exited: "Finalizado",

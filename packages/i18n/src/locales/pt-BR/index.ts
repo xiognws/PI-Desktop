@@ -1151,6 +1151,21 @@ export const ptBR = {
     renameSave: "Salvar",
     renameSaving: "Salvando…"
   },
+  workItems: {
+    sectionTitle: "Itens de trabalho",
+    stageQueued: "Na fila",
+    stageWorking: "Em andamento",
+    stageIdle: "Aguardando um evento",
+    stageAwaitingReview: "Aguardando revisão",
+    stageFailed: "Falhou",
+    stageStopped: "Interrompido",
+    eventCount_one: "{{count}} evento",
+    eventCount_other: "{{count}} eventos",
+    stop: "Parar",
+    stopAria: "Parar {{title}}",
+    loadFailed: "Não foi possível ler os itens de trabalho.",
+    stopFailed: "Não foi possível parar este item.",
+  },
   backgroundTasks: {
     running: "Em execução",
     exited: "Finalizado",

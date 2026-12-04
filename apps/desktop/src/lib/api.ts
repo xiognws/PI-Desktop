@@ -207,6 +207,42 @@ import type {
 } from "@pi-workspace/shared";
 export type { ModelConfigImportCandidate, ModelConfigImportSource };
 
+/** What an open work item is waiting for (see the kernel's `WorkItemStage`). */
+export type SupervisorWorkItemStage =
+  | "queued"
+  | "working"
+  | "idle"
+  | "awaiting_review"
+  | "failed"
+  | "stopped";
+
+export interface SupervisorWorkItemReport {
+  workerId: string;
+  name: string;
+  threadKey: string;
+  status: string;
+  text: string;
+  atMs: number;
+}
+
+/**
+ * One item of supervised work, as the task dock shows it. The stage is derived by
+ * the kernel from the reports and inputs it holds, so a card never disagrees with
+ * the thing it describes.
+ */
+export interface SupervisorWorkItem {
+  id: string;
+  threadKey: string;
+  title: string;
+  stage: SupervisorWorkItemStage;
+  workerId?: string;
+  events: number;
+  createdAtMs: number;
+  updatedAtMs: number;
+  report?: SupervisorWorkItemReport;
+  stopReason?: string;
+}
+
 export interface ImportCandidate {
   source: ImportSource;
   externalId: string;
@@ -1050,6 +1086,13 @@ export const api = {
     invoke<BackgroundTaskOutput>(IPC.invoke.backgroundTasksOutput, { id }),
   backgroundTasksStop: (id: string) =>
     invoke<{ ok: boolean; found: boolean }>(IPC.invoke.backgroundTasksStop, { id }),
+  /** The supervisor's work items for this app (P2). Empty when it is off. */
+  superAgentItems: () => invoke<{ items: SupervisorWorkItem[] }>(IPC.invoke.superAgentItems),
+  superAgentItemStop: (itemId: string, reason?: string) =>
+    invoke<{ stopped: boolean; workerId: string | null }>(IPC.invoke.superAgentItemStop, {
+      itemId,
+      ...(reason ? { reason } : {}),
+    }),
   onBackgroundTasksChanged: (listener: (payload: { version?: number }) => void) => {
     if (!window.piDesktop?.on) return () => undefined;
     return window.piDesktop.on(IPC.event.backgroundTasksChanged, (payload) =>

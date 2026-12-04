@@ -1,10 +1,12 @@
 import { useId, useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { isModeRunOpen, type SessionTodo } from "@pi-workspace/shared";
+import { isModeRunOpen, resolveSupervisorMode, type SessionTodo } from "@pi-workspace/shared";
 import type { BackgroundTaskOutput, BackgroundTaskSummary } from "../lib/api";
 import { Button } from "./ui";
 import { IconChevronDown, IconChevronUp } from "./icons";
 import { TodoPanel, todoProgress } from "./TodoDock";
+import { WorkItemsPanel } from "./WorkItemsDock";
+import { useWorkItems } from "../features/chat/work-items/useWorkItems";
 import { useAppStore } from "../stores/app-store";
 import { useBackgroundTasks } from "../features/chat/background-tasks/useBackgroundTasks";
 import { useSessionTodosRecovery } from "../features/chat/todos/useSessionTodosRecovery";
@@ -73,6 +75,20 @@ function TaskDockPanel({ sessionId }: { sessionId: string }) {
     stoppingIds,
   } = useBackgroundTasks(sessionId, todos);
 
+  // Supervised work is read only while the dock is open and the setting is not
+  // `off`: a closed dock polls nothing, and an app that never turned the supervisor
+  // on never asks the kernel a question it cannot answer.
+  const supervisorOn = useAppStore(
+    (state) => resolveSupervisorMode(state.settings?.supervisor) !== "off",
+  );
+  const {
+    items,
+    stoppingId,
+    stop: stopItem,
+    error: itemsError,
+  } = useWorkItems(supervisorOn && !collapsed);
+  const hasItems = items.length > 0;
+
   // Presence, the live count, and the header count describe the rows the
   // container can render. Host-core keeps a finished task in its registry after
   // the row's grace window closes, so deriving them from the session's full
@@ -82,7 +98,7 @@ function TaskDockPanel({ sessionId }: { sessionId: string }) {
   const running = tasks.filter((task) => task.state === "running").length;
   const showTabs = hasTodo && hasTasks;
 
-  if (!hasTodo && !hasTasks && !error) return null;
+  if (!hasTodo && !hasTasks && !hasItems && !error && !itemsError) return null;
 
   // A remembered tab that lost its content falls back to the other side.
   const tab = hasTodo && hasTasks
@@ -194,6 +210,17 @@ function TaskDockPanel({ sessionId }: { sessionId: string }) {
             <p className="background-task-error" role="alert">
               {t(`backgroundTasks.${error === "remove" ? "removeFailed" : `${error}Failed`}`)}
             </p>
+          ) : null}
+          {hasItems ? (
+            <section className="dock-items" aria-label={t("workItems.sectionTitle")}>
+              <h3 className="dock-items-title">{t("workItems.sectionTitle")}</h3>
+              {itemsError ? (
+                <p className="background-task-error" role="alert">
+                  {t(`workItems.${itemsError}Failed`)}
+                </p>
+              ) : null}
+              <WorkItemsPanel items={items} stoppingId={stoppingId} onStop={stopItem} />
+            </section>
           ) : null}
           {hasTodo && tab === "todo" ? (
             <TodoPanel

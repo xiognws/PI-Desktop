@@ -30,6 +30,7 @@ pub mod router;
 pub mod runtime;
 pub mod trigger;
 pub mod watchdog;
+pub mod work_item;
 pub mod worker;
 
 use std::collections::BTreeMap;
@@ -59,6 +60,10 @@ pub use trigger::{
 pub use watchdog::{
     Applied, Intervention, InterventionKind, Judgement, Suspicion, Verdict, Watchdog,
     WatchdogPolicy,
+};
+pub use work_item::{
+    derive_stage, ItemFacts, WorkItem, WorkItemStage, WorkItemStore, WorkItemView,
+    WORK_ITEM_MAX_TITLE_CHARS,
 };
 pub use worker::{
     RouterInbox, SpawnRefusal, WorkerRecord, WorkerRegistry, WorkerReport, WorkerSpec,
@@ -254,6 +259,7 @@ pub struct ThreadView {
 struct State {
     triggers: trigger::TriggerStore,
     threads: ThreadTable,
+    items: WorkItemStore,
     queue: RouterQueue,
     workers: WorkerRegistry,
     inbox: RouterInbox,
@@ -290,6 +296,9 @@ pub struct SuperAgentSnapshot {
     /// Trigger ids already seen, oldest first: what makes a replay a duplicate.
     pub triggers: Vec<String>,
     pub threads: Vec<Thread>,
+    /// The open items. Additive within format 1: a document written before items
+    /// existed restores with none, which is what it meant.
+    pub items: WorkItemStore,
     pub queue: RouterQueueSnapshot,
     pub workers: Vec<WorkerRecord>,
     /// Unread worker reports.
@@ -320,6 +329,7 @@ impl SuperAgent {
             state: Mutex::new(State {
                 triggers: trigger::TriggerStore::new(trigger::SEEN_TRIGGER_CAPACITY),
                 threads: ThreadTable::new(),
+                items: WorkItemStore::new(),
                 queue: RouterQueue::new(),
                 workers,
                 inbox: RouterInbox::new(worker::ROUTER_INBOX_CAPACITY),
@@ -392,6 +402,7 @@ impl SuperAgent {
             let delivered = state.workers.deliver(&worker_id, trigger.clone());
             return match delivered {
                 Ok(()) => {
+                    Self::note_item_event(&mut state, &trigger);
                     SubmitOutcome::new(trigger.id, SubmitRoute::Delivered).with_worker(worker_id)
                 }
                 Err(reason) => {
@@ -410,6 +421,7 @@ impl SuperAgent {
                 if provisional {
                     state.provisional.insert(trigger.id.clone());
                 }
+                Self::note_item_event(&mut state, &trigger);
                 state.queue.push(trigger.clone());
                 SubmitOutcome::new(trigger.id, SubmitRoute::Queued)
             }
@@ -422,6 +434,17 @@ impl SuperAgent {
                 SubmitOutcome::new(trigger.id, SubmitRoute::Dropped).with_reason(reason.to_string())
             }
         }
+    }
+
+    /// The item is what a person watches. It is opened by the first event that
+    /// becomes work on a thread, and every accepted event counts on it — including
+    /// the ones delivered straight to the worker that already owns the thread.
+    fn note_item_event(state: &mut State, trigger: &Trigger) {
+        let now = now_ms();
+        state
+            .items
+            .open(&trigger.thread_key, &trigger.bounded_summary(), now);
+        state.items.note_event(&trigger.thread_key, now);
     }
 
     fn count(state: &mut State, code: &str) {
@@ -531,6 +554,9 @@ impl SuperAgent {
                         match spawned {
                             Ok(worker_id) => {
                                 state.threads.attach(&trigger.thread_key, &worker_id);
+                                state
+                                    .items
+                                    .attach_worker(&trigger.thread_key, &worker_id, now);
                                 Self::store_worker(
                                     &mut state,
                                     &worker_id,
@@ -667,6 +693,7 @@ impl SuperAgent {
     /// and into the thread's state. Nothing here can reach a person.
     fn publish_report(state: &mut State, report: WorkerReport) -> WorkerReport {
         let thread_key = report.thread_key.clone();
+        state.items.note_report(&report);
         state.inbox.push(report.clone());
         state.recall.insert(
             RecallNode::new(
@@ -777,6 +804,38 @@ impl SuperAgent {
         stopped
     }
 
+    /// Stop one item: its record stays, its authority does not.
+    ///
+    /// Stopping the item and stopping its worker are one action here — a card whose
+    /// stop button leaves the turn running is worse than no button. The thread is
+    /// released, so a later event on it is routed afresh and opens a new item rather
+    /// than resurrecting this one.
+    pub fn stop_item(&self, item_id: &str, reason: &str) -> Option<Option<String>> {
+        let mut state = self.state.lock().expect("super agent state poisoned");
+        let now = now_ms();
+        let worker_id = state.items.stop(item_id, reason, now)?;
+        if let Some(worker_id) = worker_id.as_deref() {
+            let thread_key = state
+                .workers
+                .get(worker_id)
+                .map(|record| record.thread_key.clone());
+            if state.workers.stop(worker_id, now, reason) {
+                if let Some(thread_key) = thread_key {
+                    state.threads.release(&thread_key);
+                    state.workers.release_thread(&thread_key);
+                    Self::sync_thread_node(&mut state, &thread_key);
+                }
+            }
+        }
+        Some(worker_id)
+    }
+
+    /// Every item, newest activity first, with its derived stage.
+    pub fn items(&self) -> Vec<WorkItemView> {
+        let state = self.state.lock().expect("super agent state poisoned");
+        state.items.views(|worker_id| state.workers.get(worker_id))
+    }
+
     pub fn status(&self) -> SuperAgentStatus {
         let state = self.state.lock().expect("super agent state poisoned");
         SuperAgentStatus {
@@ -807,6 +866,7 @@ impl SuperAgent {
             router_session: self.config.router_session.clone(),
             triggers: state.triggers.export(),
             threads: state.threads.export(),
+            items: state.items.clone(),
             queue: state.queue.export(),
             workers: state.workers.export(),
             reports: state.inbox.export(),
@@ -836,6 +896,7 @@ impl SuperAgent {
         *state = State {
             triggers: trigger::TriggerStore::import(snapshot.triggers),
             threads: ThreadTable::import(snapshot.threads),
+            items: snapshot.items,
             queue: RouterQueue::import(snapshot.queue),
             workers: WorkerRegistry::import(
                 self.config.router_session.clone(),

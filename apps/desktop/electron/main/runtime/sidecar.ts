@@ -140,6 +140,14 @@ export function createSidecarRuntime({
   warmupSuperAgent: (params: { localModel?: Record<string, unknown> }) => Promise<unknown>;
   /** The supervisor's state for one router session (ADR 0436). */
   snapshotSuperAgent: (params: { sessionId: string }) => Promise<unknown>;
+  /** The work items one router session holds, with their derived stage. */
+  listSuperAgentItems: (params: { sessionId: string }) => Promise<unknown>;
+  /** Stop one work item: its record stays, its authority goes. */
+  stopSuperAgentItem: (params: {
+    sessionId: string;
+    itemId: string;
+    reason?: string;
+  }) => Promise<unknown>;
   /**
    * Create (or reconfigure) the long-lived router session. Must be called once
    * before any `superagent.trigger` / `superagent.pump` for the same id,
@@ -968,6 +976,27 @@ export function createSidecarRuntime({
     return answer?.state ?? null;
   };
 
+  /**
+   * The work items the supervisor holds. An empty list when the sidecar is not
+   * running: a dock with nothing to show renders nothing, which is also what an
+   * app with the supervisor off should do.
+   */
+  const listSuperAgentItems = async (params: { sessionId: string }): Promise<unknown> => {
+    const sidecar = runtimeState.sidecar;
+    if (!sidecar) return { items: [] };
+    return sidecar.call("superagent.items", params);
+  };
+
+  const stopSuperAgentItem = async (params: {
+    sessionId: string;
+    itemId: string;
+    reason?: string;
+  }): Promise<unknown> => {
+    const sidecar = runtimeState.sidecar;
+    if (!sidecar) throw hostUnavailable();
+    return sidecar.call("superagent.itemStop", params);
+  };
+
   const configureSuperAgent = async (
     sessionId: string,
     params?: Record<string, unknown>,
@@ -992,6 +1021,8 @@ export function createSidecarRuntime({
     pumpSuperAgent,
     warmupSuperAgent,
     snapshotSuperAgent,
+    listSuperAgentItems,
+    stopSuperAgentItem,
     configureSuperAgent,
     submitSuperAgentTrigger,
   };

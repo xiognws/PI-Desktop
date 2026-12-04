@@ -1152,6 +1152,21 @@ export const de = {
     "renameSave": "Speichern",
     "renameSaving": "Speichern…"
   },
+  workItems: {
+    sectionTitle: "Arbeitsvorgänge",
+    stageQueued: "In der Warteschlange",
+    stageWorking: "Läuft",
+    stageIdle: "Wartet auf ein Ereignis",
+    stageAwaitingReview: "Wartet auf Prüfung",
+    stageFailed: "Fehlgeschlagen",
+    stageStopped: "Gestoppt",
+    eventCount_one: "{{count}} Ereignis",
+    eventCount_other: "{{count}} Ereignisse",
+    stop: "Stoppen",
+    stopAria: "{{title}} stoppen",
+    loadFailed: "Arbeitsvorgänge konnten nicht gelesen werden.",
+    stopFailed: "Dieser Vorgang konnte nicht gestoppt werden.",
+  },
   backgroundTasks: {
     running: "Läuft",
     exited: "Beendet",

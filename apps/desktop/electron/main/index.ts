@@ -1195,6 +1195,7 @@ function registerIpc() {
     inAppProviders,
     getSidecar,
     getAgentHostBridge: () => mainState.agentHostBridge,
+    getSuperAgentBridge: () => superAgentBridge,
     getBackendRouter: () => startupState.backendRouter,
     getNotificationViewingSessionId: () => mainState.notificationViewingSessionId,
     setNotificationViewingSessionId: (sessionId: string | null) => {

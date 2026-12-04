@@ -763,3 +763,41 @@ test("logged pending count is zero after a successful non-empty pump", async () 
   assert.equal(done.length, 1);
   assert.equal(done[0].extra.pending, 0);
 });
+
+test("items come from the kernel, and an absent call answers empty", async () => {
+  // The dock must render nothing on a build (or a mode) where the kernel cannot
+  // answer: an empty list is the honest answer, not an error state.
+  const silent = await activeBridge();
+  assert.deepEqual(await silent.items(), { items: [] });
+
+  const bridge = await activeBridge({
+    listSuperAgentItems: async () => ({
+      items: [{ id: "item-1", threadKey: "pr-1", stage: "working" }],
+    }),
+  });
+  const listed = await bridge.items();
+  assert.equal(listed.items.length, 1);
+  assert.equal(listed.items[0].stage, "working");
+});
+
+test("stopping an item goes to the kernel under the bridge's own session", async () => {
+  const seen = [];
+  const bridge = await activeBridge({
+    stopSuperAgentItem: async (params) => {
+      seen.push(params);
+      return { stopped: true, workerId: "worker-1" };
+    },
+  });
+  const answer = await bridge.stopItem("item-2", "not what I wanted");
+  assert.deepEqual(answer, { stopped: true, workerId: "worker-1" });
+  assert.equal(seen.length, 1);
+  assert.equal(seen[0].itemId, "item-2");
+  assert.equal(seen[0].reason, "not what I wanted");
+  assert.equal(typeof seen[0].sessionId, "string");
+  assert.ok(seen[0].sessionId.length > 0);
+});
+
+test("stopping an item on a build without the call says so instead of pretending", async () => {
+  const bridge = await activeBridge();
+  await assert.rejects(() => bridge.stopItem("item-1"), /cannot stop a work item/);
+});

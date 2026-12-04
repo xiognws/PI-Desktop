@@ -154,6 +154,25 @@ migration from the previous schema version.
 
 Effort: ~3 sessions.
 
+**Shipped 2026-12-04** (ADR 0437): `WorkItem` is the unit — `work_item.rs` holds the
+type, the store and `derive_stage`, a pure function over the facts the supervisor
+already has (upstream's seven-row table, minus `person / delivery` and
+`person / answer`, which this kernel cannot produce yet). One open item per thread,
+opened by the first accepted event, stopped is terminal, and a report stops describing
+an item as soon as an input arrives after it. Items persist inside the existing
+snapshot document, additively within format 1. Two additive RPCs —
+`superagent.items` and `superagent.itemStop` — reach the renderer over two IPC
+channels, and the task dock shows a section above its own lists with each item's
+stage, event count and last report. Stopping an item stops its worker and releases
+the thread. Verified: 13 unit tests over the table (`cargo test -p agent-core --lib
+super_agent::work_item`), 3 RPC tests (two items side by side each carrying a stage
+and a report; a stop that revokes the item and lets the next event open a new one; an
+item surviving a restart with its report), 3 bridge tests, and the desktop typecheck.
+**Not in this change:** one directory per item prepared before its first turn
+(upstream §49) — that reuses the worktree machinery from ADR 0329 and needs its own
+ADR; and an app-level E2E for the dock section, since Electron cannot start in the
+agent context this was built in.
+
 - Introduce a persisted work item — named `WorkItem` in code, not `Ticket` and
   not `Todo` (`todos.rs` already owns that name and the `Todo` tool contract).
 - Its stage is **derived** from stored reports and inputs, not stored as an

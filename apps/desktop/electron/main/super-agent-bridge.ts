@@ -47,6 +47,13 @@ export interface SuperAgentBridgeCalls {
   pumpSuperAgent: (params: Record<string, unknown>) => Promise<unknown>;
   /** Optional so existing test stubs stay valid; no-op when absent. */
   warmupSuperAgent?: (params: Record<string, unknown>) => Promise<unknown>;
+  /** The kernel's work items (P2). Optional like the warmup call above. */
+  listSuperAgentItems?: (params: { sessionId: string }) => Promise<unknown>;
+  stopSuperAgentItem?: (params: {
+    sessionId: string;
+    itemId: string;
+    reason?: string;
+  }) => Promise<unknown>;
 }
 
 export interface CreateSuperAgentBridgeOptions {
@@ -247,6 +254,10 @@ export function createSuperAgentBridge({
   applyMode: (mode: SupervisorMode) => Promise<void>;
   warmup: () => Promise<void>;
   observe: (envelope: AgentEventEnvelope) => void;
+  /** The work items as a panel reads them. Empty when the kernel has none. */
+  items: () => Promise<{ items: unknown[] }>;
+  /** Stop one item. Throws when the kernel does not know it. */
+  stopItem: (itemId: string, reason?: string) => Promise<unknown>;
 } {
   let mode: SupervisorMode = resolveSupervisorMode(initialMode);
   /**
@@ -483,7 +494,34 @@ export function createSuperAgentBridge({
     }
   }
 
-  return { configure, applyMode, warmup, observe };
+  /**
+   * The work items, for the dock. A read, never a decision: a panel showing stage
+   * and last report must not be able to start or change work by being opened.
+   */
+  async function items(): Promise<{ items: unknown[] }> {
+    if (!calls.listSuperAgentItems) return { items: [] };
+    const answer = (await calls.listSuperAgentItems({ sessionId })) as
+      | { items?: unknown[] }
+      | null
+      | undefined;
+    return { items: answer?.items ?? [] };
+  }
+
+  /** Stop one item. The kernel keeps the record and drops the authority. */
+  async function stopItem(itemId: string, reason?: string): Promise<unknown> {
+    if (!calls.stopSuperAgentItem) {
+      throw new Error("this build cannot stop a work item");
+    }
+    const answer = await calls.stopSuperAgentItem({
+      sessionId,
+      itemId,
+      ...(reason ? { reason } : {}),
+    });
+    void persist();
+    return answer;
+  }
+
+  return { configure, applyMode, warmup, observe, items, stopItem };
 }
 
 interface PendingTrigger {

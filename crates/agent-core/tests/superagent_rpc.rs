@@ -507,6 +507,281 @@ async fn stopping_a_worker_releases_the_thread_and_the_watchdog_sees_a_failed_on
     assert_eq!(interventions[0]["applied"], "reported_to_router");
 }
 
+/// A provider that answers several router decisions in one batch.
+fn decision_list_provider(decisions: Vec<Value>) -> Value {
+    json!({
+        "kind": "scripted",
+        "text": serde_json::to_string(&json!({ "decisions": decisions })).unwrap(),
+    })
+}
+
+fn item_for<'a>(items: &'a Value, thread: &str) -> &'a Value {
+    items
+        .as_array()
+        .expect("items is a list")
+        .iter()
+        .find(|item| item["threadKey"] == json!(thread))
+        .unwrap_or_else(|| panic!("no item for {thread}: {items}"))
+}
+
+#[tokio::test]
+async fn two_items_run_side_by_side_and_each_carries_a_stage_and_a_report() {
+    let (sidecar, _) = sidecar();
+    call(
+        &sidecar,
+        1,
+        "superagent.configure",
+        json!({"sessionId": "r", "maxWorkers": 2}),
+    )
+    .await;
+    for (index, thread) in ["pr-1", "pr-2"].iter().enumerate() {
+        let id = format!("m-{index}");
+        call(
+            &sidecar,
+            10 + index as i64,
+            "superagent.trigger",
+            json!({"sessionId": "r", "trigger": trigger(&id, thread, &format!("work on {thread}"))}),
+        )
+        .await;
+    }
+
+    let pumped = call(
+        &sidecar,
+        20,
+        "superagent.pump",
+        json!({
+            "sessionId": "r",
+            "driveWorkers": false,
+            "provider": decision_list_provider(vec![
+                json!({
+                    "triggerIds": ["feishu:dev#m-0"],
+                    "action": "dispatch",
+                    "worker": {"name": "fix-one", "mission": "fix pr-1"},
+                }),
+                json!({
+                    "triggerIds": ["feishu:dev#m-1"],
+                    "action": "dispatch",
+                    "worker": {"name": "fix-two", "mission": "fix pr-2"},
+                }),
+            ]),
+        }),
+    )
+    .await;
+    assert_eq!(pumped["result"]["dispatched"].as_array().unwrap().len(), 2);
+
+    // Two items, two workers, both working: one item per thread is the whole point
+    // of the acceptance criterion — neither waited for the other.
+    let listed = call(&sidecar, 21, "superagent.items", json!({"sessionId": "r"})).await;
+    let items = &listed["result"]["items"];
+    assert_eq!(items.as_array().unwrap().len(), 2);
+    // Dispatched with the driver off: each worker holds its event but no turn has
+    // been claimed, which the table calls queued rather than working.
+    assert_eq!(item_for(items, "pr-1")["stage"], "queued");
+    assert_eq!(item_for(items, "pr-2")["stage"], "queued");
+    assert_eq!(item_for(items, "pr-1")["title"], "work on pr-1");
+    assert_ne!(
+        item_for(items, "pr-1")["workerId"],
+        item_for(items, "pr-2")["workerId"]
+    );
+
+    // One report makes its own item wait on a person; the other keeps working.
+    call(
+        &sidecar,
+        22,
+        "superagent.report",
+        json!({
+            "sessionId": "r",
+            "workerId": item_for(items, "pr-1")["workerId"],
+            "status": "settled",
+            "text": "pr-1 is green",
+        }),
+    )
+    .await;
+    let listed = call(&sidecar, 23, "superagent.items", json!({"sessionId": "r"})).await;
+    let items = &listed["result"]["items"];
+    assert_eq!(item_for(items, "pr-1")["stage"], "awaiting_review");
+    assert_eq!(item_for(items, "pr-1")["report"]["text"], "pr-1 is green");
+    // The other item was untouched by that report: one item's review does not
+    // change another item's stage.
+    assert_eq!(item_for(items, "pr-2")["stage"], "queued");
+
+    // A failure is the other person-facing row, and it names the report that
+    // produced it.
+    call(
+        &sidecar,
+        24,
+        "superagent.report",
+        json!({
+            "sessionId": "r",
+            "workerId": item_for(items, "pr-2")["workerId"],
+            "status": "failed",
+            "text": "the dependency would not resolve",
+        }),
+    )
+    .await;
+    let listed = call(&sidecar, 25, "superagent.items", json!({"sessionId": "r"})).await;
+    assert_eq!(
+        item_for(&listed["result"]["items"], "pr-2")["stage"],
+        "failed"
+    );
+}
+
+#[tokio::test]
+async fn stopping_an_item_revokes_it_and_the_next_event_opens_a_new_item() {
+    let (sidecar, _) = sidecar();
+    call(
+        &sidecar,
+        1,
+        "superagent.configure",
+        json!({"sessionId": "r", "maxWorkers": 2}),
+    )
+    .await;
+    call(
+        &sidecar,
+        2,
+        "superagent.trigger",
+        json!({"sessionId": "r", "trigger": trigger("m-1", "pr-9", "start work")}),
+    )
+    .await;
+    call(
+        &sidecar,
+        3,
+        "superagent.pump",
+        json!({
+            "sessionId": "r",
+            "driveWorkers": false,
+            "provider": decision_provider(json!({
+                "triggerIds": ["feishu:dev#m-1"],
+                "action": "dispatch",
+                "worker": {"name": "fix", "mission": "fix it"},
+            })),
+        }),
+    )
+    .await;
+
+    let stopped = call(
+        &sidecar,
+        4,
+        "superagent.itemStop",
+        json!({"sessionId": "r", "itemId": "item-1", "reason": "not what I wanted"}),
+    )
+    .await;
+    assert_eq!(stopped["result"]["stopped"], true);
+    assert_eq!(stopped["result"]["workerId"], "worker-1");
+
+    let listed = call(&sidecar, 5, "superagent.items", json!({"sessionId": "r"})).await;
+    let item = item_for(&listed["result"]["items"], "pr-9");
+    assert_eq!(item["stage"], "stopped");
+    assert_eq!(item["stopReason"], "not what I wanted");
+
+    // The stopped item's worker is gone, so a later event is not delivered to it:
+    // it goes back through the router.
+    let again = call(
+        &sidecar,
+        6,
+        "superagent.trigger",
+        json!({"sessionId": "r", "trigger": trigger("m-2", "pr-9", "do it my way instead")}),
+    )
+    .await;
+    assert_eq!(again["result"]["outcome"]["route"], "queued");
+
+    // Dispatching it opens a new item: the stopped record stays as history, and the
+    // new work gets its own stop button.
+    call(
+        &sidecar,
+        7,
+        "superagent.pump",
+        json!({
+            "sessionId": "r",
+            "driveWorkers": false,
+            "provider": decision_provider(json!({
+                "triggerIds": ["feishu:dev#m-2"],
+                "action": "dispatch",
+                "worker": {"name": "fix-again", "mission": "do it their way"},
+            })),
+        }),
+    )
+    .await;
+    let listed = call(&sidecar, 8, "superagent.items", json!({"sessionId": "r"})).await;
+    let items = listed["result"]["items"].as_array().unwrap();
+    assert_eq!(items.len(), 2);
+    let open: Vec<&Value> = items
+        .iter()
+        .filter(|item| item["stage"] != "stopped")
+        .collect();
+    assert_eq!(open.len(), 1);
+    assert_eq!(open[0]["stage"], "queued");
+    assert_ne!(open[0]["id"], "item-1");
+}
+
+#[tokio::test]
+async fn an_item_survives_a_restart_with_its_report() {
+    let (sidecar, _) = sidecar();
+    call(
+        &sidecar,
+        1,
+        "superagent.configure",
+        json!({"sessionId": "r", "maxWorkers": 2}),
+    )
+    .await;
+    call(
+        &sidecar,
+        2,
+        "superagent.trigger",
+        json!({"sessionId": "r", "trigger": trigger("m-1", "pr-4", "review the patch")}),
+    )
+    .await;
+    call(
+        &sidecar,
+        3,
+        "superagent.pump",
+        json!({
+            "sessionId": "r",
+            "driveWorkers": false,
+            "provider": decision_provider(json!({
+                "triggerIds": ["feishu:dev#m-1"],
+                "action": "dispatch",
+                "worker": {"name": "reviewer", "mission": "review it"},
+            })),
+        }),
+    )
+    .await;
+    call(
+        &sidecar,
+        4,
+        "superagent.report",
+        json!({
+            "sessionId": "r",
+            "workerId": "worker-1",
+            "status": "settled",
+            "text": "ready for your review",
+        }),
+    )
+    .await;
+
+    let state = call(&sidecar, 5, "superagent.state", json!({"sessionId": "r"})).await;
+    let snapshot = state["result"]["state"].clone();
+    assert_eq!(snapshot["items"].as_array().unwrap().len(), 1);
+    assert_eq!(snapshot["items"][0]["id"], "item-1");
+
+    // The next process restores the document: the card still says what it said,
+    // with the stage derived again rather than stored.
+    let restored = call(
+        &sidecar,
+        6,
+        "superagent.configure",
+        json!({"sessionId": "r", "maxWorkers": 2, "restore": snapshot}),
+    )
+    .await;
+    assert_eq!(restored["result"]["restored"]["queued"], 0);
+    let listed = call(&sidecar, 7, "superagent.items", json!({"sessionId": "r"})).await;
+    let item = item_for(&listed["result"]["items"], "pr-4");
+    assert_eq!(item["id"], "item-1");
+    assert_eq!(item["stage"], "awaiting_review");
+    assert_eq!(item["report"]["text"], "ready for your review");
+    assert_eq!(item["events"], 1);
+}
+
 #[tokio::test]
 async fn a_background_run_starts_at_once_and_its_result_becomes_an_event() {
     let (sidecar, _) = sidecar();

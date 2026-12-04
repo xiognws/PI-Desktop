@@ -46,6 +46,7 @@ import { registerSettingsIpc } from "./settings-ipc";
 import { registerStorageIpc } from "../storage/ipc";
 import { registerConfigSyncIpc } from "./config-sync-ipc";
 import { registerBackgroundTasksIpc } from "./background-tasks-ipc";
+import { registerSuperAgentIpc, type SuperAgentItemSource } from "./super-agent-ipc";
 import { registerSkillsIpc } from "./skills-ipc";
 import { registerCuratorIpc } from "./curator-ipc";
 import { registerAgentImportIpc } from "./agent-import-ipc";
@@ -72,6 +73,8 @@ export type RegisterIpcDependencies = {
   taskbarUnreadBadge: ReturnType<typeof createTaskbarUnreadBadge>;
   getSidecar: () => AgentSidecar | null;
   getAgentHostBridge: () => AgentHostBridge | null;
+  /** The supervisor's work items (P2). Absent in tests and before the bridge exists. */
+  getSuperAgentBridge?: () => SuperAgentItemSource | null;
   /**
    * Resolves the remote backend router once it exists. Renderer IPC calls whose
    * session is owned by a paired remote host are forwarded through it; every
@@ -139,6 +142,7 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     inAppProviders,
     getSidecar,
     getAgentHostBridge,
+    getSuperAgentBridge,
     getBackendRouter,
     getNotificationViewingSessionId,
     setNotificationViewingSessionId,
@@ -362,6 +366,10 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
   registerBackgroundTasksIpc({
     registrar,
     getHost,
+  });
+  registerSuperAgentIpc({
+    registrar,
+    getBridge: getSuperAgentBridge ?? (() => null),
   });
   registerProviderIpc({
     registrar,

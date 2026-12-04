@@ -680,6 +680,8 @@ impl Sidecar {
             "superagent.threads" => self.superagent_threads(request),
             "superagent.recall" => self.superagent_recall(request),
             "superagent.workerStop" => self.superagent_worker_stop(request),
+            "superagent.items" => self.superagent_items(request),
+            "superagent.itemStop" => self.superagent_item_stop(request),
             "superagent.watchdog" => self.superagent_watchdog(request),
             "superagent.asyncStart" => self.superagent_async_start(request),
             "superagent.asyncList" => self.superagent_async_list(request),
@@ -3575,6 +3577,25 @@ impl Sidecar {
         let worker_id = request.require_str("workerId")?;
         let agent = self.super_agent(session_id)?;
         Ok(json!({ "stopped": agent.stop_worker(worker_id) }))
+    }
+
+    /// The work items as a panel reads them: derived stage plus the last report.
+    fn superagent_items(&self, request: &Request) -> Result<Value, RpcError> {
+        let session_id = request.require_str("sessionId")?;
+        let agent = self.super_agent(session_id)?;
+        Ok(json!({ "items": agent.items() }))
+    }
+
+    /// Stop one item: the record stays, the authority goes.
+    fn superagent_item_stop(&self, request: &Request) -> Result<Value, RpcError> {
+        let session_id = request.require_str("sessionId")?;
+        let item_id = request.require_str("itemId")?;
+        let reason = request.str_param("reason").unwrap_or("stopped by a person");
+        let agent = self.super_agent(session_id)?;
+        let worker_id = agent
+            .stop_item(item_id, reason)
+            .ok_or_else(|| RpcError::invalid_params(format!("no work item `{item_id}`")))?;
+        Ok(json!({ "stopped": true, "workerId": worker_id }))
     }
 
     /// Run the program side of the watchdog and apply what it found.
