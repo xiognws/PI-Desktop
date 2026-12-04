@@ -3496,8 +3496,6 @@ importConfirm: "Imported extensions run inside the agent process with the same a
     fatal: "Can't reach the local service",
     unsupportedGlibc:
       "This Linux build needs glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36+).",
-    dbSchemaTooNew:
-      "This Pi-Workspace is older than your local data (data schema {{found}}, this build supports {{supported}}). Install the newer Pi-Workspace that last opened this data, or a later version.",
     archMismatch:
       "This is the {{buildArch}} build running on a {{machineArch}} machine, so it runs through translation and is slower. Install the {{machineArch}} build instead.",
     dismissArchMismatch: "Dismiss",

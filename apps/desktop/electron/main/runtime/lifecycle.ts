@@ -11,11 +11,7 @@ import {
   type HostStatusEvent,
 } from "@pi-workspace/shared";
 import { isGlibcUnsupportedError, GLIBC_UNSUPPORTED_STATUS } from "../linux-glibc";
-import {
-  DB_SCHEMA_TOO_NEW_STATUS,
-  detectRuntimeArch,
-  schemaTooNewOf,
-} from "../host-boot-diagnostics";
+import { detectRuntimeArch } from "../host-boot-diagnostics";
 import type { Logger } from "../logger";
 import {
   capturedPreviousRunMarker,
@@ -96,24 +92,11 @@ export function createRuntimeLifecycle({
   let runtimeArchCache: ReturnType<typeof detectRuntimeArch> | null = null;
 
   /**
-   * Fatal boot refusals a restart can never fix (D380): the schema check comes
-   * first because its stderr line is the more specific one.
+   * Fatal boot refusals a restart can never fix (D380). A newer data directory
+   * is no longer one of them: host-core opens it (its schema changes are
+   * additive), so only the packaged glibc floor is left to name.
    */
   const fatalStatusFor = (kind: RestartKind, error: unknown): HostStatusEvent | null => {
-    const schema = schemaTooNewOf(error);
-    if (schema) {
-      logger.app("runtime", "error", "local data schema is newer than this build", {
-        code: ErrorCodes.HOST_UNAVAILABLE,
-        data: schema,
-      });
-      return {
-        ok: false,
-        component: kind,
-        fatal: true,
-        message: DB_SCHEMA_TOO_NEW_STATUS,
-        schema,
-      };
-    }
     if (isGlibcUnsupportedError(error)) {
       logger.app("runtime", "error", "linux glibc is below the packaged host floor", {
         code: ErrorCodes.HOST_UNAVAILABLE,
@@ -146,7 +129,7 @@ export function createRuntimeLifecycle({
       sidecar: startSidecar,
     },
     afterRestart: () => drainApprovedPlanExecutions(),
-    isUnrecoverable: (error) => Boolean(schemaTooNewOf(error)) || isGlibcUnsupportedError(error),
+    isUnrecoverable: (error) => isGlibcUnsupportedError(error),
     isShuttingDown: isQuitting,
     onEvent: (event) => {
       const { kind } = event;
@@ -207,11 +190,7 @@ export function createRuntimeLifecycle({
     if (bootError) {
       status.component = "host";
       status.fatal = true;
-      const schema = schemaTooNewOf(bootError);
-      if (schema) {
-        status.message = DB_SCHEMA_TOO_NEW_STATUS;
-        status.schema = schema;
-      } else if (isGlibcUnsupportedError(bootError)) {
+      if (isGlibcUnsupportedError(bootError)) {
         status.message = GLIBC_UNSUPPORTED_STATUS;
       } else {
         status.message = String(bootError);

@@ -3486,8 +3486,6 @@ importConfirm: "İçe aktarılan uzantılar ajan sürecinde, ajanın kendi araç
     fatal: "Yerel servise ulaşılamıyor",
     unsupportedGlibc:
       "Bu Linux sürümü glibc 2.35 veya daha yenisini gerektirir (Ubuntu 22.04, Debian 12, Fedora 36+).",
-    dbSchemaTooNew:
-      "Bu Pi-Workspace sürümü yerel verilerinizden daha eski (veri şeması {{found}}, bu sürüm {{supported}} destekliyor). Bu verileri en son açan daha yeni Pi-Workspace sürümünü veya sonrasını yükleyin.",
     archMismatch:
       "Bu, {{machineArch}} makinede çalışan {{buildArch}} sürümü; çeviri üzerinden çalıştığı için daha yavaş. Bunun yerine {{machineArch}} sürümünü yükleyin.",
     dismissArchMismatch: "Kapat",

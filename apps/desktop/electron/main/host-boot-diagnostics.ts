@@ -1,67 +1,19 @@
 /**
  * Boot failures that no restart can fix and the UI should name outright:
  *
- * - `DB_SCHEMA_TOO_NEW`: a newer Pi-Workspace already migrated the local data
- *   directory; this older build's host-core refuses to open it. Looping
- *   restarts only repeats the same stderr line.
  * - `ARCH_MISMATCH`: the installed build is not native to this CPU (typically
  *   the Intel macOS build on Apple Silicon under Rosetta). It runs, but slower,
  *   so the UI points at the matching download instead of staying silent.
+ *
+ * A local database written by a newer build used to be a third case: host-core
+ * refused to open it and this module turned that refusal line into "install the
+ * newer build". Host-core now opens a newer file instead (schema changes are
+ * additive), so there is no refusal left to parse.
  */
 import { execFileSync } from "node:child_process";
 import { machine as osMachine } from "node:os";
 
-export const DB_SCHEMA_TOO_NEW_STATUS = "DB_SCHEMA_TOO_NEW";
 export const ARCH_MISMATCH_STATUS = "ARCH_MISMATCH";
-
-export type SchemaTooNew = { found: number; supported: number };
-
-const SCHEMA_TOO_NEW_RE =
-  /database schema version (\d+) is newer than supported (\d+)/;
-
-/** Parse host-core's refusal line from stderr or an error message. */
-export function parseSchemaTooNew(text: unknown): SchemaTooNew | null {
-  const match = String(text ?? "").match(SCHEMA_TOO_NEW_RE);
-  if (!match) return null;
-  return { found: Number(match[1]), supported: Number(match[2]) };
-}
-
-export class DbSchemaTooNewError extends Error {
-  readonly code = DB_SCHEMA_TOO_NEW_STATUS;
-  readonly found: number;
-  readonly supported: number;
-
-  constructor(schema: SchemaTooNew) {
-    super(
-      `Local data uses database schema ${schema.found}, but this build supports ${schema.supported}. Install the newer Pi-Workspace that last opened this data.`,
-    );
-    this.name = "DbSchemaTooNewError";
-    this.found = schema.found;
-    this.supported = schema.supported;
-  }
-}
-
-export function isDbSchemaTooNewError(error: unknown): boolean {
-  return schemaTooNewOf(error) !== null;
-}
-
-/** Schema numbers carried by a boot error, if it is the downgrade refusal. */
-export function schemaTooNewOf(error: unknown): SchemaTooNew | null {
-  if (error instanceof DbSchemaTooNewError) {
-    return { found: error.found, supported: error.supported };
-  }
-  if (error && typeof error === "object") {
-    const record = error as { code?: unknown; found?: unknown; supported?: unknown };
-    if (
-      record.code === DB_SCHEMA_TOO_NEW_STATUS &&
-      typeof record.found === "number" &&
-      typeof record.supported === "number"
-    ) {
-      return { found: record.found, supported: record.supported };
-    }
-  }
-  return parseSchemaTooNew(String(error));
-}
 
 export type RuntimeArch = {
   platform: string;

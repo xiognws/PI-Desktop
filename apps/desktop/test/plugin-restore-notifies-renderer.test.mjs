@@ -60,11 +60,12 @@ test("startup plugin restore notifies the renderer after every enabled plugin lo
       GLIBC_UNSUPPORTED_STATUS: "unsupported glibc",
     },
     "../host-boot-diagnostics": {
-      DB_SCHEMA_TOO_NEW_STATUS: "schema too new",
       detectRuntimeArch: () => ({ mismatch: false }),
-      schemaTooNewOf: () => null,
     },
     "../plugin-display-locale": { syncPluginDisplayLocale: async () => {} },
+    // The "is this pid still running" probe behind the crash-retry path; the
+    // restore scenario never reaches it.
+    "./instance.ts": { isProcessAlive: () => false },
     // A run marker records an unclean exit and is read on the next start; the
     // lifecycle imports it, so the restore scenario needs it stubbed even
     // though nothing here reads a previous run back.

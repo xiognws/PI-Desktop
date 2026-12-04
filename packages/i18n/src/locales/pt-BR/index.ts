@@ -3419,7 +3419,6 @@ export const ptBR = {
     restored: "Conexão restaurada",
     fatal: "Não é possível conectar ao serviço local",
     unsupportedGlibc: "Esta versão para Linux requer glibc 2.35 ou superior (Ubuntu 22.04, Debian 12, Fedora 36+).",
-    dbSchemaTooNew: "Este Pi-Workspace é mais antigo do que seus dados locais (esquema de dados {{found}}, esta versão suporta {{supported}}). Instale a versão mais recente do Pi-Workspace que abriu estes dados pela última vez ou uma versão posterior.",
     archMismatch: "Esta versão {{buildArch}} está sendo executada por emulação em uma máquina {{machineArch}} e terá desempenho mais lento. Instale a versão para {{machineArch}}.",
     dismissArchMismatch: "Dispensar",
     archNames: {

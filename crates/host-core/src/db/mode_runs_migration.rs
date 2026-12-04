@@ -246,19 +246,45 @@ mod tests {
         assert_eq!(runs, 0);
     }
 
+    /// A file written by a newer build opens unchanged.
+    ///
+    /// The reverse of what this test used to assert: refusing the file put an
+    /// older installed copy in front of a working database and turned "one of my
+    /// two installs was updated" into "my transcript is gone". Opening is safe
+    /// because the chain is additive and `converge_current_shape` re-asserts this
+    /// build's own shape on every open — and the version stamp is left exactly
+    /// where the newer build put it, so that build keeps migrating from there.
     #[test]
-    fn future_schema_is_refused() {
+    fn future_schema_is_opened_and_left_at_its_own_version() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("pi.sqlite");
         let db = Database::open(&path).unwrap();
         db.conn()
+            .execute_batch(
+                "INSERT INTO sessions(id,title,mode,created_at,updated_at)
+                   VALUES ('kept','Written by a newer build','chat',1,1);",
+            )
+            .unwrap();
+        db.conn()
             .pragma_update(None, "user_version", SCHEMA_VERSION + 1)
             .unwrap();
         drop(db);
-        let error = Database::open(&path)
-            .err()
-            .expect("future schema must be refused");
-        assert!(error.to_string().contains("is newer than supported"));
+
+        let reopened = Database::open(&path).expect("a newer database must open");
+        let title: String = reopened
+            .conn()
+            .query_row("SELECT title FROM sessions WHERE id='kept'", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(title, "Written by a newer build");
+        assert_eq!(
+            version(reopened.conn()),
+            SCHEMA_VERSION + 1,
+            "opening must not stamp the file back down to this build's version"
+        );
+        // The build's own shape is still re-asserted, so its queries work.
+        assert!(has_table(reopened.conn(), "mode_runs"));
     }
 
     #[test]

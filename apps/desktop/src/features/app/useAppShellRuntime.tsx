@@ -275,12 +275,7 @@ export function useAppShellRuntime() {
   const presentedWorkPanelRef = useRef(false);
   const workPanelExitingRef = useRef(false);
   const [backendDown, setBackendDown] = useState<
-    {
-      fatal: boolean;
-      component?: string;
-      message?: string;
-      schema?: { found: number; supported: number };
-    } | null
+    { fatal: boolean; component?: string; message?: string } | null
   >(null);
   // Boot-time notice that the build is not native to this CPU (for example
   // the Intel macOS build under Rosetta). It runs, just slower, so this is
@@ -836,7 +831,6 @@ export function useAppShellRuntime() {
           fatal: status.fatal === true,
           component: status.component,
           message: status.message,
-          schema: status.schema,
         });
         // A dead sidecar cannot finish the turn; unstick the composer.
         useAppStore.setState({ isRunning: false });

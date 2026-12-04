@@ -10,7 +10,6 @@ import {
   GlibcUnsupportedError,
   glibcMissingSymbol,
 } from "./linux-glibc";
-import { DbSchemaTooNewError, parseSchemaTooNew } from "./host-boot-diagnostics";
 import { redactValue } from "./logger";
 import { getModuleDirectory } from "./module-path";
 import { localTimestamp } from "./log-timestamp.ts";
@@ -62,10 +61,10 @@ export function resolveHostBinary(): string {
  */
 
 /**
- * Name the two boot refusals the desktop phrases for the user (D380): a data
- * directory newer than this build, and a glibc below the packaged floor. The
- * schema refusal is checked first because its stderr line is the more specific
- * one; anything else stays the generic `HOST_UNAVAILABLE` transport error.
+ * Name the boot refusals the desktop phrases for the user (D380): a glibc below
+ * the packaged floor. Anything else stays the generic `HOST_UNAVAILABLE`
+ * transport error. A data directory written by a newer build is deliberately no
+ * longer one of these — host-core opens it (its schema changes are additive).
  */
 export function diagnoseHostFailure({
   lastStderr,
@@ -74,12 +73,6 @@ export function diagnoseHostFailure({
   lastStderr: string;
   message: string;
 }): DiagnosedHostFailure | null {
-  const schema = parseSchemaTooNew(lastStderr) ?? parseSchemaTooNew(message);
-  if (schema) {
-    return Object.assign(new DbSchemaTooNewError(schema), {
-      errorCode: ErrorCodes.HOST_UNAVAILABLE,
-    });
-  }
   if (glibcMissingSymbol(lastStderr) || glibcMissingSymbol(message)) {
     return Object.assign(new GlibcUnsupportedError(), {
       errorCode: ErrorCodes.HOST_UNAVAILABLE,

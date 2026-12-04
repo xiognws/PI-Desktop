@@ -110,7 +110,7 @@ mod tests {
     }
 
     #[test]
-    fn fresh_database_uses_the_latest_version_and_a_future_one_is_refused() {
+    fn fresh_database_uses_the_latest_version_and_a_future_one_is_opened() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("pi.sqlite");
         let db = Database::open(&path).unwrap();
@@ -119,17 +119,10 @@ mod tests {
             .pragma_update(None, "user_version", SCHEMA_VERSION + 1)
             .unwrap();
         drop(db);
-        let error = Database::open(&path)
-            .err()
-            .expect("future schema must be refused");
-        assert!(error.to_string().contains(&format!(
-            "{} is newer than supported {SCHEMA_VERSION}",
-            SCHEMA_VERSION + 1
-        )));
-        assert_eq!(
-            version(&Connection::open(path).unwrap()),
-            SCHEMA_VERSION + 1
-        );
+        // A file stamped newer by another build opens (ADR 0441) and keeps its
+        // stamp, so that build still finds its own migrations applied.
+        let reopened = Database::open(&path).expect("a future schema is opened, not refused");
+        assert_eq!(version(reopened.conn()), SCHEMA_VERSION + 1);
     }
 
     #[test]

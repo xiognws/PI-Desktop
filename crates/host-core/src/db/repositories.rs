@@ -97,7 +97,9 @@ impl Database {
     /// Open a specific database file, bootstrapping the latest schema on a
     /// fresh file. A pre-v7 file is archived and replaced by a fresh one
     /// (D119 breaking reset — content moved to transcript files, no data
-    /// migration); files with an unknown newer schema fail.
+    /// migration); a file written by a *newer* build is opened as it is, without
+    /// migrating, because every step in the chain is additive (see the `newer`
+    /// arm below).
     pub fn open(path: &Path) -> Result<Self> {
         if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
             std::fs::create_dir_all(parent)?;
@@ -261,9 +263,30 @@ impl Database {
                 return Self::open(path);
             }
             SCHEMA_VERSION => {}
+            // A database written by a *newer* build is opened, not refused.
+            //
+            // Every step in this chain is additive, and `converge_current_shape`
+            // re-asserts this build's own shape on every open, so a newer file
+            // differs from this build's shape only by objects it does not name:
+            // every query this build makes still resolves, and the columns it
+            // knows keep their meaning. Refusing the file instead locked a user
+            // out of their own transcript because one installed copy had been
+            // updated before the other — both shared one data directory, and the
+            // older copy could not open it at all.
+            //
+            // What this build must not do is stamp the file back down to its own
+            // version: `user_version` stays where the newer build left it, so that
+            // build still finds its own migrations applied on its next launch.
+            newer if newer > SCHEMA_VERSION => {
+                tracing::warn!(
+                    stored_version = newer,
+                    supported_version = SCHEMA_VERSION,
+                    "database schema is newer than this build knows; opening it without migrating"
+                );
+            }
             other => {
                 return Err(anyhow!(
-                    "database schema version {other} is newer than supported {SCHEMA_VERSION}"
+                    "database schema version {other} is not a version this build can open ({SCHEMA_VERSION})"
                 ));
             }
         }

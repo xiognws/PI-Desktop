@@ -3450,8 +3450,6 @@ sklm: {
     "fatal": "No se puede comunicar con el servicio local",
     "unsupportedGlibc":
       "Esta versión para Linux requiere glibc 2.35 o posterior (Ubuntu 22.04, Debian 12, Fedora 36+).",
-    "dbSchemaTooNew":
-      "Esta versión de Pi-Workspace es más antigua que tus datos locales (esquema de datos {{found}}, esta versión admite {{supported}}). Instala la versión más reciente de Pi-Workspace que abrió estos datos por última vez, o una posterior.",
     "archMismatch":
       "Esta es la versión {{buildArch}} ejecutándose en una máquina {{machineArch}}, por lo que corre mediante traducción y es más lenta. Instala la versión {{machineArch}}.",
     "dismissArchMismatch": "Descartar",

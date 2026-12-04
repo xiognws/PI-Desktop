@@ -477,3 +477,4 @@ Each ADR includes:
 | 0437 | [The work item is the unit, and its stage is derived](0437-a-work-item-is-the-unit-and-its-stage-is-derived.md) | Accepted |
 | 0438 | [Proactive work must name the rule that allowed it](0438-proactive-work-names-the-rule-that-allowed-it.md) | Accepted |
 | 0439 | [A policy change reaches the supervisor without replacing it](0439-a-policy-change-reaches-the-supervisor-without-replacing-it.md) | Accepted |
+| 0441 | [A newer database is opened, not refused](0441-a-newer-database-is-opened-not-refused.md) | Accepted |

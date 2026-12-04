@@ -10,13 +10,8 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   ARCH_MISMATCH_STATUS,
-  DB_SCHEMA_TOO_NEW_STATUS,
-  DbSchemaTooNewError,
   detectRuntimeArch,
-  isDbSchemaTooNewError,
   normalizeMachineArch,
-  parseSchemaTooNew,
-  schemaTooNewOf,
 } from "../electron/main/host-boot-diagnostics.ts";
 
 const desktopRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -28,34 +23,6 @@ const hostSrc = read("electron/main/host-process.ts");
 const appSrc = readAppSourceSync();
 const enSrc = readFileSync(join(repoRoot, "packages/i18n/src/locales/en/index.ts"), "utf8");
 const zhSrc = readFileSync(join(repoRoot, "packages/i18n/src/locales/zh-CN/index.ts"), "utf8");
-
-const HOST_CORE_LINE =
-  "Error: database schema version 14 is newer than supported 13";
-
-test("host-core's downgrade refusal is parsed from stderr", () => {
-  assert.deepEqual(parseSchemaTooNew(HOST_CORE_LINE), { found: 14, supported: 13 });
-  assert.deepEqual(
-    parseSchemaTooNew(`2026-09-10T03:46:01Z ERROR ${HOST_CORE_LINE}\n`),
-    { found: 14, supported: 13 },
-  );
-  assert.equal(parseSchemaTooNew("host-core exited"), null);
-  assert.equal(parseSchemaTooNew(undefined), null);
-});
-
-test("the schema error keeps both numbers and is recognised in every shape", () => {
-  const error = new DbSchemaTooNewError({ found: 14, supported: 13 });
-  assert.equal(error.code, DB_SCHEMA_TOO_NEW_STATUS);
-  assert.match(error.message, /schema 14/);
-  assert.match(error.message, /supports 13/);
-  assert.deepEqual(schemaTooNewOf(error), { found: 14, supported: 13 });
-  assert.deepEqual(
-    schemaTooNewOf({ code: DB_SCHEMA_TOO_NEW_STATUS, found: 9, supported: 8 }),
-    { found: 9, supported: 8 },
-  );
-  assert.deepEqual(schemaTooNewOf(new Error(HOST_CORE_LINE)), { found: 14, supported: 13 });
-  assert.equal(isDbSchemaTooNewError(new Error("host-core exited")), false);
-  assert.equal(isDbSchemaTooNewError(null), false);
-});
 
 test("machine architectures normalise to Node's arch names", () => {
   assert.equal(normalizeMachineArch("x86_64"), "x64");
@@ -107,47 +74,45 @@ test("an Intel build under Rosetta is a mismatch; native builds are not", () => 
   assert.equal(ARCH_MISMATCH_STATUS, "ARCH_MISMATCH");
 });
 
-test("host-process turns the refusal into a typed error before glibc matching", () => {
+test("host-process names only the packaged glibc floor", () => {
   // The transport lives in @pi-workspace/host-runtime; the desktop only names
-  // the refusals it can phrase, through the injected failure diagnosis.
+  // the refusals it can phrase, through the injected failure diagnosis. A data
+  // directory written by a newer build is not one of them any more: host-core
+  // opens it, because every schema step is additive.
   const body = hostSrc.slice(hostSrc.indexOf("export function diagnoseHostFailure("));
-  const schemaAt = body.indexOf("parseSchemaTooNew(lastStderr)");
-  const glibcAt = body.indexOf("glibcMissingSymbol(lastStderr)");
-  assert.ok(schemaAt > 0 && glibcAt > 0);
-  assert.ok(schemaAt < glibcAt, "schema refusal must be checked first");
-  assert.match(body, /new DbSchemaTooNewError\(schema\)/);
+  assert.match(body, /glibcMissingSymbol\(lastStderr\)/);
+  assert.doesNotMatch(body, /schema/i);
+  assert.doesNotMatch(hostSrc, /DB_SCHEMA_TOO_NEW|parseSchemaTooNew|DbSchemaTooNewError/);
   assert.match(hostSrc, /diagnoseFailure: diagnoseHostFailure,/);
 });
 
-test("main stops restarting on a schema refusal and pushes a named status", () => {
-  // The restart policy lives in the shared RuntimeSupervisor; main only names
-  // the two unrecoverable refusals and phrases their status for the renderer.
+test("main stops restarting only on the glibc floor", () => {
+  // The restart policy lives in the shared RuntimeSupervisor; main names the one
+  // unrecoverable refusal it can phrase, and pushes the architecture hint.
   const fatal = lifecycleSrc.slice(
     lifecycleSrc.indexOf("const fatalStatusFor ="),
     lifecycleSrc.indexOf("const supervisor = new RuntimeSupervisor("),
   );
-  const schemaAt = fatal.indexOf("schemaTooNewOf(error)");
-  const glibcAt = fatal.indexOf("isGlibcUnsupportedError(error)");
-  assert.ok(schemaAt > 0 && schemaAt < glibcAt);
-  assert.match(fatal.slice(schemaAt, glibcAt), /message: DB_SCHEMA_TOO_NEW_STATUS,\s*schema,\s*\};/);
+  assert.match(fatal, /isGlibcUnsupportedError\(error\)/);
+  assert.doesNotMatch(fatal, /schema/i);
   assert.match(
     lifecycleSrc,
-    /isUnrecoverable: \(error\) => Boolean\(schemaTooNewOf\(error\)\) \|\| isGlibcUnsupportedError\(error\)/,
+    /isUnrecoverable: \(error\) => isGlibcUnsupportedError\(error\),/,
   );
   const boot = lifecycleSrc.slice(lifecycleSrc.indexOf("const bootHostStatus ="));
-  assert.match(boot, /status\.message = DB_SCHEMA_TOO_NEW_STATUS;\s*status\.schema = schema;/);
+  assert.doesNotMatch(boot, /schema/);
   assert.match(boot, /status\.archMismatch = \{/);
   assert.match(mainSrc, /sendToRenderer\(IPC\.event\.hostStatus, bootHostStatus\(bootError\)\);/);
 });
 
-test("the renderer phrases both notices in every locale", () => {
-  assert.match(appSrc, /backendDown\.message === "DB_SCHEMA_TOO_NEW"/);
-  assert.match(appSrc, /t\("status\.dbSchemaTooNew", \{\s*found:/);
+test("the renderer phrases the notices it still has, in every locale", () => {
+  assert.doesNotMatch(appSrc, /DB_SCHEMA_TOO_NEW|dbSchemaTooNew/);
   assert.match(appSrc, /if \(status\.archMismatch\) setArchMismatch\(status\.archMismatch\);/);
   assert.match(appSrc, /t\("status\.archMismatch", \{/);
   assert.match(appSrc, /status\.archNames\.\$\{archMismatch\.platform\}\.\$\{archMismatch\.processArch\}/);
   for (const src of [enSrc, zhSrc]) {
-    assert.match(src, /dbSchemaTooNew:\s*"[^"]*\{\{found\}\}[^"]*\{\{supported\}\}/);
+    assert.doesNotMatch(src, /dbSchemaTooNew/);
+    assert.match(src, /unsupportedGlibc:/);
     assert.match(src, /archMismatch:\s*"[^"]*\{\{buildArch\}\}[^"]*\{\{machineArch\}\}/);
     assert.match(src, /dismissArchMismatch: "/);
     assert.match(src, /darwin: \{ x64: "Intel", arm64: "Apple Silicon" \}/);

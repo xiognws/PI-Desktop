@@ -2,13 +2,13 @@ import { type CSSProperties, lazy, Suspense } from "react";
 import { ExtensionPromptHost } from "../../components/ExtensionPromptDialog";
 import { LifecycleConfirmationDialog } from "../../components/LifecycleConfirmationDialog";
 import { ProjectCreateDialog } from "../../components/ProjectCreateDialog";
+import { ResumeBanner } from "../../components/ResumeBanner";
 import { RewindDialog } from "../../components/RewindDialog";
-import { SideQuestionPanel } from "../../components/SideQuestionPanel";
 import { SearchDialog } from "../../components/SearchDialog";
+import { SideQuestionPanel } from "../../components/SideQuestionPanel";
 import { StartupRecovery } from "../../components/StartupRecovery";
 import { ToastHost } from "../../components/Toast";
 import { UpdateBanner } from "../../components/UpdateBanner";
-import { ResumeBanner } from "../../components/ResumeBanner";
 import { cx } from "../../components/ui";
 import { WindowControls } from "../../components/WindowControls";
 import { useCopyTex } from "../../hooks/use-copy-tex";
@@ -16,9 +16,9 @@ import { api } from "../../lib/api";
 import { lazyRoute } from "../../lib/lazy-retry";
 import { PluginRendererHost } from "../../plugins/renderer-host/PluginRendererHost";
 import { useAppStore } from "../../stores/app-store";
+import { StatusBar } from "../shell/StatusBar";
 import { SurfaceHost } from "../surfaces/SurfaceHost";
 import { SurfaceRail } from "../surfaces/SurfaceRail";
-import { StatusBar } from "../shell/StatusBar";
 import { RoutePending } from "./chrome";
 import { useAppShellRuntime } from "./useAppShellRuntime";
 
@@ -132,12 +132,7 @@ export function AppShell() {
                 {backendDown.fatal
                   ? backendDown.message === "GLIBC_UNSUPPORTED"
                     ? t("status.unsupportedGlibc")
-                    : backendDown.message === "DB_SCHEMA_TOO_NEW"
-                      ? t("status.dbSchemaTooNew", {
-                          found: backendDown.schema?.found ?? "?",
-                          supported: backendDown.schema?.supported ?? "?",
-                        })
-                      : t("status.fatal")
+                    : t("status.fatal")
                   : t("status.restarting")}
               </span>
               {backendDown.fatal && (

@@ -162,13 +162,13 @@ the needed glibc.
 
 Two more boot outcomes are named rather than left as a generic outage (D380):
 
-- **Downgraded build.** host-core refuses a data directory whose SQLite schema
-  is newer than the build supports (`database schema version N is newer than
-  supported M` on stderr). Electron parses that line from the last stderr
-  before exit, stops the restart loop on the first failure, and pushes
-  `hostStatus` with `message: "DB_SCHEMA_TOO_NEW"` and both numbers. The banner
-  tells the user to install the newer Pi-Workspace that last opened this data.
-  No data is migrated down.
+- **Downgraded build.** A data directory whose SQLite schema is newer than the
+  build supports is opened, not refused (ADR 0441). Every step in the migration
+  chain is additive and `converge_current_shape` re-asserts this build's own
+  shape on every open, so the older build's queries still resolve: it reads and
+  writes the file and leaves `user_version` where the newer build put it. Two
+  installed copies sharing one data directory therefore both work. Nothing is
+  migrated down and no banner is raised.
 - **Non-native build.** At boot Electron compares `process.arch` with the CPU
   (on macOS via `sysctl.proc_translated`, which is `1` only under Rosetta 2;
   elsewhere via `os.machine()`). A mismatch rides on the boot `hostStatus` as

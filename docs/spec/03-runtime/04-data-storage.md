@@ -733,8 +733,10 @@ The v24 upgrade backs up first, adds the field transactionally, and marks
 existing discovered rows as past publication evidence. User-owned rows remain
 unknown. No provider configuration, credentials, sessions, or turns are changed.
 Configured missing rows retain an `unlisted` marker across restart; an endpoint
-change clears it. Older apps refuse the newer schema rather than interpreting
-it incorrectly; rollback requires the pre-migration backup.
+change clears it. An older build opens a newer schema instead of refusing it —
+the chain is additive and the older build re-asserts its own shape on open — so
+rollback does not depend on the pre-migration backup, which stays as a safety
+copy.
 
 ### 4.5 sessions
 
