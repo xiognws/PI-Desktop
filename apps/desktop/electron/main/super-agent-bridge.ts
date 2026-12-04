@@ -68,6 +68,19 @@ export interface CreateSuperAgentBridgeOptions {
    */
   onDecision?: (summary: SuperAgentDecisionSummary) => void;
   /**
+   * The snapshot a previous process left behind (ADR 0436), read before the
+   * supervisor is configured. `null` starts it empty, which is what every install
+   * did before this existed.
+   */
+  readState?: () => Promise<unknown | null>;
+  /**
+   * Where a snapshot goes: the kernel exports one (`snapshot`) and this writes it
+   * down. Absent means the supervisor is in-memory only, as it was before P1.
+   */
+  writeState?: (state: unknown) => Promise<void>;
+  /** The kernel's own snapshot for this router session. */
+  snapshot?: () => Promise<unknown>;
+  /**
    * Test seam: a clock. Defaults to `Date.now`.
    */
   now?: () => number;
@@ -168,6 +181,12 @@ export interface SuperAgentDecisionSummary {
  * one place — exactly what the ADR's LoRA training-data loop wants.
  */
 const DEFAULT_SESSION_ID = "router-main";
+
+/**
+ * The router session this app runs, exported so the callers that read and write
+ * its snapshot (ADR 0436) cannot name a different one than the bridge uses.
+ */
+export const SUPERVISOR_ROUTER_SESSION = DEFAULT_SESSION_ID;
 /** A turn that ended more than this long ago is not worth a supervisor decision. */
 const DEFAULT_MAX_TURN_AGE_MS = 60_000;
 /** Cap on how many triggers a single pump round will submit. */
@@ -214,6 +233,9 @@ export function createSuperAgentBridge({
   calls,
   mode: initialMode,
   onDecision,
+  readState,
+  writeState,
+  snapshot,
   now = Date.now,
   maxTurnAgeMs = DEFAULT_MAX_TURN_AGE_MS,
   maxPerPump = DEFAULT_MAX_PER_PUMP,
@@ -236,6 +258,44 @@ export function createSuperAgentBridge({
   /** Serialises configuration so a fast off → observe → active settles on the last value. */
   let applying: Promise<void> = Promise.resolve();
   let pending: PendingTrigger[] = [];
+  /** Serialises saves, so an older snapshot never lands after a newer one. */
+  let persisting: Promise<void> = Promise.resolve();
+
+  /** The document a previous process left behind, or `null` for "start empty". */
+  async function readStoredState(): Promise<unknown | null> {
+    if (!readState) return null;
+    try {
+      return (await readState()) ?? null;
+    } catch (error) {
+      // A supervisor that cannot read its own past starts empty; it never blocks
+      // the app, and the next save overwrites whatever was unreadable.
+      log("warn", "supervisor state could not be read; starting empty", {
+        error: error instanceof Error ? error.message : String(error),
+      });
+      return null;
+    }
+  }
+
+  /**
+   * Write the kernel's current state down, one save at a time.
+   *
+   * Chained rather than parallel: two saves racing could land in the wrong order
+   * and leave the older document as the one the next process restores.
+   */
+  function persist(): Promise<void> {
+    if (!writeState || !snapshot) return Promise.resolve();
+    persisting = persisting.then(async () => {
+      try {
+        const state = await snapshot();
+        if (state !== null && state !== undefined) await writeState(state);
+      } catch (error) {
+        log("warn", "supervisor state could not be saved; the next change retries", {
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
+    });
+    return persisting;
+  }
 
   /**
    * Configure the kernel for whatever `mode` says now.
@@ -248,17 +308,29 @@ export function createSuperAgentBridge({
     const requested = mode;
     if (requested === "off" || requested === configured) return;
     try {
-      const result = (await calls.configureSuperAgent(
-        sessionId,
-        supervisorPolicyFor(requested),
-      )) as { superagent?: { session?: { id?: string } } } | undefined;
+      // The stored document is handed to the kernel *before* it becomes reachable,
+      // so no event can arrive against a half-restored supervisor (ADR 0436).
+      const restore = await readStoredState();
+      const result = (await calls.configureSuperAgent(sessionId, {
+        ...supervisorPolicyFor(requested),
+        ...(restore ? { restore } : {}),
+      })) as
+        | {
+            superagent?: { session?: { id?: string } };
+            restored?: Record<string, number> | null;
+          }
+        | undefined;
       const serverId = result?.superagent?.session?.id;
       configured = requested;
       log("info", "super-agent router session configured", {
         id: serverId,
         requested: sessionId,
         mode: requested,
+        ...(result?.restored ? { restored: result.restored } : {}),
       });
+      // A baseline snapshot, so the next process restores from a document that
+      // matches what this one is running.
+      await persist();
     } catch (error) {
       log("warn", "super-agent configure failed; will retry on next mode change", {
         mode: requested,
@@ -350,6 +422,9 @@ export function createSuperAgentBridge({
         // Drop the oldest so a burst never grows the queue unboundedly.
         pending.splice(0, pending.length - maxPerPump);
       }
+      // The kernel holds the event now; recording that before the decision means a
+      // crash mid-pump loses a decision, not the work that was queued for it.
+      void persist();
       void pumpOnce(now(), [...pending]);
     })();
   }
@@ -389,6 +464,9 @@ export function createSuperAgentBridge({
         return;
       }
       log("info", "super-agent pump completed", summary);
+      // The decision changed workers, the queue and the reports in one go, so this
+      // is the snapshot that matters most.
+      void persist();
       if (dispatched.length > 0) {
         onDecision?.({
           workers: dispatched.map(([, name]) => name),

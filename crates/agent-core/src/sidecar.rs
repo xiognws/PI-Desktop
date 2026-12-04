@@ -26,8 +26,8 @@ use crate::error::Result;
 use crate::event::{AgentEventEnvelope, CompactionReason, EventSink};
 use crate::host_bridge::{tool_spec_from_value, HostBridge, HostTool};
 use crate::message::Message;
-use crate::provider::local_inference::LocalInferenceBackend;
 use crate::provider::http::{HttpProvider, HttpProviderConfig};
+use crate::provider::local_inference::LocalInferenceBackend;
 use crate::provider::scripted::ScriptedProvider;
 use crate::provider::{BoxFuture, Provider, StreamEvent};
 use crate::rpc::{self, Request, RpcError};
@@ -671,6 +671,7 @@ impl Sidecar {
             // worker turns themselves are ordinary prompts on the worker's own
             // session id, so the host keeps its approval and UI paths.
             "superagent.configure" => self.superagent_configure(request),
+            "superagent.state" => self.superagent_state(request),
             "superagent.trigger" => self.superagent_trigger(request),
             "superagent.pump" => self.superagent_pump(request).await,
             "superagent.warmup" => self.superagent_warmup(request).await,
@@ -3262,11 +3263,37 @@ impl Sidecar {
             config.max_workers = max_workers.clamp(1, 64) as usize;
         }
         let agent = Arc::new(crate::super_agent::SuperAgent::new(config));
+        // ADR 0436: a configuration may carry the state a previous process left
+        // behind. Restoring before the instance becomes reachable means no trigger
+        // can arrive against a half-restored supervisor.
+        let mut restored = Value::Null;
+        if let Some(value) = request
+            .params
+            .get("restore")
+            .filter(|value| !value.is_null())
+        {
+            let snapshot =
+                serde_json::from_value::<crate::super_agent::SuperAgentSnapshot>(value.clone())
+                    .map_err(|error| {
+                        RpcError::invalid_params(format!(
+                            "restore is not a supervisor snapshot: {error}"
+                        ))
+                    })?;
+            let counts = json!({
+                "triggers": snapshot.triggers.len(),
+                "workers": snapshot.workers.len(),
+                "queued": snapshot.queue.pending.len(),
+                "reports": snapshot.reports.len(),
+                "threads": snapshot.threads.len(),
+            });
+            agent.restore(snapshot).map_err(RpcError::invalid_params)?;
+            restored = counts;
+        }
         self.super_agents
             .lock()
             .map_err(|_| RpcError::internal("super agent lock poisoned"))?
             .insert(session_id.to_string(), agent.clone());
-        Ok(json!({ "superagent": agent.status() }))
+        Ok(json!({ "superagent": agent.status(), "restored": restored }))
     }
 
     fn superagent_trigger(&self, request: &Request) -> Result<Value, RpcError> {
@@ -3505,6 +3532,20 @@ impl Sidecar {
             "report": report,
             "reportsPending": agent.pending_reports(),
         }))
+    }
+
+    /// The state a restart would restore, as one document (ADR 0436).
+    ///
+    /// Read by the desktop's main process after every change it causes, and handed
+    /// back through `superagent.configure` on the next start. The kernel never
+    /// touches the store itself: host-core owns SQLite, and the sidecar is not a
+    /// host.
+    fn superagent_state(&self, request: &Request) -> Result<Value, RpcError> {
+        let session_id = request.require_str("sessionId")?;
+        let agent = self.super_agent(session_id)?;
+        let state = serde_json::to_value(agent.snapshot())
+            .map_err(|error| RpcError::internal(format!("supervisor snapshot: {error}")))?;
+        Ok(json!({ "sessionId": session_id, "state": state }))
     }
 
     fn superagent_status(&self, request: &Request) -> Result<Value, RpcError> {
@@ -5939,7 +5980,9 @@ mod worker_pricing_tests {
 
         // A model nobody priced stays unpriced rather than free.
         let unpriced = request(json!({ "provider": { "modelConfig": {} } }));
-        assert!(worker_turn_config(&unpriced, "local".into()).price.is_none());
+        assert!(worker_turn_config(&unpriced, "local".into())
+            .price
+            .is_none());
     }
 }
 

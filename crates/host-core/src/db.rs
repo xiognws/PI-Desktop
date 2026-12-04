@@ -7,7 +7,7 @@ pub(crate) use serde_json::Value;
 pub(crate) use std::path::{Path, PathBuf};
 
 /// Current SQLite schema version.
-pub const SCHEMA_VERSION: i64 = 38;
+pub const SCHEMA_VERSION: i64 = 39;
 
 /// Absolute approval deadline for a newly submitted Plan or Goal proposal.
 pub const PLAN_APPROVAL_TIMEOUT_MS: i64 = 30 * 60 * 1000;
@@ -30,14 +30,17 @@ mod repositories;
 mod schema;
 mod session_collaboration_migration;
 mod session_fast_mode_migration;
-mod session_ledger_migration;
 mod session_file_occupancy_migration;
+mod session_ledger_migration;
 mod session_smart_mode_migration;
 mod session_title_source_migration;
+mod superagent_state_migration;
 mod todo_graph_migration;
 mod tool_image_storage_migration;
 mod worktree_migration;
 pub(crate) use memory_entries_retire_migration::migrate_v32_to_v33;
+pub(crate) use memory_injected_count_migration::migrate_v36_to_v37;
+pub(crate) use memory_layer_migration::{ensure_memory_layer_columns, migrate_v37_to_v38};
 pub(crate) use migrations::{
     archive_legacy_db, create_migration_backup, migrate_and_validate_top_level_mode,
     migrate_app_settings, migrate_v10_to_v15, migrate_v11_to_v15, migrate_v12_to_v15,
@@ -61,12 +64,15 @@ pub(crate) use schema::{
     MEMORIES_DDL, MEMORIES_FTS_DDL, PLAN_APPROVALS_SCHEMA, SCHEMA_LATEST, SESSION_TODO_DDL,
 };
 pub(crate) use session_fast_mode_migration::migrate_v26_to_v27;
-pub(crate) use memory_injected_count_migration::migrate_v36_to_v37;
-pub(crate) use memory_layer_migration::{migrate_v37_to_v38, ensure_memory_layer_columns};
-pub(crate) use session_file_occupancy_migration::{ensure_session_file_occupancy_table, migrate_v35_to_v36};
+pub(crate) use session_file_occupancy_migration::{
+    ensure_session_file_occupancy_table, migrate_v35_to_v36,
+};
 pub(crate) use session_ledger_migration::{ensure_session_ledger_table, migrate_v34_to_v35};
 pub(crate) use session_smart_mode_migration::{ensure_smart_mode_column, migrate_v33_to_v34};
 pub(crate) use session_title_source_migration::migrate_v22_to_v23;
+pub(crate) use superagent_state_migration::{
+    ensure_superagent_state_table, migrate_v38_to_v39, SUPERAGENT_STATE_DDL,
+};
 pub(crate) use worktree_migration::{migrate_v23_to_v24, WORKTREE_DDL};
 
 pub fn now_ms() -> i64 {

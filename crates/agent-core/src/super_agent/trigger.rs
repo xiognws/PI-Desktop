@@ -364,6 +364,31 @@ pub struct TriggerStore {
 }
 
 impl TriggerStore {
+    /// The ids this store remembers, oldest first (ADR 0436).
+    ///
+    /// A restored store dedupes exactly as the live one did, which is the property
+    /// that makes a replay after a restart a duplicate instead of second work.
+    pub(crate) fn export(&self) -> Vec<String> {
+        self.order.iter().cloned().collect()
+    }
+
+    /// Rebuild from [`TriggerStore::export`]; ids past the capacity are dropped
+    /// oldest-first, exactly as a live store would have dropped them.
+    pub(crate) fn import(ids: Vec<String>) -> Self {
+        let mut store = Self::new(SEEN_TRIGGER_CAPACITY);
+        for id in ids {
+            if store.seen.insert(id.clone()) {
+                store.order.push_back(id);
+            }
+            while store.order.len() > store.capacity {
+                if let Some(old) = store.order.pop_front() {
+                    store.seen.remove(&old);
+                }
+            }
+        }
+        store
+    }
+
     pub fn new(capacity: usize) -> Self {
         Self {
             seen: HashSet::new(),
@@ -431,7 +456,8 @@ impl ThreadStatus {
 
 /// One subject's history: the ring of trigger ids, the owner, and the state a
 /// panel or a router reads.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Thread {
     pub key: ThreadKey,
     pub source: Source,
@@ -484,6 +510,22 @@ pub struct ThreadTable {
 impl ThreadTable {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// The threads, as a list a snapshot can carry (ADR 0436).
+    pub(crate) fn export(&self) -> Vec<Thread> {
+        let mut threads: Vec<Thread> = self.threads.values().cloned().collect();
+        threads.sort_by(|a, b| a.key.cmp(&b.key));
+        threads
+    }
+
+    /// Rebuild the table from [`ThreadTable::export`].
+    pub(crate) fn import(threads: Vec<Thread>) -> Self {
+        let mut table = Self::default();
+        for thread in threads {
+            table.threads.insert(thread.key.clone(), thread);
+        }
+        table
     }
 
     /// Record a trigger on its thread, creating the thread the first time.

@@ -113,7 +113,7 @@ impl WorkerSpec {
 
 /// What a worker hands back. It belongs to the router's inbox — there is no path
 /// from here to a person.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkerReport {
     pub worker_id: String,
@@ -154,7 +154,13 @@ pub struct WorkerView {
 }
 
 /// One running or waiting worker.
-#[derive(Debug, Clone)]
+///
+/// Serializable because a worker outlives the process that started it (ADR 0436):
+/// the snapshot keeps everything a router or a panel reads, and drops the two
+/// fields that describe *this* process — the cancel token and whether a turn is in
+/// flight right now.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct WorkerRecord {
     pub id: String,
     /// A session id of its own: worker contexts are isolated from the router's
@@ -171,7 +177,9 @@ pub struct WorkerRecord {
     pub last_progress_ms: i64,
     pub turns: u32,
     pub tool_calls: u32,
-    /// Stops this worker and nothing else.
+    /// Stops this worker and nothing else. A restored worker gets a fresh token:
+    /// the turn it described died with the process.
+    #[serde(skip, default = "CancelToken::new")]
     pub cancel: CancelToken,
     /// Triggers delivered straight to this worker because it owns their thread.
     pub inbox: VecDeque<Trigger>,
@@ -179,6 +187,8 @@ pub struct WorkerRecord {
     /// A turn is being run right now — by the kernel's driver or by the host after
     /// `superagent.pump`. Claiming a turn sets it, finishing one clears it, and it
     /// is what keeps two turns from running on one worker's transcript at once.
+    /// Never restored as `true`: a turn cannot outlive the process that ran it.
+    #[serde(default, skip)]
     pub in_flight: bool,
 }
 
@@ -253,6 +263,22 @@ pub struct RouterInbox {
 }
 
 impl RouterInbox {
+    /// Unread reports, oldest first, for a snapshot (ADR 0436).
+    pub(crate) fn export(&self) -> Vec<WorkerReport> {
+        self.queue.iter().cloned().collect()
+    }
+
+    /// Rebuild from [`RouterInbox::export`]; the dropped count is restored too, so
+    /// a report that was lost before the restart is still reported as lost.
+    pub(crate) fn import(reports: Vec<WorkerReport>, dropped: usize) -> Self {
+        let mut inbox = Self::new(ROUTER_INBOX_CAPACITY);
+        for report in reports {
+            inbox.push(report);
+        }
+        inbox.dropped = dropped;
+        inbox
+    }
+
     pub fn new(capacity: usize) -> Self {
         Self {
             queue: VecDeque::new(),
@@ -315,6 +341,43 @@ impl WorkerRegistry {
 
     pub fn max_workers(&self) -> usize {
         self.max_workers
+    }
+
+    /// Every worker, in id order, for a snapshot (ADR 0436).
+    pub(crate) fn export(&self) -> Vec<WorkerRecord> {
+        self.workers.values().cloned().collect()
+    }
+
+    /// Rebuild the registry from [`WorkerRegistry::export`].
+    ///
+    /// Two adjustments make a restored registry honest: a worker that was running
+    /// is `Waiting` (its turn died with the process), and its turn is not in
+    /// flight. The thread index and the id counter are derived from the records
+    /// rather than stored, so they cannot disagree with them.
+    pub(crate) fn import(
+        router_session: impl Into<String>,
+        max_workers: usize,
+        records: Vec<WorkerRecord>,
+    ) -> Self {
+        let mut registry = Self::new(router_session, max_workers);
+        for mut record in records {
+            if matches!(record.status, WorkerStatus::Running) {
+                record.status = WorkerStatus::Waiting;
+            }
+            record.in_flight = false;
+            if let Some(index) = record
+                .id
+                .strip_prefix("worker-")
+                .and_then(|digits| digits.parse::<u32>().ok())
+            {
+                registry.next_index = registry.next_index.max(index);
+            }
+            registry
+                .by_thread
+                .insert(record.thread_key.clone(), record.id.clone());
+            registry.workers.insert(record.id.clone(), record);
+        }
+        registry
     }
 
     pub fn router_session(&self) -> &str {

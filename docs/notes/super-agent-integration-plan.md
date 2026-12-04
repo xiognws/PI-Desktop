@@ -121,6 +121,18 @@ Rollback: set the default back to `off`, or delete the bridge wiring at
 
 Effort: ~2 sessions.
 
+**Shipped 2026-12-04** (ADR 0436): host-core stores one snapshot document per router
+session (`superagent_state`, schema v39, additive + converge), the kernel exports and
+restores it (`SuperAgent::snapshot` / `restore`, RPC `superagent.state`, `configure`
+accepts `restore`), and main moves the document — restoring before the supervisor
+becomes reachable and saving after each configure, accepted trigger and pump, with
+serialised writes. A restored worker reads as `Waiting`; async tasks and in-flight
+turns are not restored. Verified at the RPC boundary: a snapshot taken mid-queue
+restores into a fresh supervisor, the queued event is still decidable there, and a
+replay of the same trigger is `dropped` as a duplicate. **Not yet automated:** an
+app-level restart E2E (kill the app with work in flight, relaunch, compare counts) —
+`scripts/e2e-superagent-bridge.mjs` still walks only the three modes.
+
 - host-core owns the storage (SQLite stays exclusive to it, AGENTS.md §4):
   tables `superagent_trigger`, `superagent_worker`, `superagent_report`,
   `superagent_decision`; schema version bump; migration; tests for upgrade from

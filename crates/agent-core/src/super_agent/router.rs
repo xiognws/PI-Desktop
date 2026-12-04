@@ -306,6 +306,26 @@ struct Pending {
     attempts: u32,
 }
 
+/// One undecided trigger, as a snapshot carries it (ADR 0436).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RouterPendingSnapshot {
+    pub trigger: Trigger,
+    pub attempts: u32,
+}
+
+/// The queue, as a snapshot carries it (ADR 0436).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RouterQueueSnapshot {
+    pub pending: Vec<RouterPendingSnapshot>,
+    /// Attempts per trigger id, sorted so two runs of the same state snapshot the
+    /// same bytes.
+    pub attempts: Vec<(String, u32)>,
+    pub attempt_order: Vec<String>,
+    pub exhausted: usize,
+}
+
 /// The backlog between the program filter and the router's request.
 #[derive(Debug, Default, Clone)]
 pub struct RouterQueue {
@@ -325,6 +345,49 @@ const ATTEMPT_LEDGER_CAPACITY: usize = 1_024;
 impl RouterQueue {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// What is still waiting for a decision (ADR 0436): a restart must not lose a
+    /// queued event, and must not decide it twice either.
+    pub(crate) fn export(&self) -> RouterQueueSnapshot {
+        let mut attempts: Vec<(String, u32)> = self
+            .attempts
+            .iter()
+            .map(|(id, n)| (id.clone(), *n))
+            .collect();
+        attempts.sort_by(|a, b| a.0.cmp(&b.0));
+        RouterQueueSnapshot {
+            pending: self
+                .pending
+                .iter()
+                .map(|entry| RouterPendingSnapshot {
+                    trigger: entry.trigger.clone(),
+                    attempts: entry.attempts,
+                })
+                .collect(),
+            attempts,
+            attempt_order: self.attempt_order.iter().cloned().collect(),
+            exhausted: self.exhausted,
+        }
+    }
+
+    /// Rebuild from [`RouterQueue::export`].
+    pub(crate) fn import(snapshot: RouterQueueSnapshot) -> Self {
+        let mut queue = Self::default();
+        for entry in snapshot.pending {
+            queue.pending.push_back(Pending {
+                trigger: entry.trigger,
+                attempts: entry.attempts,
+            });
+        }
+        for (id, n) in snapshot.attempts {
+            queue.attempts.insert(id, n);
+        }
+        for id in snapshot.attempt_order {
+            queue.attempt_order.push_back(id);
+        }
+        queue.exhausted = snapshot.exhausted;
+        queue
     }
 
     pub fn len(&self) -> usize {

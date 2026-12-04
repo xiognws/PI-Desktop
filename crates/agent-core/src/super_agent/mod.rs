@@ -46,8 +46,8 @@ pub use async_task::{
 pub use recall::{NodeKind, RecallMiss, RecallNode, RecallStore};
 pub use router::{
     build_router_prompt, decided_ids, parse_router_decisions, Autonomy, Classification, DropReason,
-    RecordedAction, RoutePolicy, RouterAction, RouterDecision, RouterQueue, ROUTER_MAX_BATCH,
-    ROUTER_SYSTEM_PROMPT,
+    RecordedAction, RoutePolicy, RouterAction, RouterDecision, RouterPendingSnapshot, RouterQueue,
+    RouterQueueSnapshot, ROUTER_MAX_BATCH, ROUTER_SYSTEM_PROMPT,
 };
 pub use runtime::{
     PromptRunner, RoutedDecisions, TurnRouter, TurnWorker, WorkerOutcome, WorkerRunRequest,
@@ -264,6 +264,43 @@ struct State {
     provisional: std::collections::HashSet<String>,
     dropped: BTreeMap<String, usize>,
     invalid: usize,
+}
+
+/// The snapshot format this build writes. A reader that sees another value
+/// restores nothing: a supervisor restored from a format it cannot interpret
+/// would dispatch on data it does not understand (ADR 0436).
+pub const SNAPSHOT_FORMAT: u32 = 1;
+
+/// `#[serde(default)]` on the snapshot is deliberate: a document must always parse
+/// structurally, so the version gate is the `format` field and not whichever field
+/// a future build happened to add. A missing field restores as empty, which is what
+/// an older or truncated document means.
+
+/// Everything a restart restores, in one document (ADR 0436).
+///
+/// Deliberately not a set of tables. The supervisor is the only reader, the
+/// document is the aggregate it already holds in memory, and normalising it would
+/// create a second model of the same state — the thing that drifts. It is stored
+/// per router session by host-core and replaced whole on every save.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct SuperAgentSnapshot {
+    pub format: u32,
+    pub router_session: String,
+    /// Trigger ids already seen, oldest first: what makes a replay a duplicate.
+    pub triggers: Vec<String>,
+    pub threads: Vec<Thread>,
+    pub queue: RouterQueueSnapshot,
+    pub workers: Vec<WorkerRecord>,
+    /// Unread worker reports.
+    pub reports: Vec<WorkerReport>,
+    /// Reports the inbox lost to its bound before the snapshot.
+    pub reports_dropped: usize,
+    pub recorded: Vec<RecordedAction>,
+    pub recall: Vec<RecallNode>,
+    pub provisional: Vec<String>,
+    pub dropped: Vec<(String, usize)>,
+    pub invalid: usize,
 }
 
 /// The supervisor itself. Every method is synchronous: it decides and records, and
@@ -762,6 +799,59 @@ impl SuperAgent {
         }
     }
 
+    /// Everything a restart needs, as one document (ADR 0436).
+    pub fn snapshot(&self) -> SuperAgentSnapshot {
+        let state = self.state.lock().expect("super agent state poisoned");
+        SuperAgentSnapshot {
+            format: SNAPSHOT_FORMAT,
+            router_session: self.config.router_session.clone(),
+            triggers: state.triggers.export(),
+            threads: state.threads.export(),
+            queue: state.queue.export(),
+            workers: state.workers.export(),
+            reports: state.inbox.export(),
+            reports_dropped: state.inbox.dropped(),
+            recorded: state.recorded.clone(),
+            recall: state.recall.export(),
+            provisional: state.provisional.iter().cloned().collect(),
+            dropped: state.dropped.iter().map(|(k, v)| (k.clone(), *v)).collect(),
+            invalid: state.invalid,
+        }
+    }
+
+    /// Replace this supervisor's state with a snapshot's.
+    ///
+    /// `Err` names the reason and leaves the state untouched: a half-restored
+    /// supervisor is worse than one that starts empty and says so. Runtime state
+    /// is not restored — async tasks and in-flight turns died with the process that
+    /// owned them — which is why a restored worker reads as `Waiting`.
+    pub fn restore(&self, snapshot: SuperAgentSnapshot) -> Result<(), String> {
+        if snapshot.format != SNAPSHOT_FORMAT {
+            return Err(format!(
+                "supervisor snapshot format {} is not supported by this build ({SNAPSHOT_FORMAT})",
+                snapshot.format
+            ));
+        }
+        let mut state = self.state.lock().expect("super agent state poisoned");
+        *state = State {
+            triggers: trigger::TriggerStore::import(snapshot.triggers),
+            threads: ThreadTable::import(snapshot.threads),
+            queue: RouterQueue::import(snapshot.queue),
+            workers: WorkerRegistry::import(
+                self.config.router_session.clone(),
+                self.config.max_workers,
+                snapshot.workers,
+            ),
+            inbox: RouterInbox::import(snapshot.reports, snapshot.reports_dropped),
+            recorded: snapshot.recorded,
+            recall: RecallStore::import(snapshot.recall),
+            provisional: snapshot.provisional.into_iter().collect(),
+            dropped: snapshot.dropped.into_iter().collect(),
+            invalid: snapshot.invalid,
+        };
+        Ok(())
+    }
+
     pub fn threads(&self) -> Vec<ThreadView> {
         let state = self.state.lock().expect("super agent state poisoned");
         state
@@ -1132,6 +1222,72 @@ mod tests {
         assert!(recalled.contains("recall `trigger:feishu:dev#m-1`"));
         let inline = agent.inline_context(&ThreadKey::new("topic-1")).unwrap();
         assert!(inline.chars().count() < MAX_TRIGGER_BODY_CHARS);
+    }
+
+    #[test]
+    fn a_restored_supervisor_does_not_dispatch_a_replayed_event() {
+        let first = agent();
+        first.submit(chat("m-1", "topic-1"));
+        let batch = first.take_batch().unwrap();
+        first.apply_decisions(&batch.triggers, &[dispatch("fix-ci", &["feishu:dev#m-1"])]);
+        let before = first.status();
+        assert_eq!(before.live_workers, 1);
+
+        let snapshot = first.snapshot();
+        assert_eq!(snapshot.format, SNAPSHOT_FORMAT);
+        assert_eq!(snapshot.workers.len(), 1);
+
+        // A new process: a fresh supervisor that only ever saw the document.
+        let second = agent();
+        second
+            .restore(snapshot)
+            .expect("a snapshot this build wrote restores");
+
+        let after = second.status();
+        assert_eq!(after.threads, before.threads);
+        assert_eq!(after.live_workers, before.live_workers);
+        // The turn that started the worker died with the process, so the worker
+        // waits instead of claiming to be running.
+        assert_eq!(after.workers[0].status, WorkerStatus::Waiting);
+
+        // The dedupe survived: replaying the same event is not second work.
+        let replay = second.submit(chat("m-1", "topic-1"));
+        assert_eq!(replay.route, SubmitRoute::Dropped);
+        assert!(replay.reason.unwrap().contains("replay"));
+    }
+
+    #[test]
+    fn a_snapshot_from_another_format_is_refused_and_changes_nothing() {
+        let agent = agent();
+        agent.submit(chat("m-1", "topic-1"));
+        assert_eq!(agent.status().pending, 1);
+
+        let mut snapshot = SuperAgentSnapshot::default();
+        snapshot.format = SNAPSHOT_FORMAT + 1;
+        snapshot.router_session = "router-1".into();
+        let error = agent
+            .restore(snapshot)
+            .expect_err("an unknown format is refused");
+        assert!(error.contains("format"), "{error}");
+
+        // Refused means untouched: the queued event is still queued.
+        assert_eq!(agent.status().pending, 1);
+    }
+
+    #[test]
+    fn a_restored_queue_still_gets_decided() {
+        let first = agent();
+        first.submit(chat("m-1", "topic-1"));
+        let snapshot = first.snapshot();
+        assert_eq!(snapshot.queue.pending.len(), 1);
+
+        let second = agent();
+        second.restore(snapshot).unwrap();
+        let batch = second.take_batch().expect("the queue survived the restart");
+        assert_eq!(batch.triggers.len(), 1);
+        let applied =
+            second.apply_decisions(&batch.triggers, &[dispatch("fix-ci", &["feishu:dev#m-1"])]);
+        assert_eq!(applied.dispatched.len(), 1);
     }
 
     #[test]

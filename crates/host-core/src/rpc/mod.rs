@@ -50,8 +50,8 @@ use crate::plugin_usage;
 use crate::providers::{self, DiscoveredModelInput, ProviderCreateInput, ProviderUpdateInput};
 use crate::review;
 use crate::scratch;
-use crate::sessions::{self, UiMessage};
 use crate::session_file_occupancy;
+use crate::sessions::{self, UiMessage};
 use crate::state::{AppState, HOST_VERSION, PROTOCOL_VERSION};
 use crate::tools::{self, ToolsExecuteParams};
 use crate::transcripts::{self, CompactionRecord};
@@ -2198,10 +2198,16 @@ async fn handle_request(
                     .transpose()?
                     .flatten(),
             }
-            .ok_or_else(|| rpc_err(1002, "workspacePath or sessionId required", "INVALID_PARAMS"))?;
+            .ok_or_else(|| {
+                rpc_err(
+                    1002,
+                    "workspacePath or sessionId required",
+                    "INVALID_PARAMS",
+                )
+            })?;
             drop(st);
-            crate::workflows::validate_in_workspace(std::path::Path::new(&workspace), id)
-                .map_err(|error| {
+            crate::workflows::validate_in_workspace(std::path::Path::new(&workspace), id).map_err(
+                |error| {
                     // `ANYHOW: rest` carries the code the module chose, so a missing
                     // document and a bad one are distinguishable to the caller.
                     let message = error.to_string();
@@ -2211,9 +2217,14 @@ async fn handle_request(
                         .unwrap_or("INTERNAL")
                         .trim()
                         .to_string();
-                    let code = if code == "INTERNAL" { "INTERNAL".to_string() } else { code };
+                    let code = if code == "INTERNAL" {
+                        "INTERNAL".to_string()
+                    } else {
+                        code
+                    };
                     rpc_err(1002, message, &code)
-                })
+                },
+            )
         }
         // A dry run executes the plan with a delegate that answers with the prompt
         // it was given: order, substitution, fan-out width and agent count are real,
@@ -2276,15 +2287,11 @@ async fn handle_request(
                 .and_then(Value::as_str)
                 .map(str::to_string);
             let run = match resume_id {
-                Some(run_id) => crate::workflows::runs::load(&root, &run_id).map_err(|error| {
-                    rpc_err(1002, error.to_string(), "RUN_NOT_FOUND")
-                })?,
+                Some(run_id) => crate::workflows::runs::load(&root, &run_id)
+                    .map_err(|error| rpc_err(1002, error.to_string(), "RUN_NOT_FOUND"))?,
                 None => {
                     let run = crate::workflows::runs::RunState {
-                        run_id: crate::workflows::runs::new_run_id(
-                            now,
-                            (now as u32) % 1000,
-                        ),
+                        run_id: crate::workflows::runs::new_run_id(now, (now as u32) % 1000),
                         workflow_id: workflow_id.to_string(),
                         session_id: session_id.to_string(),
                         inputs,
@@ -2327,7 +2334,10 @@ async fn handle_request(
                 .get("state")
                 .and_then(Value::as_str)
                 .unwrap_or("running");
-            if !matches!(state_name, "pending" | "running" | "completed" | "failed" | "skipped") {
+            if !matches!(
+                state_name,
+                "pending" | "running" | "completed" | "failed" | "skipped"
+            ) {
                 return Err(rpc_err(1002, "unknown step state", "INVALID_PARAMS"));
             }
             let st = state.lock().await;
@@ -2359,7 +2369,10 @@ async fn handle_request(
                     .get("failedStep")
                     .and_then(Value::as_str)
                     .map(str::to_string),
-                params.get("finished").and_then(Value::as_bool).unwrap_or(false),
+                params
+                    .get("finished")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false),
                 now,
             )
             .map_err(|error| rpc_err(1002, error.to_string(), "RUN_UNREADABLE"))?;
@@ -2381,7 +2394,11 @@ async fn handle_request(
                     .flatten(),
             }
             .ok_or_else(|| {
-                rpc_err(1002, "workspacePath or sessionId required", "INVALID_PARAMS")
+                rpc_err(
+                    1002,
+                    "workspacePath or sessionId required",
+                    "INVALID_PARAMS",
+                )
             })?;
             drop(st);
             let workflow = crate::workflows::load(std::path::Path::new(&workspace), id)
@@ -2420,7 +2437,13 @@ async fn handle_request(
                     .transpose()?
                     .flatten(),
             }
-            .ok_or_else(|| rpc_err(1002, "workspacePath or sessionId required", "INVALID_PARAMS"))?;
+            .ok_or_else(|| {
+                rpc_err(
+                    1002,
+                    "workspacePath or sessionId required",
+                    "INVALID_PARAMS",
+                )
+            })?;
             drop(st);
 
             let workflow = crate::workflows::load(std::path::Path::new(&workspace), &id)
@@ -2979,7 +3002,12 @@ async fn handle_request(
                         .and_then(Value::as_str)
                         .map(str::to_string)
                 };
-                if let (Some(main_provider), Some(main_model), Some(sub_provider), Some(sub_model)) = (
+                if let (
+                    Some(main_provider),
+                    Some(main_model),
+                    Some(sub_provider),
+                    Some(sub_model),
+                ) = (
                     pair("smartModeMainProviderId"),
                     pair("smartModeMainModelId"),
                     pair("smartModeSubProviderId"),
@@ -3671,6 +3699,55 @@ async fn handle_request(
             let recovered = sessions::recover_inflight_messages(&st.db, true)
                 .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?;
             Ok(json!({ "ok": true, "count": recovered.len() }))
+        }
+        // The supervisor's snapshot (ADR 0436). host-core owns the row; the
+        // kernel produces and consumes the document and the desktop's main
+        // process moves it, which is why these two are plain reads and writes.
+        "superagent.state.get" => {
+            let router_session = params
+                .get("routerSession")
+                .and_then(|v| v.as_str())
+                .ok_or_else(|| rpc_err(1002, "routerSession required", "INVALID_PARAMS"))?;
+            let st = state.lock().await;
+            let stored = crate::super_agent_state::load(&st.db, router_session)
+                .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?;
+            match stored {
+                Some(snapshot) => Ok(json!({
+                    "format": snapshot.format,
+                    "state": serde_json::from_str::<Value>(&snapshot.state_json).unwrap_or(Value::Null),
+                    "updatedAt": snapshot.updated_at,
+                })),
+                None => Ok(json!({ "format": Value::Null, "state": Value::Null })),
+            }
+        }
+        "superagent.state.put" => {
+            let router_session = params
+                .get("routerSession")
+                .and_then(|v| v.as_str())
+                .ok_or_else(|| rpc_err(1002, "routerSession required", "INVALID_PARAMS"))?;
+            let state_value = params
+                .get("state")
+                .ok_or_else(|| rpc_err(1002, "state required", "INVALID_PARAMS"))?;
+            let format = state_value
+                .get("format")
+                .and_then(|v| v.as_i64())
+                .ok_or_else(|| rpc_err(1002, "state.format required", "INVALID_PARAMS"))?;
+            let document = serde_json::to_string(state_value)
+                .map_err(|e| rpc_err(1002, e.to_string(), "INVALID_PARAMS"))?;
+            let st = state.lock().await;
+            crate::super_agent_state::save(&st.db, router_session, format, &document)
+                .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?;
+            Ok(json!({ "ok": true, "bytes": document.len() }))
+        }
+        "superagent.state.clear" => {
+            let router_session = params
+                .get("routerSession")
+                .and_then(|v| v.as_str())
+                .ok_or_else(|| rpc_err(1002, "routerSession required", "INVALID_PARAMS"))?;
+            let st = state.lock().await;
+            crate::super_agent_state::clear(&st.db, router_session)
+                .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?;
+            Ok(json!({ "ok": true }))
         }
         "session.ledger.append" => {
             let session_id = params
@@ -10044,7 +10121,9 @@ mod tests {
     /// A command that writes `value` into `path`, in the shell's dialect.
     fn write_marker_command(shell_id: &str, path: &Path, value: &str) -> String {
         match crate::tools::shell::dialect_for_id(shell_id) {
-            Some("powershell") => format!("[IO.File]::WriteAllText('{}', '{value}')", path.display()),
+            Some("powershell") => {
+                format!("[IO.File]::WriteAllText('{}', '{value}')", path.display())
+            }
             Some("cmd") => format!("echo {value}> \"{}\"", path.display()),
             _ => format!("printf {value} > '{}'", path.display()),
         }
@@ -10412,9 +10491,15 @@ mod tests {
                     }),
                 )
                 .unwrap();
-            let session =
-                crate::sessions::create_session(&st.db, Some("pair".into()), None, None, None, None)
-                    .unwrap();
+            let session = crate::sessions::create_session(
+                &st.db,
+                Some("pair".into()),
+                None,
+                None,
+                None,
+                None,
+            )
+            .unwrap();
             st.db
                 .conn()
                 .execute(
@@ -10454,7 +10539,10 @@ mod tests {
                 value["policy"]["turnRouting"], false,
                 "a session already on the pair follows in the same pass"
             );
-            assert_eq!(value["policy"]["stickyMainTurns"], 1, "the rest of the policy stays");
+            assert_eq!(
+                value["policy"]["stickyMainTurns"], 1,
+                "the rest of the policy stays"
+            );
         }
 
         handle_request(
@@ -11850,7 +11938,8 @@ mod tests {
         .unwrap();
         let state = Arc::new(Mutex::new(app_state));
         let (tx, _rx) = mpsc::unbounded_channel();
-        let started_command = descendant_marker_bash_command(&shell_id, &started_marker, &late_marker);
+        let started_command =
+            descendant_marker_bash_command(&shell_id, &started_marker, &late_marker);
         let session_id = session.id.clone();
         let pending_state = state.clone();
         let pending_task = tokio::spawn(async move {
@@ -11946,7 +12035,8 @@ mod tests {
         let (tx, _rx) = mpsc::unbounded_channel();
         let timeout_started = project.join("timeout-started.txt");
         let timeout_late = project.join("timeout-late.txt");
-        let timeout_command = descendant_marker_bash_command(&shell_id, &timeout_started, &timeout_late);
+        let timeout_command =
+            descendant_marker_bash_command(&shell_id, &timeout_started, &timeout_late);
         let timeout_result = handle_request(
             state.clone(),
             "tools.execute",

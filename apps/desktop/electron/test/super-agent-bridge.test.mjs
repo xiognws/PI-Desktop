@@ -551,6 +551,130 @@ test("a batch that dispatches nothing is silent", async () => {
   assert.equal(decisions.length, 0);
 });
 
+// ── persistence (ADR 0436) ──────────────────────────────────────────────────
+
+test("active restores the stored snapshot before the first decision", async () => {
+  const configureCalls = [];
+  const stored = { format: 1, routerSession: "router-main", triggers: ["turn:s:t"] };
+  const bridge = createSuperAgentBridge({
+    calls: makeCalls({
+      configureSuperAgent: async (sessionId, params) => {
+        configureCalls.push(params);
+        return { superagent: { session: { id: sessionId } }, restored: { queued: 1 } };
+      },
+    }),
+    readState: async () => stored,
+    log: logs().log,
+  });
+
+  await bridge.applyMode("active");
+
+  assert.deepEqual(configureCalls[0].restore, stored);
+  assert.equal(configureCalls[0].policy.autonomy, "rule_allowlist");
+});
+
+test("nothing is read or written while off", async () => {
+  let reads = 0;
+  let writes = 0;
+  const bridge = createSuperAgentBridge({
+    calls: makeCalls(),
+    readState: async () => {
+      reads++;
+      return null;
+    },
+    writeState: async () => {
+      writes++;
+    },
+    snapshot: async () => ({ format: 1 }),
+    log: logs().log,
+  });
+
+  await bridge.configure();
+  bridge.observe(turnEnd(Date.now()));
+  await flush();
+
+  assert.equal(reads, 0);
+  assert.equal(writes, 0);
+});
+
+test("a decision is written down", async () => {
+  const writes = [];
+  const snapshot = { format: 1, queue: { pending: [], attempts: [], attemptOrder: [], exhausted: 0 } };
+  const bridge = createSuperAgentBridge({
+    calls: makeCalls({
+      pumpSuperAgent: async () => ({
+        batch: 1,
+        dispatched: [["w-1", "worker-1"]],
+        delivered: 0,
+        ignored: 0,
+        requeued: 0,
+        undecided: 0,
+      }),
+    }),
+    writeState: async (state) => writes.push(state),
+    snapshot: async () => snapshot,
+    log: logs().log,
+  });
+
+  await bridge.applyMode("active");
+  bridge.observe(turnEnd(Date.now()));
+  await flush();
+  await flush();
+  await flush();
+
+  assert.ok(writes.length >= 1, "the decision must reach the store");
+  assert.equal(writes[0], snapshot);
+});
+
+test("a read failure starts empty instead of refusing to configure", async () => {
+  const configureCalls = [];
+  const { log, out } = logs();
+  const bridge = createSuperAgentBridge({
+    calls: makeCalls({
+      configureSuperAgent: async (sessionId, params) => {
+        configureCalls.push(params);
+        return { superagent: { session: { id: sessionId } } };
+      },
+    }),
+    readState: async () => {
+      throw new Error("no such table");
+    },
+    log,
+  });
+
+  await bridge.applyMode("active");
+
+  assert.equal(configureCalls.length, 1);
+  assert.equal(configureCalls[0].restore, undefined, "nothing to restore");
+  assert.ok(out.some((l) => l.level === "warn" && l.message.includes("starting empty")));
+});
+
+test("a save failure is logged and the bridge keeps working", async () => {
+  const { log, out } = logs();
+  const pumpCalls = [];
+  const bridge = createSuperAgentBridge({
+    calls: makeCalls({
+      pumpSuperAgent: async (p) => {
+        pumpCalls.push(p);
+        return { batch: 1, dispatched: [["w-1", "worker-1"]], ignored: 0, undecided: 0 };
+      },
+    }),
+    writeState: async () => {
+      throw new Error("disk full");
+    },
+    snapshot: async () => ({ format: 1 }),
+    log,
+  });
+
+  await bridge.applyMode("active");
+  bridge.observe(turnEnd(Date.now()));
+  await flush();
+  await flush();
+
+  assert.ok(out.some((l) => l.level === "warn" && l.message.includes("could not be saved")));
+  assert.equal(pumpCalls.length, 1, "a failed save does not stop the decision");
+});
+
 // ── the queue's snapshot discipline ─────────────────────────────────────────
 
 test("multiple turn_end events each drive their own pump (no dedup)", async () => {

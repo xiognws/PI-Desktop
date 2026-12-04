@@ -40,19 +40,20 @@ mod session_worktrees;
 mod sessions;
 mod state;
 mod stream_rules_setting;
+mod super_agent_state;
+#[cfg(test)]
+mod test_temp;
 mod todos;
 mod tool_budget;
 mod tool_packages;
 mod tools;
-mod workflows;
 mod transcripts;
-#[cfg(test)]
-mod test_temp;
 mod turn_queue;
 mod user_skills;
 mod user_subagents;
 mod visualizations;
 mod widgets;
+mod workflows;
 mod workspace;
 
 use std::sync::Arc;
@@ -115,10 +116,7 @@ async fn main() -> anyhow::Result<()> {
         // `Send`, and it must not hold the state lock while it works. SQLite
         // serialises the writers, and the pass only touches the memory tables.
         match crate::db::Database::open_in_dir(&data_dir) {
-            Ok(handle) => memory::start_background_pass(
-                handle,
-                memory::RAW_OBSERVATION_INTERVAL,
-            ),
+            Ok(handle) => memory::start_background_pass(handle, memory::RAW_OBSERVATION_INTERVAL),
             Err(error) => tracing::warn!(error = %error, "consolidation pass not started"),
         }
     }

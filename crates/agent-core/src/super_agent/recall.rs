@@ -150,6 +150,25 @@ impl Default for RecallStore {
 }
 
 impl RecallStore {
+    /// Every spilled node, in the order it was written (ADR 0436).
+    pub(crate) fn export(&self) -> Vec<RecallNode> {
+        self.order
+            .iter()
+            .filter_map(|id| self.nodes.get(id).cloned())
+            .collect()
+    }
+
+    /// Rebuild from [`RecallStore::export`], which also restores the eviction order.
+    pub(crate) fn import(nodes: Vec<RecallNode>) -> Self {
+        let mut store = Self::new(SPILL_CAPACITY);
+        for node in nodes {
+            let id = node.id.clone();
+            store.nodes.insert(id.clone(), node);
+            store.order.push_back(id);
+        }
+        store
+    }
+
     pub fn new(capacity: usize) -> Self {
         Self {
             nodes: HashMap::new(),

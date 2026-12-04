@@ -166,6 +166,7 @@ impl Database {
                 tx.execute_batch(crate::session_collaboration::SCHEMA)?;
                 tx.execute_batch(WORKTREE_DDL)?;
                 tx.execute_batch(super::MODE_RUNS_SCHEMA)?;
+                tx.execute_batch(SUPERAGENT_STATE_DDL)?;
                 tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
                 tx.commit()?;
             }
@@ -391,6 +392,10 @@ impl Database {
         // stays raw, so an upgraded profile recalls as it did before.
         if migrated_version == 37 {
             super::migrate_v37_to_v38(&conn, path)?;
+            migrated_version = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
+        }
+        if migrated_version == 38 {
+            migrate_v38_to_v39(&conn, path)?;
             migrated_version = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
         }
         // A stamp is not proof of shape. The memory branch stamped v28/v29 with

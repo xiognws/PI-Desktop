@@ -92,8 +92,13 @@ import { createHostRuntime } from "./runtime/host";
 import { createSidecarRuntime } from "./runtime/sidecar";
 import {
   createSuperAgentBridge,
+  SUPERVISOR_ROUTER_SESSION,
   type SuperAgentDecisionSummary,
 } from "./super-agent-bridge";
+import {
+  readSupervisorState,
+  writeSupervisorState,
+} from "./super-agent-state";
 import { createEventPersistence } from "./runtime/event-persistence";
 import { createAgentEventBatcher, isStreamedAgentEvent } from "./runtime/agent-event-batcher";
 import { focusedSessionId } from "./runtime/focused-session";
@@ -982,6 +987,13 @@ function announceSkillReview(envelope: AgentEventEnvelope): void {
  * setting on is entitled to see that it acted and what it acted on; a batch that
  * only ignored or recorded stays silent, because that is the normal answer.
  */
+/** The supervisor's persistence failures are diagnostics, not user-facing errors. */
+const supervisorStateLog = (
+  level: "info" | "warn",
+  message: string,
+  extra?: Record<string, unknown>,
+): void => logger.app("runtime", level, message, extra);
+
 function announceSupervisorDecision(summary: SuperAgentDecisionSummary): void {
   const dict = catalogs[resolveLocale(mainState.updaterLocale)] as unknown as {
     settings?: Record<string, string>;
@@ -1038,10 +1050,21 @@ const superAgentBridge = createSuperAgentBridge({
     pumpSuperAgent: sidecarRuntime.pumpSuperAgent,
     warmupSuperAgent: sidecarRuntime.warmupSuperAgent,
   },
+  // The router session is named here, once, so the snapshot the bridge restores and
+  // the row host-core stores can never address different sessions (ADR 0436).
+  sessionId: SUPERVISOR_ROUTER_SESSION,
   // `off` until the stored setting says otherwise (ADR 0435): the bridge is
   // built before the host can answer for settings, and a supervisor nobody asked
   // for must not spend a token in the meantime.
   onDecision: (summary) => announceSupervisorDecision(summary),
+  // Persistence (ADR 0436): host-core owns the row, the kernel exports the
+  // document, and this process is the seam between them.
+  readState: () =>
+    readSupervisorState(getHost(), SUPERVISOR_ROUTER_SESSION, supervisorStateLog),
+  writeState: async (state) => {
+    await writeSupervisorState(getHost(), SUPERVISOR_ROUTER_SESSION, state, supervisorStateLog);
+  },
+  snapshot: () => sidecarRuntime.snapshotSuperAgent({ sessionId: SUPERVISOR_ROUTER_SESSION }),
   log: (level, message, extra) => logger.app("runtime", level, message, extra),
 });
 

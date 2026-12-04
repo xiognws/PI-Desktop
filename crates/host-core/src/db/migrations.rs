@@ -817,12 +817,15 @@ pub(crate) fn converge_current_shape(conn: &Connection) -> Result<()> {
     // so re-asserting it on a current database rewrites nothing.
     super::ensure_smart_mode_column(&tx)?;
     // v38's shape: the memory layer, evidence chain and freshness flag (ADR 0426).
-    // Every existing row reads back as aw, so re-asserting it on a current
+    // Every existing row reads back as \raw, so re-asserting it on a current
     // database rewrites nothing.
     super::memory_layer_migration::ensure_memory_layer_columns(&tx)?;
     // v35's shape: the session ledger. Additive, so re-asserting it on a current
     // database creates an empty table and rewrites nothing.
     super::ensure_session_ledger_table(&tx)?;
+    // v39's shape: the supervisor snapshot (ADR 0436). Additive: an empty table on
+    // a database whose supervisor was never turned on.
+    super::ensure_superagent_state_table(&tx)?;
     // The checklist's shape: item identity, dependencies and the acceptance
     // criterion (ADR 0420). Additive, and the backfill is a no-op once every row
     // has a name, so re-asserting it on a current database rewrites nothing.

@@ -122,6 +122,88 @@ async fn an_event_is_queued_and_a_decision_starts_a_worker_on_its_thread() {
 }
 
 #[tokio::test]
+async fn a_snapshot_restores_the_queue_and_a_replay_is_still_a_duplicate() {
+    let (sidecar, _) = sidecar();
+    call(
+        &sidecar,
+        1,
+        "superagent.configure",
+        json!({"sessionId": "router-1", "maxWorkers": 2}),
+    )
+    .await;
+    call(
+        &sidecar,
+        2,
+        "superagent.trigger",
+        json!({"sessionId": "router-1", "trigger": trigger("m-1", "pr-12", "the build is red")}),
+    )
+    .await;
+
+    let state = call(
+        &sidecar,
+        3,
+        "superagent.state",
+        json!({"sessionId": "router-1"}),
+    )
+    .await;
+    let snapshot = state["result"]["state"].clone();
+    assert_eq!(snapshot["format"], 1);
+    assert_eq!(snapshot["queue"]["pending"].as_array().unwrap().len(), 1);
+    assert_eq!(snapshot["routerSession"], "router-1");
+
+    // The next process: same router session, configured with the document. This is
+    // the restart path — `configure` builds a fresh supervisor, so whatever the
+    // status says afterwards came out of the snapshot.
+    let restored = call(
+        &sidecar,
+        4,
+        "superagent.configure",
+        json!({"sessionId": "router-1", "maxWorkers": 2, "restore": snapshot}),
+    )
+    .await;
+    assert_eq!(restored["result"]["restored"]["queued"], 1);
+    assert_eq!(restored["result"]["superagent"]["pending"], 1);
+
+    // The queued event survived, and replaying it is still a duplicate rather
+    // than second work.
+    let replay = call(
+        &sidecar,
+        5,
+        "superagent.trigger",
+        json!({"sessionId": "router-1", "trigger": trigger("m-1", "pr-12", "the build is red")}),
+    )
+    .await;
+    assert_eq!(replay["result"]["outcome"]["route"], "dropped");
+    assert!(replay["result"]["outcome"]["reason"]
+        .as_str()
+        .unwrap()
+        .contains("replay"));
+}
+
+#[tokio::test]
+async fn a_restore_from_an_unknown_format_is_refused_over_rpc() {
+    let (sidecar, _) = sidecar();
+    let refused = call(
+        &sidecar,
+        1,
+        "superagent.configure",
+        json!({"sessionId": "router-1", "restore": {"format": 99, "routerSession": "router-1"}}),
+    )
+    .await;
+    assert!(
+        refused["error"].is_object(),
+        "an unknown format must be an error, got {refused}"
+    );
+    // The reason may travel in the message or in the error's data, so the whole
+    // answer is the thing to read.
+    let text = refused.to_string();
+    assert!(
+        text.contains("format"),
+        "the refusal must name the format: {text}"
+    );
+}
+
+#[tokio::test]
 async fn a_second_event_on_an_owned_thread_skips_the_router() {
     let (sidecar, _) = sidecar();
     call(
@@ -786,5 +868,75 @@ async fn the_plan_and_the_rewind_points_are_reachable_over_rpc() {
     assert_eq!(
         missing["error"]["data"]["errorCode"],
         "CHECKPOINT_NOT_FOUND"
+    );
+}
+
+/// Warmup is a hint, not a gate: with no usable local model it answers
+/// `ok: false` instead of an RPC error, and the rule fallback still decides.
+#[tokio::test]
+async fn warmup_reports_a_missing_local_model_without_breaking_the_router() {
+    let (sidecar, _lines) = sidecar();
+
+    let warmed = call(
+        &sidecar,
+        1,
+        "superagent.warmup",
+        json!({
+            "localModel": {
+                "kind": "local",
+                "model": "definitely-absent",
+                "modelPath": "Z:/no/such/model.gguf",
+            }
+        }),
+    )
+    .await;
+
+    assert!(
+        warmed.get("error").is_none(),
+        "warmup must never fail the RPC channel: {warmed}"
+    );
+    assert_eq!(
+        warmed["result"]["ok"], false,
+        "a model that cannot load is reported, not hidden: {warmed}"
+    );
+
+    // The router still answers afterwards: rules pick up where the model cannot.
+    let queued = call(
+        &sidecar,
+        2,
+        "superagent.trigger",
+        json!({
+            "sessionId": "router-1",
+            "trigger": trigger("w-1", "feishu:dev", "the build is red"),
+        }),
+    )
+    .await;
+    assert_eq!(
+        queued["result"]["outcome"]["route"], "queued",
+        "a failed warmup must not stop a trigger from queuing: {queued}"
+    );
+
+    let pumped = call(
+        &sidecar,
+        3,
+        "superagent.pump",
+        json!({
+            "sessionId": "router-1",
+            "driveWorkers": false,
+            "localModel": {
+                "kind": "local",
+                "model": "definitely-absent",
+                "modelPath": "Z:/no/such/model.gguf",
+            },
+        }),
+    )
+    .await;
+    assert!(
+        pumped.get("result").is_some(),
+        "pump still answers after a failed warmup: {pumped}"
+    );
+    assert_eq!(
+        pumped["result"]["fallback"], "rules",
+        "an unusable local model must fall back to rules, visibly: {pumped}"
     );
 }

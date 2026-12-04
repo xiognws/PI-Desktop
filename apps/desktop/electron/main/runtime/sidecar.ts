@@ -138,6 +138,8 @@ export function createSidecarRuntime({
    * harmless: the kernel reports `ok: false` and keeps its rule fallback.
    */
   warmupSuperAgent: (params: { localModel?: Record<string, unknown> }) => Promise<unknown>;
+  /** The supervisor's state for one router session (ADR 0436). */
+  snapshotSuperAgent: (params: { sessionId: string }) => Promise<unknown>;
   /**
    * Create (or reconfigure) the long-lived router session. Must be called once
    * before any `superagent.trigger` / `superagent.pump` for the same id,
@@ -952,6 +954,20 @@ export function createSidecarRuntime({
     });
   };
 
+  /**
+   * The kernel's supervisor state for one router session (ADR 0436). `null` when
+   * the sidecar is not running: the caller then saves nothing and restores nothing,
+   * which is the same behaviour as before this existed.
+   */
+  const snapshotSuperAgent = async (params: { sessionId: string }): Promise<unknown> => {
+    const sidecar = runtimeState.sidecar;
+    if (!sidecar) return null;
+    const answer = (await sidecar.call("superagent.state", params)) as
+      | { state?: unknown }
+      | undefined;
+    return answer?.state ?? null;
+  };
+
   const configureSuperAgent = async (
     sessionId: string,
     params?: Record<string, unknown>,
@@ -975,6 +991,7 @@ export function createSidecarRuntime({
     startSidecar,
     pumpSuperAgent,
     warmupSuperAgent,
+    snapshotSuperAgent,
     configureSuperAgent,
     submitSuperAgentTrigger,
   };
