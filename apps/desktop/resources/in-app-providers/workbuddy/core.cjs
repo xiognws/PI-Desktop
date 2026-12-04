@@ -54,6 +54,10 @@ __export(core_entry_exports, {
   WorkBuddyCredentialStore: () => WorkBuddyCredentialStore,
   WorkBuddyUpstreamClient: () => WorkBuddyUpstreamClient,
   atRestKeyProviderFor: () => atRestKeyProviderFor,
+  // Exported for the classification table itself: the markers are a contract
+  // with the upstream's error wording, and a test that cannot call the
+  // classifier can only re-implement it.
+  classifyUpstreamError: () => classifyUpstreamError,
   extractDisplayErrorMessage: () => extractDisplayErrorMessage,
   hostIsLoopback: () => hostIsLoopback,
   originIsLoopback: () => originIsLoopback,
@@ -435,7 +439,32 @@ var HARD_CREDIT_MARKERS = [
   "\u4F59\u989D\u4E0D\u8DB3",
   "\u79EF\u5206\u7528\u5B8C",
   "\u989D\u5EA6\u7528\u5C3D",
-  "\u6CA1\u6709\u79EF\u5206"
+  "\u6CA1\u6709\u79EF\u5206",
+  // PI divergence from the vendored bridge: this vendor answers an exhausted
+  // account with HTTP 429 far more often than 402, and words it many ways, so
+  // the literal set above missed it and the turn surfaced as retryable
+  // "soft_rate" -- five silent retries in front of a user who simply had no
+  // credit left. Anything below still means "used up", which is never a burst
+  // limit; genuine rate limiting keeps its own wording ("rate limit", "\u9650\u6D41").
+  "credit limit reached",
+  "insufficient balance",
+  "balance insufficient",
+  "insufficient_quota",
+  "no credits",
+  "out of credits",
+  "not enough credits",
+  "exceeded your quota",
+  "quota has been exhausted",
+  "\u989D\u5EA6\u5DF2\u7528\u5B8C",
+  "\u989D\u5EA6\u7528\u5B8C",
+  "\u4F59\u989D\u5DF2\u7528\u5B8C",
+  "\u4F59\u989D\u7528\u5B8C",
+  "\u79EF\u5206\u5DF2\u7528\u5B8C",
+  "\u6B21\u6570\u7528\u5B8C",
+  "\u6B21\u6570\u7528\u5C3D",
+  "\u6B20\u8D39",
+  "\u7528\u5B8C",
+  "\u7528\u5C3D"
 ];
 var EFFORT_VALUES = ["low", "medium", "high", "xhigh", "max"];
 var BADGE_PREFIX = "badge:";
@@ -536,6 +565,20 @@ function extractDisplayErrorMessage(body) {
     }
     if (typeof obj["msg"] === "string" && obj["msg"].trim() !== "") {
       return obj["msg"].trim();
+    }
+    // PI divergence: the OpenAI-shaped envelope is what this upstream actually
+    // returns on a failed completion, and its `message` is written for a human.
+    // Only structured fields qualify — a free-form text body stays out, because
+    // this string reaches the transcript.
+    const nested = obj["error"];
+    if (typeof nested === "object" && nested !== null && !Array.isArray(nested)) {
+      for (const key of ["message", "msg"]) {
+        const value = nested[key];
+        if (typeof value === "string" && value.trim() !== "") return value.trim();
+      }
+    }
+    if (typeof obj["message"] === "string" && obj["message"].trim() !== "") {
+      return obj["message"].trim();
     }
   } catch {
   }
@@ -2629,6 +2672,7 @@ function originIsLoopback(origin) {
   WorkBuddyCredentialStore,
   WorkBuddyUpstreamClient,
   atRestKeyProviderFor,
+  classifyUpstreamError,
   extractDisplayErrorMessage,
   hostIsLoopback,
   originIsLoopback,

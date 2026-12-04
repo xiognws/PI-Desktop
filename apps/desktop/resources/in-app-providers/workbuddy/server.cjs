@@ -147,6 +147,35 @@ async function startBridge({ key, port = 18765, runtimes, maxBodyBytes = 32 * 10
   const products = runtimes || core.WORKBUDDY_VARIANTS.map(createRuntime);
   const active = new Set();
   const refreshState = {};
+  /**
+   * Does this account still have credit?
+   *
+   * The upstream reports an exhausted account as HTTP 429 on the chat route,
+   * which classifies as `soft_rate` — a *retryable* burst limit — so the runtime
+   * retried five times and then showed the user a rate-limit error for a
+   * condition no retry can fix. The balance is the authority, but reading it
+   * costs a request, so the verdict is cached per gateway for one window: the
+   * five retries of one turn share one read. A balance we cannot read proves
+   * nothing and keeps the upstream kind; an unmetered plan (`free`) is never
+   * "out of credit" even at a zero balance.
+   */
+  const CREDIT_VERDICT_TTL_MS = 60_000;
+  const creditVerdicts = new WeakMap();
+  async function creditsExhausted(runtime, credential) {
+    const cached = creditVerdicts.get(runtime);
+    if (cached !== undefined && Date.now() - cached.at < CREDIT_VERDICT_TTL_MS) return cached.exhausted;
+    let exhausted = false;
+    try {
+      const credits = await runtime.client.fetchCredits(credential);
+      let free = false;
+      try { const rows = await runtime.models(); free = rows.length > 0 && rows.every(m => m.billing?.free === true); } catch { free = false; }
+      exhausted = !free && typeof credits?.total === "number" && credits.total <= 0;
+    } catch {
+      exhausted = false;
+    }
+    creditVerdicts.set(runtime, { at: Date.now(), exhausted });
+    return exhausted;
+  }
   let refreshing = false, closing = false, refreshTimer;
   async function refreshProducts() {
     if (refreshing || closing) return;
@@ -254,8 +283,21 @@ async function startBridge({ key, port = 18765, runtimes, maxBodyBytes = 32 * 10
       try { credential = await runtime.store.resolve(); } catch { fail(res, 401, 'not_signed_in', 'WorkBuddy login is unavailable or expired; run the status command'); return; }
       const result = await runtime.client.chatStream(credential, core.prepareChatBody(JSON.stringify(input)), signal);
       if (!result.ok) {
-        // Do not expose raw upstream documents or token-bearing diagnostics.
-        fail(res, STATUS[result.kind] || 502, result.kind, `WorkBuddy request failed (${result.kind}); check account login, credits and model ID`); return;
+        // An exhausted account arrives as 429/soft_rate far more often than 402,
+        // so the balance gets the last word: a metered account with nothing left
+        // is a credit failure, and telling the runtime it is retryable buys five
+        // more doomed attempts before the user sees the truth.
+        let kind = result.kind;
+        let note = "";
+        if (kind === "soft_rate" && await creditsExhausted(runtime, credential)) {
+          kind = "hard_credit";
+          note = "; this account has no credit left";
+        }
+        // The vendor's own display message when it sent one — never the raw
+        // document, which may describe the account, because this text reaches
+        // the transcript.
+        const detail = core.extractDisplayErrorMessage(result.message);
+        fail(res, STATUS[kind] || 502, kind, `WorkBuddy request failed (${kind})${note}${detail === void 0 ? "" : `: ${detail}`}; check account login, credits and model ID`); return;
       }
       if (!result.response.body) { fail(res, 502, 'upstream_error', 'WorkBuddy returned no response body'); return; }
       if (input.stream !== true) {
