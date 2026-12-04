@@ -1,4 +1,4 @@
-# 0439 — A policy change reaches the supervisor without replacing it
+# ADR 0439 — A policy change reaches the supervisor without replacing it
 
 - Status: Accepted
 - Date: 2026-12-04

@@ -474,3 +474,6 @@ Each ADR includes:
 | 0434 | [Contain a tool call with the operating system, and fail closed when it cannot](0434-the-os-contains-a-tool-call.md) | Accepted |
 | 0435 | [The supervisor is a setting, off by default](0435-the-supervisor-is-a-setting-off-by-default.md) | Accepted |
 | 0436 | [The supervisor's state is one document, stored by host-core](0436-the-supervisor-state-is-one-document-host-core-stores.md) | Accepted |
+| 0437 | [The work item is the unit, and its stage is derived](0437-a-work-item-is-the-unit-and-its-stage-is-derived.md) | Accepted |
+| 0438 | [Proactive work must name the rule that allowed it](0438-proactive-work-names-the-rule-that-allowed-it.md) | Accepted |
+| 0439 | [A policy change reaches the supervisor without replacing it](0439-a-policy-change-reaches-the-supervisor-without-replacing-it.md) | Accepted |

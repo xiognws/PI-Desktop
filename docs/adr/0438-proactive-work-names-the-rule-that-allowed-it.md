@@ -1,4 +1,4 @@
-# 0438 — Proactive work must name the rule that allowed it
+# ADR 0438 — Proactive work must name the rule that allowed it
 
 - Status: Accepted
 - Date: 2026-12-04

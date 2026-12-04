@@ -1,4 +1,4 @@
-# 0437 — The work item is the unit, and its stage is derived
+# ADR 0437 — The work item is the unit, and its stage is derived
 
 - Status: Accepted
 - Date: 2026-12-04
