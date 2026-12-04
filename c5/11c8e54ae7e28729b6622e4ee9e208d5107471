@@ -1,0 +1,30 @@
+apps/desktop/electron/main/index.ts
+  h_201ed4c689ac8b 1158-1160
+apps/desktop/electron/main/runtime/host.ts
+  h_201ed4c689ac8b 72-83,117,161-181
+apps/desktop/electron/main/super-agent-bridge.ts
+  h_201ed4c689ac8b 45,47,301-302,594-607,715
+apps/desktop/electron/main/supervisor-task-events.ts
+  h_201ed4c689ac8b 184-220
+apps/desktop/electron/test/super-agent-bridge.test.mjs
+  h_201ed4c689ac8b 1019-1061
+apps/desktop/electron/test/supervisor-task-events.test.mjs
+  h_201ed4c689ac8b 17,175-198
+crates/host-core/src/rpc/mod.rs
+  h_201ed4c689ac8b 2456-2485
+crates/host-core/src/workflows/runner.rs
+  h_201ed4c689ac8b 53-71,129-143,166,173-175,196,203-205,211,218-220,478,519-608
+docs/notes/super-agent-integration-plan.md
+  h_201ed4c689ac8b 227-236
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "c511c8e54ae7e28729b6622e4ee9e208d5107471",
+  "prompts": {},
+  "humans": {
+    "h_201ed4c689ac8b": {
+      "author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
