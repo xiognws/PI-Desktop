@@ -472,3 +472,5 @@ Each ADR includes:
 | 0432 | [Session events, webhooks and rewrites stay inside one trust model](0432-session-events-webhooks-and-rewrites-share-one-trust-model.md) | Accepted |
 | 0433 | [A workflow is a document the host runs, not a program the model writes](0433-a-workflow-is-a-document-the-host-runs.md) | Accepted |
 | 0434 | [Contain a tool call with the operating system, and fail closed when it cannot](0434-the-os-contains-a-tool-call.md) | Accepted |
+| 0435 | [The supervisor is a setting, off by default](0435-the-supervisor-is-a-setting-off-by-default.md) | Accepted |
+| 0436 | [The supervisor's state is one document, stored by host-core](0436-the-supervisor-state-is-one-document-host-core-stores.md) | Accepted |
