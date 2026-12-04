@@ -2,6 +2,13 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const esEntries: ChangelogEntry[] = [
   {
+    version: "0.22.8",
+    date: "2026-12-04",
+    highlights: [
+      "Cada respuesta terminada indica ahora qué modelo la produjo y qué mitad del par inteligente fue: un turno respondido por la mitad trabajadora se etiqueta como tal en vez de leerse como trabajo de la mitad fuerte. La etiqueta aparece al terminar el turno, sin reabrir la conversación, y la fila de una delegación muestra el modelo de su delegado.",
+    ],
+  },
+  {
     version: "0.22.7",
     date: "2026-12-04",
     highlights: [

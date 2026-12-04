@@ -2,6 +2,13 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const enEntries: ChangelogEntry[] = [
   {
+    version: "0.22.8",
+    date: "2026-12-04",
+    highlights: [
+      "Every finished reply now says which model produced it, and which half of the smart pair that was: a turn the worker half answered is labelled as such instead of reading like the strong half's work. The label appears when the turn ends, without reopening the conversation, and a delegation row shows the model its delegate ran on.",
+    ],
+  },
+  {
     version: "0.22.7",
     date: "2026-12-04",
     highlights: [

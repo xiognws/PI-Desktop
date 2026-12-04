@@ -2,6 +2,13 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const deEntries: ChangelogEntry[] = [
   {
+    version: "0.22.8",
+    date: "2026-12-04",
+    highlights: [
+      "Jede abgeschlossene Antwort zeigt jetzt, welches Modell sie erzeugt hat und welche Hälfte des Smart-Paars das war: ein vom Worker beantworteter Zug wird als solcher gekennzeichnet, statt wie Arbeit der starken Hälfte zu wirken. Das Label erscheint am Zugende, ohne die Unterhaltung neu zu öffnen; eine Delegationszeile zeigt das Modell ihres Delegierten.",
+    ],
+  },
+  {
     version: "0.22.7",
     date: "2026-12-04",
     highlights: [

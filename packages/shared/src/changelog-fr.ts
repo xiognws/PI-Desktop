@@ -2,6 +2,13 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const frEntries: ChangelogEntry[] = [
   {
+    version: "0.22.8",
+    date: "2026-12-04",
+    highlights: [
+      "Chaque réponse terminée indique désormais quel modèle l'a produite et de quelle moitié de la paire intelligente il s'agit : un tour répondu par la moitié ouvrière est étiqueté comme tel au lieu de passer pour le travail de la moitié forte. L'étiquette apparaît à la fin du tour, sans rouvrir la conversation, et une ligne de délégation montre le modèle de son délégué.",
+    ],
+  },
+  {
     version: "0.22.7",
     date: "2026-12-04",
     highlights: [

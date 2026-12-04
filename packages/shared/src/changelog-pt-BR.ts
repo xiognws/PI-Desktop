@@ -2,6 +2,13 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const ptBREntries: ChangelogEntry[] = [
   {
+    version: "0.22.8",
+    date: "2026-12-04",
+    highlights: [
+      "Toda resposta concluída agora mostra qual modelo a produziu e qual metade do par inteligente foi: um turno respondido pela metade trabalhadora é rotulado como tal em vez de parecer trabalho da metade forte. O rótulo aparece ao fim do turno, sem reabrir a conversa, e a linha de uma delegação mostra o modelo do delegado.",
+    ],
+  },
+  {
     version: "0.22.7",
     date: "2026-12-04",
     highlights: [

@@ -2,6 +2,13 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const koEntries: ChangelogEntry[] = [
   {
+    version: "0.22.8",
+    date: "2026-12-04",
+    highlights: [
+      "완료된 모든 응답이 어떤 모델이 만들었는지, 스마트 쌍의 어느 쪽인지 표시합니다. 하위 모델이 답한 턴은 상위 모델 작업처럼 보이지 않고 하위로 표시됩니다. 대화를 다시 열지 않아도 턴이 끝날 때 바로 나타나며, 위임 행에는 위임된 모델도 표시됩니다.",
+    ],
+  },
+  {
     version: "0.22.7",
     date: "2026-12-04",
     highlights: [

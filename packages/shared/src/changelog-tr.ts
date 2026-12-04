@@ -2,6 +2,13 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const trEntries: ChangelogEntry[] = [
   {
+    version: "0.22.8",
+    date: "2026-12-04",
+    highlights: [
+      "Tamamlanan her yanıt artık hangi modelin ürettiğini ve akıllı çiftin hangi yarısı olduğunu gösteriyor: işçi yarısının yanıtladığı tur, güçlü yarısının işi gibi görünmek yerine işçi olarak etiketleniyor. Etiket tur bitince, sohbeti yeniden açmadan görünür ve devir satırı delegesinin modelini gösterir.",
+    ],
+  },
+  {
     version: "0.22.7",
     date: "2026-12-04",
     highlights: [

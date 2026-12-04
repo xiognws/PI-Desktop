@@ -2,6 +2,13 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const zhCNEntries: ChangelogEntry[] = [
   {
+    version: "0.22.8",
+    date: "2026-12-04",
+    highlights: [
+      "每条完成的回复现在都标出是哪个模型产出的、以及它是智能对中的哪一半：副档答的回合会明确标成副档，而不是看起来像主档干的。回合结束时立即显示，不用重新打开会话；被委派的那一行也会标出副档跑的是哪个模型。",
+    ],
+  },
+  {
     version: "0.22.7",
     date: "2026-12-04",
     highlights: [
