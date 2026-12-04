@@ -74,7 +74,17 @@ fn string_list(case: &Value, key: &str) -> Vec<String> {
 }
 
 /// One case → one script file body.
-pub fn author_script(case: &Value, sdk: &str, assertion_body: Option<&[String]>) -> Result<Value, String> {
+///
+/// `contract_block` is the module-level block [`super::recipe_calls`] planned for
+/// this case: the documented call the script is going to make, written as code so
+/// the citation index can see it. It sits above the test function and outside it,
+/// so the skeleton's `pytest.skip` (and `python <file>` exiting 0) are untouched.
+pub fn author_script_with(
+    case: &Value,
+    sdk: &str,
+    assertion_body: Option<&[String]>,
+    contract_block: Option<&super::recipe_calls::Block>,
+) -> Result<Value, String> {
     if sdk != "pytest" {
         return Err(format!("unsupported script sdk: {sdk}"));
     }
@@ -199,6 +209,13 @@ pub fn author_script(case: &Value, sdk: &str, assertion_body: Option<&[String]>)
     ));
     content.push_str(&format!("STEPS = {}\n", pyrepr::repr_str_list(&steps)));
     content.push_str(&format!("EXPECTED = {}\n", pyrepr::repr_str_list(&expected)));
+    if let Some(block) = contract_block.filter(|block| !block.lines.is_empty()) {
+        content.push('\n');
+        for line in &block.lines {
+            content.push_str(line);
+            content.push('\n');
+        }
+    }
     content.push_str("\n");
     content.push_str("\n");
     content.push_str(&format!("def test_{slug}():\n"));
@@ -223,6 +240,7 @@ pub fn author_script(case: &Value, sdk: &str, assertion_body: Option<&[String]>)
     content.push_str(&format!("    test_{slug}()\n"));
 
     let lines = content.matches('\n').count();
+    let contract_refs = contract_block.map(|block| block.entries).unwrap_or(0);
     Ok(json!({
         "name": format!("{slug}.py"),
         "language": "python",
@@ -237,31 +255,58 @@ pub fn author_script(case: &Value, sdk: &str, assertion_body: Option<&[String]>)
             "steps": steps.len(),
             "expected": expected.len(),
             "lines": lines,
+            "contract_refs": contract_refs,
         },
     }))
+}
+
+/// The single-case entry point without a contract block: the skeleton shape the
+/// module has always produced.
+pub fn author_script(
+    case: &Value,
+    sdk: &str,
+    assertion_body: Option<&[String]>,
+) -> Result<Value, String> {
+    author_script_with(case, sdk, assertion_body, None)
 }
 
 /// Batch authoring; anything past 200 cases is dropped, matching the case ceiling.
 /// `assertions` maps case title → assertion block produced by the contract
 /// generator; a case without one stays a skeleton.
-pub fn author_scripts(
+///
+/// `contracts` maps case title → the module-level block planned by
+/// [`super::recipe_calls`]. A case without a block is authored exactly as before,
+/// so a project whose contract covers half its cases gets half citations instead
+/// of a batch that fails to generate.
+pub fn author_scripts_with(
     cases: &[Value],
     sdk: &str,
     assertions: &std::collections::BTreeMap<String, Vec<String>>,
+    contracts: &std::collections::BTreeMap<String, super::recipe_calls::Block>,
 ) -> Result<Value, String> {
     let mut scripts: Vec<Value> = Vec::new();
     for case in cases.iter().take(200) {
         let title = case.get("title").and_then(Value::as_str).unwrap_or("");
         let body = assertions.get(title).map(|lines| lines.as_slice());
-        scripts.push(author_script(case, sdk, body)?);
+        let block = contracts.get(title);
+        scripts.push(author_script_with(case, sdk, body, block)?);
     }
     let lines: i64 = scripts
         .iter()
         .map(|item| item["stats"]["lines"].as_i64().unwrap_or(0))
         .sum();
+    let contracted = scripts
+        .iter()
+        .filter(|item| item["stats"]["contract_refs"].as_i64().unwrap_or(0) > 0)
+        .count();
     Ok(json!({
         "scripts": scripts,
-        "stats": { "total": scripts.len(), "sdk": sdk, "lines": lines },
+        "stats": {
+            "total": scripts.len(),
+            "sdk": sdk,
+            "lines": lines,
+            "contracted": contracted,
+        },
     }))
 }
 

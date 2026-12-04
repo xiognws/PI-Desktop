@@ -33,7 +33,7 @@ use rusqlite::Connection;
 
 use crate::error::{ApiError, ApiResult};
 
-use super::recipe::{self, ContractFilter};
+use super::recipe::{self, ContractEntry, ContractFilter};
 use super::script_validate_lex as lex;
 
 /// How a script named a contract entry. Not cosmetic: the two bases have
@@ -69,12 +69,156 @@ pub struct Mention {
     pub basis: MentionBasis,
 }
 
+/// How a Python file can name an entry at all, and how — the predicate that keeps
+/// "the contract has 7 callables" from being reported as "7 usable callables".
+///
+/// The index only records a reference when a call site's name, a string argument of
+/// a device call, or a `0x..` literal on an identifier line equals what the contract
+/// documents (see [`mentions`]). Which of those a *name* can produce is decided
+/// here, once, and the author step, the validator's denominator and the plan's
+/// report all read it, so the three cannot disagree.
+///
+/// A name with interior whitespace — `主驾门 解锁驱动`, the shape a wrapped table
+/// cell produces — is not citable by either form: it is not an identifier, and
+/// quoting it as one string would claim the document wrote a name it never wrote.
+/// [`uncitable_reason`] says so per entry instead of leaving a silent zero.
+pub fn is_python_name(name: &str) -> bool {
+    const KEYWORDS: [&str; 35] = [
+        "and", "as", "assert", "async", "await", "break", "class", "continue", "def", "del",
+        "elif", "else", "except", "finally", "for", "from", "global", "if", "import", "in", "is",
+        "lambda", "nonlocal", "not", "or", "pass", "raise", "return", "try", "while", "with",
+        "yield", "True", "False", "None",
+    ];
+    // Python 3 identifiers, CJK included. `主驾门解锁驱动()` is a call, and reading
+    // the class as ASCII is what made a Chinese contract uncitable in the first
+    // place.
+    let trimmed = name.trim();
+    lex::is_identifier(trimmed) && !KEYWORDS.contains(&trimmed)
+}
+
+/// Whether a name can be written as *one* string literal: `CAN-H`, `对外供电`,
+/// `其他三门/副驾解锁驱动`. Excludes whitespace (a wrapped cell, not a name),
+/// quotes, a backslash and control characters — each of which either cannot be
+/// written as a plain literal or would not read back as the same name.
+pub fn is_literal_name(name: &str) -> bool {
+    let trimmed = name.trim();
+    if trimmed.chars().count() < 2 {
+        return false;
+    }
+    trimmed.chars().all(|character| {
+        !character.is_whitespace()
+            && !character.is_control()
+            && character != '"'
+            && character != '\''
+            && character != '\\'
+    })
+}
+
+/// The two shapes a name can take in a script, in the order they are tried.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum CiteShape {
+    /// `主驾门解锁驱动()` / `ReadDataByIdentifier(0xF190)` — the entry's name is
+    /// the callee.
+    Call,
+    /// `dut.can_send("CAN-H")` / `client.call("其他三门/副驾解锁驱动")` — the entry's
+    /// name is the single string argument.
+    Literal,
+}
+
+impl CiteShape {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Call => "call",
+            Self::Literal => "literal",
+        }
+    }
+}
+
+/// Which shape a name can be referenced by, `None` when neither fits.
+pub fn cite_shape(name: &str) -> Option<CiteShape> {
+    if is_python_name(name) {
+        Some(CiteShape::Call)
+    } else if is_literal_name(name) {
+        Some(CiteShape::Literal)
+    } else {
+        None
+    }
+}
+
+/// Why an entry that exists cannot be referenced from a Python file — the words the
+/// author step's report carries, one per entry, so a zero is attributable rather
+/// than mysterious.
+pub fn uncitable_reason(entry: &ContractEntry) -> &'static str {
+    if entry.kind != super::recipe::ContractKind::Callable {
+        return "不是 callable 条目，文档里也没有 0x 标识";
+    }
+    let name = entry.name.trim();
+    if name.chars().count() < 2 {
+        "名字不足 2 个字符，作为引用没有意义"
+    } else if name.chars().any(char::is_whitespace) {
+        "名字含空格（表格单元格换行拼出来的名字），不是可引用的名字"
+    } else if name
+        .chars()
+        .any(|character| character.is_control() || character == '"' || character == '\'' || character == '\\')
+    {
+        "名字含引号/反斜杠/控制字符，写不成字符串字面量"
+    } else {
+        "名字不可作标识符，也不是不含空白的单个名字"
+    }
+}
+
+
+/// `0xF190` from a documented `did` / `service` / name cell.
+///
+/// Not [`super::script_validate_lex`]: that scanner reads a Python source file and
+/// has to skip strings and comments. Here the input is one identifier cell, and
+/// the only question is "is the whole cell a hex literal", which a prefix test
+/// answers without a second grammar.
+pub fn identifier_literal(text: &str) -> Option<String> {
+    let trimmed = text.trim();
+    let rest = trimmed
+        .strip_prefix("0x")
+        .or_else(|| trimmed.strip_prefix("0X"))?;
+    if rest.is_empty() || !rest.chars().all(|c| c.is_ascii_hexdigit()) {
+        return None;
+    }
+    Some(format!("0x{}", rest.to_uppercase()))
+}
+
+/// The entry's `0x..` identifier, from any of the three cells that may carry one.
+pub fn entry_identifier(entry: &ContractEntry) -> Option<String> {
+    [&entry.did, &entry.service, &entry.name]
+        .iter()
+        .find_map(|cell| identifier_literal(cell))
+}
+
+/// Whether a script can reference this entry: a **callable** whose name a Python
+/// file can write (as a callee or as one string argument), or any entry that
+/// documents a `0x..` identifier.
+///
+/// The `callable` half is not fussiness. The index records a name only where it is
+/// a call site or a device call's string argument, so a signal (`ChargeCurrentLimit`)
+/// or a paragraph can only be cited by writing a call the document never described
+/// — which would make the count a fact about the generator's imagination. Both sides
+/// use this one predicate: the generator decides what to cite with it, and the
+/// validator's "the book had N citable entries" hint counts with it, so the two
+/// cannot disagree.
+pub fn is_citable(entry: &ContractEntry) -> bool {
+    (entry.kind == super::recipe::ContractKind::Callable && cite_shape(&entry.name).is_some())
+        || entry_identifier(entry).is_some()
+}
+
 /// Every contract name a script's body mentions, in line order.
 ///
 /// `def Name(` and names the script defines itself are skipped: a model's own
 /// helper is not a citation, and `call_sites` already excludes the definition
-/// site. An identifier is only taken from a line that names a DID or a service,
-/// which is the validator's own rule and the reason `bytes([0x7F])` is silent.
+/// site. Two name shapes are read — a callee, and a string argument of a device call
+/// (`dut.can_send("CAN-H")`) — because a contract written in Chinese, or with a
+/// hyphen in a name, names its entries the second way. A name that only appears in
+/// a docstring, a comment or a `CASE_TITLE = "..."` constant stays out: the first two
+/// are blanked before this scan, and the third is not a call argument. An identifier
+/// is only taken from a line that names a DID or a service, which is the validator's
+/// own rule and the reason `bytes([0x7F])` is silent.
 pub fn mentions(source: &str) -> Vec<Mention> {
     if source.trim().is_empty() {
         return Vec::new();
@@ -90,6 +234,14 @@ pub fn mentions(source: &str) -> Vec<Mention> {
         out.push(Mention {
             text: call.name,
             line: lex::line_of(&masked, call.offset) as i64,
+            basis: MentionBasis::Call,
+        });
+    }
+
+    for literal in lex::named_string_arguments(&masked, source) {
+        out.push(Mention {
+            text: literal.text,
+            line: lex::line_of(&masked, literal.offset) as i64,
             basis: MentionBasis::Call,
         });
     }

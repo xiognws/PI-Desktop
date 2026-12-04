@@ -32,6 +32,7 @@ pub mod persist;
 pub mod prd;
 pub mod prompts;
 pub mod pyrepr;
+pub mod recipe_calls;
 pub mod report;
 pub mod review;
 pub mod routes;

@@ -310,6 +310,49 @@ mod tests {
         assert!(prompt.contains("  - VIN 与整车铭牌一致"));
     }
 
+    /// ⑤ The contract section really reaches the prompt, with the three fields the
+    /// generator copies: the name to call, the DID to pass, the parameters.
+    #[test]
+    fn the_contract_section_carries_name_did_and_params_into_the_prompt() {
+        let conn = memory_db();
+        seed_recipe(&conn);
+        let assembled = build(&conn, "p1", &vin_cases(), DEFAULT_BUDGET).expect("prompt");
+
+        let section = assembled
+            .context
+            .section(CONTRACT_SECTION)
+            .expect("contract section");
+        assert_eq!(section.items, 1);
+        assert!(section.chars > 0, "the section costs nothing?");
+        assert!(
+            section.body.contains("### [callable] ReadDataByIdentifier"),
+            "{}",
+            section.body
+        );
+        assert!(section.body.contains("service: 0x22"), "{}", section.body);
+        assert!(section.body.contains("did: 0xF190"), "{}", section.body);
+        assert!(
+            section.body.contains("param timeout_ms (int; 1~5000) — 应答超时"),
+            "{}",
+            section.body
+        );
+        // Counted in the payload, and really inside the rendered prompt — a section
+        // struct that never reaches the text would pass every assertion above.
+        assert_eq!(assembled.context.items(CONTRACT_SECTION), 1);
+        assert_eq!(
+            assembled.step_payload()["contract_entries"],
+            json!(1),
+            "the step payload must report how many entries the prompt carried"
+        );
+        assert!(assembled.prompt.contains("## Contract"));
+        assert!(assembled.prompt.contains("### [callable] ReadDataByIdentifier"));
+        let contract_chars = assembled.prompt.chars().count() - assembled.cases_chars;
+        assert!(
+            contract_chars > section.chars,
+            "the contract section must be part of the prompt, not beside it"
+        );
+    }
+
     #[test]
     fn the_prompt_orders_cases_then_task_contract_exemplars_rules() {
         let conn = memory_db();

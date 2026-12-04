@@ -39,7 +39,16 @@ use crate::error::ApiResult;
 use super::recipe::{self, ContractEntry, ContractFilter};
 use super::script_validate_lex as lex;
 
-/// The five kinds the design names, spelled the way the step payload spells them.
+/// The five contract checks of the design, plus two coverage checks that answer a
+/// different question: "the script disagrees with the contract" versus "the script
+/// never used it".
+///
+/// The split matters because the two need opposite handling. A disagreement is a
+/// defect to repair; "calls the documented entry but asserts nothing yet" is the
+/// normal state of a drafted script and must not fail anything. So the five
+/// disagreement kinds go in `violations`, and the two coverage kinds go in
+/// `advisories` — the author step warns about the second without pretending the
+/// first happened.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum ViolationKind {
     UnknownCallable,
@@ -47,6 +56,11 @@ pub enum ViolationKind {
     MissingRequiredParam,
     UnknownField,
     IdentifierMismatch,
+    /// The script calls a documented entry and contains no assertion at all.
+    MissingAssertion,
+    /// The script is a pure `pytest.skip` skeleton while the project documents
+    /// entries a script could cite.
+    SkeletonWithoutCitation,
 }
 
 impl ViolationKind {
@@ -57,7 +71,14 @@ impl ViolationKind {
             Self::MissingRequiredParam => "missing-required-param",
             Self::UnknownField => "unknown-field",
             Self::IdentifierMismatch => "identifier-mismatch",
+            Self::MissingAssertion => "missing-assertion",
+            Self::SkeletonWithoutCitation => "skeleton-no-citation",
         }
+    }
+
+    /// Whether this finding blocks "the script copied the contract".
+    pub fn is_blocking(self) -> bool {
+        !matches!(self, Self::MissingAssertion | Self::SkeletonWithoutCitation)
     }
 }
 
@@ -87,15 +108,45 @@ impl Violation {
 /// What the author step records and logs.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ValidationReport {
+    /// Contract disagreements — the five blocking kinds.
     pub violations: Vec<Violation>,
+    /// Coverage findings that must not block: no assertion yet, or a skeleton that
+    /// never cited a documented entry.
+    pub advisories: Vec<Violation>,
     /// How many decisions were actually made. Zero means the contract gave the
     /// validator nothing to check, not that the script is clean.
     pub checked: usize,
+    /// Calls that resolved to a documented entry.
+    pub calls: usize,
+    /// References the citation index would record for this text: resolved call
+    /// sites plus documented identifiers. Counted with the index's own rules
+    /// ([`super::recipe_citations`]) so the two can never disagree.
+    pub citations: usize,
+    /// Entries in the project that a Python file could reference at all.
+    pub citable: usize,
 }
 
 impl ValidationReport {
     pub fn is_clean(&self) -> bool {
         self.violations.is_empty()
+    }
+
+    /// Coverage findings, which the author step warns about but does not count as
+    /// a contract violation.
+    pub fn advisory_kinds(&self) -> BTreeMap<&'static str, usize> {
+        let mut counts = BTreeMap::new();
+        for advisory in &self.advisories {
+            *counts.entry(advisory.kind.as_str()).or_insert(0) += 1;
+        }
+        counts
+    }
+
+    /// The one-line hints the step summary carries, in the order they were found.
+    pub fn coverage_hints(&self) -> Vec<String> {
+        self.advisories
+            .iter()
+            .map(admission)
+            .collect()
     }
 
     /// Violations per kind, for the one warn line the route writes.
@@ -111,9 +162,16 @@ impl ValidationReport {
     /// batch report still says which file to open.
     pub fn absorb(&mut self, script_name: &str, other: ValidationReport) {
         self.checked += other.checked;
+        self.calls += other.calls;
+        self.citations += other.citations;
+        self.citable = self.citable.max(other.citable);
         for mut violation in other.violations {
             violation.span_hint = format!("{script_name} {}", violation.span_hint);
             self.violations.push(violation);
+        }
+        for mut advisory in other.advisories {
+            advisory.span_hint = format!("{script_name} {}", advisory.span_hint);
+            self.advisories.push(advisory);
         }
     }
 
@@ -123,13 +181,43 @@ impl ValidationReport {
             "checked": self.checked,
             "violated": !self.is_clean(),
             "total": self.violations.len(),
+            "blocking": self
+                .violations
+                .iter()
+                .filter(|violation| violation.kind.is_blocking())
+                .count(),
             "kinds": self.kind_counts(),
             "violations": self
                 .violations
                 .iter()
                 .map(Violation::to_json)
                 .collect::<Vec<_>>(),
+            "calls": self.calls,
+            "citations": self.citations,
+            "citable_entries": self.citable,
+            "advisory_total": self.advisories.len(),
+            "advisory_kinds": self.advisory_kinds(),
+            "advisories": self
+                .advisories
+                .iter()
+                .map(Violation::to_json)
+                .collect::<Vec<_>>(),
         })
+    }
+}
+
+/// The sentence a person reads for a coverage finding.
+fn admission(advisory: &Violation) -> String {
+    match advisory.kind {
+        ViolationKind::MissingAssertion => format!(
+            "{}：调用了契约条目 {}，但还没有断言（骨架阶段允许，补全时必须断言）",
+            advisory.span_hint, advisory.entry_name
+        ),
+        ViolationKind::SkeletonWithoutCitation => format!(
+            "{}：纯骨架，没有引用任何契约条目（契约里有 {} 条可引用条目）",
+            advisory.span_hint, advisory.detail
+        ),
+        _ => format!("{}：{}", advisory.span_hint, advisory.detail),
     }
 }
 
@@ -140,19 +228,32 @@ struct Index {
     /// Lowercased callable name → entry positions. More than one when a project
     /// documented the same API twice.
     callables: BTreeMap<String, Vec<usize>>,
+    /// Lowercased name → positions, **every kind**. This is the citation question
+    /// ("does the script name a documented entry"), which is wider than the
+    /// callable question ("is this call well-formed").
+    names: BTreeMap<String, Vec<usize>>,
+    /// Normalised hex identifier → entry positions, so a matched literal can be
+    /// attributed to the entry it cites (the citation count is per entry and line).
+    by_hex: BTreeMap<String, Vec<usize>>,
     /// Normalised hex identifiers of every entry.
     known_hex: BTreeSet<String>,
     /// Hex digit counts that exist in the contract. A literal of any other width
     /// is not a DID or a service and is left alone.
     hex_widths: BTreeSet<usize>,
+    /// Entries a Python file could reference at all — the denominator of "the
+    /// contract had something to cite".
+    citable: usize,
 }
 
 impl Index {
     fn load(conn: &Connection, project_id: &str) -> ApiResult<Self> {
         let entries = recipe::list_contract(conn, project_id, &ContractFilter::default())?;
         let mut callables: BTreeMap<String, Vec<usize>> = BTreeMap::new();
+        let mut names: BTreeMap<String, Vec<usize>> = BTreeMap::new();
+        let mut by_hex: BTreeMap<String, Vec<usize>> = BTreeMap::new();
         let mut known_hex: BTreeSet<String> = BTreeSet::new();
         let mut hex_widths: BTreeSet<usize> = BTreeSet::new();
+        let mut citable = 0usize;
         for (position, entry) in entries.iter().enumerate() {
             if entry.kind == recipe::ContractKind::Callable {
                 callables
@@ -160,18 +261,33 @@ impl Index {
                     .or_default()
                     .push(position);
             }
+            names
+                .entry(entry.name.trim().to_lowercase())
+                .or_default()
+                .push(position);
+            if super::recipe_citations::is_citable(entry) {
+                citable += 1;
+            }
             for text in [&entry.name, &entry.did, &entry.service] {
                 if let Some(digits) = lex::hex_digits(text) {
                     hex_widths.insert(digits.len());
-                    known_hex.insert(lex::normalise_hex(digits));
+                    let normalised = lex::normalise_hex(digits);
+                    by_hex
+                        .entry(normalised.clone())
+                        .or_default()
+                        .push(position);
+                    known_hex.insert(normalised);
                 }
             }
         }
         Ok(Self {
             entries,
             callables,
+            names,
+            by_hex,
             known_hex,
             hex_widths,
+            citable,
         })
     }
 
@@ -213,7 +329,10 @@ impl Index {
     }
 
     fn validate(&self, source: &str) -> ValidationReport {
-        let mut report = ValidationReport::default();
+        let mut report = ValidationReport {
+            citable: self.citable,
+            ..ValidationReport::default()
+        };
         let lines: Vec<&str> = source.lines().collect();
         let masked = lex::mask_code(source);
         let defined = lex::defined_names(&masked);
@@ -224,10 +343,31 @@ impl Index {
         // Without a single documented callable there is no vocabulary to refute a
         // script with: every CamelCase name would look invented.
         let judge_calls = !self.callables.is_empty();
+        // The first entry the script actually names — what a coverage hint quotes.
+        let mut first_cited: Option<(String, usize)> = None;
+        // `(entry position, line)` — the same unit the citation index stores, so
+        // `client.ReadDataByIdentifier(0xF190)` on one line is one reference and not
+        // two. Counting per (entry, line) is what makes this number comparable with
+        // `kb_entry_citations` instead of merely similar to it.
+        let mut cited: BTreeSet<(usize, usize)> = BTreeSet::new();
 
         for call in lex::call_sites(&masked) {
             let name = call.name.clone();
-            if !judge_calls || !looks_like_contract_callable(&name) || defined.contains(&name) {
+            if defined.contains(&name) {
+                continue;
+            }
+            // Citation counting uses the index's own rule: any documented name,
+            // any kind, no "looks like an API" gate.
+            if let Some(positions) = self.names.get(&name.trim().to_lowercase()) {
+                let line = lex::line_of(&masked, call.offset);
+                for position in positions {
+                    cited.insert((*position, line));
+                }
+                if first_cited.is_none() {
+                    first_cited = Some((name.clone(), line))
+                }
+            }
+            if !judge_calls || !looks_like_contract_callable(&name) {
                 continue;
             }
             report.checked += 1;
@@ -244,6 +384,7 @@ impl Index {
             let Some(entry) = self.resolve(positions) else {
                 continue;
             };
+            report.calls += 1;
             if let Some(variable) = lex::assigned_variable(&masked, call.offset) {
                 if let Some(position) = positions.first() {
                     bindings.insert(variable, *position);
@@ -255,8 +396,62 @@ impl Index {
         }
 
         self.check_assertions(&masked, source, &lines, &bindings, &mut report);
-        self.check_identifiers(&masked, &lines, &mut report);
+        // The second name shape the index records: a documented name passed as one
+        // string argument of a device call (`dut.can_send("CAN-H")`). Counted here
+        // with the same `names` map and the same (entry, line) unit as a callee, so
+        // `report.citations` stays comparable with `kb_entry_citations`.
+        for literal in lex::named_string_arguments(&masked, source) {
+            let Some(positions) = self.names.get(&literal.text.trim().to_lowercase()) else {
+                continue;
+            };
+            let line = lex::line_of(&masked, literal.offset);
+            for position in positions {
+                cited.insert((*position, line));
+            }
+        }
+        self.check_identifiers(&masked, &lines, &mut cited, &mut report);
+        report.citations = cited.len();
+        self.check_coverage(&masked, &mut report, first_cited);
         report
+    }
+
+    /// The two coverage questions the design did not ask, and the reason 20
+    /// generated scripts could cite nothing while every other check passed.
+    ///
+    /// Both findings are advisories: a drafted script that calls the documented
+    /// entry and has not asserted yet is the normal intermediate state, and it must
+    /// stay "passing" so the step is not turned off. A skeleton that cites nothing
+    /// while the project documents citable entries is the failure this whole unit
+    /// exists to make visible, so it is reported by name and the author step puts
+    /// it in the step summary.
+    fn check_coverage(
+        &self,
+        masked: &str,
+        report: &mut ValidationReport,
+        first_cited: Option<(String, usize)>,
+    ) {
+        let asserts = has_assertion(masked);
+        if report.calls > 0 && !asserts {
+            let (name, line) = first_cited.clone().unwrap_or_default();
+            report.advisories.push(Violation {
+                kind: ViolationKind::MissingAssertion,
+                detail: "调用了契约条目，但没有 assert / pytest.raises".to_string(),
+                entry_name: name,
+                span_hint: format!("L{line}"),
+            });
+        }
+        if self.citable == 0 || report.citations > 0 {
+            return;
+        }
+        if !masked.contains("pytest.skip(") {
+            return;
+        }
+        report.advisories.push(Violation {
+            kind: ViolationKind::SkeletonWithoutCitation,
+            detail: self.citable.to_string(),
+            entry_name: String::new(),
+            span_hint: "L1".to_string(),
+        });
     }
 
     /// Arity and required parameters.
@@ -372,7 +567,13 @@ impl Index {
     /// The context requirement is what keeps this quiet: a script is full of legal
     /// hex bytes (`bytes([0x7F])`, a mask, an expected payload), and only a literal
     /// named as an identifier can be held against the contract.
-    fn check_identifiers(&self, masked: &str, lines: &[&str], report: &mut ValidationReport) {
+    fn check_identifiers(
+        &self,
+        masked: &str,
+        lines: &[&str],
+        cited: &mut BTreeSet<(usize, usize)>,
+        report: &mut ValidationReport,
+    ) {
         if self.known_hex.is_empty() {
             return;
         }
@@ -399,6 +600,11 @@ impl Index {
             report.checked += 1;
             let normalised = lex::normalise_hex(digits);
             if self.known_hex.contains(&normalised) {
+                if let Some(positions) = self.by_hex.get(&normalised) {
+                    for position in positions {
+                        cited.insert((*position, line));
+                    }
+                }
                 continue;
             }
             let literal = format!("0x{digits}");
@@ -549,6 +755,18 @@ fn param_required(param: &Value) -> bool {
         .unwrap_or("")
         .to_lowercase();
     description.contains("必填") || description.contains("required")
+}
+
+/// Whether the file asserts anything at all: a statement-level `assert`, a
+/// `pytest.raises` block or an explicit `pytest.fail`. Read from the masked text,
+/// so an `assert` inside a docstring or a comment does not count.
+fn has_assertion(masked: &str) -> bool {
+    if masked.contains("pytest.raises(") || masked.contains("pytest.fail(") {
+        return true;
+    }
+    masked
+        .lines()
+        .any(|line| line.trim_start().starts_with("assert "))
 }
 
 /// Names a script may call without appearing in the contract: the language's own

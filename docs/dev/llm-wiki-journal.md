@@ -521,3 +521,62 @@ Tests 147 → **154** (7 new; one old test rewritten because the behaviour it pi
 "the AFE names stay out" — is the behaviour this unit fixes; its intent, *no fused name*, is
 kept and asserted). Clippy unchanged at 21 warnings, same kinds and counts. No route, JSON
 shape, schema or dependency change; no `unwrap()` on an external path.
+
+## 2026-12-04 (unit 7) — the ruler learns Chinese, and the docstring keeps its silence
+
+The citation column was empty on a real Chinese project, and the generator was not
+the reason. Twenty cases, a contract of seven callables — `主驾门解锁驱动`,
+`CAN-H`, `其他三门/副驾解锁驱动` — and the index recorded **0 references in 20
+scripts**, with the plan reporting `citable = 0` and every entry "not citable".
+The generator had written a call for each of them; the lexer read names with
+`[A-Za-z_][A-Za-z0-9_]*`, so not one of those names was a word to it.
+
+The fix is a name-shape rule, not a wider string rule. Three shapes were on the
+table and they do not have the same standing:
+
+1. **An identifier.** `主驾门解锁驱动()` is a call in a Python 3 file; the class
+   is now `is_alphabetic` + `_` to start, `is_alphanumeric` + `_` to continue, and
+   `call_sites` scans by character instead of by an ASCII regex.
+2. **One string argument of a device call.** `dut.can_send("CAN-H")`,
+   `client.read_signal("单体电压")`. Read from the *original* text at the argument
+   spans `mask_code` blanked — the same trick `field_accesses` already uses — and
+   only when the callee is an operation verb (`send`, `read`, `query`, `call`,
+   `request`, …) or the receiver is the device (`dut`, `client`, `dev`, …). The
+   literal must be the whole argument: `"a" + "b"` and `f"{x}"` are not one name.
+3. **Anything in prose.** A docstring, a `#` comment, `CASE_TITLE = "CAN-H"`,
+   `STEPS = [...]`, `pytest.skip("…")` — still silent. Shape 3 is excluded by
+   construction rather than by a rule that has to be remembered: masking removes
+   the first two before any scan, and a literal in an assignment or given to a
+   function that takes a sentence never becomes a call argument. On the real
+   generated file below, five lines quote `CAN-L` and exactly one of them cites it.
+
+What stays uncitable is now a reported finding rather than a zero: a name with
+interior whitespace (`主驾门 解锁驱动`, the shape a wrapped table cell produces) is
+neither an identifier nor one string literal, and `plan()` prints every such entry
+with its reason, grouped by reason in the step payload.
+
+**Measured**, one project, the 7-file corpus under `E:_Target\超级电容CPM\需求`
+imported by the service, 20 cases over its callables, `/workflow/script-author`
+run before and after the change with nothing else differing:
+
+| | before | after |
+| --- | --- | --- |
+| contract entries (callable / param) | 77 (7 / 70) | 77 (7 / 70) |
+| citable entries | **0** | **7** |
+| cases matched to an entry | 0 / 20 | **20 / 20** |
+| scripts with at least one citation | **0 / 20** | **20 / 20** |
+| citation rows | 0 | **20** |
+| references per script (mean) | 0.0 | **1.0** |
+| entries cited in the wiki's column | 0 / 77 | **7 / 77** |
+| plan `skipped_reason` | `no_citable_entry` | — |
+| validation vs index agreement | 0 = 0 | **20 = 20** |
+
+The 70 uncited entries are all `kind=param`, reported with one reason each
+("不是 callable 条目，文档里也没有 0x 标识") — they were never referencable from a
+script and the count says so instead of implying the book is half used. All 20
+generated files still compile and still exit 0 under `python <file>`.
+
+Tests 175 → **185**, clippy unchanged at **21** warnings (same kinds, same counts).
+`recipe_citations::cite_shape` is now the single predicate: the generator drafts
+`client.<name>(…)` or `client.call("<name>")` from it, the validator's denominator
+counts with it, and the plan reports with it, so the three cannot disagree.

@@ -9,8 +9,9 @@ use rusqlite::Connection;
 
 use super::recipe::{self, ContractFilter};
 use super::recipe_citations::{
-    delete_script_citations, mentions, panorama, prune_orphan_citations, refresh_project,
-    refresh_script, scripts_for_entry, MentionBasis,
+    cite_shape, delete_script_citations, is_citable, is_literal_name, mentions, panorama,
+    prune_orphan_citations, refresh_project, refresh_script, scripts_for_entry, uncitable_reason,
+    CiteShape, MentionBasis,
 };
 use super::recipe_routes::{citations_payload, rebuild_payload};
 use super::store;
@@ -108,6 +109,18 @@ fn citation_rows(conn: &Connection) -> i64 {
         row.get::<_, i64>(0)
     })
     .expect("count citations")
+}
+
+/// One `callable` entry with an arbitrary name — the shape a Chinese requirement
+/// document produces, which the markdown fixture above cannot express.
+fn callable_entry(conn: &Connection, name: &str, start: i64) {
+    conn.execute(
+        "INSERT INTO kb_contract_entries (project_id, kind, name, service, did, params_json, \
+         returns_json, errors_json, source_doc_id, char_start, char_end, status, updated_at) \
+         VALUES ('p1', 'callable', ?1, '', '', '[]', '[]', '[]', 'doc-b', ?2, ?3, 'active', '')",
+        rusqlite::params![name, start, start + 40],
+    )
+    .expect("contract entry");
 }
 
 /* ------------------------------------------------------------- the index works */
@@ -234,6 +247,182 @@ fn a_name_in_a_docstring_or_a_comment_is_not_a_citation() {
         .expect("the identifier");
     assert_eq!(identifier.text, "0xF190");
     assert_eq!(identifier.line, 5);
+}
+
+/* ------------------------------------------------ names that are not ASCII */
+
+/// ① A Chinese name is a Python identifier, so a call to it is a citation.
+///
+/// The lexer used to read `[A-Za-z_][A-Za-z0-9_]*`, so `主驾门解锁驱动()` produced no
+/// call site and a Chinese contract could cite nothing at all.
+#[test]
+fn a_chinese_identifier_call_is_a_citation() {
+    let conn = memory_db();
+    callable_entry(&conn, "主驾门解锁驱动", 10);
+    let driver = entry_id(&conn, "主驾门解锁驱动");
+    let source = "def test_unlock():\n    dut.主驾门解锁驱动()\n";
+
+    let found = mentions(source);
+    let named: Vec<&str> = found.iter().map(|mention| mention.text.as_str()).collect();
+    assert!(named.contains(&"主驾门解锁驱动"), "{named:?}");
+    assert_eq!(found[0].text, "主驾门解锁驱动");
+    assert_eq!(found[0].line, 2);
+
+    insert_script(&conn, "script_cjk", "test_unlock.py", source);
+    let written = refresh_script(&conn, "p1", "script_cjk", source).expect("refresh");
+    assert_eq!(written, 1, "the call is indexed");
+    let scripts = scripts_for_entry(&conn, "p1", driver).expect("scripts");
+    assert_eq!(scripts.len(), 1);
+    assert_eq!(scripts[0].line, 2);
+}
+
+/// ② A Chinese name handed to a device helper as a string argument is a citation
+/// too — the shape a script uses when the entry names a signal rather than an API.
+#[test]
+fn a_chinese_name_passed_to_the_device_is_a_citation() {
+    let conn = memory_db();
+    callable_entry(&conn, "单体电压", 10);
+    let cell = entry_id(&conn, "单体电压");
+    let source = "def test_cell():\n    value = dut.read_signal(\"单体电压\")\n    assert value\n";
+
+    let found = mentions(source);
+    let named: Vec<&str> = found.iter().map(|mention| mention.text.as_str()).collect();
+    assert!(named.contains(&"单体电压"), "{named:?}");
+    let mention = found
+        .iter()
+        .find(|mention| mention.text == "单体电压")
+        .expect("the argument");
+    assert_eq!(mention.basis, MentionBasis::Call);
+    assert_eq!(mention.line, 2);
+
+    insert_script(&conn, "script_arg", "test_cell.py", source);
+    let written = refresh_script(&conn, "p1", "script_arg", source).expect("refresh");
+    assert_eq!(written, 1);
+    assert_eq!(
+        scripts_for_entry(&conn, "p1", cell).expect("scripts")[0].line,
+        2
+    );
+}
+
+/// ③ Regression: the same name in a docstring, a comment, or the metadata constant
+/// every generated skeleton carries is **not** a citation. This is the rule that
+/// keeps a Chinese-aware lexer from turning prose into references.
+#[test]
+fn a_chinese_name_in_a_docstring_comment_or_constant_is_not_a_citation() {
+    let conn = memory_db();
+    callable_entry(&conn, "主驾门解锁驱动", 10);
+    let driver = entry_id(&conn, "主驾门解锁驱动");
+    let source = concat!(
+        "CASE_TITLE = '主驾门解锁驱动'\n",
+        "STEPS = ['主驾门解锁驱动']\n",
+        "\n",
+        "def test_unlock():\n",
+        "    \"\"\"对应主驾门解锁驱动，尚未实现\"\"\"\n",
+        "    # 主驾门解锁驱动 只在注释里\n",
+        "    import pytest\n",
+        "    pytest.skip('主驾门解锁驱动 未实现')\n",
+    );
+    let named: Vec<String> = mentions(source)
+        .into_iter()
+        .map(|mention| mention.text)
+        .collect();
+    assert!(
+        !named.iter().any(|text| text.contains("主驾门解锁驱动")),
+        "prose is not a mention: {named:?}"
+    );
+
+    insert_script(&conn, "script_prose", "test_prose.py", source);
+    let written = refresh_script(&conn, "p1", "script_prose", source).expect("refresh");
+    assert_eq!(written, 0, "prose is not a reference");
+    assert!(scripts_for_entry(&conn, "p1", driver)
+        .expect("scripts")
+        .is_empty());
+}
+
+/// ④ A hyphenated CAN name is cited as one literal argument, and never as the two
+/// words `CAN` and `H` — the failure that would make the ruler report a nonsense
+/// name as a reference.
+#[test]
+fn a_hyphenated_frame_name_is_cited_as_one_literal_argument() {
+    let conn = memory_db();
+    callable_entry(&conn, "CAN-H", 10);
+    callable_entry(&conn, "CAN", 80);
+    let high = entry_id(&conn, "CAN-H");
+    let plain = entry_id(&conn, "CAN");
+    let source = "def test_bus():\n    dut.can_send(\"CAN-H\", payload)\n";
+
+    let found = mentions(source);
+    let named: Vec<&str> = found.iter().map(|mention| mention.text.as_str()).collect();
+    assert!(
+        named.contains(&"CAN-H"),
+        "the literal argument is the name: {found:?}"
+    );
+    assert!(
+        found.iter().all(|mention| mention.text != "CAN"),
+        "the prefix must not be read as its own name"
+    );
+
+    insert_script(&conn, "script_can", "test_bus.py", source);
+    refresh_script(&conn, "p1", "script_can", source).expect("refresh");
+    assert_eq!(scripts_for_entry(&conn, "p1", high).expect("scripts").len(), 1);
+    assert!(scripts_for_entry(&conn, "p1", plain)
+        .expect("scripts")
+        .is_empty());
+}
+
+/// ⑤ A name with an interior space is not citable, and says why: the document
+/// wrote it that way in a wrapped table cell, and neither an identifier nor one
+/// string literal can carry it without inventing a name.
+#[test]
+fn a_name_with_a_space_is_not_citable_and_reports_its_reason() {
+    let conn = memory_db();
+    callable_entry(&conn, "主驾门 解锁驱动", 10);
+    let entries = recipe::list_contract(&conn, "p1", &ContractFilter::default()).expect("contract");
+    let entry = entries
+        .iter()
+        .find(|entry| entry.name == "主驾门 解锁驱动")
+        .expect("the entry");
+    assert!(!is_citable(entry));
+    let reason = uncitable_reason(entry);
+    assert!(reason.contains("空格"), "{reason}");
+    // And the two shapes it fails, each for its own reason.
+    assert_eq!(cite_shape("主驾门 解锁驱动"), None);
+    assert!(!is_literal_name("主驾门 解锁驱动"));
+}
+
+/// ⑥ ASCII behaviour is unchanged: the two shapes, and what stays out of both.
+#[test]
+fn ascii_names_keep_the_shapes_they_had() {
+    assert_eq!(cite_shape("ReadDataByIdentifier"), Some(CiteShape::Call));
+    assert_eq!(cite_shape("can_send"), Some(CiteShape::Call));
+    assert_eq!(cite_shape("CAN-H"), Some(CiteShape::Literal));
+    assert_eq!(cite_shape("其他三门/副驾解锁驱动"), Some(CiteShape::Literal));
+    // Not identifiers, and not one name either.
+    assert_eq!(cite_shape("0x22"), Some(CiteShape::Literal));
+    assert_eq!(cite_shape("a b"), None);
+    assert_eq!(cite_shape(""), None);
+    assert_eq!(cite_shape("  "), None);
+    // A single letter is a legal Python identifier, so it keeps that shape; only
+    // the *literal* form needs two characters to be evidence of anything.
+    assert_eq!(cite_shape("x"), Some(CiteShape::Call));
+    assert!(!is_literal_name("x"));
+    // A sentence given to a function that takes prose is not a name: `print` and
+    // `pytest.skip` are not device operations, so their string argument cites
+    // nothing even when it quotes a documented name verbatim.
+    let conn = project_with_contract();
+    let read_did = entry_id(&conn, "ReadDataByIdentifier");
+    let source = concat!(
+        "def test_note():\n",
+        "    print(\"ReadDataByIdentifier did not run\")\n",
+        "    payload = {\"tag\": \"ReadDataByIdentifier\"}\n",
+        "    assert payload\n",
+    );
+    insert_script(&conn, "script_note", "test_note.py", source);
+    let written = refresh_script(&conn, "p1", "script_note", source).expect("refresh");
+    assert_eq!(written, 0, "{:?}", mentions(source));
+    assert!(scripts_for_entry(&conn, "p1", read_did)
+        .expect("scripts")
+        .is_empty());
 }
 
 /* ------------------------------------------------------------------ the cascades */

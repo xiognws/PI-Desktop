@@ -321,6 +321,86 @@ fn a_project_without_a_contract_checks_nothing() {
 }
 
 #[test]
+fn a_called_entry_without_an_assertion_is_advised_not_rejected() {
+    let conn = memory_db();
+    seed(&conn);
+    // The generated draft shape: the documented call, no assertion yet.
+    let script = concat!(
+        "def test_read_vin():\n",
+        "    resp = client.ReadDataByIdentifier(0xF190, 1000)\n",
+    );
+    let report = run(&conn, script);
+    // "Calls the contract but asserts nothing" must pass: it is the normal state
+    // of a skeleton that has been wired up, and a blocking finding here would make
+    // the author step red on every project.
+    assert!(report.is_clean(), "{:?}", report.violations);
+    assert!(kinds(&report).is_empty());
+    assert_eq!(report.calls, 1);
+    // Two documented entries carry `0xF190` in this fixture (the callable and the
+    // DID row), and the citation index records one row per entry per line — so the
+    // count is 2 here and would be 2 in `kb_entry_citations` as well. The number is
+    // aligned with the table on purpose; a "1" would mean this counting invented a
+    // unit of its own.
+    assert_eq!(report.citations, 2);
+    let advisories: Vec<&str> = report
+        .advisories
+        .iter()
+        .map(|advisory| advisory.kind.as_str())
+        .collect();
+    assert_eq!(advisories, vec!["missing-assertion"]);
+    let hints = report.coverage_hints().join("\n");
+    assert!(
+        hints.contains("ReadDataByIdentifier") && hints.contains("没有断言"),
+        "{hints}"
+    );
+}
+
+#[test]
+fn a_pure_skip_skeleton_beside_a_contract_is_flagged_as_citing_nothing() {
+    let conn = memory_db();
+    seed(&conn);
+    let script = concat!(
+        "import os\n",
+        "\n",
+        "def test_case_1():\n",
+        "    \"\"\"骨架\"\"\"\n",
+        "    if \"PYTEST_CURRENT_TEST\" in os.environ:\n",
+        "        import pytest\n",
+        "\n",
+        "        pytest.skip(\"自动生成的骨架\")\n",
+    );
+    let report = run(&conn, script);
+    assert!(report.is_clean(), "{:?}", report.violations);
+    assert_eq!(report.citations, 0);
+    assert_eq!(
+        report.advisories[0].kind,
+        ViolationKind::SkeletonWithoutCitation
+    );
+    let hints = report.coverage_hints().join("\n");
+    assert!(hints.contains("没有引用任何契约条目"), "{hints}");
+    // The count of entries that *could* have been cited is in the hint, so "0 of
+    // what" is answerable. `seed` documents five entries, all of them citable.
+    assert!(hints.contains("5 条可引用条目"), "{hints}");
+    assert_eq!(
+        report.payload()["advisory_kinds"]["skeleton-no-citation"],
+        json!(1)
+    );
+}
+
+#[test]
+fn a_skeleton_is_not_blamed_when_the_project_documents_no_contract() {
+    let conn = memory_db();
+    // No entries at all: there was nothing to cite, so the skeleton is correct.
+    let report = run(
+        &conn,
+        "def test_x():\n    import pytest\n    pytest.skip(\"骨架\")\n",
+    );
+    assert!(report.is_clean());
+    assert!(report.advisories.is_empty(), "{:?}", report.advisories);
+    assert_eq!(report.citable, 0);
+}
+
+#[test]
 fn a_batch_report_names_each_script_and_counts_what_it_checked() {
     let conn = memory_db();
     seed(&conn);
@@ -411,4 +491,78 @@ fn required_comes_from_the_flag_a_default_removes_and_the_description_can_add_it
         ),
     );
     assert!(supplied.is_clean(), "{:?}", supplied.violations);
+}
+
+/// The validator's citation count read the same two name shapes as the index, so a
+/// Chinese call and a hyphenated argument both count — and neither becomes a
+/// violation, because neither is shaped like an API name the contract could refute.
+#[test]
+fn a_chinese_call_and_a_hyphenated_argument_are_citations_here_too() {
+    let conn = memory_db();
+    insert(
+        &conn,
+        "callable",
+        "主驾门解锁驱动",
+        "",
+        "",
+        json!([]),
+        json!(["dict{code}"]),
+        10,
+    );
+    insert(
+        &conn,
+        "callable",
+        "CAN-H",
+        "",
+        "",
+        json!([]),
+        json!(["dict{code}"]),
+        120,
+    );
+    let script = concat!(
+        "def test_unlock():\n",
+        "    dut.主驾门解锁驱动()\n",
+        "    dut.can_send(\"CAN-H\", 1)\n",
+    );
+    let report = run(&conn, script);
+    assert!(report.is_clean(), "{:?}", report.violations);
+    assert_eq!(report.citations, 2, "one reference per (entry, line)");
+    // Nothing was held against the contract: `主驾门解锁驱动` is not an ASCII API
+    // shape and `can_send` is a device helper, so the arity rule stays out of both.
+    assert_eq!(report.checked, 0);
+    assert_eq!(report.calls, 0);
+}
+
+/// And the prose half stays out for the validator as well: a Chinese name only in a
+/// docstring or a comment cites nothing, which is what makes the "pure skeleton"
+/// advisory fire on a batch of generated scripts.
+#[test]
+fn a_chinese_name_only_in_prose_cites_nothing_for_the_validator() {
+    let conn = memory_db();
+    insert(
+        &conn,
+        "callable",
+        "主驾门解锁驱动",
+        "",
+        "",
+        json!([]),
+        json!(["dict{code}"]),
+        10,
+    );
+    let script = concat!(
+        "def test_unlock():\n",
+        "    \"\"\"主驾门解锁驱动 尚未接上\"\"\"\n",
+        "    # 主驾门解锁驱动 只在注释里\n",
+        "    import pytest\n",
+        "    pytest.skip(\"骨架\")\n",
+    );
+    let report = run(&conn, script);
+    assert_eq!(report.citations, 0);
+    assert_eq!(report.citable, 1, "the entry is citable, the script just omits it");
+    let advisories: Vec<&str> = report
+        .advisories
+        .iter()
+        .map(|advisory| advisory.kind.as_str())
+        .collect();
+    assert_eq!(advisories, vec!["skeleton-no-citation"]);
 }
