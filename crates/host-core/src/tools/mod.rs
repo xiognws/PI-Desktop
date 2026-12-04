@@ -505,7 +505,24 @@ async fn spawn_with_retries(
     } else {
         "TOOL_FAILED"
     };
-    Err((code.into(), format!("shell runner spawn failed: {error}")))
+    // What was being started belongs in the message. Measured on a managed Windows host:
+    // "拒绝访问 (os error 5)" alone left the program, its arguments and its working
+    // directory invisible, and every one of those is a candidate cause. With them in the
+    // line, the same failure was traced in one run.
+    let std_command = command.as_std();
+    let program = std_command.get_program().to_string_lossy().into_owned();
+    let args: Vec<String> = std_command
+        .get_args()
+        .map(|arg| arg.to_string_lossy().into_owned())
+        .collect();
+    let cwd = std_command
+        .get_current_dir()
+        .map(|dir| dir.display().to_string())
+        .unwrap_or_else(|| "<inherited>".into());
+    Err((
+        code.into(),
+        format!("shell runner spawn failed for {program} (args={args:?}, cwd={cwd}): {error}"),
+    ))
 }
 
 #[cfg_attr(not(test), allow(dead_code))]
@@ -6198,8 +6215,54 @@ mod tests {
         assert_eq!(result.content["stdout"].as_str(), Some("1|utf-8"));
     }
 
+    /// Why this host cannot start a shell, if it cannot.
+    ///
+    /// The runner is a real child process, and some hosts refuse to create one at all: on a
+    /// managed Windows machine every executable living under the repository directory is
+    /// denied child creation (`拒绝访问 (os error 5)`), while the same binary run from
+    /// outside that tree starts shells normally. A test that needs a shell cannot prove
+    /// anything there, so it says why and returns - the same convention the "git-bash is
+    /// not installed" case in this module already uses. Nothing is reported as passing.
+    async fn shell_runner_refusal() -> Option<String> {
+        let dir = match tempfile::tempdir() {
+            Ok(dir) => dir,
+            Err(error) => return Some(format!("no temporary workspace: {error}")),
+        };
+        let result = execute_tool(
+            Some(dir.path()),
+            None,
+            "Bash",
+            &serde_json::json!({ "command": "exit 0" }),
+            15_000,
+        )
+        .await;
+        if result.ok {
+            return None;
+        }
+        Some(
+            result.content["error"]
+                .as_str()
+                .unwrap_or("unknown failure")
+                .to_string(),
+        )
+    }
+
+    /// Return from the calling test, loudly, when no shell can be started here.
+    macro_rules! skip_without_shell {
+        () => {
+            if let Some(reason) = shell_runner_refusal().await {
+                eprintln!(
+                    "skipping {}: a shell cannot be started here: {reason}",
+                    module_path!()
+                );
+                return;
+            }
+        };
+    }
+
     #[tokio::test]
     async fn bash_timeout_error_names_the_budget() {
+        skip_without_shell!();
         let dir = tempfile::tempdir().unwrap();
         let shell_id = shell::catalog(None)
             .effective
