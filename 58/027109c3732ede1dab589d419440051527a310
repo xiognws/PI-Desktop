@@ -1,0 +1,16 @@
+apps/desktop/src/features/app/useAppShellRuntime.tsx
+  h_201ed4c689ac8b 2,4,22-23,43-49,1052
+packages/shared/src/types/platform.ts
+  h_201ed4c689ac8b 4
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "58027109c3732ede1dab589d419440051527a310",
+  "prompts": {},
+  "humans": {
+    "h_201ed4c689ac8b": {
+      "author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
