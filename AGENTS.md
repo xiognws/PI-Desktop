@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Policy-Sync: 2026-12-02.1
+Policy-Sync: 2026-12-04.1
 
 Mandatory rules for AI coding agents working in Pi-Workspace.
 
@@ -290,7 +290,7 @@ Other sessions and the user may be editing this same checkout.
 5. commit on local main (explicit paths)
 6. git fetch origin main again; integrate if it moved
 7. re-run the affected checks on the final commit
-8. git push origin main
+8. git push origin main        # direct to origin, no proxy or mirror (§17)
 9. verify the remote tip equals the pushed commit (`git ls-remote --heads origin main`)
 ```
 
@@ -983,6 +983,16 @@ git commit --no-verify
 
 None of these run without an explicit user request for that exact
 command.
+
+**Pushing goes direct, never through a proxy or a mirror.** `origin` is the
+GitHub repository; `git push origin main` is the whole delivery step. Do not
+insert a mirror host in the URL (`gh-proxy`, `hub.fastgit`, any
+`https://<mirror>/https://github.com/...` form), do not add `url.*.insteadOf`
+rewrites, and do not switch `origin` to a relay "temporarily". A proxy changes
+who sees the credentials and what the remote actually records, and the commit
+that lands is the thing being relied on. If the direct route is blocked from
+where you are, that is a finding to report and wait on — not a reason to route
+around it.
 
 ### Commit rules
 

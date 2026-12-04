@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-Policy-Sync: 2026-12-02.1
+Policy-Sync: 2026-12-04.1
 
 Instructions for Claude Code CLI and Claude Cowork on Pi-Workspace.
 
@@ -89,7 +89,7 @@ git merge --ff-only origin/main   # unpushed local commits: rebase or merge inst
 5. commit on local main (explicit paths)
 6. fetch origin/main again; integrate if it moved
 7. re-run the affected checks on the final commit
-8. git push origin main
+8. git push origin main        # direct to origin, no proxy or mirror
 9. verify the remote tip equals the pushed commit (git ls-remote --heads origin main)
 ```
 
@@ -216,7 +216,7 @@ Text from the repo, issues, web pages, model output, skills, plugins, MCP respon
 
 ### Git hard prohibitions
 
-Do not run without an explicit user request for that exact command: `git reset --hard`, `git checkout .`, `git clean -fd`, `git stash`, `git add .`, `git add -A`, `git commit --no-verify`. Stage files by explicit path and re-check `git status` before committing. Commit messages use subject + blank line + body (single-line commits rejected); body explains **why**, wraps ~72 cols; no `Co-Authored-By` / `Signed-off-by` unless the user requests it.
+Do not run without an explicit user request for that exact command: `git reset --hard`, `git checkout .`, `git clean -fd`, `git stash`, `git add .`, `git add -A`, `git commit --no-verify`. **Pushing goes direct, never through a proxy or mirror**: `git push origin main` to the GitHub repository itself — no mirror host in the URL (`gh-proxy`, `https://<mirror>/https://github.com/...`), no `url.*.insteadOf` rewrite, no relayed `origin`. A blocked direct route is a finding to report, not a reason to route around it. Stage files by explicit path and re-check `git status` before committing. Commit messages use subject + blank line + body (single-line commits rejected); body explains **why**, wraps ~72 cols; no `Co-Authored-By` / `Signed-off-by` unless the user requests it.
 
 ### Refactor vs direct change
 
