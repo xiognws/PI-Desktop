@@ -1,0 +1,36 @@
+crates/autotest-core/src/knowledge/recipe_citations.rs
+  h_201ed4c689ac8b 36,72-210,215-221,241-248
+crates/autotest-core/src/knowledge/recipe_citations_tests.rs
+  h_201ed4c689ac8b 12-14,114-125,252-427
+crates/autotest-core/src/knowledge/script_validate.rs
+  h_201ed4c689ac8b 42-51,59-63,74-75,78-82,111,113-115,119-126,134-151,165-167,172-175,184-188,195-204,209-223,231-237,243-245,252-253,256,264-270,274-279,286-287,290,332-335,346-352,356-370,387,399-414,418-456,570-576,603-607,760-771
+crates/autotest-core/src/knowledge/script_validate_lex.rs
+  h_201ed4c689ac8b 10-17,28-29,35-43,158-183,186-190,192,194-200,203-207,210-232,237-248,250-260,295-475,484,512-513,517
+crates/autotest-core/src/knowledge/script_validate_tests.rs
+  h_201ed4c689ac8b 323-402,495-568
+crates/autotest-core/src/workflow/author_prompt.rs
+  h_201ed4c689ac8b 313-355
+crates/autotest-core/src/workflow/mod.rs
+  h_201ed4c689ac8b 35
+crates/autotest-core/src/workflow/recipe_calls.rs
+  h_201ed4c689ac8b 1-1072
+crates/autotest-core/src/workflow/routes_author.rs
+  h_201ed4c689ac8b 26-27,109-125,178-186,355-379,425-432,464-496,526-535,538-551,557,573-580,609-616,641-666
+crates/autotest-core/src/workflow/scripts.rs
+  h_201ed4c689ac8b 77-87,212-218,243,258,263-272,276-281,285,291-292,298-301,304-309
+docs/dev/llm-wiki-journal.md
+  h_201ed4c689ac8b 524-582
+services/autotest/prompts/script-author.md
+  h_201ed4c689ac8b 3,5,11-12,20-22,31-39,41-44,51,55-57,63-65
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "1fb5ec91bbcb42f3c3c05e663c703b3cf5ff39ae",
+  "prompts": {},
+  "humans": {
+    "h_201ed4c689ac8b": {
+      "author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
