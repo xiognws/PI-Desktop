@@ -4075,19 +4075,17 @@
   white-space: nowrap;
 }
 
-/* Which half of a smart pair answered: the model id alone makes a reader map two
-   names back to main and sub before "who did the work" means anything. */
-.message-meta-tier {
-  margin-right: 4px;
-  padding: 0 4px;
-  border-radius: var(--radius-sm);
-  background: color-mix(in oklab, var(--ds-text-primary) 10%, transparent);
+/* Which half of a smart pair answered. The chip carries the half and nothing
+   else — the model id would make a reader map two names back to main and sub
+   before "who did the work" means anything; it stays in the title. */
+.message-meta-chip.model.is-sub {
+  background: color-mix(in oklab, var(--ds-accent, #7c6cf0) 18%, transparent);
   color: var(--ds-text-primary);
   font-weight: 600;
 }
 
-.message-meta-chip.model.is-sub .message-meta-tier {
-  background: color-mix(in oklab, var(--ds-accent, #7c6cf0) 22%, transparent);
+.message-meta-chip.model.is-main {
+  color: var(--ds-text-secondary);
 }
 
 /* The delegate's model, on the row that dispatched it: the difference between

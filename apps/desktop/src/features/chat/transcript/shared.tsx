@@ -198,30 +198,20 @@ export function MessageMeta({
   if (!modelId && !showThroughput && !showTurnUsage) {
     return null;
   }
+  // The chip names the half when the session runs a pair, and the model otherwise:
+  // "which half did the work" is the question a reader has, not the model's name.
+  const servedLabel = servedTier
+    ? t(servedTier === "sub" ? "chat.tierSub" : "chat.tierMain")
+    : responseModelId ?? modelId;
+  const servedTitle = responseModelId
+    ? t("chat.servedByModel", { requested: modelId, served: responseModelId })
+    : modelId;
   return (
     <div className="message-meta">
       {modelId ? (
-        responseModelId ? (
-          <span
-            className="message-meta-chip model"
-            title={t("chat.servedByModel", { requested: modelId, served: responseModelId })}
-            aria-label={t("chat.servedByModel", { requested: modelId, served: responseModelId })}
-          >
-            {responseModelId}
-          </span>
-        ) : (
-          <span
-            className={`message-meta-chip model${servedTier ? ` is-${servedTier}` : ""}`}
-            title={modelId}
-          >
-            {servedTier ? (
-              <span className="message-meta-tier">
-                {t(servedTier === "sub" ? "chat.tierSub" : "chat.tierMain")}
-              </span>
-            ) : null}
-            {modelId}
-          </span>
-        )
+        <span className={`message-meta-chip model${servedTier ? ` is-${servedTier}` : ""}`} title={servedTitle} aria-label={servedTitle}>
+          {servedLabel}
+        </span>
       ) : null}
       {usage && showTurnUsage ? (
         <TurnUsageCapsule

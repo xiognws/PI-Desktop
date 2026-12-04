@@ -5,7 +5,7 @@ export const ptBREntries: ChangelogEntry[] = [
     version: "0.22.8",
     date: "2026-12-04",
     highlights: [
-      "Toda resposta concluída agora mostra qual modelo a produziu e qual metade do par inteligente foi: um turno respondido pela metade trabalhadora é rotulado como tal em vez de parecer trabalho da metade forte. O rótulo aparece ao fim do turno, sem reabrir a conversa, e a linha de uma delegação mostra o modelo do delegado.",
+      "Toda resposta concluída agora traz um rótulo curto dizendo qual metade do par inteligente respondeu — principal ou sub — exibido ao fim do turno, sem reabrir a conversa. A linha de uma delegação mostra o modelo do delegado.",
     ],
   },
   {

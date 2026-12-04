@@ -5,7 +5,7 @@ export const esEntries: ChangelogEntry[] = [
     version: "0.22.8",
     date: "2026-12-04",
     highlights: [
-      "Cada respuesta terminada indica ahora qué modelo la produjo y qué mitad del par inteligente fue: un turno respondido por la mitad trabajadora se etiqueta como tal en vez de leerse como trabajo de la mitad fuerte. La etiqueta aparece al terminar el turno, sin reabrir la conversación, y la fila de una delegación muestra el modelo de su delegado.",
+      "Cada respuesta terminada lleva ahora una etiqueta breve que dice qué mitad del par inteligente la respondió — principal o sub — y aparece al terminar el turno, sin reabrir la conversación. La fila de una delegación muestra el modelo de su delegado.",
     ],
   },
   {
