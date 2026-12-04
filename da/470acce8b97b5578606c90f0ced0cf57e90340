@@ -1,0 +1,58 @@
+apps/desktop/electron/main/bootstrap/shutdown.ts
+  h_201ed4c689ac8b 52-53,84,211-214
+apps/desktop/electron/main/ipc/register.ts
+  h_201ed4c689ac8b 45-46,70-71,162,324
+apps/desktop/electron/main/ipc/startup-ipc.ts
+  h_201ed4c689ac8b 1-35
+apps/desktop/electron/main/runtime/running-sessions-journal.ts
+  h_201ed4c689ac8b 1-144
+apps/desktop/electron/main/runtime/startup-resume.ts
+  h_201ed4c689ac8b 1-89
+apps/desktop/src/components/ResumeBanner.tsx
+  h_201ed4c689ac8b 1-140
+apps/desktop/src/features/app/AppShell.tsx
+  h_201ed4c689ac8b 11,189
+apps/desktop/src/features/settings/pages/ConversationSettings.tsx
+  h_201ed4c689ac8b 52-65
+apps/desktop/src/lib/api.ts
+  h_201ed4c689ac8b 1021-1027
+apps/desktop/src/lib/resume-interrupted.ts
+  h_201ed4c689ac8b 1-178
+apps/desktop/test/resume-interrupted.test.mjs
+  h_201ed4c689ac8b 1-268
+apps/desktop/test/running-sessions-journal.test.mjs
+  h_201ed4c689ac8b 1-177
+apps/desktop/test/startup-resume.test.mjs
+  h_201ed4c689ac8b 1-147
+packages/i18n/src/locales/de/index.ts
+  h_201ed4c689ac8b 2067-2068,3551-3558
+packages/i18n/src/locales/en/index.ts
+  h_201ed4c689ac8b 2073-2074,3603-3609
+packages/i18n/src/locales/es/index.ts
+  h_201ed4c689ac8b 2067-2068,3551-3558
+packages/i18n/src/locales/fr/index.ts
+  h_201ed4c689ac8b 2067-2068,3551-3558
+packages/i18n/src/locales/ko/index.ts
+  h_201ed4c689ac8b 2069-2070,3594-3600
+packages/i18n/src/locales/pt-BR/index.ts
+  h_201ed4c689ac8b 2038-2039,3527-3534
+packages/i18n/src/locales/tr/index.ts
+  h_201ed4c689ac8b 2069-2070,3593-3599
+packages/i18n/src/locales/zh-CN/index.ts
+  h_201ed4c689ac8b 2059-2060,3558-3564
+packages/i18n/src/locales/zh-TW/index.ts
+  h_201ed4c689ac8b 2059-2060,3556-3562
+packages/shared/src/protocol.ts
+  h_201ed4c689ac8b 22,190-193
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "da470acce8b97b5578606c90f0ced0cf57e90340",
+  "prompts": {},
+  "humans": {
+    "h_201ed4c689ac8b": {
+      "author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
