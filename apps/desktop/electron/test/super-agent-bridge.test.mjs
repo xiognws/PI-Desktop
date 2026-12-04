@@ -1016,3 +1016,46 @@ test("two overlapping passes do not stack", async () => {
   await first;
   assert.equal(peak, 1);
 });
+
+test("a failed workflow step reaches the kernel on the run's own thread", async () => {
+  const submitted = [];
+  const bridge = await activeBridge({
+    submitSuperAgentTrigger: async (trigger) => {
+      submitted.push(trigger);
+      return { outcome: { route: "queued" } };
+    },
+    pumpSuperAgent: async () => ({ batch: 1, dispatched: [], delivered: 0, ignored: 0, requeued: 0, undecided: 0 }),
+  });
+
+  bridge.reportWorkflowStep({
+    workflowId: "release",
+    sessionId: "s-7",
+    stepId: "tests",
+    state: "failed",
+    error: "model refused",
+  });
+  await flush(10);
+
+  assert.equal(submitted.length, 1);
+  assert.equal(submitted[0].source.kind, "calendar");
+  assert.equal(submitted[0].addressedToAgent, false);
+  assert.match(submitted[0].threadKey, /^desktop:s-7/);
+
+  // A step that completed is progress, not work.
+  bridge.reportWorkflowStep({ workflowId: "release", sessionId: "s-7", stepId: "build", state: "completed" });
+  await flush(10);
+  assert.equal(submitted.length, 1);
+});
+
+test("a workflow step with no session still gets a thread of its own", async () => {
+  const submitted = [];
+  const bridge = await activeBridge({
+    submitSuperAgentTrigger: async (trigger) => {
+      submitted.push(trigger);
+      return { outcome: { route: "queued" } };
+    },
+  });
+  bridge.reportWorkflowStep({ workflowId: "release", stepId: "tests", state: "failed" });
+  await flush(10);
+  assert.equal(submitted[0].threadKey, "desktop:workflow:release");
+});

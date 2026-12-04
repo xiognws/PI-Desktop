@@ -50,6 +50,25 @@ pub trait Delegate: Send + Sync {
     ) -> Pin<Box<dyn Future<Output = Result<String>> + Send + 'a>>;
 }
 
+/// The notification payload for one step boundary.
+///
+/// Named and tested on its own because the listener in Electron parses exactly these
+/// fields: a shape that only exists inside a closure is a contract nobody can check.
+pub fn step_notification(
+    workflow_id: &str,
+    session_id: Option<&str>,
+    step: &StepRun,
+) -> serde_json::Value {
+    serde_json::json!({
+        "workflowId": workflow_id,
+        "sessionId": session_id,
+        "stepId": step.id,
+        "state": step.state,
+        "error": step.error,
+        "durationMs": step.duration_ms,
+    })
+}
+
 /// What happened to one step.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -108,6 +127,21 @@ pub async fn execute<D: Delegate + 'static>(
     inputs: &BTreeMap<String, Value>,
     delegate: Arc<D>,
 ) -> Result<RunRecord> {
+    execute_with_progress(workflow, inputs, delegate, &mut |_| {}).await
+}
+
+/// Run a workflow and report every step boundary as it happens.
+///
+/// The boundary is what a supervisor can act on (ADR 0438): a step that failed is the
+/// app's own reason to do something, and a step that completed needs no attention. The
+/// callback is synchronous and called inside the step loop, so a caller that forwards
+/// it somewhere must not block: it is a notification, not a check point.
+pub async fn execute_with_progress<D: Delegate + 'static>(
+    workflow: &Workflow,
+    inputs: &BTreeMap<String, Value>,
+    delegate: Arc<D>,
+    on_step: &mut (dyn FnMut(&StepRun) + Send),
+) -> Result<RunRecord> {
     let order = topological_order(workflow)
         .ok_or_else(|| anyhow!("INVALID_ARGUMENT: the workflow has a cycle"))?;
     let started = Instant::now();
@@ -129,14 +163,16 @@ pub async fn execute<D: Delegate + 'static>(
             .find(|dependency| failed.contains(dependency.as_str()));
         if let Some(dependency) = blocked_by {
             failed.insert(step.id.clone());
-            records.push(StepRun {
+            let skipped = StepRun {
                 id: step.id.clone(),
                 state: StepState::Skipped,
                 agents: 0,
                 output: None,
                 error: Some(format!("`{dependency}` did not complete")),
                 duration_ms: 0,
-            });
+            };
+            (on_step)(&skipped);
+            records.push(skipped);
             continue;
         }
 
@@ -157,27 +193,31 @@ pub async fn execute<D: Delegate + 'static>(
             Ok(step_output) => {
                 agents_used += step_output.agents;
                 outputs.insert(step.id.clone(), step_output.text.clone());
-                records.push(StepRun {
+                let completed = StepRun {
                     id: step.id.clone(),
                     state: StepState::Completed,
                     agents: step_output.agents,
                     output: Some(step_output.text),
                     error: None,
                     duration_ms,
-                });
+                };
+                (on_step)(&completed);
+                records.push(completed);
             }
             Err(error) => {
                 let message = error.to_string();
                 agents_used += 0;
                 failed.insert(step.id.clone());
-                records.push(StepRun {
+                let step_failed = StepRun {
                     id: step.id.clone(),
                     state: StepState::Failed,
                     agents: 0,
                     output: None,
                     error: Some(message.clone()),
                     duration_ms,
-                });
+                };
+                (on_step)(&step_failed);
+                records.push(step_failed);
                 if run_failure.is_none() {
                     run_failure = Some(format!("`{}` failed: {message}", step.id));
                 }
@@ -435,6 +475,7 @@ impl Delegate for EchoDelegate {
 mod tests {
     use super::*;
     use crate::workflows::{parse, validate};
+    use serde_json::json;
 
     fn workflow(body: &str) -> Workflow {
         let text = format!(
@@ -473,6 +514,96 @@ mod tests {
             .starts_with("Summarise: (would run) Look at src/app.ts"));
         assert_eq!(record.steps[0].state, StepState::Completed);
         assert_eq!(record.steps[1].state, StepState::Completed);
+    }
+
+    #[test]
+    fn the_step_notification_names_the_fields_the_listener_reads() {
+        let step = StepRun {
+            id: "tests".into(),
+            state: StepState::Failed,
+            agents: 0,
+            output: None,
+            error: Some("model refused".into()),
+            duration_ms: 12,
+        };
+        let payload = step_notification("release", Some("s-1"), &step);
+        assert_eq!(payload["workflowId"], json!("release"));
+        assert_eq!(payload["sessionId"], json!("s-1"));
+        assert_eq!(payload["stepId"], json!("tests"));
+        assert_eq!(payload["state"], json!("failed"));
+        assert_eq!(payload["error"], json!("model refused"));
+        assert_eq!(payload["durationMs"], json!(12));
+        // No session: the listener falls back to a workflow-scoped thread.
+        assert!(step_notification("release", None, &step)["sessionId"].is_null());
+    }
+
+    #[tokio::test]
+    async fn every_step_boundary_is_reported_as_it_happens() {
+        let workflow = workflow(
+            r#"[
+                { "id": "read", "kind": "delegate", "prompt": "Look at {{target}}" },
+                { "id": "report", "kind": "delegate", "after": ["read"],
+                  "prompt": "Summarise: {{read.output}}" }
+            ]"#,
+        );
+        let mut seen: Vec<(String, StepState)> = Vec::new();
+        let record = execute_with_progress(
+            &workflow,
+            &inputs(),
+            Arc::new(EchoDelegate::default()),
+            &mut |step| seen.push((step.id.clone(), step.state)),
+        )
+        .await
+        .unwrap();
+
+        assert!(record.ok);
+        // One boundary per step, in execution order: this is the event a supervisor
+        // acts on, and it must arrive before the run's record does.
+        assert_eq!(
+            seen,
+            vec![
+                ("read".to_string(), StepState::Completed),
+                ("report".to_string(), StepState::Completed),
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_skipped_step_is_reported_like_any_other_boundary() {
+        // `uses` depends on a step that fails, so it never runs: the boundary is still
+        // news, because "it did not even start" is a fact a person reads on the run.
+        let workflow = workflow(
+            r#"[
+                { "id": "read", "kind": "delegate", "prompt": "Look at {{target}}" },
+                { "id": "uses", "kind": "delegate", "after": ["read"], "prompt": "Use {{read.output}}" }
+            ]"#,
+        );
+        struct Failing;
+        impl Delegate for Failing {
+            fn delegate<'a>(
+                &'a self,
+                request: DelegateRequest,
+            ) -> Pin<Box<dyn Future<Output = Result<String>> + Send + 'a>> {
+                Box::pin(async move {
+                    if request.step == "read" {
+                        Err(anyhow!("model refused"))
+                    } else {
+                        Ok("fine".to_string())
+                    }
+                })
+            }
+        }
+        let mut seen: Vec<StepState> = Vec::new();
+        let _ = execute_with_progress(&workflow, &inputs(), Arc::new(Failing), &mut |step| {
+            seen.push(step.state)
+        })
+        .await
+        .unwrap();
+        assert_eq!(
+            seen,
+            vec![StepState::Failed, StepState::Skipped],
+            "the failure and the step it blocked are both reported"
+        );
     }
 
     #[tokio::test]

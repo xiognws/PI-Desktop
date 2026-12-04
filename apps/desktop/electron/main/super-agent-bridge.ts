@@ -42,7 +42,9 @@ import {
 import {
   type BackgroundTaskFact,
   type ScheduledRunFact,
+  type WorkflowStepFact,
   triggerForFailedScheduledRun,
+  triggerForFailedWorkflowStep,
   triggerForFinishedTask,
 } from "./supervisor-task-events.ts";
 
@@ -296,6 +298,8 @@ export function createSuperAgentBridge({
    * caller can decide whether the pass was worth a log line.
    */
   watchdogTick: () => Promise<boolean>;
+  /** A workflow step boundary. Only a failure becomes an event. */
+  reportWorkflowStep: (fact: WorkflowStepFact) => void;
 } {
   let mode: SupervisorMode = resolveSupervisorMode(initialMode);
   /** The resolved policy inputs; a change reaches the kernel in place (ADR 0439). */
@@ -588,6 +592,20 @@ export function createSuperAgentBridge({
   }
 
   /**
+   * A workflow step boundary. A failed step is an environment event nobody addressed,
+   * so the policy decides whether it may start work; the other states are progress.
+   */
+  function reportWorkflowStep(fact: WorkflowStepFact): void {
+    if (mode === "off" || configured === null) return;
+    const threadKey = fact.sessionId
+      ? supervisorThreadKey(fact.sessionId)
+      : `desktop:workflow:${fact.workflowId}`;
+    const trigger = triggerForFailedWorkflowStep(fact, threadKey);
+    if (!trigger) return;
+    submitTrigger(trigger, now());
+  }
+
+  /**
    * A scheduled automation settled. A failure is an environment event nobody
    * addressed, so the policy decides whether it may start work — that is the point
    * of `observe` versus `active`.
@@ -694,6 +712,7 @@ export function createSuperAgentBridge({
     reportTaskFinished,
     reportScheduledRun,
     watchdogTick,
+    reportWorkflowStep,
   };
 }
 

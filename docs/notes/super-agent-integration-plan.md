@@ -224,9 +224,16 @@ so neither becomes an event. Because the trigger is *not* addressed, the policy 
 `desktop:*` covers the thread, so `active` dispatches it (worker `provisional`, rule
 named) and `observe` records it — the P3 acceptance path, end to end, without a person.
 
-**Still to do:** watchdog verdicts (P5 puts them on the clock; today
-`superagent.watchdog` is called by hand) and workflow step boundaries (ADR 0433 emits
-none). No app-level E2E: Electron cannot start in the agent context this was built in.
+*The workflow source*: `runner::execute_with_progress` reports every step boundary as
+it settles (failed, completed, skipped), the `workflows.run`/`dryRun` RPC forwards each
+one as a `workflows.step` notification shaped by `step_notification` (a named payload
+because the listener parses exactly those fields), and main turns **a failed step** into
+an unaddressed `calendar` trigger on the run's own thread — the same gate as a failed
+schedule, so `active` may act and `observe` only records. Completed and skipped steps are
+progress, not work.
+
+**P3 is complete.** Watchdog verdicts became the P5 source. No app-level E2E exists for
+any of it: Electron cannot start in the agent context this was built in.
 
 ### P4 — Policy surface: who may start work
 

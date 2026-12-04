@@ -1155,6 +1155,9 @@ const { startHost } = createHostRuntime({
   onBackgroundTasksChanged: () => {
     void backgroundTaskFeed.refresh();
   },
+  // A workflow step that failed is the app's own reason to act; the other states are
+  // progress the supervisor does not need.
+  onWorkflowStep: (fact) => superAgentBridge.reportWorkflowStep(fact),
   runtimeState,
   dataDir,
   logger,

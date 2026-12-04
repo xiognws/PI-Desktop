@@ -2453,9 +2453,36 @@ async fn handle_request(
                 return Ok(json!({ "ok": false, "problems": problems }));
             }
             let delegate = std::sync::Arc::new(crate::workflows::runner::EchoDelegate::default());
-            let record = crate::workflows::runner::execute(&workflow, &inputs, delegate.clone())
-                .await
-                .map_err(|error| rpc_err(1000, error.to_string(), "INTERNAL"))?;
+            // Every step boundary goes out as a notification (ADR 0438: the app's own
+            // events are what the supervisor acts on). A failed step is the one main
+            // turns into work; the rest are progress a surface may show.
+            let notify_tx = tx.clone();
+            let notify_workflow = workflow.id.clone();
+            // The session travels with the boundary so a listener can put the step on
+            // the same thread the workflow was started from.
+            let notify_session = params
+                .get("sessionId")
+                .and_then(Value::as_str)
+                .map(str::to_string);
+            let mut on_step = move |step: &crate::workflows::runner::StepRun| {
+                send_notification(
+                    &notify_tx,
+                    "workflows.step",
+                    crate::workflows::runner::step_notification(
+                        &notify_workflow,
+                        notify_session.as_deref(),
+                        step,
+                    ),
+                );
+            };
+            let record = crate::workflows::runner::execute_with_progress(
+                &workflow,
+                &inputs,
+                delegate.clone(),
+                &mut on_step,
+            )
+            .await
+            .map_err(|error| rpc_err(1000, error.to_string(), "INTERNAL"))?;
             Ok(json!({
                 "ok": record.ok,
                 "run": record,

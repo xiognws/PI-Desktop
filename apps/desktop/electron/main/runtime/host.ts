@@ -69,6 +69,18 @@ export type HostRuntimeDependencies = {
    * listener re-reads the list to find out which command ended.
    */
   onBackgroundTasksChanged?: (host: HostProcess) => void;
+  /**
+   * A workflow step boundary (ADR 0438). The host reports every step as it settles;
+   * a failure is the supervisor's own reason to act, the rest are progress.
+   */
+  onWorkflowStep?: (fact: {
+    workflowId: string;
+    sessionId?: string;
+    stepId: string;
+    state: string;
+    error?: string;
+    durationMs?: number;
+  }) => void;
   isQuitting: () => boolean;
   ensureSystemProxyRelay: (options?: {
     force?: boolean;
@@ -102,6 +114,7 @@ export function createHostRuntime({
   claimedExecutionSessions,
   importLegacyScheduled,
   onBackgroundTasksChanged,
+  onWorkflowStep,
   superviseRestart,
   isQuitting,
   ensureSystemProxyRelay,
@@ -143,6 +156,27 @@ export function createHostRuntime({
       // The supervisor is the one listener that does decide something with it: a
       // command that ended is the app's own event about work in progress.
       onBackgroundTasksChanged?.(h);
+      return;
+    }
+    if (method === "workflows.step") {
+      const step = params as {
+        workflowId?: unknown;
+        sessionId?: unknown;
+        stepId?: unknown;
+        state?: unknown;
+        error?: unknown;
+        durationMs?: unknown;
+      };
+      if (typeof step.workflowId === "string" && typeof step.stepId === "string") {
+        onWorkflowStep?.({
+          workflowId: step.workflowId,
+          sessionId: typeof step.sessionId === "string" ? step.sessionId : undefined,
+          stepId: step.stepId,
+          state: typeof step.state === "string" ? step.state : "unknown",
+          error: typeof step.error === "string" ? step.error : undefined,
+          ...(typeof step.durationMs === "number" ? { durationMs: step.durationMs } : {}),
+        });
+      }
       return;
     }
     if (method === "permissions.request") {

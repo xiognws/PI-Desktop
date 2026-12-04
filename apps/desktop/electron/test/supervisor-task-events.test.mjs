@@ -14,6 +14,7 @@ const {
   hasFinished,
   isScheduledFailure,
   trackStates,
+  triggerForFailedWorkflowStep,
   triggerForFailedScheduledRun,
   triggerForFinishedTask,
 } = await import("../main/supervisor-task-events.ts");
@@ -170,4 +171,28 @@ test("a run with no title still names something a person can read", () => {
     "t",
   );
   assert.match(anonymous.summary, /run-4/);
+});
+
+test("a failed workflow step is an event and the other boundaries are not", () => {
+  const base = { workflowId: "release", sessionId: "s-1", stepId: "tests" };
+  const failed = triggerForFailedWorkflowStep(
+    { ...base, state: "failed", error: "model refused" },
+    "desktop:s-1:turns",
+  );
+  assert.ok(failed);
+  assert.equal(failed.id, "workflow:release:tests:failed");
+  assert.deepEqual(failed.source, { kind: "calendar", channel: "internal:workflows" });
+  assert.match(failed.summary, /release/);
+  assert.match(failed.summary, /tests/);
+  assert.match(failed.summary, /model refused/);
+  assert.equal(
+    failed.addressedToAgent,
+    false,
+    "nobody asked for this: a written rule decides whether it may act",
+  );
+
+  // Progress and skips are not work: the run is already doing what a person asked.
+  for (const state of ["completed", "skipped", "running", "pending"]) {
+    assert.equal(triggerForFailedWorkflowStep({ ...base, state }, "t"), null, state);
+  }
 });

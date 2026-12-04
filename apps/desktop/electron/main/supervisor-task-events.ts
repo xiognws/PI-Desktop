@@ -181,3 +181,40 @@ export function triggerForFailedScheduledRun(
     addressedToAgent: false,
   };
 }
+
+/** One workflow step boundary, as the host reports it. */
+export interface WorkflowStepFact {
+  workflowId: string;
+  sessionId?: string;
+  stepId: string;
+  /** `pending` | `running` | `completed` | `failed` | `skipped`. */
+  state: string;
+  error?: string;
+  durationMs?: number;
+}
+
+/**
+ * The kernel's trigger for a workflow step that failed, or `null` when there is
+ * nothing to report.
+ *
+ * A failed step is the same kind of fact as a failed schedule: nobody addressed it,
+ * the person may not be watching, and it needs a written rule before the supervisor
+ * acts. A completed or skipped step is progress on a run somebody started, not work.
+ */
+export function triggerForFailedWorkflowStep(
+  fact: WorkflowStepFact,
+  threadKey: string,
+): Record<string, unknown> | null {
+  if (fact.state !== "failed") return null;
+  const detail = fact.error?.trim();
+  return {
+    id: `workflow:${fact.workflowId}:${fact.stepId}:failed`,
+    source: { kind: "calendar", channel: "internal:workflows" },
+    threadKey,
+    summary: `workflow "${fact.workflowId}" step "${fact.stepId}" failed${detail ? `: ${detail}` : ""}`,
+    body: `step ${fact.stepId} of workflow ${fact.workflowId} failed${
+      fact.sessionId ? ` (session ${fact.sessionId})` : ""
+    }${detail ? `: ${detail}` : ""}`,
+    addressedToAgent: false,
+  };
+}
