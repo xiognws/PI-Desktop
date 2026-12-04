@@ -81,11 +81,16 @@ callback (`crates/host-core/src/session_collaboration/settlement.rs`).
 
 The kernel also now carries router/worker machinery of its own —
 `crates/agent-core/src/super_agent/` (router 879, worker 843, trigger 691,
-watchdog 488, recall 492, async_task 512 lines) behind nine
-`superagent.*` RPC methods, with `tests/superagent_rpc.rs` covering them. It is
-**dormant**: nothing under `apps/desktop` calls those methods, so the default
-path never touches it. An earlier draft of this note said the router "does not
-exist"; that was true when written and is no longer true of the kernel crate.
+watchdog 488, recall 492, async_task 512 lines) behind thirteen
+`superagent.*` RPC methods, with `crates/agent-core/tests/superagent_rpc.rs` covering them.
+**Corrected 2026-12-04:** it is no longer dormant. ADR 0417's P0 shipped
+`apps/desktop/electron/main/super-agent-bridge.ts`, which is wired unconditionally
+at `index.ts:1013,1031,1081`: every meaningful `turn_end` submits a trigger and
+drives one `superagent.pump`, decided by a local `qwen3-1.7b`, with the kernel
+running the worker turns. What is missing is not a caller but ownership — a
+setting, a visible result, and durable state. `docs/notes/super-agent-integration-plan.md`
+is the plan for that.
+
 
 What still does not exist and cannot be faked: an event intake (webhook/poll →
 admission) and a delivery channel. That is a different trust boundary — untrusted input
