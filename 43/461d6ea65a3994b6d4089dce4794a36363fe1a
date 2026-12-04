@@ -1,0 +1,14 @@
+crates/host-core/src/file_resources.rs
+  h_201ed4c689ac8b 36-48
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "43461d6ea65a3994b6d4089dce4794a36363fe1a",
+  "prompts": {},
+  "humans": {
+    "h_201ed4c689ac8b": {
+      "author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
