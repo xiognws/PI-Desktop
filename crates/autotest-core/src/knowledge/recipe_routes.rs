@@ -295,6 +295,7 @@ fn cited_script_json(script: &recipe_citations::CitedScript) -> Value {
         "id": script.script_id,
         "title": script.title,
         "line": script.line,
+        "basis": script.basis.as_str(),
         "verified_at": script.verified_at,
     })
 }
@@ -308,6 +309,8 @@ fn entry_citations_json(entry: &recipe_citations::EntryCitations) -> Value {
         "span": entry.span,
         "scripts": entry.scripts,
         "citations": entry.citations,
+        "borrowed_scripts": entry.borrowed_scripts,
+        "borrowed_citations": entry.borrowed_citations,
     })
 }
 
@@ -360,8 +363,12 @@ pub(super) fn citations_payload(
                 "totals": {
                     "entries": panorama.cited + panorama.uncited,
                     "cited": panorama.cited,
+                    "direct_cited": panorama.direct_cited,
+                    "borrowed_only": panorama.borrowed_only,
                     "uncited": panorama.uncited,
                     "citation_rows": panorama.citation_rows,
+                    "direct_rows": panorama.direct_rows,
+                    "borrowed_rows": panorama.borrowed_rows,
                     "citing_scripts": panorama.citing_scripts,
                     "average_scripts_per_cited_entry": panorama.average_scripts_per_cited_entry,
                     "average_scripts_per_entry": panorama.average_scripts_per_entry(),

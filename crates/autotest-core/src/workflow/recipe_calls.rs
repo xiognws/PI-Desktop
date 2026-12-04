@@ -125,6 +125,11 @@ pub struct Plan {
     pub unused: Vec<Value>,
     /// Entries that exist but cannot be referenced from a Python file.
     pub uncitable: Vec<Value>,
+    /// Params that nothing can name directly but that are documented under an
+    /// addressable entry ([`recipe_citations::param_parent`]). Reported apart from
+    /// both other buckets: the script cites the owner, and the entry is reached
+    /// through it — weaker evidence, never a draft of its own.
+    pub borrowed: Vec<Value>,
     /// `Some("no_contract")` when the project has no entries at all.
     pub skipped_reason: Option<&'static str>,
 }
@@ -161,10 +166,12 @@ impl Plan {
             "uncovered_cases": self.uncovered.len(),
             "unused_entries": self.unused.len(),
             "uncitable_entries": self.uncitable.len(),
+            "borrowed_entries": self.borrowed.len(),
             "uncitable_by_reason": uncitable_by_reason,
             "skipped_reason": self.skipped_reason,
             "uncovered": self.uncovered,
             "uncitable": self.uncitable,
+            "borrowed": self.borrowed,
             "matches": self
                 .matched
                 .iter()
@@ -194,9 +201,17 @@ impl Plan {
 pub struct CitationAudit {
     /// Citable entries in the project at the time of the audit.
     pub citable: usize,
+    /// Params reachable only through the entry they are documented under. Counted
+    /// separately: a script citing the owner is not a script naming this entry.
+    pub borrowed: usize,
     pub scripts: usize,
     pub cited_scripts: usize,
     pub citation_rows: usize,
+    /// Citation rows whose basis is `direct` — the ones a reader can confirm by
+    /// finding the name in the script.
+    pub direct_rows: usize,
+    /// Citation rows whose basis is `borrowed`.
+    pub borrowed_rows: usize,
     /// Scripts with no citation at all, in batch order.
     pub uncited: Vec<String>,
 }
@@ -218,9 +233,12 @@ impl CitationAudit {
     pub fn payload(&self) -> Value {
         json!({
             "citable_entries": self.citable,
+            "borrowed_entries": self.borrowed,
             "scripts": self.scripts,
             "cited_scripts": self.cited_scripts,
             "citation_rows": self.citation_rows,
+            "direct_rows": self.direct_rows,
+            "borrowed_rows": self.borrowed_rows,
             "average_per_script": (self.average() * 100.0).round() / 100.0,
             "uncited_scripts": self.uncited,
         })
@@ -434,18 +452,36 @@ fn literal_expression(entry: &ContractEntry) -> String {
     format!("client.call({})", super::pyrepr::repr_str(name))
 }
 
-/// The drafted reference for an entry: a call when the name is an identifier, one
-/// string argument when it is not. A CAN frame or a DID row is referenced by its
-/// identifier instead — `client.BMS_Status(0x351)` would be a call the document
-/// never described, and the citation index would then record a fact about the
-/// generator's imagination rather than about the book.
+/// The drafted reference for a `param` entry: the signal's name handed to a harness
+/// helper — `client.read_signal("uC_AFE_SDA1")`.
+///
+/// `read_signal` is the second name in this block the document does not describe (the
+/// first is `client.call`), and it is here for the same reason: the document names a
+/// *signal*, not a client method. `client.uC_AFE_SDA1()` would claim a method the
+/// document never described, while the string argument claims only that the document
+/// documents a signal by this name — which is exactly what the entry row says. As
+/// everywhere in this block the expression sits in a `lambda` the test never invokes,
+/// so `python <file>` still exits 0 and the skeletons still skip.
+fn signal_expression(entry: &ContractEntry) -> String {
+    format!(
+        "client.read_signal({})",
+        super::pyrepr::repr_str(entry.name.trim())
+    )
+}
+
+/// The drafted reference for an entry, in the shape
+/// [`recipe_citations::entry_cite_shape`] allows — the same predicate the index and
+/// the validator read, so the bytes and the count cannot disagree.
 fn scope_call(entry: &ContractEntry) -> Option<String> {
-    if entry.kind != recipe::ContractKind::Callable {
-        return None;
-    }
-    match recipe_citations::cite_shape(&entry.name) {
+    match recipe_citations::entry_cite_shape(entry) {
         Some(recipe_citations::CiteShape::Call) => Some(call_expression(entry)),
-        Some(recipe_citations::CiteShape::Literal) => Some(literal_expression(entry)),
+        Some(recipe_citations::CiteShape::Literal) => {
+            if entry.kind == recipe::ContractKind::Param {
+                Some(signal_expression(entry))
+            } else {
+                Some(literal_expression(entry))
+            }
+        }
         None => None,
     }
 }
@@ -521,6 +557,16 @@ pub fn plan(conn: &Connection, project_id: &str, cases: &[Value]) -> ApiResult<P
             && (scope.call.is_some() || scope.identifier.is_some())
         {
             citable.push((position, scope));
+        } else if let Some(parent) = recipe_citations::param_parent(&entries, entry) {
+            // Reachable only through the entry it is documented under. Not drafted —
+            // the block writes the owner — and reported in its own bucket so the
+            // "9 of 77 citable" claim is never inflated by a borrowed row.
+            report.borrowed.push(json!({
+                "name": entry.name,
+                "kind": entry.kind.as_str(),
+                "parent": parent.name,
+                "parent_span": parent.span_label(),
+            }));
         } else {
             report.uncitable.push(json!({
                 "name": entry.name,
@@ -572,8 +618,25 @@ pub fn plan(conn: &Connection, project_id: &str, cases: &[Value]) -> ApiResult<P
             continue;
         }
         let mut matched: Vec<Matched> = Vec::new();
+        // One name, one drafted line. A document set that ships three versions of the
+        // same requirement lists `uC_AFE_SDA1` three times, and the index records all
+        // three entries when the script names it once — so writing the same lambda
+        // three times would only make the block repeat itself. The entry that survives
+        // is the first in contract order, which is the tie-break the sort above already
+        // uses.
+        let mut drafted: BTreeSet<(String, String)> = BTreeSet::new();
         for (_, basis, position, identifier) in scored {
             let entry = &entries[position];
+            let key = (
+                entry.kind.as_str().to_string(),
+                entry.name.trim().to_lowercase(),
+            );
+            if !drafted.insert(key) {
+                // Still counted as used: a script that names this entry has used it,
+                // whichever duplicate rows the index happens to attach to the name.
+                used.insert(entry.id);
+                continue;
+            }
             used.insert(entry.id);
             matched.push(Matched {
                 entry_id: entry.id,
@@ -583,7 +646,7 @@ pub fn plan(conn: &Connection, project_id: &str, cases: &[Value]) -> ApiResult<P
                 basis,
                 identifier,
                 call: scope_call(&entries[position]),
-                shape: recipe_citations::cite_shape(&entry.name),
+                shape: recipe_citations::entry_cite_shape(entry),
             });
         }
         report.blocks.insert(title.clone(), render_block(&matched));
@@ -625,36 +688,57 @@ pub fn audit(
     recipe::ensure(conn)?;
     let entries = recipe::list_contract(conn, project_id, &ContractFilter::default())?;
     // One predicate with the plan and the validator: the denominator of "the book
-    // had something to cite" must not move between the three of them.
+    // had something to cite" must not move between the three of them. `borrowed` is
+    // the other denominator — entries reachable but not nameable — and is counted on
+    // its own so the two are never added.
     let citable = entries
         .iter()
         .filter(|entry| recipe_citations::is_citable(entry))
         .count();
-    let mut counts: BTreeMap<String, usize> = BTreeMap::new();
+    let borrowed = entries
+        .iter()
+        .filter(|entry| {
+            !recipe_citations::is_citable(entry)
+                && recipe_citations::param_parent(&entries, entry).is_some()
+        })
+        .count();
+    let mut counts: BTreeMap<String, (usize, usize)> = BTreeMap::new();
     {
         let mut statement = conn.prepare(
-            "SELECT script_id, COUNT(*) FROM kb_entry_citations WHERE project_id = ?1 \
-             GROUP BY script_id",
+            "SELECT script_id, basis, COUNT(*) FROM kb_entry_citations WHERE project_id = ?1 \
+             GROUP BY script_id, basis",
         )?;
         let rows = statement.query_map([project_id], |row| {
-            Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)? as usize))
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, i64>(2)? as usize,
+            ))
         })?;
         for row in rows {
-            let (script_id, count) = row?;
-            counts.insert(script_id, count);
+            let (script_id, basis, count) = row?;
+            let slot = counts.entry(script_id).or_insert((0, 0));
+            if basis == recipe_citations::CiteBasis::Borrowed.as_str() {
+                slot.1 += count;
+            } else {
+                slot.0 += count;
+            }
         }
     }
     let mut report = CitationAudit {
         citable,
+        borrowed,
         scripts: script_ids.len(),
         ..CitationAudit::default()
     };
     for script_id in script_ids {
-        match counts.get(script_id).copied().unwrap_or(0) {
-            0 => report.uncited.push(script_id.clone()),
-            count => {
+        match counts.get(script_id).copied().unwrap_or((0, 0)) {
+            (0, 0) => report.uncited.push(script_id.clone()),
+            (direct, borrowed) => {
                 report.cited_scripts += 1;
-                report.citation_rows += count;
+                report.citation_rows += direct + borrowed;
+                report.direct_rows += direct;
+                report.borrowed_rows += borrowed;
             }
         }
     }
@@ -695,6 +779,34 @@ mod tests {
             char_end: start + 40,
         };
         recipe::insert_entry(conn, "p1", "doc-a", &draft).expect("entry");
+    }
+
+    /// A `param` entry: a signal name or a requirement row, with its own span.
+    fn param(conn: &Connection, name: &str, doc: &str, start: usize, end: usize) {
+        let draft = crate::knowledge::recipe_extract::ContractDraft {
+            kind: recipe::ContractKind::Param,
+            name: name.to_string(),
+            service: String::new(),
+            did: String::new(),
+            params: Vec::new(),
+            returns: Vec::new(),
+            errors: Vec::new(),
+            char_start: start,
+            char_end: end,
+        };
+        recipe::insert_entry(conn, "p1", doc, &draft).expect("entry");
+    }
+
+    fn signal_case(name: &str) -> Value {
+        json!({
+            "title": format!("{name}-边界检查"),
+            "function_point": name,
+            "case_type": "功能",
+            "priority": "中",
+            "precondition": "台架就绪",
+            "steps": [format!("给 {name} 输入边界值，读取返回")],
+            "expected": [format!("{name} 有稳定读数")],
+        })
     }
 
     fn vin_case() -> Value {
@@ -1068,5 +1180,154 @@ mod tests {
         assert_eq!(report.uncited, vec!["script_a".to_string()]);
         assert_eq!(report.average(), 0.0);
         assert_eq!(report.payload()["citable_entries"], json!(1));
+    }
+
+    /// A signal row is a citable entry: the case naming it is paired with it, the
+    /// block drafts the name as one string argument, and the index reads it back.
+    ///
+    /// This is the half that was missing — the 7-callable contract of a real project
+    /// left every `param` row with an empty column, so a signal the document spells
+    /// out (`uC_AFE_SDA1`) could not be cited by any generated script.
+    #[test]
+    fn a_signal_row_is_drafted_as_an_argument_and_indexed() {
+        let conn = memory_db();
+        param(&conn, "uC_AFE_SDA1", "doc-pin", 10, 50);
+        let cases = vec![signal_case("uC_AFE_SDA1")];
+
+        let batch = plan(&conn, "p1", &cases).expect("plan");
+        assert_eq!(batch.entries, 1);
+        assert_eq!(batch.citable, 1, "{:#?}", batch.uncitable);
+        assert_eq!(batch.uncitable.len(), 0);
+        assert_eq!(batch.uncovered.len(), 0);
+        let matched = &batch.matched["uC_AFE_SDA1-边界检查"];
+        assert_eq!(matched.len(), 1);
+        assert_eq!(matched[0].kind, "param");
+        assert_eq!(
+            matched[0].shape,
+            Some(recipe_citations::CiteShape::Literal),
+            "a param is referenced by name, not as a method"
+        );
+        assert_eq!(
+            matched[0].call.as_deref(),
+            Some("client.read_signal('uC_AFE_SDA1')")
+        );
+
+        let authored = crate::workflow::scripts::author_scripts_with(
+            &cases,
+            "pytest",
+            &BTreeMap::new(),
+            &batch.blocks,
+        )
+        .expect("scripts");
+        let content = authored["scripts"][0]["content"]
+            .as_str()
+            .expect("content")
+            .to_string();
+        assert!(
+            content.contains("client.read_signal('uC_AFE_SDA1')"),
+            "{content}"
+        );
+        // The skeleton still skips: naming the signal is a draft, not a run.
+        assert!(content.contains("pytest.skip("), "{content}");
+
+        let indexed = vec![("script_0".to_string(), content)];
+        recipe_citations::refresh_scripts(&conn, "p1", &indexed).expect("refresh");
+        let report = audit(&conn, "p1", &["script_0".to_string()]).expect("audit");
+        assert_eq!(report.citable, 1);
+        assert_eq!(report.cited_scripts, 1);
+        assert_eq!(report.citation_rows, 1);
+        assert_eq!(report.direct_rows, 1);
+        assert_eq!(report.borrowed_rows, 0);
+    }
+
+    /// The same signal documented in three document versions is one drafted line: the
+    /// index records every entry the name resolves to, so repeating the lambda would
+    /// only make the block repeat itself.
+    #[test]
+    fn a_name_documented_twice_is_drafted_once_and_cites_both_rows() {
+        let conn = memory_db();
+        param(&conn, "uC_AFE_SDA1", "doc-v1", 10, 50);
+        param(&conn, "uC_AFE_SDA1", "doc-v2", 60, 100);
+        let cases = vec![signal_case("uC_AFE_SDA1")];
+
+        let batch = plan(&conn, "p1", &cases).expect("plan");
+        assert_eq!(batch.entries, 2);
+        assert_eq!(batch.citable, 2);
+        let matched = &batch.matched["uC_AFE_SDA1-边界检查"];
+        assert_eq!(matched.len(), 1, "one name, one line: {matched:#?}");
+        assert_eq!(batch.matched_references(), 1);
+        // Neither duplicate is reported as unused: the script names it.
+        assert_eq!(batch.unused.len(), 0);
+
+        let authored = crate::workflow::scripts::author_scripts_with(
+            &cases,
+            "pytest",
+            &BTreeMap::new(),
+            &batch.blocks,
+        )
+        .expect("scripts");
+        let content = authored["scripts"][0]["content"]
+            .as_str()
+            .unwrap_or("")
+            .to_string();
+        assert_eq!(
+            content.matches("read_signal('uC_AFE_SDA1')").count(),
+            1,
+            "{content}"
+        );
+        let indexed = vec![("script_0".to_string(), content)];
+        recipe_citations::refresh_scripts(&conn, "p1", &indexed).expect("refresh");
+        // One line in the script still cites both documented rows.
+        let report = audit(&conn, "p1", &["script_0".to_string()]).expect("audit");
+        assert_eq!(report.direct_rows, 2);
+        assert_eq!(report.cited_scripts, 1);
+    }
+
+    /// A requirement row that Python cannot name is *borrowed* when it is documented
+    /// right under an addressable entry — reported in its own bucket, never as
+    /// citable and never as uncitable.
+    #[test]
+    fn a_requirement_row_under_a_callable_is_reported_as_borrowed() {
+        let conn = memory_db();
+        callable(&conn, "ReadDataByIdentifier", "0x22", "0xF190", 10);
+        // `callable` writes 10..50 in doc-a; this row follows it at 120..160.
+        param(&conn, "充电超时", "doc-a", 120, 160);
+        let cases = vec![vin_case()];
+
+        let batch = plan(&conn, "p1", &cases).expect("plan");
+        assert_eq!(batch.entries, 2);
+        assert_eq!(batch.citable, 1, "only the callable is nameable");
+        assert_eq!(batch.uncitable.len(), 0, "{:#?}", batch.uncitable);
+        assert_eq!(batch.borrowed.len(), 1);
+        assert_eq!(batch.borrowed[0]["name"], json!("充电超时"));
+        assert_eq!(batch.borrowed[0]["parent"], json!("ReadDataByIdentifier"));
+        assert_eq!(batch.summary()["borrowed_entries"], json!(1));
+
+        let authored = crate::workflow::scripts::author_scripts_with(
+            &cases,
+            "pytest",
+            &BTreeMap::new(),
+            &batch.blocks,
+        )
+        .expect("scripts");
+        let content = authored["scripts"][0]["content"]
+            .as_str()
+            .unwrap_or("")
+            .to_string();
+        let indexed = vec![("script_0".to_string(), content.clone())];
+        recipe_citations::refresh_scripts(&conn, "p1", &indexed).expect("refresh");
+
+        // The script names the owner and nothing else; the borrowed row is the index's
+        // own statement that the param is reachable through it.
+        let report = audit(&conn, "p1", &["script_0".to_string()]).expect("audit");
+        assert_eq!(report.citable, 1, "the callable; the param is not citable");
+        assert_eq!(report.borrowed, 1);
+        // The block names the owner on two lines (the `CONTRACT_DIDS` list and the
+        // drafted call), so one borrowed row accompanies each direct one — equal
+        // counts, in separate columns. Adding them would claim twice the evidence.
+        assert_eq!(report.direct_rows, 2, "{content}");
+        assert_eq!(report.borrowed_rows, report.direct_rows);
+        assert_eq!(report.citation_rows, report.direct_rows + report.borrowed_rows);
+        assert_eq!(report.payload()["borrowed_entries"], json!(1));
     }
 }

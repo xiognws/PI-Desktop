@@ -126,6 +126,18 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_kb_rules_section
 /// `entry_id` is not a foreign key with `ON DELETE CASCADE` — SQLite enforces one
 /// only when `PRAGMA foreign_keys` is on, which this crate does not rely on
 /// anywhere, so the cascades are the explicit deletes in the index module.
+/// `basis` records how the row came to exist, because the two ways a script can
+/// reach an entry are not equally strong evidence:
+///
+/// * `direct` — the script itself names the entry (a callee, or a documented name
+///   as a device call's string argument).
+/// * `borrowed` — the script names the entry's *owner* (the callable or message
+///   whose row it is documented under) and the index records the entry as reached
+///   through it. Nothing in the text names this entry, so it must never be summed
+///   with `direct`; the wiki shows the parent and the count is reported apart.
+pub const CITATION_BASIS_DIRECT: &str = "direct";
+pub const CITATION_BASIS_BORROWED: &str = "borrowed";
+
 pub const CITATION_SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS kb_entry_citations (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -133,12 +145,23 @@ CREATE TABLE IF NOT EXISTS kb_entry_citations (
     entry_id INTEGER NOT NULL,
     script_id TEXT NOT NULL,
     line_no INTEGER NOT NULL,
+    basis TEXT NOT NULL DEFAULT 'direct',
     created_at TEXT NOT NULL DEFAULT '',
     CHECK (entry_id > 0),
     CHECK (line_no >= 1),
-    CHECK (script_id <> '')
+    CHECK (script_id <> ''),
+    CHECK (basis IN ('direct', 'borrowed'))
 );
 ";
+
+/// Columns added to `kb_entry_citations` after the table shipped.
+///
+/// `ALTER TABLE ADD COLUMN` is the only migration SQLite offers here, and
+/// `CREATE TABLE IF NOT EXISTS` does nothing to a table that already exists — so a
+/// project database written before `basis` existed has to be widened explicitly.
+/// The default is `direct` because that is what every pre-existing row was: the
+/// borrow rule did not exist when they were written.
+const CITATION_POST_COLUMNS: [(&str, &str); 1] = [("basis", "TEXT NOT NULL DEFAULT 'direct'")];
 
 /// The uniqueness constraint is the idempotence guarantee: refreshing a script
 /// deletes its rows first, and this index is the second line of defence, exactly
@@ -374,9 +397,10 @@ pub(super) fn table_exists(conn: &Connection, name: &str) -> ApiResult<bool> {
     Ok(found.is_some())
 }
 
-/// Create the recipe tables when they are missing. Additive and idempotent: an
-/// existing database gains the tables and is otherwise untouched, and a second
-/// call is a read of `sqlite_master`, not a write.
+/// Create the recipe tables when they are missing, and widen the ones that
+/// predate a column this module now writes. Additive and idempotent: an existing
+/// database gains the tables and the missing columns and is otherwise untouched,
+/// and a second call is a read of `sqlite_master`, not a write.
 pub fn ensure(conn: &Connection) -> ApiResult<()> {
     for (name, schema, indexes) in [
         ("kb_contract_entries", CONTRACT_SCHEMA, CONTRACT_INDEXES),
@@ -388,6 +412,31 @@ pub fn ensure(conn: &Connection) -> ApiResult<()> {
             conn.execute_batch(schema)?;
             conn.execute_batch(indexes)?;
         }
+    }
+    widen_citations(conn)?;
+    Ok(())
+}
+
+/// Add the [`CITATION_POST_COLUMNS`] a table created by an older build lacks.
+///
+/// A no-op on a database this build created, which is the common case; the read
+/// is `PRAGMA table_info` and the write happens only once per project database.
+fn widen_citations(conn: &Connection) -> ApiResult<()> {
+    if !table_exists(conn, "kb_entry_citations")? {
+        return Ok(());
+    }
+    let mut statement = conn.prepare("PRAGMA table_info(kb_entry_citations)")?;
+    let present: Vec<String> = statement
+        .query_map([], |row| row.get::<_, String>(1))?
+        .collect::<Result<Vec<_>, _>>()?;
+    for (name, declaration) in CITATION_POST_COLUMNS {
+        if present.iter().any(|column| column == name) {
+            continue;
+        }
+        conn.execute(
+            &format!("ALTER TABLE kb_entry_citations ADD COLUMN {name} {declaration}"),
+            [],
+        )?;
     }
     Ok(())
 }

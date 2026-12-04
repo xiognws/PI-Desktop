@@ -7,11 +7,11 @@
 
 use rusqlite::Connection;
 
-use super::recipe::{self, ContractFilter};
+use super::recipe::{self, ContractEntry, ContractFilter};
 use super::recipe_citations::{
-    cite_shape, delete_script_citations, is_citable, is_literal_name, mentions, panorama,
-    prune_orphan_citations, refresh_project, refresh_script, scripts_for_entry, uncitable_reason,
-    CiteShape, MentionBasis,
+    cite_shape, delete_script_citations, entry_cite_shape, is_citable, is_literal_name,
+    is_signal_identifier, mentions, panorama, prune_orphan_citations, refresh_project,
+    refresh_script, scripts_for_entry, uncitable_reason, CiteBasis, CiteShape, MentionBasis,
 };
 use super::recipe_routes::{citations_payload, rebuild_payload};
 use super::store;
@@ -121,6 +121,314 @@ fn callable_entry(conn: &Connection, name: &str, start: i64) {
         rusqlite::params![name, start, start + 40],
     )
     .expect("contract entry");
+}
+
+/* ------------------------------------------------------- the param shapes */
+
+/// A `param` entry with its own span, in the document the caller names.
+///
+/// `params_json` stays `[]`: a `param` row is a documented parameter *of the
+/// document*, not a callable with its own argument list — the shape the extractor
+/// writes for a requirement table's row.
+fn param_entry(conn: &Connection, name: &str, doc: &str, start: i64, end: i64) {
+    conn.execute(
+        "INSERT INTO kb_contract_entries (project_id, kind, name, service, did, params_json, \
+         returns_json, errors_json, source_doc_id, char_start, char_end, status, updated_at) \
+         VALUES ('p1', 'param', ?1, '', '', '[]', '[]', '[]', ?2, ?3, ?4, 'active', '')",
+        rusqlite::params![name, doc, start, end],
+    )
+    .expect("param entry");
+}
+
+fn entry_of(conn: &Connection, name: &str) -> ContractEntry {
+    recipe::list_contract(conn, "p1", &ContractFilter::default())
+        .expect("contract")
+        .into_iter()
+        .find(|entry| entry.name == name)
+        .unwrap_or_else(|| panic!("no entry named {name}"))
+}
+
+/// ① A `param` whose name is a signal is citable, and the name handed to the device
+/// as one string argument is a citation.
+///
+/// This is the column that was permanently empty: `is_citable` refused every
+/// non-callable, so 70 of a real document's 77 entries could never be reached and the
+/// wiki's right-hand column had nothing to show for them.
+#[test]
+fn a_param_name_handed_to_the_device_is_a_citation() {
+    let conn = memory_db();
+    param_entry(&conn, "uC_AFE_SDA1", "doc-b", 100, 140);
+    let entry = entry_of(&conn, "uC_AFE_SDA1");
+    // The shape decision is the entry's, not the name's: a param is referenced as a
+    // string argument, because the document names a signal rather than a method.
+    assert_eq!(entry_cite_shape(&entry), Some(CiteShape::Literal));
+    assert!(is_citable(&entry));
+
+    let source = "def test_afe():\n    value = client.read_signal(\"uC_AFE_SDA1\")\n    assert value\n";
+    insert_script(&conn, "script_afe", "test_afe.py", source);
+    let written = refresh_script(&conn, "p1", "script_afe", source).expect("refresh");
+    assert_eq!(written, 1, "the signal name is one citation: {source}");
+
+    let citing = scripts_for_entry(&conn, "p1", entry.id).expect("scripts");
+    assert_eq!(citing.len(), 1);
+    assert_eq!(citing[0].line, 2);
+    assert_eq!(citing[0].basis, CiteBasis::Direct);
+}
+
+/// ② The same param named as a *callee* is still a citation — the index reads what
+/// the script wrote, whether or not the generator would have drafted that shape.
+#[test]
+fn a_param_name_spelled_as_a_device_call_is_a_citation_too() {
+    let conn = memory_db();
+    param_entry(&conn, "CPM_Cell1Vol", "doc-b", 100, 140);
+    let entry = entry_of(&conn, "CPM_Cell1Vol");
+
+    let source = "def test_cell():    \n    return client.CPM_Cell1Vol(0)\n";
+    insert_script(&conn, "script_cell", "test_cell.py", source);
+    let written = refresh_script(&conn, "p1", "script_cell", source).expect("refresh");
+    assert_eq!(written, 1, "{:?}", mentions(source));
+    let citing = scripts_for_entry(&conn, "p1", entry.id).expect("scripts");
+    assert_eq!(citing[0].basis, CiteBasis::Direct);
+}
+
+/// ③ A param documented under an addressable entry is *borrowed*: citing the owner
+/// reaches it, and the count never mixes with a direct citation.
+#[test]
+fn a_param_documented_under_a_callable_is_borrowed_not_direct() {
+    let conn = memory_db();
+    // `callable_entry` writes doc-b at `start..start + 40`; the param follows it
+    // closely enough to be the same table's row.
+    callable_entry(&conn, "ReadDataByIdentifier", 10);
+    param_entry(&conn, "充电超时", "doc-b", 120, 160);
+    let owner = entry_id(&conn, "ReadDataByIdentifier");
+    let borrowed = entry_of(&conn, "充电超时");
+    // The param is not nameable on its own: a requirement row, not an address.
+    assert!(!is_citable(&borrowed));
+
+    let source = "def test_read_vin():\n    return client.ReadDataByIdentifier(0xF190)\n";
+    insert_script(&conn, "script_1", "test_read_vin.py", source);
+    refresh_script(&conn, "p1", "script_1", source).expect("refresh");
+
+    let owner_rows = scripts_for_entry(&conn, "p1", owner).expect("owner");
+    assert_eq!(owner_rows.len(), 1);
+    assert_eq!(owner_rows[0].basis, CiteBasis::Direct);
+    let borrowed_rows = scripts_for_entry(&conn, "p1", borrowed.id).expect("param");
+    assert_eq!(borrowed_rows.len(), 1, "reached through its owner");
+    assert_eq!(borrowed_rows[0].basis, CiteBasis::Borrowed);
+    assert_eq!(borrowed_rows[0].line, owner_rows[0].line);
+
+    // The three numbers a report needs, and the reason they are three: one direct
+    // row is one entry the script names, one borrowed row is an entry it does not.
+    let report = panorama(&conn, "p1").expect("panorama");
+    assert_eq!(report.cited, 2);
+    assert_eq!(report.direct_cited, 1);
+    assert_eq!(report.borrowed_only, 1);
+    assert_eq!(report.uncited, 0);
+    assert_eq!(report.direct_rows, 1);
+    assert_eq!(report.borrowed_rows, 1);
+    assert_eq!(report.citation_rows, 2);
+    // The mean over cited entries reads the direct column only; a borrowed row is not
+    // evidence that the entry was used.
+    assert_eq!(report.average_scripts_per_cited_entry, Some(1.0));
+}
+
+/// ④ Regression: the new shapes must not make prose a citation. A param name in a
+/// docstring, a comment, an assignment or a `pytest.skip` sentence is still nothing.
+#[test]
+fn a_param_name_in_prose_is_not_a_citation() {
+    let conn = memory_db();
+    param_entry(&conn, "uC_AFE_SDA1", "doc-b", 100, 140);
+    let entry = entry_of(&conn, "uC_AFE_SDA1");
+    let source = concat!(
+        "CASE_TITLE = 'uC_AFE_SDA1'\n",
+        "STEPS = ['uC_AFE_SDA1']\n",
+        "\n",
+        "def test_afe():\n",
+        "    \"\"\"对应 uC_AFE_SDA1，尚未实现\"\"\"\n",
+        "    # client.read_signal(\"uC_AFE_SDA1\") 只在注释里\n",
+        "    import pytest\n",
+        "    pytest.skip('uC_AFE_SDA1 未实现')\n",
+    );
+    insert_script(&conn, "script_prose", "test_prose.py", source);
+    let written = refresh_script(&conn, "p1", "script_prose", source).expect("refresh");
+    assert_eq!(written, 0, "prose is not a reference: {:?}", mentions(source));
+    assert!(scripts_for_entry(&conn, "p1", entry.id)
+        .expect("scripts")
+        .is_empty());
+}
+
+/// ⑤ A Chinese `param` row stays uncitable and says why; the trap this documents is
+/// that `cite_shape` alone would have said `Call` and drafted `client.充电电流()`.
+#[test]
+fn a_requirement_row_typed_as_param_is_uncitable_and_says_why() {
+    let conn = memory_db();
+    param_entry(&conn, "充电电流", "doc-c", 10, 40);
+    param_entry(&conn, "主驾门 解锁驱动", "doc-c", 60, 100);
+    let prose = entry_of(&conn, "充电电流");
+    let spaced = entry_of(&conn, "主驾门 解锁驱动");
+
+    // The name *is* a legal Python identifier, so the old name-only rule accepted it.
+    assert_eq!(cite_shape("充电电流"), Some(CiteShape::Call));
+    // The entry-level rule is what refuses it, and the refusal is attributable.
+    assert_eq!(entry_cite_shape(&prose), None);
+    assert!(!is_citable(&prose));
+    assert!(
+        uncitable_reason(&prose).contains("需求描述行"),
+        "{}",
+        uncitable_reason(&prose)
+    );
+    // The two disqualifiers keep their own wording, so a wrapped table cell is not
+    // reported as a requirement clause.
+    assert!(!is_citable(&spaced));
+    assert!(
+        uncitable_reason(&spaced).contains("空格"),
+        "{}",
+        uncitable_reason(&spaced)
+    );
+    assert!(!is_signal_identifier("充电电流"));
+    assert!(is_signal_identifier("uC_AFE_SDA1"));
+}
+
+/// ⑥ The measured corpus, in shape: seven callables, twenty-four signal params and
+/// forty-six requirement rows — 77 entries, of which **31** are citable.
+///
+/// The names and the counts are the ones a real 需求 folder produced; the number is
+/// asserted exactly, because "7 of 77" and "31 of 77" are different claims about the
+/// same book and only one of them can be true.
+#[test]
+fn the_corpus_shaped_contract_is_citable_where_its_signals_are() {
+    const CALLABLES: [&str; 7] = [
+        "CAN-H",
+        "CAN-L",
+        "主驾门公共端",
+        "主驾门解锁驱动",
+        "其他三门/副驾解锁驱动",
+        "对外供电",
+        "碰撞硬线信号接收",
+    ];
+    const SIGNALS: [&str; 12] = [
+        "IA_HSD_IS",
+        "uC_AFE_SCL1",
+        "uC_AFE_SDA1",
+        "uC_DIL_AFE_INT1",
+        "uC_DOH_BUCK_EN",
+        "uC_DOH_BUCK_FB",
+        "uC_DOH_Boost_Shutdown",
+        "uC_DOH_HSD_DEN",
+        "uC_IA_HSD",
+        "uC_IA_VBoost_OUT",
+        "uC_IA_VBuck_OUT",
+        "uC_OPWM_HSD_Ctrl",
+    ];
+    const PROSE: [&str; 46] = [
+        "CAN通信", "CPM电容健康度监测", "DTC主动上传", "SOC计算", "SOH精度", "储存温度",
+        "充放电MOS控制", "充电时间", "充电电流", "充电管理策略", "功能安全", "单体电压采集",
+        "唤醒/休眠事件监控", "唤醒触发", "均衡方式", "工作温度", "工作电流", "总压采集",
+        "总线通讯与诊断", "控制&驱动要求", "故障码上报", "故障诊断", "整车使用寿命",
+        "智驾模块冗余供电", "湿度", "电压范围", "电容器寿命", "电容均衡", "电容检测",
+        "电容温度采样", "电检", "电流采样", "电源管理", "电路保护", "碰撞CPM控制解锁",
+        "碰撞检测", "终端电阻", "网络管理", "超级电容车规级认证", "远程升级（OTA）",
+        "通信方式", "防水等级", "限流功能", "静态电流", "额定电压", "额定能量",
+    ];
+
+    let conn = memory_db();
+    // The seven callables live in their own document, exactly as they do in the real
+    // folder; the prose rows live in another. That is also why nothing is borrowed
+    // here: no document mixes an owner with a param row, so `param_parent` answers
+    // `None` for every one of the 46.
+    for (index, name) in CALLABLES.iter().enumerate() {
+        conn.execute(
+            "INSERT INTO kb_contract_entries (project_id, kind, name, service, did, params_json, \
+             returns_json, errors_json, source_doc_id, char_start, char_end, status, updated_at) \
+             VALUES ('p1', 'callable', ?1, '', '', '[]', '[]', '[]', 'doc-call', ?2, ?3, 'active', '')",
+            rusqlite::params![name, 10 + index as i64 * 60, 10 + index as i64 * 60 + 40],
+        )
+        .expect("callable");
+    }
+    // Twelve signal names, documented in two of the three requirement versions —
+    // 24 rows for 12 signals, which is why the citable count is 31 and not 19.
+    for (doc_index, doc) in ["doc-v1", "doc-v2"].iter().enumerate() {
+        for (index, name) in SIGNALS.iter().enumerate() {
+            let start = 1000 + doc_index as i64 * 5000 + index as i64 * 60;
+            param_entry(&conn, name, doc, start, start + 40);
+        }
+    }
+    for (index, name) in PROSE.iter().enumerate() {
+        let start = 100 + index as i64 * 60;
+        param_entry(&conn, name, "doc-requirements", start, start + 40);
+    }
+
+    let entries = recipe::list_contract(&conn, "p1", &ContractFilter::default()).expect("contract");
+    assert_eq!(entries.len(), 77, "7 callables + 24 signals + 46 requirement rows");
+    let citable: Vec<&ContractEntry> = entries.iter().filter(|entry| is_citable(entry)).collect();
+    assert_eq!(
+        citable.len(),
+        31,
+        "7 callables + 24 signal rows: {:#?}",
+        entries
+            .iter()
+            .filter(|entry| !is_citable(entry))
+            .map(|entry| entry.name.as_str())
+            .collect::<Vec<_>>()
+    );
+    let uncitable = entries.len() - citable.len();
+    assert_eq!(uncitable, 46);
+    assert_eq!(
+        super::recipe_citations::param_parent(&entries, &entry_of(&conn, "储存温度")),
+        None,
+        "a prose row in a document with no owner is not borrowed either"
+    );
+}
+
+/// ⑦ A project database written before `basis` existed gains the column instead of
+/// failing every write — and its old rows read back as `direct`, which is what they
+/// were: the borrow rule did not exist when they were written.
+#[test]
+fn an_older_citation_table_gains_the_basis_column() {
+    let conn = Connection::open_in_memory().expect("memory db");
+    conn.execute_batch(crate::schema::PROJECT_SCHEMA)
+        .expect("project schema");
+    // The table as the previous build created it: no `basis`.
+    conn.execute_batch(
+        "CREATE TABLE kb_entry_citations (\
+         id INTEGER PRIMARY KEY AUTOINCREMENT, project_id TEXT NOT NULL, entry_id INTEGER NOT NULL, \
+         script_id TEXT NOT NULL, line_no INTEGER NOT NULL, created_at TEXT NOT NULL DEFAULT '')",
+    )
+    .expect("old citations table");
+    conn.execute(
+        "INSERT INTO kb_entry_citations (project_id, entry_id, script_id, line_no, created_at) \
+         VALUES ('p1', 1, 'script_old', 3, '')",
+        [],
+    )
+    .expect("old row");
+
+    recipe::ensure(&conn).expect("ensure widens the table");
+    // Idempotent: a second call is a read, not another ALTER.
+    recipe::ensure(&conn).expect("ensure again");
+
+    let basis: String = conn
+        .query_row(
+            "SELECT basis FROM kb_entry_citations WHERE script_id = 'script_old'",
+            [],
+            |row| row.get(0),
+        )
+        .expect("the old row survived");
+    assert_eq!(basis, "direct");
+
+    // And the widened table accepts what the index writes now.
+    callable_entry(&conn, "ReadDataByIdentifier", 10);
+    param_entry(&conn, "充电超时", "doc-b", 120, 160);
+    let source = "def test_read_vin():\n    return client.ReadDataByIdentifier(0xF190)\n";
+    insert_script(&conn, "script_1", "test_read_vin.py", source);
+    refresh_script(&conn, "p1", "script_1", source).expect("refresh");
+    let borrowed = entry_of(&conn, "充电超时");
+    assert_eq!(
+        scripts_for_entry(&conn, "p1", borrowed.id)
+            .expect("scripts")
+            .first()
+            .map(|row| row.basis),
+        Some(CiteBasis::Borrowed)
+    );
 }
 
 /* ------------------------------------------------------------- the index works */
