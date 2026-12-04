@@ -1,0 +1,14 @@
+apps/desktop/electron/main/startup-splash-html.ts
+  h_201ed4c689ac8b 76,83-86,88,98
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "05c60b5428c6785c5fb420bfdb85c095fe06e027",
+  "prompts": {},
+  "humans": {
+    "h_201ed4c689ac8b": {
+      "author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
