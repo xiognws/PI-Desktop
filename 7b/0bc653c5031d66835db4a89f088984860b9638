@@ -1,0 +1,26 @@
+apps/desktop/electron/autotest/workbench-view.ts
+  h_201ed4c689ac8b 14-17,24,34-43,50-54,60-61,64-65,126,149-150,161-164,166,175-213,322-329,331-332,334,350-352,354,369-370,372
+apps/desktop/electron/test/autotest-workbench-ipc.test.mjs
+  h_201ed4c689ac8b 1-91
+apps/desktop/electron/test/autotest-workbench-view.test.mjs
+  h_201ed4c689ac8b 6-9,26-31,37-42,45-46,61-68,70-72,90-94,272-337
+apps/desktop/src/features/surfaces/autotest/AutoTestSurfaceShell.tsx
+  h_201ed4c689ac8b 9,188-190,345,360,376,390
+apps/desktop/src/features/surfaces/autotest/location.ts
+  h_201ed4c689ac8b 1-30
+apps/desktop/test/autotest-route-navigation.test.mjs
+  h_201ed4c689ac8b 1-98
+scripts/package-windows.mjs
+  h_201ed4c689ac8b 33
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "7b0bc653c5031d66835db4a89f088984860b9638",
+  "prompts": {},
+  "humans": {
+    "h_201ed4c689ac8b": {
+      "author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
