@@ -1,0 +1,14 @@
+scripts/package-windows.mjs
+  h_201ed4c689ac8b 439-478,512-514
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "d5310f391b877276b7b906db9a4fd44474a5b32d",
+  "prompts": {},
+  "humans": {
+    "h_201ed4c689ac8b": {
+      "author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
