@@ -1,0 +1,14 @@
+crates/host-core/src/plugins/providers/tests.rs
+  h_201ed4c689ac8b 106-110,113
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "0daef136d98d954409e80a34287047014161adc4",
+  "prompts": {},
+  "humans": {
+    "h_201ed4c689ac8b": {
+      "author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
