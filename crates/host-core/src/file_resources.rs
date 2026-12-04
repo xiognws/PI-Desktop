@@ -33,6 +33,19 @@ impl FileResources {
         self.exclusive && self.identity.is_some() && self.address.is_some()
     }
 
+    /// The host-owned file identity `(dev, ino)`, when one was resolved. This
+    /// is the occupancy key; paths are addresses, never identities.
+    pub fn identity(&self) -> Option<(i64, i64)> {
+        self.identity
+            .as_ref()
+            .map(|id| (i64::try_from(id.0).unwrap_or(0), id.1 as i64))
+    }
+
+    /// The resolved absolute path, display-only. Never used for equality.
+    pub fn address(&self) -> Option<&Path> {
+        self.address.as_deref()
+    }
+
     pub fn fence(exclusive: bool) -> Arc<Self> {
         Arc::new(Self {
             exclusive,
