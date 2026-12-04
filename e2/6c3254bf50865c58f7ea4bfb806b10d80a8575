@@ -1,0 +1,63 @@
+crates/agent-core/src/sidecar.rs
+  h_201ed4c689ac8b 683,3218,3538-3566,6853-6895,6897-6912
+  h_201ed4c689ac8b 3567-3568,6896,6913
+apps/desktop/electron/main/index.ts
+  h_201ed4c689ac8b 29,1059-1064,1115-1124,1287-1298
+apps/desktop/electron/main/runtime/sidecar.ts
+  h_201ed4c689ac8b 145-146,992-1000,1036
+apps/desktop/electron/main/super-agent-bridge.ts
+  h_201ed4c689ac8b 36-38,66-72,88-96,230,235-237,239-243,259,273-281,294-295,359,403-447,640
+apps/desktop/electron/test/super-agent-bridge.test.mjs
+  h_201ed4c689ac8b 903-952
+apps/desktop/src/features/settings/pages/AgentBehaviorSettings.tsx
+  h_201ed4c689ac8b 24,130-136
+apps/desktop/src/features/settings/supervisor/SupervisorPolicyRows.tsx
+  h_201ed4c689ac8b 1-135
+crates/agent-core/src/super_agent/mod.rs
+  h_201ed4c689ac8b 325-330,356,366-400,449-451,453-463,481,573
+crates/agent-core/src/super_agent/router.rs
+  h_201ed4c689ac8b 226-233
+crates/agent-core/src/super_agent/worker.rs
+  h_201ed4c689ac8b 351-359
+crates/agent-core/tests/superagent_rpc.rs
+  h_201ed4c689ac8b 916-1066
+docs/adr/0439-a-policy-change-reaches-the-supervisor-without-replacing-it.md
+  h_201ed4c689ac8b 1-92
+docs/notes/super-agent-integration-plan.md
+  h_201ed4c689ac8b 235-248
+packages/i18n/src/locales/de/index.ts
+  h_201ed4c689ac8b 1343-1350
+packages/i18n/src/locales/en/index.ts
+  h_201ed4c689ac8b 1355-1362
+packages/i18n/src/locales/es/index.ts
+  h_201ed4c689ac8b 1343-1350
+packages/i18n/src/locales/fr/index.ts
+  h_201ed4c689ac8b 1343-1350
+packages/i18n/src/locales/ko/index.ts
+  h_201ed4c689ac8b 1352-1359
+packages/i18n/src/locales/pt-BR/index.ts
+  h_201ed4c689ac8b 1342-1349
+packages/i18n/src/locales/tr/index.ts
+  h_201ed4c689ac8b 1352-1359
+packages/i18n/src/locales/zh-CN/index.ts
+  h_201ed4c689ac8b 1348-1355
+packages/i18n/src/locales/zh-TW/index.ts
+  h_201ed4c689ac8b 1348-1355
+packages/shared/src/supervisor.test.ts
+  h_201ed4c689ac8b 4-5,8-9,11-13,40-111
+packages/shared/src/supervisor.ts
+  h_201ed4c689ac8b 40-139
+packages/shared/src/types/settings.ts
+  h_201ed4c689ac8b 96-105
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "e26c3254bf50865c58f7ea4bfb806b10d80a8575",
+  "prompts": {},
+  "humans": {
+    "h_201ed4c689ac8b": {
+      "author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
