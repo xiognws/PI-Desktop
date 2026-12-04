@@ -3052,15 +3052,8 @@ impl Sidecar {
                     )
                 })?,
         };
-        let model = request
-            .params
-            .get("provider")
-            .and_then(|provider| provider.get("modelConfig"))
-            .and_then(|config| config.get("model"))
-            .and_then(Value::as_str)
-            .map(str::to_string)
-            .or_else(|| self.config.lock().ok().map(|config| config.model.clone()))
-            .unwrap_or_default();
+        let configured_model = self.config.lock().ok().map(|config| config.model.clone());
+        let model = side_question_model(&request.params, configured_model).unwrap_or_default();
         if model.is_empty() {
             return Err(RpcError::app(
                 "PROVIDER_NOT_CONFIGURED",
@@ -4296,6 +4289,27 @@ fn build_provider(spec: &Value) -> Result<Arc<dyn Provider>, RpcError> {
 /// actually sent and the status that actually came back. `None` — a session with
 /// no extension at all — leaves the request byte-identical to the one before
 /// this surface existed.
+/// Which model a side question runs on.
+///
+/// The host names the model as `provider.modelId` - that is what the launch payload
+/// carries and what `agent.prompt` reads; `provider.modelConfig.model` only exists when the
+/// provider had a full model record. Reading just the latter left a smart-mode session (the
+/// default) with no model to ask, so every `/btw` answered PROVIDER_NOT_CONFIGURED while the
+/// same session's turns ran fine. The order here is the order the payload can supply: an
+/// explicit model id, the provider's own id, then whatever this sidecar was configured with.
+fn side_question_model(params: &Value, configured: Option<String>) -> Option<String> {
+    let provider = params.get("provider");
+    provider
+        .and_then(|spec| spec.get("modelConfig"))
+        .and_then(|config| config.get("model"))
+        .and_then(Value::as_str)
+        .or_else(|| params.get("modelId").and_then(Value::as_str))
+        .or_else(|| provider.and_then(|spec| spec.get("modelId")).and_then(Value::as_str))
+        .map(str::to_string)
+        .filter(|model| !model.trim().is_empty())
+        .or_else(|| configured.filter(|model| !model.trim().is_empty()))
+}
+
 fn build_provider_hooked(
     spec: &Value,
     hooks: Option<Arc<dyn crate::provider::WireHooks>>,
@@ -6212,6 +6226,63 @@ mod provider_wire_tests {
         assert!(
             build_provider(&spec).is_err(),
             "a key-using provider without a key is a configuration error"
+        );
+    }
+}
+
+#[cfg(test)]
+mod side_question_model_tests {
+    use super::*;
+
+    /// The regression: a launch payload naming the model as `provider.modelId` and carrying
+    /// no full model record. This is what a smart-mode session sends, and reading only
+    /// `modelConfig.model` made every side question fail while the session's turns ran.
+    #[test]
+    fn a_provider_model_id_is_enough_to_ask() {
+        let params = json!({
+            "sessionId": "s",
+            "provider": { "id": "p", "modelId": "wk-deepseek-v4.1-flash-011" }
+        });
+        assert_eq!(
+            side_question_model(&params, None).as_deref(),
+            Some("wk-deepseek-v4.1-flash-011")
+        );
+    }
+
+    /// A full model record still wins: it is the more specific statement.
+    #[test]
+    fn a_model_record_wins_over_the_id() {
+        let params = json!({
+            "provider": {
+                "modelId": "plain-id",
+                "modelConfig": { "model": "capability-model" }
+            }
+        });
+        assert_eq!(side_question_model(&params, None).as_deref(), Some("capability-model"));
+    }
+
+    /// An explicit top-level id beats the provider's, and the sidecar's own configuration is
+    /// the last resort rather than the first.
+    #[test]
+    fn the_fallbacks_run_in_order() {
+        let explicit = json!({ "modelId": "top-level", "provider": { "modelId": "nested" } });
+        assert_eq!(side_question_model(&explicit, None).as_deref(), Some("top-level"));
+
+        let bare = json!({ "sessionId": "s" });
+        assert_eq!(
+            side_question_model(&bare, Some("configured".to_string())).as_deref(),
+            Some("configured")
+        );
+        assert_eq!(side_question_model(&bare, None), None);
+    }
+
+    /// An empty string is "no model", not a model named "".
+    #[test]
+    fn a_blank_model_reads_as_absent() {
+        let params = json!({ "provider": { "modelId": "   " } });
+        assert_eq!(
+            side_question_model(&params, Some("configured".to_string())).as_deref(),
+            Some("configured")
         );
     }
 }
