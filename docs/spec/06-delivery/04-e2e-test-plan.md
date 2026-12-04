@@ -20270,3 +20270,18 @@ coverage of the same contract, without Electron: `apps/desktop/test/super-agent-
 (trigger wire shape, snake_case submit outcome, one pump per queued trigger, stale and
 non-`turn_end` events ignored) and `packages/shared/src/supervisor.test.ts` (the mode
 enum and the `off` fallback). No paid provider requests.
+
+#### E2E-CAPABILITY-packaged-build-surfaces
+
+Drives an installed artifact the way a person does, and asks whether the capabilities the
+parity ledger records are reachable in that build: the composer's slash menu offers
+`/rewind`, `/btw`, `/recap`, `/pick` and `/debug-mode`, and Settings carries the tool
+sandbox, the model approval review, output styles, workflow run records, format-after-edit,
+the audit export and the built-in Debug mode. Each check reads the rendered text, so a
+surface that exists only in the source fails here. Entry:
+`node scripts/e2e-capability-verify.mjs --exe <Pi-Workspace.exe>` (`pnpm test:e2e:capability-verify`).
+With `--live --base-url <url> --model <id>` the same run adds one real turn and reads back
+its checkpoint, its side answer (which must not become a turn), its cost row and the sandbox
+record inside its tool result; without `--live` no provider request is made. The build starts
+with its own data directory and Chromium profile and is stopped by pid, so a build the user
+is working in is never touched.

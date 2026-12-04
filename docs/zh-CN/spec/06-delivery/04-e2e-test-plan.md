@@ -10455,3 +10455,14 @@ does not qualify native Electron interaction or live-provider execution.
 #### E2E-ISSUE-1926-scratch-prefix
 
 创建配置相同但 scratch 不同的真实 runtime，基础提示段相同且尾部各保留自身路径；验证 shell 语法和自定义提示兼容，不调用真实供应商。
+
+#### E2E-CAPABILITY-packaged-build-surfaces
+
+以人的方式驱动已安装产物，检查能力台账记录的能力在这个构建里是否可达：输入框的斜杠菜单里有
+`/rewind`、`/btw`、`/recap`、`/pick`、`/debug-mode`，设置里有工具沙箱、模型代审、输出风格、
+工作流运行记录、编辑后自动格式化、审计导出，以及内置 Debug 模式。每项都读取渲染出来的文本，
+所以只存在于源码里的界面在这里会失败。入口：
+`node scripts/e2e-capability-verify.mjs --exe <Pi-Workspace.exe>`（`pnpm test:e2e:capability-verify`）。
+加 `--live --base-url <url> --model <id>` 时同一次运行再走一个真实回合，并读回它的检查点、
+侧问答案（不得变成回合）、花费行，以及工具结果里的沙箱记录；不加 `--live` 不发任何供应商请求。
+构建以独立数据目录和独立 Chromium profile 启动，结束时按 pid 停止，用户正在用的构建不受影响。

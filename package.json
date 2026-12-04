@@ -88,6 +88,7 @@
     "test:e2e:subagent-parent-error": "node scripts/e2e-subagent-parent-error.mjs",
     "test:e2e:subagent-models": "node scripts/e2e-subagent-models.mjs",
     "test:e2e:superagent": "node scripts/e2e-superagent-bridge.mjs",
+    "test:e2e:capability-verify": "node scripts/e2e-capability-verify.mjs",
     "check:marketplace": "node scripts/check-marketplace-catalog.mjs",
     "check:pi-dependencies": "node scripts/check-pi-dependencies.mjs",
     "check:pi-patches": "node scripts/check-pi-patches.mjs",
