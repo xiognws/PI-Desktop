@@ -4,6 +4,11 @@ Append-only. One entry per working session: what was decided, what was measured,
 what is next. Newest at the bottom. Keep entries short; put reasoning in the design
 doc (`llm-wiki-autotest-knowledge.md`), not here.
 
+> **Measurement provenance.** Every count in this journal was measured on a private
+> customer requirement corpus that is not part of this repository. The numbers are
+> evidence of magnitude and of the before/after direction; they are not a
+> reproducible benchmark.
+
 ---
 
 ## 2026-11-30 — starting point
@@ -229,7 +234,7 @@ outside the crate could read what had been extracted.
 
 Tests 103 → **108**; clippy unchanged at 21 warnings, none in the new code.
 
-**Measured on the real corpus** (`E:\02_Target\超级电容CPM\需求`, 7 files, 5 `.docx` /
+**Measured on the real corpus** (`<corpus>`, 7 files, 5 `.docx` /
 1 `.xlsx` / 1 `.pdf`, engine on 127.0.0.1, fresh data dir):
 
 | | |
@@ -290,14 +295,14 @@ terminal-name rejection, hex-as-value). Clippy unchanged at 21 warnings, none in
 changed files. No old assertion was rewritten: the one fixture whose name column was a
 bare `0x22` also carried `timeout_ms`, so the span test still asserts what it did.
 
-**Re-measured** (`E:\02_Target\超级电容CPM\需求`, release build, fresh data dir,
+**Re-measured** (`<corpus>`, release build, fresh data dir,
 `POST /recipe/rebuild` twice → 49/49, idempotent):
 
 | | before | after |
 | --- | --- | --- |
 | contract entries | 18 | **49** |
 | by kind | model 12, param 6 | **callable 7, param 42**; did/service/message 0 |
-| distinct / duplicates | 15 / 3 | 45 / 4 (`uC_DOH_BUCK_EN` ×3, `uC_DIL_AFE_INT1` ×3) |
+| distinct / duplicates | 15 / 3 | 45 / 4 (`signal_buck_en` ×3, `signal_int1` ×3) |
 | noise rows present | `KL15`×3, `KL30`×2, `KL31`, `IP67`, `TSR015–019`, `0x00`, `0x01`, `0x02`, `0xFF`, `0x0000`, `0xFFFF` | **none** |
 | spans that quote text | 18/18 | 49/49 |
 | context per tag | 315–332 chars (contract 162) | 405–422 chars (contract 252) |
@@ -318,9 +323,9 @@ accepted header at all** —
 | --- | --- |
 | `04-sysfunc.docx` pin tables and NVM map — `引脚`/`引脚缩写`/`信号` is not a name column (`引脚` table: 9-column header, 13-column body) | 182 |
 | `07-redundant-unlock.docx` door-lock option matrix — no column has a role (`门锁配置，以下三选一`) | 73 |
-| version / change-history tables in the three CPM docs — correctly refused, they are not contract tables | 49 |
+| version / change-history tables in the three documents — correctly refused, they are not contract tables | 49 |
 | `06-techreq…xlsx` rows with no accepted header above them — **corrected in unit 5d**: 17 are the `序号 / 类别 / 要求说明 / 备注` sheet, whose name column `类别` has no synonym, 3 are sheet-2 rows stranded after the chunker hard-split that sheet (the split piece starts 120 characters into the previous row and carries no header), 1 is that overlap fragment. None is an embedded newline | 21 |
-| real signal rows lost because a wrapped cell made a two-cell row in a three-cell table (`| uC_DOH_BUCK_FB | 充电方式切换：` …) | 12 |
+| real signal rows lost because a wrapped cell made a two-cell row in a three-cell table (`| signal_buck_fb | 充电方式切换：` …) | 12 |
 
 So the two fixes recovered everything the corpus actually expresses as a labelled row with
 a name column; the remaining ceiling is the documents. The next extractor change is
@@ -333,7 +338,7 @@ contract book at all.
 
 Unit 5c left twelve rows behind: a Word cell that wraps arrives as several paragraphs, so the
 row's first line stops before its closing pipe and the block ends one cell short. In all
-three CPM documents that is `| uC_DOH_BUCK_FB | 充电方式切换：` followed by two more lines
+three documents that is `| signal_buck_fb | 充电方式切换：` followed by two more lines
 and then the rest of the signal table.
 
 `complete_row` now rebuilds such a row from the lines below it, and refuses in every case
@@ -349,9 +354,9 @@ not a row.
 | what | where |
 | --- | --- |
 | wrapped cell completing a short row | `complete_row` in `recipe_extract.rs`, called from `collect_rows` when `row_cells` finds a width mismatch |
-| name never assembled from two lines | a merge is refused when the shortfall reaches the name column, and a first line with no cell boundary at all (`| uC_AFE_SDA1`) is not a row start: the two signals `uC_AFE_SDA1` / `uC_AFE_SCL1` stay out of the book instead of becoming one entry called `uC_AFE_SDA1 uC_AFE_SCL1`. Forcing them in also pulls the temperature table in as parameters (`温度 / Uov_cell / Uno_cell` …) — four junk rows per document, measured |
+| name never assembled from two lines | a merge is refused when the shortfall reaches the name column, and a first line with no cell boundary at all (`| signal_data`) is not a row start: the two signals `signal_data` / `signal_clock` stay out of the book instead of becoming one entry called `signal_data signal_clock`. Forcing them in also pulls the temperature table in as parameters (`温度 / Uov_cell / Uno_cell` …) — four junk rows per document, measured |
 | span covers the whole merged segment | the merged row's span starts at its first line and ends at the last line's last character, so the quote is the three-line row verbatim |
-| xlsx in-cell newlines | already handled by the extraction layer: `single_line` in `extract.rs` joins a cell's lines with a space. Evidence — the workbook's `sharedStrings.xml` holds 5 runs containing `\r\n`, and all 5 land as one line in the stored chunk (`1.CPM核心功能，… 2.两轮解锁为解锁冗余需求`); no row is split by them |
+| xlsx in-cell newlines | already handled by the extraction layer: `single_line` in `extract.rs` joins a cell's lines with a space. Evidence — the workbook's `sharedStrings.xml` holds 5 runs containing `\r\n`, and all 5 land as one line in the stored chunk (`1.核心功能，… 2.两轮解锁为解锁冗余需求`); no row is split by them |
 
 Tests 117 → **123** (6 new: a wrapped cell completed, its span covering every line, a closed
 short row not joined, more than two continuation lines refused, a wrapped name cell
@@ -359,14 +364,14 @@ refused, a repaired block stopping at an unclosed line). Clippy unchanged at 21 
 byte-identical to the baseline file. No old assertion changed: the 49 entries unit 5c
 measured are still there, with the same quotes and the same parameters.
 
-**Re-measured** (`E:\02_Target\超级电容CPM\需求`, release build `5d655f0b…`, fresh data
+**Re-measured** (`<corpus>`, release build `5d655f0b…`, fresh data
 dir, port 18793, `POST /recipe/rebuild` twice → 55/55):
 
 | | unit 5c | unit 5d |
 | --- | --- | --- |
 | contract entries | 49 | **55** |
 | by kind | callable 7, param 42 | **callable 7, param 48** |
-| distinct / duplicates | 45 / 4 | 47 / 8 (`uC_DOH_BUCK_FB` ×3, `uC_IA_VBuck_OUT` ×3 are the new ones) |
+| distinct / duplicates | 45 / 4 | 47 / 8 (`signal_buck_fb` ×3, `signal_vbuck` ×3 are the new ones) |
 | rows inside an accepted block | 51 of 399 | **57 of 399** |
 | noise rows present (`KL15`, `KL30`, `IP67`, `0x00`, `0xFF`, …) | none | **none** |
 | names containing a space | 0 | **0** |
@@ -375,10 +380,10 @@ dir, port 18793, `POST /recipe/rebuild` twice → 55/55):
 
 Per document: `01-cpm-0312` 8 → **10**, `02-cpm-0409` 2 → **4**, `03-cpm-v11` 2 → **4**;
 the other four documents are unchanged (xlsx 30, redundant-unlock 7, sysfunc 0, PDF
-refused). The six recovered rows are `uC_DOH_BUCK_FB` and `uC_IA_VBuck_OUT` in each of the
-three CPM documents — the row that was wrapped, and the row that used to be lost behind it.
+refused). The six recovered rows are `signal_buck_fb` and `signal_vbuck` in each of the
+three documents — the row that was wrapped, and the row that used to be lost behind it.
 
-The other six wrapped rows stay out on purpose: `uC_AFE_SDA1` / `uC_AFE_SCL1` wrap inside
+The other six wrapped rows stay out on purpose: `signal_data` / `signal_clock` wrap inside
 the *name* cell, and behind them sit the temperature table (`温度 | Uov_cell | Uno_cell`),
 which a merge would then swallow as parameter rows. Recovering that pair needs a
 name-splitting rule (one entry per signal in the cell), not a wider merge.
@@ -416,7 +421,7 @@ documents; the rule keys on the name, because that is what a person means by "th
 document".
 
 **The measurement that ended the incremental-rebuild plan.** Same corpus
-(`E:\02_Target\超级电容CPM\需求`, 6 of 7 files — the PDF still needs a parser), fresh data
+(`<corpus>`, 6 of 7 files — the PDF still needs a parser), fresh data
 dir, release build `a3973a88…`, port 18798, 6 documents / 115 chunks / **55 entries**:
 
 | | one commit per document | one transaction per rebuild |
@@ -431,7 +436,7 @@ document with **7** entries still took **210 ms**, while the 1.5 MB document tha
 this host a commit costs ~200 ms (the same write-filter driver the DDL comment in `db.rs`
 already complains about), so the old rebuild paid six of them for 55 rows.
 
-What is left is not the walk either. Re-importing one CPM `.docx` — the path that already
+What is left is not the walk either. Re-importing one `.docx` — the path that already
 rebuilds exactly one document — costs **363–445 ms**, because extracting that file costs
 more than rebuilding the whole book. An incremental design would have had to beat 232 ms
 while still parsing the document that changed. **Conclusion: no incremental rebuild.**
@@ -458,18 +463,18 @@ field, `pruned`.
 ## 2026-12-02 — unit 6e: 类别/信号, and a name cell that wrapped
 
 Two gaps, both located by measurement before any code was written. The requirement workbook
-`超级电容技术需求_20251222.xlsx` labels its third sheet `序号 | 类别 | 要求说明 | 备注`; `类别`
+`workbook.xlsx` labels its third sheet `序号 | 类别 | 要求说明 | 备注`; `类别`
 was not a role synonym, so the sheet had no name column and all **16** of its rows were
-unreachable — they are in the corpus, they are just invisible. And in all three CPM documents
+unreachable — they are in the corpus, they are just invisible. And in all three documents
 one signal row wraps *inside the name cell*:
 
 ```text
-| uC_AFE_SDA1
-uC_AFE_SCL1 | IIC总线，通过IIC总线下达均衡指令、单体电压、总电压、充放电电流采集等。 |  |
+| signal_data
+signal_clock | IIC总线，通过IIC总线下达均衡指令、单体电压、总电压、充放电电流采集等。 |  |
 ```
 
 The first line has one pipe, so it has no cell boundary at all; the line below finishes the
-row. Unit 5d refused it on purpose — joining the two lines gives `uC_AFE_SDA1 uC_AFE_SCL1`,
+row. Unit 5d refused it on purpose — joining the two lines gives `signal_data signal_clock`,
 a name no document writes — and the refusal cost **6** entries (2 names × 3 documents).
 
 **The two rules, and what makes them safe.**
@@ -492,41 +497,41 @@ a name no document writes — and the refusal cost **6** entries (2 names × 3 d
    The block then **ends at that row**. Reading past it pulled the temperature table
    (`| 温度 | Uov_cell | Uno_cell |`, same width, no header of its own) into the book: measured
    **+4 junk rows per document** (`温度`, `Tamb≤60℃`, `65℃≤Tamb≤85℃`, `Tamb≥90℃`). Stopping
-   keeps `uC_DOH_TS` — the row directly behind — out as well, exactly as unit 5d's residual
+   keeps `signal_wake` — the row directly behind — out as well, exactly as unit 5d's residual
    table already said; recovering it would need proof that the next table has ended, and the
    text does not carry one.
 
-**Measured**, 7-file corpus (`E:\02_Target\超级电容CPM\需求`), fresh data dir, rebuild with the
+**Measured**, 7-file corpus (`<corpus>`), fresh data dir, rebuild with the
 new binary over the *same stored chunks* the pre-change binary had imported, so the A/B is the
 extractor and nothing else:
 
 | | before | after |
 | --- | --- | --- |
 | contract entries | 55 (callable 7 / param 48) | **77** (callable 7 / param 70) |
-| `超级电容技术需求_20251222.xlsx` | 30 | **46** |
-| `CPM低软开发需求0312.docx` | 10 | **12** |
-| `CPM低软开发需求0409.docx` | 4 | **6** |
-| `CPM低软开发需求V1.1_20260530.docx` | 4 | **6** |
+| `workbook.xlsx` | 30 | **46** |
+| `doc-a.docx` | 10 | **12** |
+| `doc-b.docx` | 4 | **6** |
+| `doc-c.docx` | 4 | **6** |
 | `冗余解锁模块技术要求20251217.docx` / `系统功能定义文档.docx` | 7 / 0 | 7 / 0 |
 | pre-existing entries whose quote, params or span changed | — | **0** (set compare) |
 | entries whose name contains a space | 0 | 0 |
 | `.dbc` (separate project) | 106 (11 message / 95 param) | **106**, same order, same text |
 | noise tokens `KL15`/`KL30`/`IP67`/`0x00`/`0xFF`/`TSR015` as names | 0 | 0 |
 
-The 22 new entries are exactly 16 requirement rows and 3 × (`uC_AFE_SDA1` + `uC_AFE_SCL1`),
+The 22 new entries are exactly 16 requirement rows and 3 × (`signal_data` + `signal_clock`),
 and each of those six shares the row's span:
-`| uC_AFE_SDA1\nuC_AFE_SCL1 | IIC总线，通过IIC总线下达均衡指令、单体电压、总电压、充放电电流采集等。 |  |`.
+`| signal_data\nsignal_clock | IIC总线，通过IIC总线下达均衡指令、单体电压、总电压、充放电电流采集等。 |  |`.
 
 Tests 147 → **154** (7 new; one old test rewritten because the behaviour it pinned —
-"the AFE names stay out" — is the behaviour this unit fixes; its intent, *no fused name*, is
+"the signal names stay out" — is the behaviour this unit fixes; its intent, *no fused name*, is
 kept and asserted). Clippy unchanged at 21 warnings, same kinds and counts. No route, JSON
 shape, schema or dependency change; no `unwrap()` on an external path.
 
 ## 2026-12-04 (unit 7) — the ruler learns Chinese, and the docstring keeps its silence
 
 The citation column was empty on a real Chinese project, and the generator was not
-the reason. Twenty cases, a contract of seven callables — `主驾门解锁驱动`,
-`CAN-H`, `其他三门/副驾解锁驱动` — and the index recorded **0 references in 20
+the reason. Twenty cases, a contract of seven callables — `示例解锁驱动`,
+`SIG-A`, `其他通道/备用解锁驱动` — and the index recorded **0 references in 20
 scripts**, with the plan reporting `citable = 0` and every entry "not citable".
 The generator had written a call for each of them; the lexer read names with
 `[A-Za-z_][A-Za-z0-9_]*`, so not one of those names was a word to it.
@@ -534,28 +539,28 @@ The generator had written a call for each of them; the lexer read names with
 The fix is a name-shape rule, not a wider string rule. Three shapes were on the
 table and they do not have the same standing:
 
-1. **An identifier.** `主驾门解锁驱动()` is a call in a Python 3 file; the class
+1. **An identifier.** `示例解锁驱动()` is a call in a Python 3 file; the class
    is now `is_alphabetic` + `_` to start, `is_alphanumeric` + `_` to continue, and
    `call_sites` scans by character instead of by an ASCII regex.
-2. **One string argument of a device call.** `dut.can_send("CAN-H")`,
+2. **One string argument of a device call.** `dut.can_send("SIG-A")`,
    `client.read_signal("单体电压")`. Read from the *original* text at the argument
    spans `mask_code` blanked — the same trick `field_accesses` already uses — and
    only when the callee is an operation verb (`send`, `read`, `query`, `call`,
    `request`, …) or the receiver is the device (`dut`, `client`, `dev`, …). The
    literal must be the whole argument: `"a" + "b"` and `f"{x}"` are not one name.
-3. **Anything in prose.** A docstring, a `#` comment, `CASE_TITLE = "CAN-H"`,
+3. **Anything in prose.** A docstring, a `#` comment, `CASE_TITLE = "SIG-A"`,
    `STEPS = [...]`, `pytest.skip("…")` — still silent. Shape 3 is excluded by
    construction rather than by a rule that has to be remembered: masking removes
    the first two before any scan, and a literal in an assignment or given to a
    function that takes a sentence never becomes a call argument. On the real
-   generated file below, five lines quote `CAN-L` and exactly one of them cites it.
+   generated file below, five lines quote `SIG-B` and exactly one of them cites it.
 
 What stays uncitable is now a reported finding rather than a zero: a name with
-interior whitespace (`主驾门 解锁驱动`, the shape a wrapped table cell produces) is
+interior whitespace (`示例 解锁驱动`, the shape a wrapped table cell produces) is
 neither an identifier nor one string literal, and `plan()` prints every such entry
 with its reason, grouped by reason in the step payload.
 
-**Measured**, one project, the 7-file corpus under `E:_Target\超级电容CPM\需求`
+**Measured**, one project, the 7-file corpus under `<corpus>`
 imported by the service, 20 cases over its callables, `/workflow/script-author`
 run before and after the change with nothing else differing:
 

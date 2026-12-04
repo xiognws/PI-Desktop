@@ -78,7 +78,7 @@ pub struct Mention {
 /// here, once, and the author step, the validator's denominator and the plan's
 /// report all read it, so the three cannot disagree.
 ///
-/// A name with interior whitespace — `主驾门 解锁驱动`, the shape a wrapped table
+/// A name with interior whitespace — `示例 解锁驱动`, the shape a wrapped table
 /// cell produces — is not citable by either form: it is not an identifier, and
 /// quoting it as one string would claim the document wrote a name it never wrote.
 /// [`uncitable_reason`] says so per entry instead of leaving a silent zero.
@@ -89,15 +89,15 @@ pub fn is_python_name(name: &str) -> bool {
         "lambda", "nonlocal", "not", "or", "pass", "raise", "return", "try", "while", "with",
         "yield", "True", "False", "None",
     ];
-    // Python 3 identifiers, CJK included. `主驾门解锁驱动()` is a call, and reading
+    // Python 3 identifiers, CJK included. `示例解锁驱动()` is a call, and reading
     // the class as ASCII is what made a Chinese contract uncitable in the first
     // place.
     let trimmed = name.trim();
     lex::is_identifier(trimmed) && !KEYWORDS.contains(&trimmed)
 }
 
-/// Whether a name can be written as *one* string literal: `CAN-H`, `对外供电`,
-/// `其他三门/副驾解锁驱动`. Excludes whitespace (a wrapped cell, not a name),
+/// Whether a name can be written as *one* string literal: `SIG-A`, `对外供电`,
+/// `其他通道/备用解锁驱动`. Excludes whitespace (a wrapped cell, not a name),
 /// quotes, a backslash and control characters — each of which either cannot be
 /// written as a plain literal or would not read back as the same name.
 pub fn is_literal_name(name: &str) -> bool {
@@ -117,10 +117,10 @@ pub fn is_literal_name(name: &str) -> bool {
 /// The two shapes a name can take in a script, in the order they are tried.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum CiteShape {
-    /// `主驾门解锁驱动()` / `ReadDataByIdentifier(0xF190)` — the entry's name is
+    /// `示例解锁驱动()` / `ReadDataByIdentifier(0xF190)` — the entry's name is
     /// the callee.
     Call,
-    /// `dut.can_send("CAN-H")` / `client.call("其他三门/副驾解锁驱动")` — the entry's
+    /// `dut.can_send("SIG-A")` / `client.call("其他通道/备用解锁驱动")` — the entry's
     /// name is the single string argument.
     Literal,
 }
@@ -146,7 +146,7 @@ pub fn cite_shape(name: &str) -> Option<CiteShape> {
 }
 
 /// Whether a `param` entry's name is a signal/parameter name a script can ask the
-/// harness for — `uC_AFE_SDA1`, `IA_HSD_IS`, `CPM_Cell1Vol`.
+/// harness for — `signal_data`, `IA_HSD_IS`, `Cell1Vol`.
 ///
 /// Stricter than [`cite_shape`], and deliberately so. `cite_shape` answers "can
 /// this text appear in Python", which every Chinese name also satisfies: `充电电流`
@@ -157,8 +157,8 @@ pub fn cite_shape(name: &str) -> Option<CiteShape> {
 /// a driver interface).
 ///
 /// The line drawn here is the document's own convention: an addressable parameter
-/// is spelled as an ASCII identifier — `uC_DOH_BUCK_EN`, `IA_HSD_IS`, and, for CAN
-/// traffic, exactly the `SG_ CPM_Cell1Vol` spelling [`super::dbc`] already parses —
+/// is spelled as an ASCII identifier — `signal_buck_en`, `IA_HSD_IS`, and, for CAN
+/// traffic, exactly the `SG_ Cell1Vol` spelling [`super::dbc`] already parses —
 /// while a row the extractor filed as `param` because it was a table cell of
 /// requirement text is written in Chinese and names no address. So a Chinese
 /// `param` is *not* citable, and [`uncitable_reason`] says so per entry instead of
@@ -175,8 +175,8 @@ pub fn is_signal_identifier(name: &str) -> bool {
 /// * `callable` — whatever [`cite_shape`] says (a callee, or one string argument).
 /// * `param` — one string argument ([`CiteShape::Literal`]), and only when the name
 ///   is a signal identifier ([`is_signal_identifier`]). The literal is the honest
-///   shape here: `client.read_signal("uC_AFE_SDA1")` says "there is a signal by this
-///   name", while `client.uC_AFE_SDA1()` would claim a *method*, which the document
+///   shape here: `client.read_signal("signal_data")` says "there is a signal by this
+///   name", while `client.signal_data()` would claim a *method*, which the document
 ///   never describes. The index still accepts the callee spelling (the lexer reads
 ///   any name in call position), so a hand-written script that spells it as a call
 ///   is recorded too — the generator just does not invent that call.
@@ -278,7 +278,7 @@ pub fn is_citable(entry: &ContractEntry) -> bool {
 /// How far after its owner a `param` may sit and still be that owner's row.
 ///
 /// Sized from the documents this runs on: one table row plus its wrapped cells, or
-/// one short paragraph — the distance between `uC_DOH_BUCK_EN` and the pin table row
+/// one short paragraph — the distance between `signal_buck_en` and the pin table row
 /// that introduces it. A whole section is several thousand characters, so this never
 /// reaches across one.
 pub const PARAM_PARENT_GAP: i64 = 240;
@@ -306,7 +306,7 @@ fn is_addressable(kind: super::recipe::ContractKind) -> bool {
 /// instead of being folded into them.
 ///
 /// Only a `param` that is not citable on its own has a parent worth recording —
-/// `uC_AFE_SDA1` is cited by name, so borrowing it through a neighbouring callable
+/// `signal_data` is cited by name, so borrowing it through a neighbouring callable
 /// would be one fact counted twice. The caller applies that rule; this function
 /// answers the positional question only.
 pub fn param_parent<'a>(
@@ -334,7 +334,7 @@ pub fn param_parent<'a>(
 /// `def Name(` and names the script defines itself are skipped: a model's own
 /// helper is not a citation, and `call_sites` already excludes the definition
 /// site. Two name shapes are read — a callee, and a string argument of a device call
-/// (`dut.can_send("CAN-H")`) — because a contract written in Chinese, or with a
+/// (`dut.can_send("SIG-A")`) — because a contract written in Chinese, or with a
 /// hyphen in a name, names its entries the second way. A name that only appears in
 /// a docstring, a comment or a `CASE_TITLE = "..."` constant stays out: the first two
 /// are blanked before this scan, and the third is not a call argument. An identifier

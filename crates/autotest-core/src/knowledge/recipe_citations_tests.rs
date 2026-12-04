@@ -4,6 +4,11 @@
 //! column, because the failure this unit removes is a column that is always empty:
 //! can it find what a script cites, does a second save double it, does a delete
 //! leave the claim behind, and does an entry nobody cites say so.
+//!
+//! Counts quoted in this file were measured on a private customer requirement
+//! corpus that is not part of this repository. They are order-of-magnitude
+//! evidence, not a reproducible benchmark.
+
 
 use rusqlite::Connection;
 
@@ -157,14 +162,14 @@ fn entry_of(conn: &Connection, name: &str) -> ContractEntry {
 #[test]
 fn a_param_name_handed_to_the_device_is_a_citation() {
     let conn = memory_db();
-    param_entry(&conn, "uC_AFE_SDA1", "doc-b", 100, 140);
-    let entry = entry_of(&conn, "uC_AFE_SDA1");
+    param_entry(&conn, "signal_data", "doc-b", 100, 140);
+    let entry = entry_of(&conn, "signal_data");
     // The shape decision is the entry's, not the name's: a param is referenced as a
     // string argument, because the document names a signal rather than a method.
     assert_eq!(entry_cite_shape(&entry), Some(CiteShape::Literal));
     assert!(is_citable(&entry));
 
-    let source = "def test_afe():\n    value = client.read_signal(\"uC_AFE_SDA1\")\n    assert value\n";
+    let source = "def test_afe():\n    value = client.read_signal(\"signal_data\")\n    assert value\n";
     insert_script(&conn, "script_afe", "test_afe.py", source);
     let written = refresh_script(&conn, "p1", "script_afe", source).expect("refresh");
     assert_eq!(written, 1, "the signal name is one citation: {source}");
@@ -180,10 +185,10 @@ fn a_param_name_handed_to_the_device_is_a_citation() {
 #[test]
 fn a_param_name_spelled_as_a_device_call_is_a_citation_too() {
     let conn = memory_db();
-    param_entry(&conn, "CPM_Cell1Vol", "doc-b", 100, 140);
-    let entry = entry_of(&conn, "CPM_Cell1Vol");
+    param_entry(&conn, "Cell1Vol", "doc-b", 100, 140);
+    let entry = entry_of(&conn, "Cell1Vol");
 
-    let source = "def test_cell():    \n    return client.CPM_Cell1Vol(0)\n";
+    let source = "def test_cell():    \n    return client.Cell1Vol(0)\n";
     insert_script(&conn, "script_cell", "test_cell.py", source);
     let written = refresh_script(&conn, "p1", "script_cell", source).expect("refresh");
     assert_eq!(written, 1, "{:?}", mentions(source));
@@ -237,17 +242,17 @@ fn a_param_documented_under_a_callable_is_borrowed_not_direct() {
 #[test]
 fn a_param_name_in_prose_is_not_a_citation() {
     let conn = memory_db();
-    param_entry(&conn, "uC_AFE_SDA1", "doc-b", 100, 140);
-    let entry = entry_of(&conn, "uC_AFE_SDA1");
+    param_entry(&conn, "signal_data", "doc-b", 100, 140);
+    let entry = entry_of(&conn, "signal_data");
     let source = concat!(
-        "CASE_TITLE = 'uC_AFE_SDA1'\n",
-        "STEPS = ['uC_AFE_SDA1']\n",
+        "CASE_TITLE = 'signal_data'\n",
+        "STEPS = ['signal_data']\n",
         "\n",
         "def test_afe():\n",
-        "    \"\"\"对应 uC_AFE_SDA1，尚未实现\"\"\"\n",
-        "    # client.read_signal(\"uC_AFE_SDA1\") 只在注释里\n",
+        "    \"\"\"对应 signal_data，尚未实现\"\"\"\n",
+        "    # client.read_signal(\"signal_data\") 只在注释里\n",
         "    import pytest\n",
-        "    pytest.skip('uC_AFE_SDA1 未实现')\n",
+        "    pytest.skip('signal_data 未实现')\n",
     );
     insert_script(&conn, "script_prose", "test_prose.py", source);
     let written = refresh_script(&conn, "p1", "script_prose", source).expect("refresh");
@@ -263,9 +268,9 @@ fn a_param_name_in_prose_is_not_a_citation() {
 fn a_requirement_row_typed_as_param_is_uncitable_and_says_why() {
     let conn = memory_db();
     param_entry(&conn, "充电电流", "doc-c", 10, 40);
-    param_entry(&conn, "主驾门 解锁驱动", "doc-c", 60, 100);
+    param_entry(&conn, "示例 解锁驱动", "doc-c", 60, 100);
     let prose = entry_of(&conn, "充电电流");
-    let spaced = entry_of(&conn, "主驾门 解锁驱动");
+    let spaced = entry_of(&conn, "示例 解锁驱动");
 
     // The name *is* a legal Python identifier, so the old name-only rule accepted it.
     assert_eq!(cite_shape("充电电流"), Some(CiteShape::Call));
@@ -286,7 +291,7 @@ fn a_requirement_row_typed_as_param_is_uncitable_and_says_why() {
         uncitable_reason(&spaced)
     );
     assert!(!is_signal_identifier("充电电流"));
-    assert!(is_signal_identifier("uC_AFE_SDA1"));
+    assert!(is_signal_identifier("signal_data"));
 }
 
 /// ⑥ The measured corpus, in shape: seven callables, twenty-four signal params and
@@ -298,36 +303,36 @@ fn a_requirement_row_typed_as_param_is_uncitable_and_says_why() {
 #[test]
 fn the_corpus_shaped_contract_is_citable_where_its_signals_are() {
     const CALLABLES: [&str; 7] = [
-        "CAN-H",
-        "CAN-L",
-        "主驾门公共端",
-        "主驾门解锁驱动",
-        "其他三门/副驾解锁驱动",
+        "SIG-A",
+        "SIG-B",
+        "示例公共端",
+        "示例解锁驱动",
+        "其他通道/备用解锁驱动",
         "对外供电",
         "碰撞硬线信号接收",
     ];
     const SIGNALS: [&str; 12] = [
         "IA_HSD_IS",
-        "uC_AFE_SCL1",
-        "uC_AFE_SDA1",
-        "uC_DIL_AFE_INT1",
-        "uC_DOH_BUCK_EN",
-        "uC_DOH_BUCK_FB",
-        "uC_DOH_Boost_Shutdown",
-        "uC_DOH_HSD_DEN",
-        "uC_IA_HSD",
-        "uC_IA_VBoost_OUT",
-        "uC_IA_VBuck_OUT",
-        "uC_OPWM_HSD_Ctrl",
+        "signal_clock",
+        "signal_data",
+        "signal_int1",
+        "signal_buck_en",
+        "signal_buck_fb",
+        "signal_boost_shutdown",
+        "signal_hsd_den",
+        "signal_hsd",
+        "signal_vboost",
+        "signal_vbuck",
+        "signal_pwm_ctrl",
     ];
     const PROSE: [&str; 46] = [
-        "CAN通信", "CPM电容健康度监测", "DTC主动上传", "SOC计算", "SOH精度", "储存温度",
+        "CAN通信", "电容健康度监测", "DTC主动上传", "SOC计算", "SOH精度", "储存温度",
         "充放电MOS控制", "充电时间", "充电电流", "充电管理策略", "功能安全", "单体电压采集",
         "唤醒/休眠事件监控", "唤醒触发", "均衡方式", "工作温度", "工作电流", "总压采集",
         "总线通讯与诊断", "控制&驱动要求", "故障码上报", "故障诊断", "整车使用寿命",
         "智驾模块冗余供电", "湿度", "电压范围", "电容器寿命", "电容均衡", "电容检测",
-        "电容温度采样", "电检", "电流采样", "电源管理", "电路保护", "碰撞CPM控制解锁",
-        "碰撞检测", "终端电阻", "网络管理", "超级电容车规级认证", "远程升级（OTA）",
+        "电容温度采样", "电检", "电流采样", "电源管理", "电路保护", "碰撞后解锁驱动",
+        "碰撞检测", "终端电阻", "网络管理", "电容模组车规级认证", "远程升级（OTA）",
         "通信方式", "防水等级", "限流功能", "静态电流", "额定电压", "额定能量",
     ];
 
@@ -561,19 +566,19 @@ fn a_name_in_a_docstring_or_a_comment_is_not_a_citation() {
 
 /// ① A Chinese name is a Python identifier, so a call to it is a citation.
 ///
-/// The lexer used to read `[A-Za-z_][A-Za-z0-9_]*`, so `主驾门解锁驱动()` produced no
+/// The lexer used to read `[A-Za-z_][A-Za-z0-9_]*`, so `示例解锁驱动()` produced no
 /// call site and a Chinese contract could cite nothing at all.
 #[test]
 fn a_chinese_identifier_call_is_a_citation() {
     let conn = memory_db();
-    callable_entry(&conn, "主驾门解锁驱动", 10);
-    let driver = entry_id(&conn, "主驾门解锁驱动");
-    let source = "def test_unlock():\n    dut.主驾门解锁驱动()\n";
+    callable_entry(&conn, "示例解锁驱动", 10);
+    let driver = entry_id(&conn, "示例解锁驱动");
+    let source = "def test_unlock():\n    dut.示例解锁驱动()\n";
 
     let found = mentions(source);
     let named: Vec<&str> = found.iter().map(|mention| mention.text.as_str()).collect();
-    assert!(named.contains(&"主驾门解锁驱动"), "{named:?}");
-    assert_eq!(found[0].text, "主驾门解锁驱动");
+    assert!(named.contains(&"示例解锁驱动"), "{named:?}");
+    assert_eq!(found[0].text, "示例解锁驱动");
     assert_eq!(found[0].line, 2);
 
     insert_script(&conn, "script_cjk", "test_unlock.py", source);
@@ -618,24 +623,24 @@ fn a_chinese_name_passed_to_the_device_is_a_citation() {
 #[test]
 fn a_chinese_name_in_a_docstring_comment_or_constant_is_not_a_citation() {
     let conn = memory_db();
-    callable_entry(&conn, "主驾门解锁驱动", 10);
-    let driver = entry_id(&conn, "主驾门解锁驱动");
+    callable_entry(&conn, "示例解锁驱动", 10);
+    let driver = entry_id(&conn, "示例解锁驱动");
     let source = concat!(
-        "CASE_TITLE = '主驾门解锁驱动'\n",
-        "STEPS = ['主驾门解锁驱动']\n",
+        "CASE_TITLE = '示例解锁驱动'\n",
+        "STEPS = ['示例解锁驱动']\n",
         "\n",
         "def test_unlock():\n",
-        "    \"\"\"对应主驾门解锁驱动，尚未实现\"\"\"\n",
-        "    # 主驾门解锁驱动 只在注释里\n",
+        "    \"\"\"对应示例解锁驱动，尚未实现\"\"\"\n",
+        "    # 示例解锁驱动 只在注释里\n",
         "    import pytest\n",
-        "    pytest.skip('主驾门解锁驱动 未实现')\n",
+        "    pytest.skip('示例解锁驱动 未实现')\n",
     );
     let named: Vec<String> = mentions(source)
         .into_iter()
         .map(|mention| mention.text)
         .collect();
     assert!(
-        !named.iter().any(|text| text.contains("主驾门解锁驱动")),
+        !named.iter().any(|text| text.contains("示例解锁驱动")),
         "prose is not a mention: {named:?}"
     );
 
@@ -647,22 +652,22 @@ fn a_chinese_name_in_a_docstring_comment_or_constant_is_not_a_citation() {
         .is_empty());
 }
 
-/// ④ A hyphenated CAN name is cited as one literal argument, and never as the two
-/// words `CAN` and `H` — the failure that would make the ruler report a nonsense
+/// ④ A hyphenated bus name is cited as one literal argument, and never as the two
+/// words `SIG` and `A` — the failure that would make the ruler report a nonsense
 /// name as a reference.
 #[test]
 fn a_hyphenated_frame_name_is_cited_as_one_literal_argument() {
     let conn = memory_db();
-    callable_entry(&conn, "CAN-H", 10);
+    callable_entry(&conn, "SIG-A", 10);
     callable_entry(&conn, "CAN", 80);
-    let high = entry_id(&conn, "CAN-H");
+    let high = entry_id(&conn, "SIG-A");
     let plain = entry_id(&conn, "CAN");
-    let source = "def test_bus():\n    dut.can_send(\"CAN-H\", payload)\n";
+    let source = "def test_bus():\n    dut.can_send(\"SIG-A\", payload)\n";
 
     let found = mentions(source);
     let named: Vec<&str> = found.iter().map(|mention| mention.text.as_str()).collect();
     assert!(
-        named.contains(&"CAN-H"),
+        named.contains(&"SIG-A"),
         "the literal argument is the name: {found:?}"
     );
     assert!(
@@ -684,18 +689,18 @@ fn a_hyphenated_frame_name_is_cited_as_one_literal_argument() {
 #[test]
 fn a_name_with_a_space_is_not_citable_and_reports_its_reason() {
     let conn = memory_db();
-    callable_entry(&conn, "主驾门 解锁驱动", 10);
+    callable_entry(&conn, "示例 解锁驱动", 10);
     let entries = recipe::list_contract(&conn, "p1", &ContractFilter::default()).expect("contract");
     let entry = entries
         .iter()
-        .find(|entry| entry.name == "主驾门 解锁驱动")
+        .find(|entry| entry.name == "示例 解锁驱动")
         .expect("the entry");
     assert!(!is_citable(entry));
     let reason = uncitable_reason(entry);
     assert!(reason.contains("空格"), "{reason}");
     // And the two shapes it fails, each for its own reason.
-    assert_eq!(cite_shape("主驾门 解锁驱动"), None);
-    assert!(!is_literal_name("主驾门 解锁驱动"));
+    assert_eq!(cite_shape("示例 解锁驱动"), None);
+    assert!(!is_literal_name("示例 解锁驱动"));
 }
 
 /// ⑥ ASCII behaviour is unchanged: the two shapes, and what stays out of both.
@@ -703,8 +708,8 @@ fn a_name_with_a_space_is_not_citable_and_reports_its_reason() {
 fn ascii_names_keep_the_shapes_they_had() {
     assert_eq!(cite_shape("ReadDataByIdentifier"), Some(CiteShape::Call));
     assert_eq!(cite_shape("can_send"), Some(CiteShape::Call));
-    assert_eq!(cite_shape("CAN-H"), Some(CiteShape::Literal));
-    assert_eq!(cite_shape("其他三门/副驾解锁驱动"), Some(CiteShape::Literal));
+    assert_eq!(cite_shape("SIG-A"), Some(CiteShape::Literal));
+    assert_eq!(cite_shape("其他通道/备用解锁驱动"), Some(CiteShape::Literal));
     // Not identifiers, and not one name either.
     assert_eq!(cite_shape("0x22"), Some(CiteShape::Literal));
     assert_eq!(cite_shape("a b"), None);

@@ -982,7 +982,7 @@ mod tests {
     #[test]
     fn dbc_is_read_as_a_can_matrix() {
         let raw = b"BO_ 80 Srs50: 8 Vector__XXX\n \
-                    SG_ SrsCrashOutpStsChks : 3|4@0+ (1,0) [0|15] \"\" CPM\n";
+                    SG_ SrsCrashOutpStsChks : 3|4@0+ (1,0) [0|15] \"\" NodeA\n";
         let extracted = extract_text("Matrix.dbc", raw).expect("extract");
         assert_eq!(extracted.format, "dbc");
         assert!(is_supported("Matrix.dbc"));
@@ -995,7 +995,7 @@ mod tests {
         // entry quotes back.
         assert!(extracted
             .text
-            .contains("SG_ SrsCrashOutpStsChks : 3|4@0+ (1,0) [0|15] \"\" CPM"));
+            .contains("SG_ SrsCrashOutpStsChks : 3|4@0+ (1,0) [0|15] \"\" NodeA"));
     }
 
     #[test]

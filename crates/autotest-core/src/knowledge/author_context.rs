@@ -8,6 +8,11 @@
 //! and edit one line" is the behaviour the design is buying; a rules page read
 //! first invites rewriting from memory, which is exactly the failure §1 names.
 //!
+//! Counts quoted in this file were measured on a private customer requirement
+//! corpus that is not part of this repository. They are order-of-magnitude
+//! evidence, not a reproducible benchmark.
+
+//!
 //! §3 also fixes what must *not* happen here: no free-form retrieval. The bundle
 //! is a pure function of the tag and the stored rows, so the same project and the
 //! same tag always produce the same prompt, and a test can assert it.
@@ -38,7 +43,7 @@ use super::recipe_pack::{self, RecipeBundle};
 
 /// What one author-step prompt gets for the whole recipe book.
 ///
-/// Measured 2026-12-01 on the 7-file `超级电容CPM` requirement corpus: with 18
+/// Measured 2026-12-01 on the 7-file customer requirement corpus: with 18
 /// extracted entries the entire context is 315–332 chars for all five tags
 /// (task 153–170, contract 162), so this budget is ~36× larger than the book and
 /// never binds. It is kept at 12 000 because the layer it actually bounds —

@@ -4,6 +4,11 @@ Status: decided (2026-11-30, revised same day — the purpose was clarified as
 "reference knowledge for the step that writes test scripts", which changed the
 target shape; see §6 for what that killed).
 
+> **Measurement provenance.** Every count in this document was measured on a
+> private customer requirement corpus that is not part of this repository. The
+> numbers are evidence of magnitude and of the before/after direction; they are
+> not a reproducible benchmark.
+
 ## 1. What the knowledge base is for
 
 Not answering questions. Feeding `autotest_script_author`: the step that writes a
@@ -44,7 +49,7 @@ Why this rather than a retrieved context dump: the model is asked to **copy and
 minimally edit a working script**, not to synthesise one from fragments. The
 smaller the edit, the smaller the chance of a silent wrong copy.
 
-**Measured, not estimated (2026-12-01).** On the 7-file `超级电容CPM` requirement
+**Measured, not estimated (2026-12-01).** On the 7-file customer requirement
 corpus the assembled context is **315–332 characters** for all five task tags at
 a 12 000-character budget (task 153–170, contract 162 for 3 entries, no exemplars
 and no rules in that project): `truncated` false, nothing dropped. The budget is
@@ -84,10 +89,10 @@ see §5 units 5c/5d.
 **Re-measured after unit 6e (2026-12-02).** Two extractor gaps close. A requirement sheet
 that labels its rows `序号 | 类别 | 要求说明 | 备注` now opens — 类别 was not a synonym, so
 all 16 of its rows were unreachable — and a signal row whose *name* cell wrapped onto a line
-of its own (`| uC_AFE_SDA1` / `uC_AFE_SCL1 | IIC总线… |  |`) now yields one entry per name
+of its own (`| signal_data` / `signal_clock | IIC总线… |  |`) now yields one entry per name
 instead of being refused. The same corpus yields **77 entries** (callable 7, param 70):
-`超级电容技术需求_20251222.xlsx` 30 → **46**, `CPM低软开发需求0312.docx` 10 → **12**,
-`0409` 4 → **6**, `V1.1_20260530` 4 → **6**, the other three documents unchanged. The 22 new
+`workbook.xlsx` 30 → **46**, `doc-a.docx` 10 → **12**,
+`doc-b.docx` 4 → **6**, `doc-c.docx` 4 → **6**, the other three documents unchanged. The 22 new
 entries are exactly 16 requirement rows and 6 signal names; the pre-existing 55 are
 byte-identical (compared in code, empty diff), no entry name contains a space, and the noise
 tokens (`KL15`, `KL30`, `IP67`, `0x00`, `0xFF`, `TSR015`) still name nothing. The `.dbc` is
@@ -170,9 +175,9 @@ right".
 | 5 | acceptance: wiring + real-corpus measurement | 1 d | import fills the recipe book, read/rebuild routes answer, and one real corpus yields counted entries — **done 2026-12-01**: 6/7 files imported (PDF needs the bundled interpreter), 18 entries, 0 callables, budget measured at 315–332 chars |
 | 5b | acceptance: generated-script pass rate on 20 real tasks | 1 d | first number in the journal, and a re-run procedure |
 | 5c | **extraction on real Word/Excel tables** — blank-line-separated rows and requirement-table headers (`功能项`, `序号`) — found by unit 5 | 1–2 d | the 281 rows counted in the same corpus become entries with spans — **done 2026-12-01**: tables open across blank lines, the two header gaps close, and the corpus yields 49 spanned entries (was 18, all noise). 49 of 281, not 281: wrapped rows (a cell continued on the next line) end a block, the 182-row pin/NVM tables in `04-sysfunc.docx` have no name column (`引脚`, `信号`), and repeated names dedupe. Row-continuation merging is the next step |
-| 5d | **continuation merging** — a row whose cell wrapped in Word ends the block one cell short of the header | 1 d | **done 2026-12-01**: the 6 rows behind the wrapped `uC_DOH_BUCK_FB` cell become entries (49 → 55, param 42 → 48, same 21-warning clippy, 123 tests). The other 6 wrapped rows are refused on purpose: their *name* cell is the wrapped one (`uC_AFE_SDA1` / `uC_AFE_SCL1`), and a name is never built by concatenation |
+| 5d | **continuation merging** — a row whose cell wrapped in Word ends the block one cell short of the header | 1 d | **done 2026-12-01**: the 6 rows behind the wrapped `signal_buck_fb` cell become entries (49 → 55, param 42 → 48, same 21-warning clippy, 123 tests). The other 6 wrapped rows are refused on purpose: their *name* cell is the wrapped one (`signal_data` / `signal_clock`), and a name is never built by concatenation |
 | 5e | **CAN matrix (`.dbc`)** — the first corpus that contains interface data; the `.xlsx` matrix is a layout, the `.dbc` is the same data as text | 1–2 d | **done 2026-12-01**: `.dbc` is a supported format — `BO_` → `message`, `SG_` → `param` (bit layout, factor/offset, limits, unit), `CM_` → description, `VAL_` → value domain, each entry's span covering the file's own lines; GB18030 matrices (the real one is) decoded through the OS code page instead of refused. 138 tests, same 21 clippy warnings. Measured: DBC **106 entries** (11 message / 95 param), 106/106 spans verbatim; the same matrix as `.xlsx` yields 0, the questionnaire 47 of which ~6 usable. Known gap: the upload picker's `accept` list in `services/autotest/ui` does not offer `.dbc` yet (outside this crate) |
-| 5f | **header synonyms and a wrapped name cell** — `类别`/`信号` as role words, and a name cell that wrapped onto its own line | 1 d | **done 2026-12-02**: `类别` names the row of a requirement sheet (16 rows recovered) and `信号` names the row of a signal table; a name column whose cell wrapped across two lines yields **one entry per name** (`3 × uC_AFE_SDA1` + `3 × uC_AFE_SCL1`) instead of being refused, each quoting the row verbatim. 55 → **77** entries (callable 7, param 70), the old 55 byte-identical, noise tokens still 0, `.dbc` still 106 identical entries, **154 tests**, same 21 clippy warnings. A header cell must be a label, not a sentence — without that rule `类别` turns a 20-row diagnostic legend into parameters |
+| 5f | **header synonyms and a wrapped name cell** — `类别`/`信号` as role words, and a name cell that wrapped onto its own line | 1 d | **done 2026-12-02**: `类别` names the row of a requirement sheet (16 rows recovered) and `信号` names the row of a signal table; a name column whose cell wrapped across two lines yields **one entry per name** (`3 × signal_data` + `3 × signal_clock`) instead of being refused, each quoting the row verbatim. 55 → **77** entries (callable 7, param 70), the old 55 byte-identical, noise tokens still 0, `.dbc` still 106 identical entries, **154 tests**, same 21 clippy warnings. A header cell must be a label, not a sentence — without that rule `类别` turns a 20-row diagnostic legend into parameters |
 | 6 | staleness: `doc → entries` reverse index, rebuild only affected entries | 1–2 d | editing a document rebuilds exactly its entries — **done 2026-12-02**: deleting a document deletes its entries in the same transaction, a rebuild sweeps entries whose document has no chunk left (`pruned` in the answer), and re-importing a file under its old name removes the copy it replaces instead of sitting beside it. Incremental rebuild **rejected on measurement**: 6 documents / 55 entries rebuild in **232 ms** (was 1.39 s at one commit per document), and re-importing one 400 ms document costs 363–445 ms on its own — the walk is not the cost, the fsync and the extraction are. 147 tests, same 21 clippy warnings |
 
 Unit 5 before unit 6. Unit 4 can start in parallel with 2 using seeded fixtures.

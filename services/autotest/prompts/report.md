@@ -34,7 +34,7 @@ outputs: report{markdown,counts}
 
 ```markdown
 # 测试报告 wf-xxxx
-- 模块：CPM
+- 模块：<模块名>
 - 设计用例数：34
 - 执行脚本数：34
 - 执行用例数：N（另有 M 条骨架跳过，未计通过）

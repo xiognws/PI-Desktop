@@ -2,6 +2,11 @@
 //!
 //! These stay next to the extraction rules rather than next to the database:
 //! every assertion here is about what the text says, not about what was stored.
+//!
+//! Counts quoted in this file were measured on a private customer requirement
+//! corpus that is not part of this repository. They are order-of-magnitude
+//! evidence, not a reproducible benchmark.
+
 
 use super::recipe::ContractKind;
 use super::recipe_extract::{extract_document, ContractDraft, DocChunk};
@@ -136,18 +141,18 @@ const WORD_SIGNAL_TABLE: &str = "\
 
 | 信号名 | 描述 | 上电默认 |
 
-| uC_DOH_BUCK_EN | 充电使能，高有效 | 0 |
+| signal_buck_en | 充电使能，高有效 | 0 |
 
-| uC_IA_VBuck_OUT | 超级电容端电压监测 | 0 |
+| signal_vbuck | 端电压监测 | 0 |
 ";
 
 #[test]
 fn a_table_separated_by_blank_lines_still_opens() {
     let doc = extract_document(&[DocChunk::new(WORD_SIGNAL_TABLE, 0)]);
-    let enable = draft(&doc, ContractKind::Param, "uC_DOH_BUCK_EN");
+    let enable = draft(&doc, ContractKind::Param, "signal_buck_en");
     assert_eq!(enable.params.len(), 1);
     assert_eq!(enable.params[0].description, "充电使能，高有效");
-    assert!(doc.iter().any(|draft| draft.name == "uC_IA_VBuck_OUT"));
+    assert!(doc.iter().any(|draft| draft.name == "signal_vbuck"));
 
     // The span still quotes the row itself, not the block it sits in.
     let quoted: String = WORD_SIGNAL_TABLE
@@ -155,7 +160,7 @@ fn a_table_separated_by_blank_lines_still_opens() {
         .skip(enable.char_start)
         .take(enable.char_end - enable.char_start)
         .collect();
-    assert_eq!(quoted, "| uC_DOH_BUCK_EN | 充电使能，高有效 | 0 |");
+    assert_eq!(quoted, "| signal_buck_en | 充电使能，高有效 | 0 |");
 }
 
 #[test]
@@ -203,7 +208,7 @@ fn a_row_of_a_different_width_ends_the_table() {
 const REQUIREMENT_TABLE: &str = "\
 | 序号 | 功能项 | 参数说明 | 备注 |
 
-| 1 | 碰撞CPM控制解锁 | 碰撞后驱动两轮四门解锁 | 详细需求见附件 |
+| 1 | 碰撞解锁驱动 | 碰撞后驱动两轮四门解锁 | 详细需求见附件 |
 
 | 2 | 电容温度采样 | [-40,+125]℃，≤±2℃ |  |
 
@@ -213,7 +218,7 @@ const REQUIREMENT_TABLE: &str = "\
 #[test]
 fn a_requirement_table_is_read_through_its_own_headers() {
     let doc = extract_document(&[DocChunk::new(REQUIREMENT_TABLE, 0)]);
-    let unlock = draft(&doc, ContractKind::Param, "碰撞CPM控制解锁");
+    let unlock = draft(&doc, ContractKind::Param, "碰撞解锁驱动");
     assert!(unlock.params[0].description.contains("两轮四门"));
 
     // 序号 names no entry: sequence numbers are a shape, not a name.
@@ -275,27 +280,27 @@ fn a_column_of_bare_literals_is_not_a_name_column() {
 
 /// A table row whose *description* cell wraps in Word: the row arrives as three
 /// paragraphs and the first one stops before the closing pipe, so the row looks
-/// one cell short. The real corpus has this shape in all three CPM documents.
+/// one cell short. The real corpus has this shape in all three documents.
 const WRAPPED_CELL_TABLE: &str = "\
 | 信号名 | 描述 | 上电/唤醒默认 |
 
-| uC_DOH_BUCK_EN | 充电使能，高有效 | 0 |
+| signal_buck_en | 充电使能，高有效 | 0 |
 
-| uC_DOH_BUCK_FB | 充电方式切换：
+| signal_buck_fb | 充电方式切换：
 输出高：恒流充电
 输入高阻：恒压充电。 | 不配置 |
 
-| uC_IA_VBuck_OUT | 超级电容端电压监测，同时接入ADC和比较器输入端。 |  |
+| signal_vbuck | 端电压监测，同时接入ADC和比较器输入端。 |  |
 
 | 信号名 | 描述 | 上电/唤醒默认 |
 
-| uC_DOH_TS | AFE唤醒信号，高有效 |  |
+| signal_wake | AFE唤醒信号，高有效 |  |
 ";
 
 #[test]
 fn a_wrapped_cell_is_completed_from_the_lines_below_it() {
     let doc = extract_document(&[DocChunk::new(WRAPPED_CELL_TABLE, 0)]);
-    let feedback = draft(&doc, ContractKind::Param, "uC_DOH_BUCK_FB");
+    let feedback = draft(&doc, ContractKind::Param, "signal_buck_fb");
     // The whole cell, joined with a space, and no continuation left as prose.
     assert!(
         feedback.params[0].description.contains("充电方式切换"),
@@ -312,17 +317,17 @@ fn a_wrapped_cell_is_completed_from_the_lines_below_it() {
     assert!(!feedback.params[0].description.contains('\n'), "{doc:?}");
     // The row that follows the repaired one is still part of the block.
     assert!(
-        doc.iter().any(|draft| draft.name == "uC_IA_VBuck_OUT"),
+        doc.iter().any(|draft| draft.name == "signal_vbuck"),
         "{doc:?}"
     );
     // …and the repeated header still opens the next block instead of a row.
-    assert!(doc.iter().any(|draft| draft.name == "uC_DOH_TS"), "{doc:?}");
+    assert!(doc.iter().any(|draft| draft.name == "signal_wake"), "{doc:?}");
 }
 
 #[test]
 fn a_completed_row_span_covers_every_line_it_was_built_from() {
     let doc = extract_document(&[DocChunk::new(WRAPPED_CELL_TABLE, 0)]);
-    let feedback = draft(&doc, ContractKind::Param, "uC_DOH_BUCK_FB");
+    let feedback = draft(&doc, ContractKind::Param, "signal_buck_fb");
     let quoted: String = WRAPPED_CELL_TABLE
         .chars()
         .skip(feedback.char_start)
@@ -330,7 +335,7 @@ fn a_completed_row_span_covers_every_line_it_was_built_from() {
         .collect();
     assert_eq!(
         quoted,
-        "| uC_DOH_BUCK_FB | 充电方式切换：\n输出高：恒流充电\n输入高阻：恒压充电。 | 不配置 |"
+        "| signal_buck_fb | 充电方式切换：\n输出高：恒流充电\n输入高阻：恒压充电。 | 不配置 |"
     );
 }
 
@@ -377,25 +382,25 @@ fn more_than_two_continuation_lines_are_not_merged() {
 
 #[test]
 fn a_wrapped_name_cell_is_not_joined_into_one_name() {
-    // `uC_AFE_SDA1` and `uC_AFE_SCL1` are two signals in one cell. Joining them
-    // into the single name `uC_AFE_SDA1 uC_AFE_SCL1` would put a name in the
+    // `signal_data` and `signal_clock` are two signals in one cell. Joining them
+    // into the single name `signal_data signal_clock` would put a name in the
     // book that no document writes and no script can call, so the row is read
     // as two entries — one per name — each quoting the row it comes from.
     let text = "\
 | 信号名 | 描述 | 上电/唤醒默认 |
 
-| uC_DIL_AFE_INT1 | AFE故障上报中断输入，低有效 |  |
+| signal_int1 | AFE故障上报中断输入，低有效 |  |
 
-| uC_AFE_SDA1
-uC_AFE_SCL1 | IIC总线，通过IIC总线下达均衡指令。 |  |
+| signal_data
+signal_clock | IIC总线，通过IIC总线下达均衡指令。 |  |
 ";
     let doc = extract_document(&[DocChunk::new(text, 0)]);
     assert!(
         doc.iter().all(|draft| !draft.name.contains(' ')),
         "a name is never assembled from two lines: {doc:?}"
     );
-    assert!(doc.iter().any(|draft| draft.name == "uC_AFE_SDA1"), "{doc:?}");
-    assert!(doc.iter().any(|draft| draft.name == "uC_AFE_SCL1"), "{doc:?}");
+    assert!(doc.iter().any(|draft| draft.name == "signal_data"), "{doc:?}");
+    assert!(doc.iter().any(|draft| draft.name == "signal_clock"), "{doc:?}");
 }
 
 // ---- Unit 6e: 类别/信号 headers, and a name cell that wrapped in Word ----
@@ -430,14 +435,14 @@ fn a_bare_信号_column_names_the_rows() {
     let text = "\
 | 信号 | 描述 | 上电默认 |
 
-| uC_DOH_BUCK_EN | 充电使能，高有效 | 0 |
+| signal_buck_en | 充电使能，高有效 | 0 |
 
-| uC_DOH_BUCK_FB | 充电状态反馈 | 0 |
+| signal_buck_fb | 充电状态反馈 | 0 |
 ";
     let doc = extract_document(&[DocChunk::new(text, 0)]);
-    let enable = draft(&doc, ContractKind::Param, "uC_DOH_BUCK_EN");
+    let enable = draft(&doc, ContractKind::Param, "signal_buck_en");
     assert_eq!(enable.params[0].description, "充电使能，高有效");
-    assert!(doc.iter().any(|draft| draft.name == "uC_DOH_BUCK_FB"), "{doc:?}");
+    assert!(doc.iter().any(|draft| draft.name == "signal_buck_fb"), "{doc:?}");
 }
 
 /// The corpus shape: a signal table row whose **name** cell holds two names on
@@ -445,12 +450,12 @@ fn a_bare_信号_column_names_the_rows() {
 const WRAPPED_NAME_TABLE: &str = "\
 | 信号名 | 描述 | 上电/唤醒默认 |
 
-| uC_DIL_AFE_INT1 | AFE故障上报中断输入，低有效 |  |
+| signal_int1 | AFE故障上报中断输入，低有效 |  |
 
-| uC_AFE_SDA1
-uC_AFE_SCL1 | IIC总线，通过IIC总线下达均衡指令。 |  |
+| signal_data
+signal_clock | IIC总线，通过IIC总线下达均衡指令。 |  |
 
-| uC_DOH_TS | AFE唤醒信号，高有效 |  |
+| signal_wake | AFE唤醒信号，高有效 |  |
 
 | 温度 | Uov_cell | Uno_cell |
 
@@ -460,8 +465,8 @@ uC_AFE_SCL1 | IIC总线，通过IIC总线下达均衡指令。 |  |
 #[test]
 fn a_wrapped_name_cell_yields_one_entry_per_name_with_the_rows_span() {
     let doc = extract_document(&[DocChunk::new(WRAPPED_NAME_TABLE, 0)]);
-    let data = draft(&doc, ContractKind::Param, "uC_AFE_SDA1");
-    let clock = draft(&doc, ContractKind::Param, "uC_AFE_SCL1");
+    let data = draft(&doc, ContractKind::Param, "signal_data");
+    let clock = draft(&doc, ContractKind::Param, "signal_clock");
     // Both names share the row's description…
     assert!(data.params[0].description.contains("IIC总线"), "{doc:?}");
     assert_eq!(data.params[0].description, clock.params[0].description);
@@ -474,7 +479,7 @@ fn a_wrapped_name_cell_yields_one_entry_per_name_with_the_rows_span() {
             .collect();
         assert_eq!(
             quoted,
-            "| uC_AFE_SDA1\nuC_AFE_SCL1 | IIC总线，通过IIC总线下达均衡指令。 |  |"
+            "| signal_data\nsignal_clock | IIC总线，通过IIC总线下达均衡指令。 |  |"
         );
     }
 }
@@ -482,35 +487,35 @@ fn a_wrapped_name_cell_yields_one_entry_per_name_with_the_rows_span() {
 #[test]
 fn a_name_fold_that_is_not_two_identifiers_drops_the_whole_row() {
     // A fragment followed by prose is not a name list: the joined cell would be
-    // `uC_X1 充电使能，高有效`. Emitting either half would invent a name or a
+    // `probe_x1 充电使能，高有效`. Emitting either half would invent a name or a
     // description-shaped entry, so the row produces nothing at all.
     let text = "\
 | 信号名 | 描述 | 上电/唤醒默认 |
 
-| uC_DOH_BUCK_EN | 充电使能，高有效 | 0 |
+| signal_buck_en | 充电使能，高有效 | 0 |
 
-| uC_X1
+| probe_x1
 充电使能，高有效 | 0 |  |
 ";
     let doc = extract_document(&[DocChunk::new(text, 0)]);
     assert!(
-        doc.iter().all(|draft| !draft.name.contains("uC_X")),
+        doc.iter().all(|draft| !draft.name.contains("probe_x")),
         "a row that cannot be split into identifiers must be dropped: {doc:?}"
     );
-    assert!(doc.iter().any(|draft| draft.name == "uC_DOH_BUCK_EN"), "{doc:?}");
+    assert!(doc.iter().any(|draft| draft.name == "signal_buck_en"), "{doc:?}");
 
     // A fragment completed by a bare value is refused for the same reason.
     let numeric = "\
 | 信号名 | 描述 | 默认 |
 
-| uC_DOH_BUCK_EN | 充电使能 | 0 |
+| signal_buck_en | 充电使能 | 0 |
 
-| uC_Y1
+| probe_y1
 1 | 0 |  |
 ";
     let doc = extract_document(&[DocChunk::new(numeric, 0)]);
     assert!(
-        doc.iter().all(|draft| !draft.name.contains("uC_Y") && draft.name != "1"),
+        doc.iter().all(|draft| !draft.name.contains("probe_y") && draft.name != "1"),
         "{doc:?}"
     );
 }
@@ -586,13 +591,13 @@ fn a_repaired_block_stops_at_an_unclosed_line() {
     let text = "\
 | 信号名 | 描述 | 上电/唤醒默认 |
 
-| uC_DOH_BUCK_EN | 充电使能，高有效 | 0 |
+| signal_buck_en | 充电使能，高有效 | 0 |
 
-| uC_DOH_BUCK_FB | 充电方式切换：
+| signal_buck_fb | 充电方式切换：
 输出高：恒流充电
 输入高阻：恒压充电。 | 不配置 |
 
-| uC_IA_VBuck_OUT | 超级电容端电压监测。 |  |
+| signal_vbuck | 端电压监测。 |  |
 
 | TSR No. | FSR-ID | TSR内容
 TSR Content | 安全等级
@@ -603,7 +608,7 @@ TSR Content | 安全等级
         "a sibling table's wrapped header is not a row: {doc:?}"
     );
     assert!(
-        doc.iter().any(|draft| draft.name == "uC_IA_VBuck_OUT"),
+        doc.iter().any(|draft| draft.name == "signal_vbuck"),
         "{doc:?}"
     );
 }
@@ -634,17 +639,17 @@ NS_ :
 
 BS_:
 
-BU_: CPM
+BU_: NodeA
 
 BO_ 80 Srs50: 8 Vector__XXX
- SG_ SrsCrashOutpStsChks : 3|4@0+ (1,0) [0|15] "" CPM
- SG_ SrsCycCntr050 : 51|4@0+ (1,0) [0|15] "" CPM
+ SG_ SrsCrashOutpStsChks : 3|4@0+ (1,0) [0|15] "" NodeA
+ SG_ SrsCycCntr050 : 51|4@0+ (1,0) [0|15] "" NodeA
 
-BO_ 419361024 ExtFrame: 8 CPM
- SG_ CPM_Cell1Vol m0 : 7|8@1- (0.1,0) [0|25.5] "V" Vector__XXX
+BO_ 419361024 ExtFrame: 8 NodeA
+ SG_ Cell1Vol m0 : 7|8@1- (0.1,0) [0|25.5] "V" Vector__XXX
 
-BO_ 597 CPM255: 32 CPM
- SG_ CPM_BoardTemp : 55|8@0+ (1,-50) [-50|205] "C" Vector__XXX
+BO_ 597 Frame255: 32 NodeA
+ SG_ BoardTemp : 55|8@0+ (1,-50) [-50|205] "C" Vector__XXX
 
 CM_ BO_ 80 "碰撞报文";
 CM_ SG_ 80 SrsCrashOutpStsChks "碰撞校验信号";
@@ -685,7 +690,7 @@ fn a_dbc_signal_becomes_a_param_with_limits_and_unit() {
     let text = dbc_text();
     let doc = extract_document(&[DocChunk::new(text, 0)]);
 
-    let signal = draft(&doc, ContractKind::Param, "CPM_BoardTemp");
+    let signal = draft(&doc, ContractKind::Param, "BoardTemp");
     let param = &signal.params[0];
     assert_eq!(param.range, "-50|205");
     assert_eq!(param.data_type, "u8");
@@ -693,12 +698,12 @@ fn a_dbc_signal_becomes_a_param_with_limits_and_unit() {
     assert!(param.description.contains("bit 55|8@0+"), "{param:?}");
     assert!(param.description.contains("factor 1 offset -50"), "{param:?}");
     assert!(
-        param.description.contains("message CPM255 (0x255)"),
+        param.description.contains("message Frame255 (0x255)"),
         "{param:?}"
     );
 
     // Signed and little-endian: `u`/`i` and the order token come from the line.
-    let scaled = draft(&doc, ContractKind::Param, "CPM_Cell1Vol");
+    let scaled = draft(&doc, ContractKind::Param, "Cell1Vol");
     assert_eq!(scaled.params[0].data_type, "i8");
     assert_eq!(scaled.params[0].range, "0|25.5");
     assert!(scaled.params[0].description.contains("bit 7|8@1-"));
@@ -724,10 +729,10 @@ fn a_dbc_comment_lands_on_the_entry_it_comments() {
     );
     // An empty comment is not an attachment: the entry keeps only what the line
     // says, rather than a dangling separator.
-    let empty = draft(&doc, ContractKind::Message, "CPM255");
+    let empty = draft(&doc, ContractKind::Message, "Frame255");
     assert_eq!(
         empty.params[0].description,
-        "sender CPM; raw id 597"
+        "sender NodeA; raw id 597"
     );
 }
 
@@ -792,7 +797,7 @@ fn a_dbc_span_quotes_the_source_lines_verbatim() {
     let signal = draft(&doc, ContractKind::Param, "SrsCrashOutpStsChks");
     assert_eq!(
         slice(&text, signal.char_start, signal.char_end),
-        "SG_ SrsCrashOutpStsChks : 3|4@0+ (1,0) [0|15] \"\" CPM\n\
+        "SG_ SrsCrashOutpStsChks : 3|4@0+ (1,0) [0|15] \"\" NodeA\n\
          CM_ SG_ 80 SrsCrashOutpStsChks \"碰撞校验信号\";\n\
          VAL_ 80 SrsCrashOutpStsChks 0 \"NoCrash\" 1 \"crash\" ;"
     );
@@ -821,10 +826,10 @@ fn dbc_offsets_survive_a_chunk_split() {
         DocChunk::new(first, 0),
         DocChunk::new(second, split),
     ]);
-    let frame = draft(&doc, ContractKind::Message, "CPM255");
+    let frame = draft(&doc, ContractKind::Message, "Frame255");
     assert_eq!(
         slice(&text, frame.char_start, frame.char_end),
-        "BO_ 597 CPM255: 32 CPM"
+        "BO_ 597 Frame255: 32 NodeA"
     );
 }
 

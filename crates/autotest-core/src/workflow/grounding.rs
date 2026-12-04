@@ -390,7 +390,7 @@ mod tests {
 
     #[test]
     fn picks_the_clause_with_a_threshold() {
-        let body = "- 采集单体电压，范围 0~5000 mV，采样周期 100 ms。\n- 当单体电压超过 4200 mV 时，应在 200 ms 内上报过压故障。\n- 支持 CAN 报文 0x351 上报总电压与总电流。\n- 上电自检应在 500 ms 内完成，失败时点亮故障灯。";
+        let body = "- 采集单体电压，范围 0~5000 mV，采样周期 100 ms。\n- 当单体电压超过 4200 mV 时，应在 200 ms 内上报过压故障。\n- 支持 CAN 报文 0x123 上报总电压与总电流。\n- 上电自检应在 500 ms 内完成，失败时点亮故障灯。";
         let quote = best_sentence(body, "采集单体电压，范围 0~5000 mV，采样周期 100 ms。");
         assert_eq!(quote, "- 当单体电压超过 4200 mV 时，应在 200 ms 内上报过压故障。");
     }

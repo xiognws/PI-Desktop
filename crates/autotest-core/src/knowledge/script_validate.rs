@@ -397,7 +397,7 @@ impl Index {
 
         self.check_assertions(&masked, source, &lines, &bindings, &mut report);
         // The second name shape the index records: a documented name passed as one
-        // string argument of a device call (`dut.can_send("CAN-H")`). Counted here
+        // string argument of a device call (`dut.can_send("SIG-A")`). Counted here
         // with the same `names` map and the same (entry, line) unit as a callee, so
         // `report.citations` stays comparable with `kb_entry_citations`.
         for literal in lex::named_string_arguments(&masked, source) {

@@ -22,9 +22,9 @@
 //!   there, and is not one here.
 //! * **The reference carries the entry's own name.** A name that is a Python
 //!   identifier — ASCII or Chinese — is drafted as a call (`client.ReadVin(…)`,
-//!   `client.主驾门解锁驱动()`); a name that is not (`CAN-H`,
-//!   `其他三门/副驾解锁驱动`) is drafted as one string argument
-//!   (`client.call("CAN-H")`). Both are shapes the citation lexer reads, and
+//!   `client.示例解锁驱动()`); a name that is not (`SIG-A`,
+//!   `其他通道/备用解锁驱动`) is drafted as one string argument
+//!   (`client.call("SIG-A")`). Both are shapes the citation lexer reads, and
 //!   neither invents a name the document does not contain.
 //! * **It cannot change how a run behaves on its own.** The drafted call sits in a
 //!   `lambda` the test does not invoke through the block; a skeleton still skips,
@@ -95,7 +95,7 @@ pub struct Matched {
     /// so the index records an identifier basis as well as the call.
     pub identifier: Option<String>,
     /// The drafted call (`client.ReadDataByIdentifier(0xF190, timeout_ms=1)` or
-    /// `client.call("CAN-H")`), `None` when the name is neither an identifier nor
+    /// `client.call("SIG-A")`), `None` when the name is neither an identifier nor
     /// one string literal.
     pub call: Option<String>,
     /// `call` or `literal` — which shape of reference the block writes, recorded
@@ -111,7 +111,7 @@ pub struct Plan {
     pub entries: usize,
     /// Of those, the ones a Python file can actually reference: a callable name that
     /// is a Python identifier or one string literal, or a `0x..` identifier. A name
-    /// that is neither — `主驾门 解锁驱动`, the shape a wrapped table cell produces —
+    /// that is neither — `示例 解锁驱动`, the shape a wrapped table cell produces —
     /// cannot be cited from code at all, and pretending otherwise would be a fake
     /// row; [`Plan::uncitable`] carries it with the reason.
     pub citable: usize,
@@ -253,8 +253,8 @@ fn identifier_of(text: &str) -> Option<String> {
 }
 
 /// A name a Python file can call. The lexer reads Python 3's identifier rule, CJK
-/// included, so `主驾门解锁驱动` is callable; a name that is not an identifier
-/// (`CAN-H`, `其他三门/副驾解锁驱动`) is instead passed as one string argument by
+/// included, so `示例解锁驱动` is callable; a name that is not an identifier
+/// (`SIG-A`, `其他通道/备用解锁驱动`) is instead passed as one string argument by
 /// [`literal_expression`], and [`crate::knowledge::recipe_citations::cite_shape`]
 /// is the single place that decides which of the two applies.
 fn is_callable_name(name: &str) -> bool {
@@ -436,11 +436,11 @@ fn call_expression(entry: &ContractEntry) -> String {
 }
 
 /// The drafted call for a name that is not a Python identifier:
-/// `client.call("CAN-H")`.
+/// `client.call("SIG-A")`.
 ///
 /// `client.call` is the one name here the document does not describe, and it is
 /// deliberate: the entry's own name is what the citation index matches, so the
-/// call has to *carry* it as data. Writing `client.CAN-H(...)` is not Python, and
+/// call has to *carry* it as data. Writing `client.SIG-A(...)` is not Python, and
 /// writing `client.CAN_H(...)` would cite a name the document never wrote. The
 /// block sits in a `lambda` the test never invokes, so this is a draft a human
 /// copies, not a call anything executes.
@@ -453,11 +453,11 @@ fn literal_expression(entry: &ContractEntry) -> String {
 }
 
 /// The drafted reference for a `param` entry: the signal's name handed to a harness
-/// helper — `client.read_signal("uC_AFE_SDA1")`.
+/// helper — `client.read_signal("signal_data")`.
 ///
 /// `read_signal` is the second name in this block the document does not describe (the
 /// first is `client.call`), and it is here for the same reason: the document names a
-/// *signal*, not a client method. `client.uC_AFE_SDA1()` would claim a method the
+/// *signal*, not a client method. `client.signal_data()` would claim a method the
 /// document never described, while the string argument claims only that the document
 /// documents a signal by this name — which is exactly what the entry row says. As
 /// everywhere in this block the expression sits in a `lambda` the test never invokes,
@@ -619,7 +619,7 @@ pub fn plan(conn: &Connection, project_id: &str, cases: &[Value]) -> ApiResult<P
         }
         let mut matched: Vec<Matched> = Vec::new();
         // One name, one drafted line. A document set that ships three versions of the
-        // same requirement lists `uC_AFE_SDA1` three times, and the index records all
+        // same requirement lists `signal_data` three times, and the index records all
         // three entries when the script names it once — so writing the same lambda
         // three times would only make the block repeat itself. The entry that survives
         // is the first in contract order, which is the tie-break the sort above already
@@ -941,7 +941,7 @@ mod tests {
     #[test]
     fn a_name_with_a_space_is_reported_with_the_reason_it_cannot_be_cited() {
         let conn = memory_db();
-        callable(&conn, "主驾门 解锁驱动", "", "", 10);
+        callable(&conn, "示例 解锁驱动", "", "", 10);
 
         let batch = plan(&conn, "p1", &[vin_case()]).expect("plan");
         assert_eq!(batch.entries, 1);
@@ -966,11 +966,11 @@ mod tests {
     fn chinese_and_hyphenated_contract_names_are_cited_end_to_end() {
         let conn = memory_db();
         let names = [
-            "CAN-H",
-            "CAN-L",
-            "主驾门公共端",
-            "主驾门解锁驱动",
-            "其他三门/副驾解锁驱动",
+            "SIG-A",
+            "SIG-B",
+            "示例公共端",
+            "示例解锁驱动",
+            "其他通道/备用解锁驱动",
             "对外供电",
             "碰撞硬线信号接收",
         ];
@@ -1017,13 +1017,13 @@ mod tests {
         assert!(
             bodies
                 .iter()
-                .any(|body| body.contains("client.主驾门解锁驱动(")),
+                .any(|body| body.contains("client.示例解锁驱动(")),
             "a Chinese identifier must be drafted as a call"
         );
         assert!(
             bodies
                 .iter()
-                .any(|body| body.contains("client.call('CAN-H')")),
+                .any(|body| body.contains("client.call('SIG-A')")),
             "a hyphenated name must be drafted as an argument"
         );
 
@@ -1058,16 +1058,16 @@ mod tests {
     #[test]
     fn a_chinese_name_in_prose_is_not_a_citation() {
         let conn = memory_db();
-        callable(&conn, "主驾门解锁驱动", "", "", 10);
+        callable(&conn, "示例解锁驱动", "", "", 10);
         let source = concat!(
-            "CASE_TITLE = '主驾门解锁驱动'\n",
-            "STEPS = ['主驾门解锁驱动']\n",
+            "CASE_TITLE = '示例解锁驱动'\n",
+            "STEPS = ['示例解锁驱动']\n",
             "\n",
             "def test_unlock():\n",
-            "    \"\"\"验证 主驾门解锁驱动 的动作\"\"\"\n",
-            "    # 主驾门解锁驱动 只在注释里\n",
+            "    \"\"\"验证 示例解锁驱动 的动作\"\"\"\n",
+            "    # 示例解锁驱动 只在注释里\n",
             "    import pytest\n",
-            "    pytest.skip('主驾门解锁驱动 未实现')\n",
+            "    pytest.skip('示例解锁驱动 未实现')\n",
         );
         let indexed = vec![("script_prose".to_string(), source.to_string())];
         let written = recipe_citations::refresh_scripts(&conn, "p1", &indexed).expect("refresh");
@@ -1192,19 +1192,19 @@ mod tests {
     ///
     /// This is the half that was missing — the 7-callable contract of a real project
     /// left every `param` row with an empty column, so a signal the document spells
-    /// out (`uC_AFE_SDA1`) could not be cited by any generated script.
+    /// out (`signal_data`) could not be cited by any generated script.
     #[test]
     fn a_signal_row_is_drafted_as_an_argument_and_indexed() {
         let conn = memory_db();
-        param(&conn, "uC_AFE_SDA1", "doc-pin", 10, 50);
-        let cases = vec![signal_case("uC_AFE_SDA1")];
+        param(&conn, "signal_data", "doc-pin", 10, 50);
+        let cases = vec![signal_case("signal_data")];
 
         let batch = plan(&conn, "p1", &cases).expect("plan");
         assert_eq!(batch.entries, 1);
         assert_eq!(batch.citable, 1, "{:#?}", batch.uncitable);
         assert_eq!(batch.uncitable.len(), 0);
         assert_eq!(batch.uncovered.len(), 0);
-        let matched = &batch.matched["uC_AFE_SDA1-边界检查"];
+        let matched = &batch.matched["signal_data-边界检查"];
         assert_eq!(matched.len(), 1);
         assert_eq!(matched[0].kind, "param");
         assert_eq!(
@@ -1214,7 +1214,7 @@ mod tests {
         );
         assert_eq!(
             matched[0].call.as_deref(),
-            Some("client.read_signal('uC_AFE_SDA1')")
+            Some("client.read_signal('signal_data')")
         );
 
         let authored = crate::workflow::scripts::author_scripts_with(
@@ -1230,7 +1230,7 @@ mod tests {
             .expect("content")
             .to_string();
         assert!(
-            content.contains("client.read_signal('uC_AFE_SDA1')"),
+            content.contains("client.read_signal('signal_data')"),
             "{content}"
         );
         // The skeleton still skips: naming the signal is a draft, not a run.
@@ -1252,14 +1252,14 @@ mod tests {
     #[test]
     fn a_name_documented_twice_is_drafted_once_and_cites_both_rows() {
         let conn = memory_db();
-        param(&conn, "uC_AFE_SDA1", "doc-v1", 10, 50);
-        param(&conn, "uC_AFE_SDA1", "doc-v2", 60, 100);
-        let cases = vec![signal_case("uC_AFE_SDA1")];
+        param(&conn, "signal_data", "doc-v1", 10, 50);
+        param(&conn, "signal_data", "doc-v2", 60, 100);
+        let cases = vec![signal_case("signal_data")];
 
         let batch = plan(&conn, "p1", &cases).expect("plan");
         assert_eq!(batch.entries, 2);
         assert_eq!(batch.citable, 2);
-        let matched = &batch.matched["uC_AFE_SDA1-边界检查"];
+        let matched = &batch.matched["signal_data-边界检查"];
         assert_eq!(matched.len(), 1, "one name, one line: {matched:#?}");
         assert_eq!(batch.matched_references(), 1);
         // Neither duplicate is reported as unused: the script names it.
@@ -1278,7 +1278,7 @@ mod tests {
             .unwrap_or("")
             .to_string();
         assert_eq!(
-            content.matches("read_signal('uC_AFE_SDA1')").count(),
+            content.matches("read_signal('signal_data')").count(),
             1,
             "{content}"
         );

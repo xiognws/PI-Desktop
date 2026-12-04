@@ -6,6 +6,11 @@
 //! always produce the same entries — which is the property that lets the author
 //! step copy a signature verbatim instead of re-deriving it.
 //!
+//! Counts quoted in this file were measured on a private customer requirement
+//! corpus that is not part of this repository. They are order-of-magnitude
+//! evidence, not a reproducible benchmark.
+
+//!
 //! Three extractors run per document, in this order:
 //!
 //! 1. **Tables** — a Markdown pipe table, or a column-aligned table left behind
@@ -607,8 +612,8 @@ struct TableRow {
     cells: Vec<String>,
     char_start: usize,
     char_end: usize,
-    /// Names the row states when its name cell listed several (`uC_AFE_SDA1` +
-    /// `uC_AFE_SCL1`); empty for an ordinary row.
+    /// Names the row states when its name cell listed several (`signal_data` +
+    /// `signal_clock`); empty for an ordinary row.
     names: Vec<String>,
 }
 
@@ -663,10 +668,10 @@ struct CompletedRow {
     names: Vec<String>,
 }
 
-/// A single whitespace-free identifier: `uC_AFE_SDA1`, `KL15`, `V2.1`.
+/// A single whitespace-free identifier: `signal_data`, `KL15`, `V2.1`.
 ///
 /// Used only to decide whether a name cell that spanned two lines is a list of
-/// names (`uC_AFE_SDA1` + `uC_AFE_SCL1`) or something that must not become an
+/// names (`signal_data` + `signal_clock`) or something that must not become an
 /// entry. A token that is prose, a number or a lone character is refused, and a
 /// refused row produces no entry at all — a missing row is recoverable, a name
 /// the document never wrote is not.
@@ -719,7 +724,7 @@ fn complete_row(
     if base_cells.len() >= width {
         return None;
     }
-    // The name cell must already be complete: `| uC_AFE_SDA1` + `uC_AFE_SCL1 | …`
+    // The name cell must already be complete: `| signal_data` + `signal_clock | …`
     // is two signal names in one cell, and joining them would put a name in the
     // book that the document never wrote.
     if base_cells.len() <= name_index.map_or(0, |index| index + 1) {
@@ -789,16 +794,16 @@ fn complete_row(
 
 /// Complete a row whose **name cell** is the wrapped one, or `None`.
 ///
-/// The real shape (three CPM documents, one row each):
+/// The real shape (three documents, one row each):
 ///
 /// ```text
-/// | uC_AFE_SDA1
-/// uC_AFE_SCL1 | IIC总线，通过IIC总线下达均衡指令。 |  |
+/// | signal_data
+/// signal_clock | IIC总线，通过IIC总线下达均衡指令。 |  |
 /// ```
 ///
 /// The first line has one pipe and therefore no cell boundary at all; the line
 /// below finishes the row. Joining the two lines *as one name* would put
-/// `uC_AFE_SDA1 uC_AFE_SCL1` in the book — a name no document writes, and the
+/// `signal_data signal_clock` in the book — a name no document writes, and the
 /// failure unit 5d measured. So the branch splits the reconstructed cell into
 /// tokens and emits one entry per token, each with the row's own span.
 ///
@@ -996,7 +1001,7 @@ fn collect_rows(
             repaired = true;
             row = completed.last_line + 1;
             // A name cell that wrapped means the text no longer proves where this
-            // table ends: in all three CPM documents the very next rows are the
+            // table ends: in all three documents the very next rows are the
             // *temperature* table (`| 温度 | Uov_cell | Uno_cell |`), which has the
             // same width and no header of its own. Reading past the repaired row
             // turns those four rows into parameters named 温度/Tamb≤60℃ — the

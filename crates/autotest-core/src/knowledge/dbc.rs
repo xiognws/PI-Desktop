@@ -374,25 +374,25 @@ mod tests {
 
     #[test]
     fn a_frame_line_yields_id_name_dlc_and_sender() {
-        let message = parse_message("BO_ 419361024 ExtFrame: 8 CPM").expect("frame");
+        let message = parse_message("BO_ 419361024 ExtFrame: 8 NodeA").expect("frame");
         assert_eq!(message.id, 0x18FEF100);
         assert_eq!(message.name, "ExtFrame");
         assert_eq!(message.dlc, "8");
-        assert_eq!(message.sender, "CPM");
+        assert_eq!(message.sender, "NodeA");
         assert_eq!(hex_id(message.id), "0x18FEF100");
 
         // A hex id in the source is accepted as well.
-        assert_eq!(parse_message("BO_ 0x50 Srs50: 8 CPM").unwrap().id, 80);
-        assert!(parse_message("BO_TX_BU_ 80 : CPM;").is_none());
+        assert_eq!(parse_message("BO_ 0x50 Srs50: 8 NodeA").unwrap().id, 80);
+        assert!(parse_message("BO_TX_BU_ 80 : NodeA;").is_none());
         assert!(parse_message("VERSION \"\"").is_none());
     }
 
     #[test]
     fn a_signal_line_yields_its_whole_layout() {
         let signal =
-            parse_signal(" SG_ CPM_Cell1Vol m0 : 7|8@1- (0.1,-10) [0|25.5] \"V\" Vector__XXX")
+            parse_signal(" SG_ Cell1Vol m0 : 7|8@1- (0.1,-10) [0|25.5] \"V\" Vector__XXX")
                 .expect("signal");
-        assert_eq!(signal.name, "CPM_Cell1Vol");
+        assert_eq!(signal.name, "Cell1Vol");
         assert_eq!(signal.start, "7");
         assert_eq!(signal.len, "8");
         assert_eq!(signal.byte_order, "1");
@@ -434,7 +434,7 @@ mod tests {
     #[test]
     fn the_rendering_keeps_the_file_lines_and_moves_the_attachments() {
         let raw = b"VERSION \"\"\n\nBO_ 80 Srs50: 8 Vector__XXX\n \
-                    SG_ SrsCrashOutpStsChks : 3|4@0+ (1,0) [0|15] \"\" CPM\n\n\
+                    SG_ SrsCrashOutpStsChks : 3|4@0+ (1,0) [0|15] \"\" NodeA\n\n\
                     CM_ BO_ 80 \"\";\n\
                     CM_ SG_ 80 SrsCrashOutpStsChks \"crash status\";\n\
                     VAL_ 80 SrsCrashOutpStsChks 0 \"NoCrash\" 1 \"crash\" ;\n\
@@ -445,7 +445,7 @@ mod tests {
             "",
             "BO_ 80 Srs50: 8 Vector__XXX",
             "",
-            "SG_ SrsCrashOutpStsChks : 3|4@0+ (1,0) [0|15] \"\" CPM",
+            "SG_ SrsCrashOutpStsChks : 3|4@0+ (1,0) [0|15] \"\" NodeA",
             "CM_ SG_ 80 SrsCrashOutpStsChks \"crash status\";",
             "VAL_ 80 SrsCrashOutpStsChks 0 \"NoCrash\" 1 \"crash\" ;",
         ]
@@ -470,7 +470,7 @@ mod tests {
         // The real corpus file is GB18030: `碰撞校验信号` is not valid UTF-8, and
         // refusing the whole matrix over its comments would lose 95 signals.
         let mut raw =
-            b"BO_ 80 Srs50: 8 Vector__XXX\n SG_ SrsCrashOutpStsChks : 3|4@0+ (1,0) [0|15] \"\" CPM\nCM_ SG_ 80 SrsCrashOutpStsChks \""
+            b"BO_ 80 Srs50: 8 Vector__XXX\n SG_ SrsCrashOutpStsChks : 3|4@0+ (1,0) [0|15] \"\" NodeA\nCM_ SG_ 80 SrsCrashOutpStsChks \""
                 .to_vec();
         raw.extend_from_slice(&[0xC5, 0xF6, 0xD7, 0xB2, 0xD0, 0xA3, 0xD1, 0xE9, 0xD0, 0xC5, 0xBA, 0xC5]);
         raw.extend_from_slice(b"\";\n");
@@ -481,7 +481,7 @@ mod tests {
     #[test]
     fn a_file_without_frames_is_an_error_not_an_empty_document() {
         assert_eq!(
-            to_text(b"VERSION \"\"\n\nBU_: CPM\n").unwrap_err(),
+            to_text(b"VERSION \"\"\n\nBU_: NodeA\n").unwrap_err(),
             "DBC 文件里没有 BO_ 或 SG_ 行，无法读取 CAN 矩阵"
         );
     }

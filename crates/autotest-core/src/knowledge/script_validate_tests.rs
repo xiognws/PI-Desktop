@@ -502,7 +502,7 @@ fn a_chinese_call_and_a_hyphenated_argument_are_citations_here_too() {
     insert(
         &conn,
         "callable",
-        "主驾门解锁驱动",
+        "示例解锁驱动",
         "",
         "",
         json!([]),
@@ -512,7 +512,7 @@ fn a_chinese_call_and_a_hyphenated_argument_are_citations_here_too() {
     insert(
         &conn,
         "callable",
-        "CAN-H",
+        "SIG-A",
         "",
         "",
         json!([]),
@@ -521,13 +521,13 @@ fn a_chinese_call_and_a_hyphenated_argument_are_citations_here_too() {
     );
     let script = concat!(
         "def test_unlock():\n",
-        "    dut.主驾门解锁驱动()\n",
-        "    dut.can_send(\"CAN-H\", 1)\n",
+        "    dut.示例解锁驱动()\n",
+        "    dut.can_send(\"SIG-A\", 1)\n",
     );
     let report = run(&conn, script);
     assert!(report.is_clean(), "{:?}", report.violations);
     assert_eq!(report.citations, 2, "one reference per (entry, line)");
-    // Nothing was held against the contract: `主驾门解锁驱动` is not an ASCII API
+    // Nothing was held against the contract: `示例解锁驱动` is not an ASCII API
     // shape and `can_send` is a device helper, so the arity rule stays out of both.
     assert_eq!(report.checked, 0);
     assert_eq!(report.calls, 0);
@@ -542,7 +542,7 @@ fn a_chinese_name_only_in_prose_cites_nothing_for_the_validator() {
     insert(
         &conn,
         "callable",
-        "主驾门解锁驱动",
+        "示例解锁驱动",
         "",
         "",
         json!([]),
@@ -551,8 +551,8 @@ fn a_chinese_name_only_in_prose_cites_nothing_for_the_validator() {
     );
     let script = concat!(
         "def test_unlock():\n",
-        "    \"\"\"主驾门解锁驱动 尚未接上\"\"\"\n",
-        "    # 主驾门解锁驱动 只在注释里\n",
+        "    \"\"\"示例解锁驱动 尚未接上\"\"\"\n",
+        "    # 示例解锁驱动 只在注释里\n",
         "    import pytest\n",
         "    pytest.skip(\"骨架\")\n",
     );

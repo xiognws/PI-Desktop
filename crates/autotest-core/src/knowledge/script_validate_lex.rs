@@ -8,10 +8,10 @@
 //! guess, because the validator's contract is that a miss costs nothing and a
 //! false report costs the mechanism's credibility.
 //!
-//! Names are read with Python 3's own identifier rule, not ASCII: `主驾门解锁驱动()`
+//! Names are read with Python 3's own identifier rule, not ASCII: `示例解锁驱动()`
 //! is a call in a Python file, and a scanner that only knows `[A-Za-z_]` reports a
 //! contract written in Chinese as unusable. The second shape a name can take — a
-//! string argument of a call that addresses the device, `dut.can_send("CAN-H")` —
+//! string argument of a call that addresses the device, `dut.can_send("SIG-A")` —
 //! is read from the original text at the argument positions [`mask_code`] blanked,
 //! which is why it can carry CJK and a hyphen without letting a docstring or a
 //! `CASE_TITLE = "..."` constant become a citation.
@@ -33,7 +33,7 @@ pub(super) struct CallSite {
 }
 
 /// One string literal used as an argument of a call that addresses the device:
-/// `dut.can_send("CAN-H")` → `CAN-H`.
+/// `dut.can_send("SIG-A")` → `SIG-A`.
 pub(super) struct NamedLiteral {
     /// Byte offset of the call site, so the caller can report the line the
     /// argument is on.
@@ -161,7 +161,7 @@ fn char_width(byte: u8) -> usize {
 /// `char::is_alphabetic` is the closest stable approximation of `XID_Start` the
 /// standard library offers, and it is exact for the two alphabets this product
 /// meets — ASCII and Han. It is also what makes a Chinese contract name callable
-/// at all; the ASCII-only class it replaces read `主驾门解锁驱动` as no word.
+/// at all; the ASCII-only class it replaces read `示例解锁驱动` as no word.
 pub(super) fn is_identifier_start(character: char) -> bool {
     character == '_' || character.is_alphabetic()
 }
@@ -170,9 +170,9 @@ pub(super) fn is_identifier_continue(character: char) -> bool {
     character == '_' || character.is_alphanumeric()
 }
 
-/// Whether `text` is a single Python identifier: `ReadVin`, `主驾门解锁驱动`.
+/// Whether `text` is a single Python identifier: `ReadVin`, `示例解锁驱动`.
 /// A name with a space, a hyphen or a slash is not — and must not be treated as
-/// one, or `CAN-H` would silently become the two names `CAN` and `H`.
+/// one, or `SIG-A` would silently become the two names `SIG` and `A`.
 pub(super) fn is_identifier(text: &str) -> bool {
     let mut characters = text.chars();
     let Some(first) = characters.next() else {
@@ -340,7 +340,7 @@ const NAMING_VERBS: [&str; 14] = [
 const DEVICE_RECEIVERS: [&str; 6] = ["bench", "client", "dev", "device", "dut", "ecu"];
 
 /// String literals passed to a call that addresses the device — the second shape
-/// a documented name takes in a script: `dut.can_send("CAN-H")`,
+/// a documented name takes in a script: `dut.can_send("SIG-A")`,
 /// `client.read_signal("单体电压")`.
 ///
 /// Only an argument of a *call* counts, and only when the whole argument is one
@@ -349,7 +349,7 @@ const DEVICE_RECEIVERS: [&str; 6] = ["bench", "client", "dev", "device", "dut", 
 ///
 /// * a name inside a docstring or a comment never becomes a call site at all,
 ///   because `masked` has already blanked it;
-/// * `CASE_TITLE = "CAN-H"` and `STEPS = ["..."]` are literals in an assignment,
+/// * `CASE_TITLE = "SIG-A"` and `STEPS = ["..."]` are literals in an assignment,
 ///   not arguments, so the metadata every skeleton carries cannot cite the book
 ///   on its own.
 ///
@@ -429,7 +429,7 @@ fn receiver_of(masked: &str, offset: usize) -> Option<String> {
     }
 }
 
-/// `"CAN-H"` → `Some("CAN-H")`; `"a" + "b"`, `f"{x}"`, `b"..."` and a literal
+/// `"SIG-A"` → `Some("SIG-A")`; `"a" + "b"`, `f"{x}"`, `b"..."` and a literal
 /// with an escape are `None`: none of them is *one* name, and a partial match
 /// would attribute a name the script never wrote.
 fn whole_string_literal(argument: &str) -> Option<String> {
@@ -457,7 +457,7 @@ fn whole_string_literal(argument: &str) -> Option<String> {
     Some(inner.to_string())
 }
 
-/// `pattern="CAN-H"` → the literal, `pattern == x` → the whole text unchanged.
+/// `pattern="SIG-A"` → the literal, `pattern == x` → the whole text unchanged.
 fn strip_keyword(argument: &str) -> &str {
     let text = argument.trim();
     let Some((left, right)) = text.split_once('=') else {
@@ -509,7 +509,7 @@ pub(super) fn assigned_variable(masked: &str, call_offset: usize) -> Option<Stri
 }
 
 /// Names the script defines itself — a model's own helper is not an unknown
-/// callable. `\w` is Unicode-aware, so `def 主驾门解锁驱动():` is a definition here
+/// callable. `\w` is Unicode-aware, so `def 示例解锁驱动():` is a definition here
 /// just as `def read_vin():` is.
 pub(super) fn defined_names(masked: &str) -> BTreeSet<String> {
     static RE: OnceLock<Regex> = OnceLock::new();
