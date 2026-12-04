@@ -6102,6 +6102,11 @@ async fn handle_request(
                 if let Some(grants) = content.get("sandboxGrants") {
                     execute_audit["sandbox"]["grants"] = grants.clone();
                 }
+                // A call that could not be contained leaves the same shape of record: the
+                // failures that stopped it, path by path, rather than a bare error code.
+                if let Some(refusal) = content.get("sandboxRefusal") {
+                    execute_audit["sandbox"]["refusal"] = refusal.clone();
+                }
                 let _ = audit::append(&st.db, "tool_execute", Some(&p.session_id), execute_audit);
 
                 serde_json::to_value(result).map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))

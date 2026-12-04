@@ -245,9 +245,57 @@ pub enum SandboxRefusal {
     Unavailable(String),
     /// The container was created but a grant did not apply. Carrying the failures means
     /// the message can name the directory instead of saying "access denied".
-    GrantsFailed(Vec<String>),
+    GrantsFailed(Vec<super::grants::GrantFailure>),
     /// The process could not be created inside the container.
     LaunchFailed(String),
+}
+
+impl SandboxRefusal {
+    /// The refusal as it appears in a tool result and in the audit row.
+    ///
+    /// Structured rather than a sentence: a reader filtering audit rows can ask "which path
+    /// failed to be granted" without parsing prose, and the message stays available for the
+    /// person who wants it whole.
+    pub fn tool_extra(&self) -> serde_json::Value {
+        match self {
+            SandboxRefusal::GrantsFailed(failures) => {
+                let entries: Vec<serde_json::Value> = failures
+                    .iter()
+                    .map(|failure| {
+                        let access = match failure.access {
+                            super::grants::Access::Read => "read",
+                            super::grants::Access::ReadExecute => "read-execute",
+                            super::grants::Access::Modify => "modify",
+                        };
+                        serde_json::json!({
+                            "path": failure.path.display().to_string(),
+                            "access": access,
+                            "error": failure.error,
+                        })
+                    })
+                    .collect();
+                serde_json::json!({
+                    "sandbox": "refused",
+                    "sandboxRefusal": {
+                        "kind": "grants",
+                        "message": self.to_string(),
+                        "grants": entries,
+                    },
+                })
+            }
+            other => serde_json::json!({
+                "sandbox": "refused",
+                "sandboxRefusal": {
+                    "kind": match other {
+                        SandboxRefusal::Unavailable(_) => "unavailable",
+                        SandboxRefusal::LaunchFailed(_) => "launch",
+                        SandboxRefusal::GrantsFailed(_) => unreachable!(),
+                    },
+                    "message": other.to_string(),
+                },
+            }),
+        }
+    }
 }
 
 impl std::fmt::Display for SandboxRefusal {
@@ -259,7 +307,11 @@ impl std::fmt::Display for SandboxRefusal {
             SandboxRefusal::GrantsFailed(failures) => write!(
                 formatter,
                 "sandbox grants did not apply: {}",
-                failures.join("; ")
+                failures
+                    .iter()
+                    .map(ToString::to_string)
+                    .collect::<Vec<String>>()
+                    .join("; ")
             ),
             SandboxRefusal::LaunchFailed(reason) => {
                 write!(formatter, "sandbox launch failed: {reason}")
@@ -689,9 +741,7 @@ fn start(
     // produces "program not found" for a tool that is installed.
     let failures = apply_to_sid(sid, &sid_text, grants);
     if !failures.is_empty() {
-        return Err(SandboxRefusal::GrantsFailed(
-            failures.iter().map(ToString::to_string).collect(),
-        ));
+        return Err(SandboxRefusal::GrantsFailed(failures));
     }
 
     let mut command_line: Vec<u16> = String::from("\"")
@@ -1276,9 +1326,12 @@ mod tests {
     /// reason, so the caller can print something a user can act on.
     #[test]
     fn a_refusal_says_what_to_do() {
-        let grants = SandboxRefusal::GrantsFailed(vec![
-            "C:/tools/bin ReadExecute could not be granted: access denied".to_string(),
-        ]);
+        let grants =
+            SandboxRefusal::GrantsFailed(vec![crate::tools::containment::grants::GrantFailure {
+                path: std::path::PathBuf::from("C:/tools/bin"),
+                access: crate::tools::containment::grants::Access::ReadExecute,
+                error: "access denied".to_string(),
+            }]);
         let message = grants.to_string();
         assert!(message.contains("C:/tools/bin"), "{message}");
         assert!(message.contains("access denied"), "{message}");
@@ -1540,6 +1593,42 @@ mod tests {
             }
         );
         assert_eq!(decision.audit_payload()["kind"], "contained");
+    }
+
+    /// A refusal reaches the audit row with the same detail a successful call does: path,
+    /// access and error per grant, not one sentence to parse.
+    #[test]
+    fn a_refusal_names_the_grant_that_failed() {
+        use crate::tools::containment::grants::{Access, GrantFailure};
+        let refusal = SandboxRefusal::GrantsFailed(vec![GrantFailure {
+            path: std::path::PathBuf::from(r"C:\Program Files\Git"),
+            access: Access::ReadExecute,
+            error: "access denied".to_string(),
+        }]);
+        let extra = refusal.tool_extra();
+        assert_eq!(extra["sandbox"], "refused");
+        assert_eq!(extra["sandboxRefusal"]["kind"], "grants");
+        let grants = extra["sandboxRefusal"]["grants"]
+            .as_array()
+            .expect("a grant list");
+        assert_eq!(grants.len(), 1);
+        assert_eq!(grants[0]["access"], "read-execute");
+        assert!(
+            grants[0]["path"]
+                .as_str()
+                .unwrap_or_default()
+                .contains("Git"),
+            "the path is missing from the record: {extra}"
+        );
+    }
+
+    /// An unavailable mechanism records its kind too, so a reader can tell "this machine
+    /// cannot contain anything" from "this grant was refused".
+    #[test]
+    fn an_unavailable_mechanism_records_its_own_kind() {
+        let extra = SandboxRefusal::Unavailable("no container here".to_string()).tool_extra();
+        assert_eq!(extra["sandbox"], "refused");
+        assert_eq!(extra["sandboxRefusal"]["kind"], "unavailable");
     }
 
     /// The audit row has to answer "what could this run reach", not only "which

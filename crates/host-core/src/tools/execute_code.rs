@@ -354,6 +354,7 @@ pub async fn execute(
             "SANDBOX_REFUSED",
             format!("this call will not run without the sandbox it asked for: {refusal}"),
         )
+        .with_extra(refusal.tool_extra())
     })?;
     let scratch = scratch.ok_or_else(|| {
         ToolError::new(
@@ -550,6 +551,7 @@ async fn execute_contained(
             "SANDBOX_REFUSED",
             format!("this call asked for the sandbox and it could not be established: {refusal}"),
         )
+        .with_extra(refusal.tool_extra())
     })?;
 
     let keep = MAX_OUTPUT_BYTES + BOUNDARY_SLACK_BYTES;
