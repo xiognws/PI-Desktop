@@ -1,0 +1,18 @@
+Cargo.lock
+  h_201ed4c689ac8b 42,120,785,1173,1327,1874
+Cargo.toml
+  h_201ed4c689ac8b 8
+scripts/package-windows.mjs
+  h_201ed4c689ac8b 33-34,62-68,113-121,180-271,292-301,304-313,315-322,381-390,444-455,461-471,480-484,490-493,510-513,521-539
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "44a2eab5f8f94c9357d11e7a629964bcd8b5e9bc",
+  "prompts": {},
+  "humans": {
+    "h_201ed4c689ac8b": {
+      "author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
