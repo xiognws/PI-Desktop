@@ -1,0 +1,40 @@
+crates/autotest-core/src/api/scripts.rs
+  h_201ed4c689ac8b 16,136-137,155-158,164-166,229-234,238
+crates/autotest-core/src/knowledge/recipe_routes.rs
+  h_201ed4c689ac8b 29,49-52,287-373,417-421,430-434,438-478
+crates/autotest-core/src/knowledge/mod.rs
+  h_201ed4c689ac8b 21,39-41
+crates/autotest-core/src/knowledge/recipe.rs
+  h_201ed4c689ac8b 1,11-16,121-154,377,385,525-544
+apps/desktop/src/features/surfaces/autotest/native/KnowledgePage.tsx
+  h_201ed4c689ac8b 40,320-332,334,341-363,738
+crates/autotest-core/src/db.rs
+  h_201ed4c689ac8b 144-150
+docs/dev/llm-wiki-autotest-knowledge.md
+  h_201ed4c689ac8b 168
+crates/autotest-core/src/workflow/routes_author.rs
+  h_201ed4c689ac8b 18,216-218,236,292-302,316-330
+apps/desktop/src/features/surfaces/autotest/native/recipe-wiki.ts
+  h_201ed4c689ac8b 120-138,354-385
+crates/autotest-core/src/knowledge/recipe_citations_tests.rs
+  h_201ed4c689ac8b 1-433
+apps/desktop/test/autotest-native-citations.test.mjs
+  h_201ed4c689ac8b 1-191
+apps/desktop/src/features/surfaces/autotest/native/use-recipe-wiki.ts
+  h_201ed4c689ac8b 22-24,37,40,117-124,144-145,247-277,293-294
+crates/autotest-core/src/knowledge/recipe_citations.rs
+  h_201ed4c689ac8b 1-523
+docs/releases/v0.22.7.md
+  h_201ed4c689ac8b 4,37-39
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "4c75fb4912c670887fead51178e20f4b0a6e64b9",
+  "prompts": {},
+  "humans": {
+    "h_201ed4c689ac8b": {
+      "author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
