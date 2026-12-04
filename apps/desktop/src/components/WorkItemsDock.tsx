@@ -52,6 +52,7 @@ export function WorkItemsPanel({
           t(STAGE_LABEL[item.stage] ?? "workItems.stageQueued"),
           t("workItems.eventCount", { count: item.events }),
           item.stopReason,
+          item.rule ? t("workItems.startedBy", { rule: item.rule }) : null,
         ]
           .filter(Boolean)
           .join(" · ");

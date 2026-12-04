@@ -147,6 +147,9 @@ pub struct WorkerView {
     /// Started from a written rule rather than from a request. Recorded first;
     /// see [`super::router::Autonomy`].
     pub provisional: bool,
+    /// The rule that started this worker, if a rule did.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rule: Option<String>,
     pub turns: u32,
     pub tool_calls: u32,
     /// That a report exists, not what it says: the report is the router's.
@@ -171,6 +174,11 @@ pub struct WorkerRecord {
     pub spec: WorkerSpec,
     pub status: WorkerStatus,
     pub provisional: bool,
+    /// The written rule that started this worker, when a rule did. Recorded at the
+    /// dispatch, because a proposal nobody can attribute is a proposal nobody can
+    /// review.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provisional_rule: Option<String>,
     pub started_at_ms: i64,
     /// Last moment the worker showed it was making progress. The watchdog reads
     /// this; a worker that has run for hours but advanced nothing is stalled.
@@ -216,6 +224,7 @@ impl WorkerRecord {
             thread_key: self.thread_key.clone(),
             status: self.status,
             provisional: self.provisional,
+            rule: self.provisional_rule.clone(),
             turns: self.turns,
             tool_calls: self.tool_calls,
             report_ready: self.report.is_some(),
@@ -424,6 +433,7 @@ impl WorkerRegistry {
             spec,
             status: WorkerStatus::Running,
             provisional,
+            provisional_rule: None,
             started_at_ms: now_ms,
             last_progress_ms: now_ms,
             turns: 0,
@@ -523,6 +533,17 @@ impl WorkerRegistry {
     /// Allowed from `Settled` as well as from a live state, because a worker whose
     /// task finished stays assigned to its thread — its context *is* that thread,
     /// and the next event on it belongs there rather than in a fresh worker.
+    /// Name the rule that started a worker, for the status a person reads.
+    ///
+    /// Separate from `spawn` because the spawn is the router's decision and the rule
+    /// is the policy's: the dispatch happens either way, and a worker started from a
+    /// request simply never gets one.
+    pub fn note_provisional_rule(&mut self, worker_id: &str, rule: &str) {
+        if let Some(record) = self.get_mut(worker_id) {
+            record.provisional_rule = Some(rule.to_string());
+        }
+    }
+
     pub fn mark_waiting(&mut self, worker_id: &str, now_ms: i64) {
         if let Some(record) = self.workers.get_mut(worker_id) {
             if record.status.is_live() || record.status == WorkerStatus::Settled {

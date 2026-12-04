@@ -1172,6 +1172,7 @@ export const en = {
     stageAwaitingReview: "Awaiting review",
     stageFailed: "Failed",
     stageStopped: "Stopped",
+    startedBy: "Started by {{rule}}",
     eventCount_one: "{{count}} event",
     eventCount_other: "{{count}} events",
     stop: "Stop",

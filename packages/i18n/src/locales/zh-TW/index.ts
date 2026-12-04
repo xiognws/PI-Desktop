@@ -1165,6 +1165,7 @@ export const zhTW = {
     stageAwaitingReview: "待審閱",
     stageFailed: "失敗",
     stageStopped: "已停止",
+    startedBy: "由 {{rule}} 啟動",
     eventCount_one: "{{count}} 個事件",
     eventCount_other: "{{count}} 個事件",
     stop: "停止",

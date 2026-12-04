@@ -782,6 +782,137 @@ async fn an_item_survives_a_restart_with_its_report() {
     assert_eq!(item["events"], 1);
 }
 
+/// An event nobody typed: the app produced it, like a scheduled check does.
+///
+/// The id carries a `:` on purpose — the kernel keeps an explicit id that has one and
+/// derives `channel#id` for the ids that do not, so a test that has to name the
+/// trigger in a decision writes the form that survives.
+fn self_produced(id: &str, thread: &str, summary: &str) -> Value {
+    json!({
+        "id": id,
+        "source": {"kind": "calendar", "channel": "internal:scheduler"},
+        "threadKey": thread,
+        "summary": summary,
+        "addressedToAgent": false,
+    })
+}
+
+#[tokio::test]
+async fn a_self_produced_event_on_a_rule_starts_work_and_the_worker_names_the_rule() {
+    let (sidecar, _) = sidecar();
+    // `active`: a written rule may act on its own. Nothing here is addressed to the
+    // agent, and no person is present — this is the P3 acceptance path.
+    call(
+        &sidecar,
+        1,
+        "superagent.configure",
+        json!({
+            "sessionId": "r",
+            "maxWorkers": 2,
+            "policy": {"autonomy": "rule_allowlist", "rules": ["internal:ci-*"]},
+        }),
+    )
+    .await;
+    let queued = call(
+        &sidecar,
+        2,
+        "superagent.trigger",
+        json!({
+            "sessionId": "r",
+            "trigger": self_produced("automation:nightly-1", "internal:ci-nightly", "the nightly check failed"),
+        }),
+    )
+    .await;
+    assert_eq!(queued["result"]["outcome"]["route"], "queued");
+
+    call(
+        &sidecar,
+        3,
+        "superagent.pump",
+        json!({
+            "sessionId": "r",
+            "driveWorkers": false,
+            "provider": decision_provider(json!({
+                "triggerIds": ["automation:nightly-1"],
+                "action": "dispatch",
+                "worker": {"name": "nightly-fix", "mission": "make the nightly check pass"},
+                "reason": "the rule covers this thread",
+            })),
+        }),
+    )
+    .await;
+
+    let status = call(&sidecar, 4, "superagent.status", json!({"sessionId": "r"})).await;
+    let worker = &status["result"]["superagent"]["workers"][0];
+    assert_eq!(worker["name"], "nightly-fix");
+    assert_eq!(
+        worker["provisional"], true,
+        "a rule started this, not a person"
+    );
+    assert_eq!(
+        worker["rule"], "internal:ci-*",
+        "the decision has to name what allowed it"
+    );
+
+    // The work shows up as an item, which is what a person reads.
+    let items = call(&sidecar, 5, "superagent.items", json!({"sessionId": "r"})).await;
+    let item = item_for(&items["result"]["items"], "internal:ci-nightly");
+    assert_eq!(item["title"], "the nightly check failed");
+    assert_eq!(item["stage"], "queued");
+    assert_eq!(
+        item["rule"], "internal:ci-*",
+        "the card can say which rule started this"
+    );
+}
+
+#[tokio::test]
+async fn the_same_event_in_record_only_names_its_rule_and_starts_nothing() {
+    let (sidecar, _) = sidecar();
+    call(
+        &sidecar,
+        1,
+        "superagent.configure",
+        json!({
+            "sessionId": "r",
+            "maxWorkers": 2,
+            "policy": {"autonomy": "record_only", "rules": ["internal:ci-*"]},
+        }),
+    )
+    .await;
+    let outcome = call(
+        &sidecar,
+        2,
+        "superagent.trigger",
+        json!({
+            "sessionId": "r",
+            "trigger": self_produced("automation:nightly-1", "internal:ci-nightly", "the nightly check failed"),
+        }),
+    )
+    .await;
+    assert_eq!(outcome["result"]["outcome"]["route"], "recorded");
+
+    // Nothing was dispatched, and no toggle turned it into a token spend.
+    let status = call(&sidecar, 3, "superagent.status", json!({"sessionId": "r"})).await;
+    assert_eq!(status["result"]["superagent"]["liveWorkers"], 0);
+    assert_eq!(status["result"]["superagent"]["pending"], 0);
+
+    // The would-have-done record names the rule, so calibrating the rules is a
+    // matter of reading them. `status` carries the count; the actions themselves are
+    // in the supervisor state document.
+    assert_eq!(status["result"]["superagent"]["recorded"], 1);
+    let state = call(&sidecar, 4, "superagent.state", json!({"sessionId": "r"})).await;
+    let actions = state["result"]["state"]["recorded"]
+        .as_array()
+        .expect("the record is part of the supervisor state");
+    assert_eq!(actions.len(), 1);
+    assert_eq!(actions[0]["rule"], "internal:ci-*");
+    assert_eq!(actions[0]["threadKey"], "internal:ci-nightly");
+    assert!(actions[0]["reason"]
+        .as_str()
+        .unwrap()
+        .contains("only records"));
+}
+
 #[tokio::test]
 async fn a_background_run_starts_at_once_and_its_result_becomes_an_event() {
     let (sidecar, _) = sidecar();

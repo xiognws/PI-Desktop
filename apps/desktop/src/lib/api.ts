@@ -241,6 +241,8 @@ export interface SupervisorWorkItem {
   updatedAtMs: number;
   report?: SupervisorWorkItemReport;
   stopReason?: string;
+  /** The written rule that started this work, when a rule did. */
+  rule?: string;
 }
 
 export interface ImportCandidate {

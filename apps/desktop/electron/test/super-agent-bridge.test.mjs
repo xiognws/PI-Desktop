@@ -801,3 +801,51 @@ test("stopping an item on a build without the call says so instead of pretending
   const bridge = await activeBridge();
   await assert.rejects(() => bridge.stopItem("item-1"), /cannot stop a work item/);
 });
+
+test("a finished background command reaches the kernel as an internal event", async () => {
+  const submitted = [];
+  const bridge = await activeBridge({
+    submitSuperAgentTrigger: async (trigger) => {
+      submitted.push(trigger);
+      return { outcome: { route: "queued" } };
+    },
+    pumpSuperAgent: async () => ({ batch: 1, dispatched: [], delivered: 0, ignored: 0, requeued: 0, undecided: 0 }),
+  });
+
+  bridge.reportTaskFinished({
+    id: "task-1",
+    sessionId: "s-1",
+    command: "pnpm test",
+    state: "failed",
+    exitCode: 1,
+  });
+  await flush(10);
+
+  assert.equal(submitted.length, 1);
+  assert.equal(submitted[0].source.kind, "internal");
+  assert.match(submitted[0].summary, /pnpm test failed/);
+  assert.equal(submitted[0].addressedToAgent, true);
+});
+
+test("with the supervisor off a finished command is not reported at all", async () => {
+  const submitted = [];
+  const bridge = createSuperAgentBridge({
+    calls: makeCalls({
+      submitSuperAgentTrigger: async (trigger) => {
+        submitted.push(trigger);
+        return { outcome: { route: "queued" } };
+      },
+    }),
+    log: logs().log,
+  });
+  // Default mode is `off`: nothing is configured, and nothing is spent.
+  bridge.reportTaskFinished({
+    id: "task-1",
+    sessionId: "s-1",
+    command: "pnpm test",
+    state: "exited",
+    exitCode: 0,
+  });
+  await flush(10);
+  assert.deepEqual(submitted, []);
+});

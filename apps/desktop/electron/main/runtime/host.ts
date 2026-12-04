@@ -64,6 +64,11 @@ export type HostRuntimeDependencies = {
   claimedExecutionSessions: Map<string, string>;
   importLegacyScheduled: () => Promise<unknown>;
   superviseRestart: (kind: "host" | "sidecar") => Promise<void>;
+  /**
+   * The task registry changed. The payload carries a version, not the rows, so the
+   * listener re-reads the list to find out which command ended.
+   */
+  onBackgroundTasksChanged?: (host: HostProcess) => void;
   isQuitting: () => boolean;
   ensureSystemProxyRelay: (options?: {
     force?: boolean;
@@ -96,6 +101,7 @@ export function createHostRuntime({
   approvedExecutionIdsBySession,
   claimedExecutionSessions,
   importLegacyScheduled,
+  onBackgroundTasksChanged,
   superviseRestart,
   isQuitting,
   ensureSystemProxyRelay,
@@ -134,6 +140,9 @@ export function createHostRuntime({
       // Fan-out only: the renderer re-lists on the event and renders the
       // running-tasks bar above the composer. No main-process decisions.
       sendToRenderer(IPC.event.backgroundTasksChanged, params);
+      // The supervisor is the one listener that does decide something with it: a
+      // command that ended is the app's own event about work in progress.
+      onBackgroundTasksChanged?.(h);
       return;
     }
     if (method === "permissions.request") {

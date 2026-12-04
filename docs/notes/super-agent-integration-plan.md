@@ -197,20 +197,28 @@ messages are not executed.
 
 Effort: ~2 sessions.
 
-- Sources, in this order: `internal` (background job completion, watchdog
-  findings), `calendar` (scheduled automations already dispatched by host-core,
-  `crates/host-core/src/scheduled/automation.rs`), `chat` (today's `turn_end`),
-  and workflow step boundaries once the ADR 0433 runner emits per-step events.
-- Two-level filter as upstream: deterministic rules first (`RoutePolicy`:
-  actors, sources, channels, rules, autonomy), local model second, rules again as
-  fallback. The deterministic level is what makes a proactive dispatch
-  explainable: the recorded decision must name the rule that allowed it.
-- Proactive work starts in `observe` (recorded, not executed) and only `auto`
-  mode executes — that mapping already exists in `RoutePolicy::autonomy`.
+**Partly shipped 2026-12-04** (ADR 0438). Two halves are in.
 
-Acceptance: a scheduled automation that finds a failing check dispatches an item
-with no user input, the decision names its rule, and the same automation in
-`record_only` mode records the decision and starts nothing.
+*Explainability* (the gate this phase names): `classify` returns the written rule that
+allowed unsolicited work (`Classification::Accept { rule }`, `Record { reason, rule }`),
+the dispatch records it on the worker (`WorkerRecord::provisional_rule`,
+`WorkerView.rule`), the recorded "would have done" action carries it
+(`RecordedAction.rule`), and the work item's card shows it. Proven at the RPC boundary:
+a `calendar`-kind event nobody typed, on a thread covered by `internal:ci-*`, is
+queued and dispatched in `rule_allowlist` mode and the worker names `internal:ci-*`;
+the same event in `record_only` is recorded with its rule and starts nothing.
+
+*The first real source*: a background command that reaches `exited` or `failed` becomes
+an `internal` trigger on the session's own thread
+(`apps/desktop/electron/main/supervisor-task-events.ts`), driven by the host's
+`backgroundTasks.changed` notification and a diff against the last seen states, so a
+command that stays in the registry is reported once. `stopped` is not a source: a
+person killed it.
+
+**Still to do:** the remaining sources — watchdog verdicts and scheduled-automation
+results (`crates/host-core/src/scheduled/`) do not yet become triggers, and no workflow
+step boundary is emitted (ADR 0433). No app-level E2E: Electron cannot start in the
+agent context this was built in.
 
 ### P4 — Policy surface: who may start work
 

@@ -268,6 +268,9 @@ struct State {
     /// Triggers whose policy classification marked them as unsolicited-but-allowed,
     /// so the worker they start is `provisional`.
     provisional: std::collections::HashSet<String>,
+    /// The rule that admitted a queued trigger, by trigger id. Dropped once the
+    /// dispatch records it on the worker.
+    rule_of: BTreeMap<String, String>,
     dropped: BTreeMap<String, usize>,
     invalid: usize,
 }
@@ -308,6 +311,8 @@ pub struct SuperAgentSnapshot {
     pub recorded: Vec<RecordedAction>,
     pub recall: Vec<RecallNode>,
     pub provisional: Vec<String>,
+    /// Rule per trigger still waiting for a decision.
+    pub rules: Vec<(String, String)>,
     pub dropped: Vec<(String, usize)>,
     pub invalid: usize,
 }
@@ -336,6 +341,7 @@ impl SuperAgent {
                 recorded: Vec::new(),
                 recall: RecallStore::default(),
                 provisional: std::collections::HashSet::new(),
+                rule_of: BTreeMap::new(),
                 dropped: BTreeMap::new(),
                 invalid: 0,
             }),
@@ -417,16 +423,19 @@ impl SuperAgent {
         }
 
         match self.config.policy.classify(&trigger) {
-            Classification::Accept { provisional } => {
-                if provisional {
+            Classification::Accept { rule } => {
+                if let Some(rule) = rule {
                     state.provisional.insert(trigger.id.clone());
+                    state.rule_of.insert(trigger.id.clone(), rule);
                 }
                 Self::note_item_event(&mut state, &trigger);
                 state.queue.push(trigger.clone());
                 SubmitOutcome::new(trigger.id, SubmitRoute::Queued)
             }
-            Classification::Record { reason } => {
-                state.recorded.push(RecordedAction::new(&trigger, reason));
+            Classification::Record { reason, rule } => {
+                state
+                    .recorded
+                    .push(RecordedAction::new(&trigger, reason, rule));
                 SubmitOutcome::new(trigger.id, SubmitRoute::Recorded).with_reason(reason)
             }
             Classification::Drop { reason } => {
@@ -545,6 +554,7 @@ impl SuperAgent {
                             continue;
                         };
                         let provisional = state.provisional.contains(trigger_id);
+                        let rule = state.rule_of.get(trigger_id).cloned();
                         let spawned = state.workers.spawn(
                             trigger.thread_key.clone(),
                             spec.clone(),
@@ -553,6 +563,10 @@ impl SuperAgent {
                         );
                         match spawned {
                             Ok(worker_id) => {
+                                if let Some(rule) = rule.as_deref() {
+                                    state.workers.note_provisional_rule(&worker_id, rule);
+                                    state.rule_of.remove(trigger_id);
+                                }
                                 state.threads.attach(&trigger.thread_key, &worker_id);
                                 state
                                     .items
@@ -874,6 +888,11 @@ impl SuperAgent {
             recorded: state.recorded.clone(),
             recall: state.recall.export(),
             provisional: state.provisional.iter().cloned().collect(),
+            rules: state
+                .rule_of
+                .iter()
+                .map(|(id, rule)| (id.clone(), rule.clone()))
+                .collect(),
             dropped: state.dropped.iter().map(|(k, v)| (k.clone(), *v)).collect(),
             invalid: state.invalid,
         }
@@ -907,6 +926,7 @@ impl SuperAgent {
             recorded: snapshot.recorded,
             recall: RecallStore::import(snapshot.recall),
             provisional: snapshot.provisional.into_iter().collect(),
+            rule_of: snapshot.rules.into_iter().collect(),
             dropped: snapshot.dropped.into_iter().collect(),
             invalid: snapshot.invalid,
         };

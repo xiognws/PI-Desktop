@@ -110,15 +110,19 @@ impl std::fmt::Display for DropReason {
 /// Level 1's answer.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Classification {
-    /// Goes to the router for a semantic decision. `provisional` marks work that
-    /// started from a rule rather than from a request.
+    /// Goes to the router for a semantic decision. `rule` names the written rule
+    /// that allowed unsolicited work; `None` means a person asked for it.
+    ///
+    /// The rule is carried rather than a `provisional` flag because the flag is
+    /// exactly `rule.is_some()`: one fact, so two representations cannot disagree.
     Accept {
-        provisional: bool,
+        rule: Option<String>,
     },
     /// Worth acting on, but the policy does not allow acting: recorded so a
-    /// person can see what the agent would have done.
+    /// person can see what the agent would have done, and which rule it came from.
     Record {
         reason: &'static str,
+        rule: String,
     },
     Drop {
         reason: DropReason,
@@ -219,8 +223,15 @@ impl RoutePolicy {
         }
     }
 
-    fn rule_covers(&self, key: &ThreadKey) -> bool {
-        self.rules.iter().any(|rule| Self::rule_matches(rule, key))
+    /// The written rule that covers this thread, if any.
+    ///
+    /// The rule itself, not a `bool`: a proactive decision has to name what allowed
+    /// it, and "a rule matched" is not an explanation a person can review.
+    fn matching_rule(&self, key: &ThreadKey) -> Option<&str> {
+        self.rules
+            .iter()
+            .find(|rule| Self::rule_matches(rule, key))
+            .map(String::as_str)
     }
 
     /// Level 1: decide from program rules alone, without spending a token.
@@ -228,7 +239,7 @@ impl RoutePolicy {
         // The kernel's own traffic is never filtered: an async tool finishing is
         // the continuation of work a person already asked for.
         if !trigger.source.kind.is_environment() {
-            return Classification::Accept { provisional: false };
+            return Classification::Accept { rule: None };
         }
         if !self.allowed_sources.is_empty() && !self.allowed_sources.contains(&trigger.source.kind)
         {
@@ -253,24 +264,36 @@ impl RoutePolicy {
             };
         }
         if trigger.addressed_to_agent {
-            return Classification::Accept { provisional: false };
+            return Classification::Accept { rule: None };
         }
         // Nobody asked. Only a written rule may move this forward, and how far it
         // moves depends on the autonomy the team granted.
-        if !self.rule_covers(&trigger.thread_key) {
+        let Some(rule) = self.matching_rule(&trigger.thread_key) else {
             return Classification::Drop {
                 reason: DropReason::NotAddressed,
             };
-        }
+        };
+        let rule = rule.to_string();
         match self.autonomy {
-            Autonomy::RuleAllowlist => Classification::Accept { provisional: true },
+            Autonomy::RuleAllowlist => Classification::Accept { rule: Some(rule) },
             Autonomy::AddressedOnly => Classification::Record {
                 reason: "an unsolicited event matched a rule, but this instance only acts when addressed",
+                rule,
             },
             Autonomy::RecordOnly => Classification::Record {
                 reason: "this instance only records what it would have done",
+                rule,
             },
         }
+    }
+}
+
+impl Classification {
+    /// Whether this acceptance comes from a written rule rather than from a request.
+    /// The dispatch marks such a worker `provisional`, so its report is read as a
+    /// proposal to review rather than as delivered work.
+    pub fn provisional(&self) -> bool {
+        matches!(self, Self::Accept { rule: Some(_) })
     }
 }
 
@@ -283,16 +306,20 @@ pub struct RecordedAction {
     pub thread_key: ThreadKey,
     pub summary: String,
     pub reason: String,
+    /// The written rule that covered the thread — the answer to "why would it have
+    /// done that", which the reason alone only half gives.
+    pub rule: String,
     pub at_ms: i64,
 }
 
 impl RecordedAction {
-    pub fn new(trigger: &Trigger, reason: impl Into<String>) -> Self {
+    pub fn new(trigger: &Trigger, reason: impl Into<String>, rule: impl Into<String>) -> Self {
         Self {
             trigger_id: trigger.id.clone(),
             thread_key: trigger.thread_key.clone(),
             summary: trigger.bounded_summary(),
             reason: reason.into(),
+            rule: rule.into(),
             at_ms: crate::message::now_ms(),
         }
     }
@@ -757,7 +784,7 @@ mod tests {
         let trigger = Trigger::internal("kernel", "t", "async result");
         assert_eq!(
             policy.classify(&trigger),
-            Classification::Accept { provisional: false }
+            Classification::Accept { rule: None }
         );
     }
 
@@ -801,7 +828,7 @@ mod tests {
         let policy = RoutePolicy::permissive();
         assert_eq!(
             policy.classify(&chat("feishu:dev", "1", "t").addressed()),
-            Classification::Accept { provisional: false }
+            Classification::Accept { rule: None }
         );
         assert_eq!(
             policy.classify(&chat("feishu:dev", "2", "t")),
@@ -812,7 +839,10 @@ mod tests {
         let with_rule = RoutePolicy::permissive().with_rule("feishu:dev/*");
         assert_eq!(
             with_rule.classify(&chat("feishu:dev", "3", "feishu:dev/topic-1")),
-            Classification::Record { reason: "an unsolicited event matched a rule, but this instance only acts when addressed" }
+            Classification::Record {
+                reason: "an unsolicited event matched a rule, but this instance only acts when addressed",
+                rule: "feishu:dev/*".to_string(),
+            }
         );
     }
 
@@ -824,7 +854,9 @@ mod tests {
             .with_autonomy(Autonomy::RuleAllowlist);
         assert_eq!(
             allow.classify(&trigger),
-            Classification::Accept { provisional: true }
+            Classification::Accept {
+                rule: Some("topic-1".to_string())
+            }
         );
         let record_only = RoutePolicy::permissive()
             .with_rule("topic-1")
@@ -833,6 +865,29 @@ mod tests {
             record_only.classify(&trigger),
             Classification::Record { .. }
         ));
+    }
+
+    #[test]
+    fn an_unsolicited_decision_names_the_rule_that_allowed_it() {
+        let trigger = chat("feishu:dev", "1", "feishu:dev/topic-1");
+        let allow = RoutePolicy::permissive()
+            .with_rule("feishu:dev/*")
+            .with_autonomy(Autonomy::RuleAllowlist);
+        assert_eq!(
+            allow.classify(&trigger),
+            Classification::Accept {
+                rule: Some("feishu:dev/*".to_string())
+            }
+        );
+        assert!(allow.classify(&trigger).provisional());
+
+        let record_only = RoutePolicy::permissive()
+            .with_rule("feishu:dev/*")
+            .with_autonomy(Autonomy::RecordOnly);
+        match record_only.classify(&trigger) {
+            Classification::Record { rule, .. } => assert_eq!(rule, "feishu:dev/*"),
+            other => panic!("expected a record, got {other:?}"),
+        }
     }
 
     #[test]

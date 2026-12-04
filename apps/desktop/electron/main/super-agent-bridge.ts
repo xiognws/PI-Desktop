@@ -36,6 +36,10 @@ import {
   type AgentEventEnvelope,
   type SupervisorMode,
 } from "@pi-workspace/shared";
+import {
+  type BackgroundTaskFact,
+  triggerForFinishedTask,
+} from "./supervisor-task-events.ts";
 
 /**
  * The sidecar methods the bridge needs. Narrow enough to stub in tests; the
@@ -258,6 +262,8 @@ export function createSuperAgentBridge({
   items: () => Promise<{ items: unknown[] }>;
   /** Stop one item. Throws when the kernel does not know it. */
   stopItem: (itemId: string, reason?: string) => Promise<unknown>;
+  /** A background command finished: the supervisor's own source of new work. */
+  reportTaskFinished: (task: BackgroundTaskFact) => void;
 } {
   let mode: SupervisorMode = resolveSupervisorMode(initialMode);
   /**
@@ -397,8 +403,16 @@ export function createSuperAgentBridge({
       return;
     }
 
-    const trigger = triggerFor(envelope);
+    submitTrigger(triggerFor(envelope), envelope.ts);
+  }
 
+  /**
+   * Hand one event to the kernel and, when it is waiting for a decision, pump.
+   *
+   * One path for every source: the chat's turn_end and a background command ending
+   * differ in what the event says, not in what happens to it.
+   */
+  function submitTrigger(trigger: Record<string, unknown>, atMs: number): void {
     void (async () => {
       let queued = false;
       try {
@@ -425,7 +439,7 @@ export function createSuperAgentBridge({
 
       const entry: PendingTrigger = {
         id: String(trigger.id),
-        at: envelope.ts,
+        at: atMs,
         content: String(trigger.summary),
       };
       pending.push(entry);
@@ -438,6 +452,18 @@ export function createSuperAgentBridge({
       void persist();
       void pumpOnce(now(), [...pending]);
     })();
+  }
+
+  /**
+   * A background command finished. The kernel's own event: its policy never filters
+   * one, because it continues work a person already asked for.
+   */
+  function reportTaskFinished(task: BackgroundTaskFact): void {
+    if (mode === "off" || configured === null) return;
+    submitTrigger(
+      triggerForFinishedTask(task, supervisorThreadKey(task.sessionId)),
+      now(),
+    );
   }
 
   async function pumpOnce(pumpAt: number, covered: PendingTrigger[]): Promise<void> {
@@ -521,7 +547,15 @@ export function createSuperAgentBridge({
     return answer;
   }
 
-  return { configure, applyMode, warmup, observe, items, stopItem };
+  return {
+    configure,
+    applyMode,
+    warmup,
+    observe,
+    items,
+    stopItem,
+    reportTaskFinished,
+  };
 }
 
 interface PendingTrigger {

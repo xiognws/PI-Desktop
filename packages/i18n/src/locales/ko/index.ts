@@ -1169,6 +1169,7 @@ export const ko = {
     stageAwaitingReview: "검토 대기",
     stageFailed: "실패",
     stageStopped: "중지됨",
+    startedBy: "{{rule}}에 의해 시작됨",
     eventCount_one: "이벤트 {{count}}개",
     eventCount_other: "이벤트 {{count}}개",
     stop: "중지",

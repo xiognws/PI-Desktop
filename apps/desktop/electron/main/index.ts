@@ -95,6 +95,7 @@ import {
   SUPERVISOR_ROUTER_SESSION,
   type SuperAgentDecisionSummary,
 } from "./super-agent-bridge";
+import { createBackgroundTaskFeed } from "./supervisor-task-events";
 import {
   readSupervisorState,
   writeSupervisorState,
@@ -1069,6 +1070,22 @@ const superAgentBridge = createSuperAgentBridge({
 });
 
 /**
+ * The app's own events for the supervisor: a background command that ended is work
+ * a person started, and the one thing the machine knows about it that nobody
+ * typed. The feed re-reads the registry on each change and reports only the rows
+ * that reached a terminal state since the last look.
+ */
+const backgroundTaskFeed = createBackgroundTaskFeed({
+  list: async () => {
+    const host = getHost();
+    if (!host) return { tasks: [] };
+    return host.call("backgroundTasks.list");
+  },
+  report: (task) => superAgentBridge.reportTaskFinished(task),
+  log: (message, extra) => logger.app("runtime", "warn", message, extra),
+});
+
+/**
  * Apply the stored supervisor mode, once the host can answer for settings.
  *
  * A missing host or a failed read leaves the bridge where it is (`off`), which
@@ -1103,6 +1120,9 @@ emitAgentEvent = (envelope: AgentEventEnvelope) => {
 const { startSidecar } = sidecarRuntime;
 
 const { startHost } = createHostRuntime({
+  onBackgroundTasksChanged: () => {
+    void backgroundTaskFeed.refresh();
+  },
   runtimeState,
   dataDir,
   logger,

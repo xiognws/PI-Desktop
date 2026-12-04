@@ -1160,6 +1160,7 @@ export const fr = {
     stageAwaitingReview: "En attente de relecture",
     stageFailed: "Échec",
     stageStopped: "Arrêté",
+    startedBy: "Démarré par {{rule}}",
     eventCount_one: "{{count}} événement",
     eventCount_other: "{{count}} événements",
     stop: "Arrêter",

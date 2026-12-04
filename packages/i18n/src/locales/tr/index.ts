@@ -1169,6 +1169,7 @@ export const tr = {
     stageAwaitingReview: "İnceleme bekliyor",
     stageFailed: "Başarısız",
     stageStopped: "Durduruldu",
+    startedBy: "{{rule}} tarafından başlatıldı",
     eventCount_one: "{{count}} olay",
     eventCount_other: "{{count}} olay",
     stop: "Durdur",

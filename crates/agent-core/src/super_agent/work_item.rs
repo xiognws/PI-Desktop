@@ -372,6 +372,7 @@ impl WorkItemStore {
                     updated_at_ms: item.updated_at_ms,
                     report: item.last_report.clone(),
                     stop_reason: item.stop_reason.clone(),
+                    rule: record.and_then(|record| record.provisional_rule.clone()),
                 }
             })
             .collect();
@@ -397,6 +398,10 @@ pub struct WorkItemView {
     pub report: Option<WorkerReport>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stop_reason: Option<String>,
+    /// The written rule that started this item's worker, when a rule did: the answer
+    /// to "why is this running", on the card itself.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rule: Option<String>,
 }
 
 #[cfg(test)]

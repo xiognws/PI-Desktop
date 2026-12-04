@@ -1159,6 +1159,7 @@ export const ptBR = {
     stageAwaitingReview: "Aguardando revisão",
     stageFailed: "Falhou",
     stageStopped: "Interrompido",
+    startedBy: "Iniciado por {{rule}}",
     eventCount_one: "{{count}} evento",
     eventCount_other: "{{count}} eventos",
     stop: "Parar",

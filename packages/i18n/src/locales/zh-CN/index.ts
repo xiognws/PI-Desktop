@@ -1165,6 +1165,7 @@ export const zhCN = {
     stageAwaitingReview: "待审阅",
     stageFailed: "失败",
     stageStopped: "已停止",
+    startedBy: "由 {{rule}} 启动",
     eventCount_one: "{{count}} 个事件",
     eventCount_other: "{{count}} 个事件",
     stop: "停止",
