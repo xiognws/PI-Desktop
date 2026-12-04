@@ -624,15 +624,7 @@ pub fn build_command(
 ) -> Command {
     let mut command = Command::new(program);
     command
-        .arg("--headless=new")
-        .arg("--disable-gpu")
-        .arg("--no-first-run")
-        .arg("--no-default-browser-check")
-        .arg("--disable-extensions")
-        .arg("--disable-background-networking")
-        .arg("--hide-scrollbars")
-        .arg("--mute-audio")
-        .arg(format!("--user-data-dir={}", profile.display()))
+        .args(build_arguments(request, profile, screenshot))
         // The browser is a program the host starts, not the user's shell child:
         // nothing from the user's stdin belongs to it.
         .stdin(Stdio::null())
@@ -640,19 +632,153 @@ pub fn build_command(
         .stderr(Stdio::piped())
         .current_dir(profile)
         .kill_on_drop(true);
-    match screenshot {
-        Some(path) => {
-            command
-                .arg(format!("--screenshot={}", path.display()))
-                .arg(format!("--window-size={WINDOW_SIZE}"));
-        }
-        None => {
-            command.arg("--dump-dom");
-        }
-    }
-    command.arg(&request.url);
     super::containment::contain(command.as_std_mut());
     command
+}
+
+/// The argument list for one call, in the measured-working set on this host:
+/// `--headless=new` renders and runs script, `--dump-dom` prints the DOM after load, and
+/// the persistent `--user-data-dir` is what keeps a call at 29-31 s instead of 102 s.
+///
+pub fn build_arguments(
+    request: &BrowserRequest,
+    profile: &Path,
+    screenshot: Option<&Path>,
+) -> Vec<String> {
+    let mut arguments: Vec<String> = vec![
+        "--headless=new".to_string(),
+        "--disable-gpu".to_string(),
+        "--no-first-run".to_string(),
+        "--no-default-browser-check".to_string(),
+        "--disable-extensions".to_string(),
+        "--disable-background-networking".to_string(),
+        "--hide-scrollbars".to_string(),
+        "--mute-audio".to_string(),
+        format!("--user-data-dir={}", profile.display()),
+    ];
+    match screenshot {
+        Some(path) => {
+            arguments.push(format!("--screenshot={}", path.display()));
+            arguments.push(format!("--window-size={WINDOW_SIZE}"));
+        }
+        None => arguments.push("--dump-dom".to_string()),
+    }
+    arguments.push(request.url.clone());
+    arguments
+}
+
+/// What one browser run produced, whichever mechanism carried it.
+#[derive(Debug)]
+struct BrowserRun {
+    stdout_raw: Vec<u8>,
+    stderr_raw: Vec<u8>,
+    stderr_total: usize,
+    exit_code: i32,
+    timed_out: bool,
+}
+
+/// Run the browser once: contained when the policy asks for it, in the host's own job
+/// object otherwise.
+#[allow(clippy::too_many_arguments)]
+async fn run_browser(
+    program: &Path,
+    request: &BrowserRequest,
+    profile: &Path,
+    screenshot: Option<&Path>,
+    workspace: Option<&Path>,
+    data_dir: &Path,
+    started: std::time::Instant,
+    policy: super::containment::sandbox::SandboxPolicy,
+) -> Result<BrowserRun, ToolError> {
+    use super::containment::sandbox;
+
+    if policy != sandbox::SandboxPolicy::Off {
+        // Measured, then refused rather than run bare. Chromium does not start inside the
+        // container on this host: with `--no-sandbox` alone it dies with a C++ exception
+        // (`0xE06D3D63`); its network service still grants itself access to the profile's
+        // cache with an ACL write (`0x5`), which `Modify` does not allow; granted that
+        // right the ACL errors go away and it still aborts; `--single-process` moves it on
+        // and it stops at "Cannot use V8 Proxy resolver in single process mode". A browser
+        // that half-starts is worse than one that names where the boundary is missing.
+        return Err(ToolError::new(
+            "SANDBOX_UNSUPPORTED_BROWSER",
+            "the sandbox is on and the browser cannot start inside it on this host: Chromium \
+             aborts with a C++ exception (0xE06D3D63), and its network service needs an ACL \
+             write on its profile that the container grant does not permit. Turn the sandbox \
+             off for this call, or use web_extract.",
+        ));
+    }
+
+    let mut command = build_command(program, request, profile, screenshot);
+    let mut child = super::spawn_with_retries(&mut command)
+        .await
+        .map_err(|(code, message)| {
+            ToolError::new(
+                code,
+                format!("could not start {}: {message}", program.display()),
+            )
+            .with_extra(json!({ "browser": program.display().to_string() }))
+        })?;
+    let pid = child.id().unwrap_or_default();
+    let mut ownership = match super::ProcessOwnership::assign(&child) {
+        Ok(ownership) => ownership,
+        Err(error) => {
+            let _ = child.kill().await;
+            let _ = child.wait().await;
+            return Err(ToolError::new(
+                "TOOL_FAILED",
+                format!("the browser could not be contained: {error}"),
+            ));
+        }
+    };
+
+    let keep = request.max_bytes + BOUNDARY_SLACK_BYTES;
+    let stdout_task = tokio::spawn(drain_stream(child.stdout.take(), keep));
+    let stderr_task = tokio::spawn(drain_stream(child.stderr.take(), keep));
+
+    let status = match tokio::time::timeout(Duration::from_millis(request.timeout_ms), child.wait())
+        .await
+    {
+        Ok(Ok(status)) => status,
+        Ok(Err(error)) => {
+            let _ = ownership.terminate_fail_closed(pid);
+            return Err(ToolError::new(
+                "TOOL_FAILED",
+                format!("waiting for {} failed: {error}", program.display()),
+            ));
+        }
+        Err(_) => {
+            // The launcher alone is not the tree: renderers and the zygote would
+            // keep the profile locked and the next call would block on it.
+            let _ = ownership.terminate_fail_closed(pid);
+            let _ = child.wait().await;
+            let _ = collect(stdout_task).await;
+            let _ = collect(stderr_task).await;
+            return Err(ToolError::new(
+                "TOOL_TIMEOUT",
+                format!(
+                    "the browser did not finish {} within {} ms; the process tree was killed",
+                    request.url, request.timeout_ms
+                ),
+            )
+            .with_extra(json!({
+                "mode": request.mode.as_str(),
+                "url": request.url,
+                "elapsedMs": started.elapsed().as_millis() as u64,
+                "timeoutMs": request.timeout_ms,
+            })));
+        }
+    };
+
+    let (stdout_raw, _) = collect(stdout_task).await;
+    let (stderr_raw, stderr_total) = collect(stderr_task).await;
+    Ok(BrowserRun {
+        stdout_raw,
+        stderr_raw,
+        stderr_total,
+        exit_code: status.code().unwrap_or(-1),
+        timed_out: false,
+    })
 }
 
 /// Read one pipe to the ceiling while counting everything that arrived.
@@ -788,75 +914,25 @@ pub async fn execute(
         None
     };
     let started = std::time::Instant::now();
-    let mut command = build_command(
+    let run = run_browser(
         &program,
         &request,
         &profile,
         temp.as_ref().map(TempScreenshot::path),
-    );
-
-    let mut child = super::spawn_with_retries(&mut command)
-        .await
-        .map_err(|(code, message)| {
-            ToolError::new(
-                code,
-                format!("could not start {}: {message}", program.display()),
-            )
-            .with_extra(json!({ "browser": program.display().to_string() }))
-        })?;
-    let pid = child.id().unwrap_or_default();
-    let mut ownership = match super::ProcessOwnership::assign(&child) {
-        Ok(ownership) => ownership,
-        Err(error) => {
-            let _ = child.kill().await;
-            let _ = child.wait().await;
-            return Err(ToolError::new(
-                "TOOL_FAILED",
-                format!("the browser could not be contained: {error}"),
-            ));
-        }
-    };
-
-    let keep = request.max_bytes + BOUNDARY_SLACK_BYTES;
-    let stdout_task = tokio::spawn(drain_stream(child.stdout.take(), keep));
-    let stderr_task = tokio::spawn(drain_stream(child.stderr.take(), keep));
-
-    let status =
-        match tokio::time::timeout(Duration::from_millis(request.timeout_ms), child.wait()).await {
-            Ok(Ok(status)) => status,
-            Ok(Err(error)) => {
-                let _ = ownership.terminate_fail_closed(pid);
-                return Err(ToolError::new(
-                    "TOOL_FAILED",
-                    format!("waiting for {} failed: {error}", program.display()),
-                ));
-            }
-            Err(_) => {
-                // The launcher alone is not the tree: renderers and the zygote would
-                // keep the profile locked and the next call would block on it.
-                let _ = ownership.terminate_fail_closed(pid);
-                let _ = child.wait().await;
-                let _ = collect(stdout_task).await;
-                let _ = collect(stderr_task).await;
-                return Err(ToolError::new(
-                    "TOOL_TIMEOUT",
-                    format!(
-                        "the browser did not finish {} within {} ms; the process tree was killed",
-                        request.url, request.timeout_ms
-                    ),
-                )
-                .with_extra(json!({
-                    "mode": request.mode.as_str(),
-                    "url": request.url,
-                    "elapsedMs": started.elapsed().as_millis() as u64,
-                    "timeoutMs": request.timeout_ms,
-                })));
-            }
-        };
-
-    let (stdout_raw, _) = collect(stdout_task).await;
-    let (stderr_raw, stderr_total) = collect(stderr_task).await;
+        workspace,
+        data_dir,
+        started,
+        super::containment::sandbox::effective(),
+    )
+    .await?;
     let elapsed_ms = started.elapsed().as_millis() as u64;
+    let BrowserRun {
+        stdout_raw,
+        stderr_raw,
+        stderr_total,
+        exit_code,
+        ..
+    } = run;
     let mut content = json!({
         "mode": request.mode.as_str(),
         "elapsedMs": elapsed_ms,
@@ -870,10 +946,7 @@ pub async fn execute(
                 format!(
                     "the browser wrote no screenshot for {} (exit {}): {}",
                     request.url,
-                    status
-                        .code()
-                        .map(|code| code.to_string())
-                        .unwrap_or_else(|| "unknown".into()),
+                    exit_code,
                     stderr_excerpt(&stderr_raw, stderr_total)
                 ),
             )
@@ -895,10 +968,7 @@ pub async fn execute(
             format!(
                 "the browser returned no DOM for {} (exit {}): {}",
                 request.url,
-                status
-                    .code()
-                    .map(|code| code.to_string())
-                    .unwrap_or_else(|| "unknown".into()),
+                exit_code,
                 stderr_excerpt(&stderr_raw, stderr_total)
             ),
         )
@@ -946,6 +1016,44 @@ mod tests {
             .get_args()
             .map(|arg| arg.to_string_lossy().into_owned())
             .collect()
+    }
+
+    /// A browser call under the sandbox is refused with the reason, not run bare.
+    ///
+    /// The refusal happens before the program is touched, which is what this asserts: a
+    /// call that asked for a boundary must not reach a page.
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn a_browser_call_is_refused_when_the_sandbox_is_on() {
+        let root = test_dir("refused-browser");
+        let data_dir = root.join("data");
+        std::fs::create_dir_all(&data_dir).expect("data dir");
+        let profile = profile_dir(&data_dir);
+        std::fs::create_dir_all(&profile).expect("profile");
+        let request = BrowserRequest {
+            url: "file:///does-not-matter".to_string(),
+            mode: Mode::Text,
+            max_bytes: 1024,
+            timeout_ms: 1_000,
+        };
+        let error = run_browser(
+            Path::new(r"C:\definitely-not-a-browser.exe"),
+            &request,
+            &profile,
+            None,
+            Some(&root),
+            &data_dir,
+            std::time::Instant::now(),
+            super::super::containment::sandbox::SandboxPolicy::Container,
+        )
+        .await
+        .expect_err("a browser call ran under the sandbox");
+        assert_eq!(error.code, "SANDBOX_UNSUPPORTED_BROWSER");
+        assert!(
+            error.message.contains("0xE06D3D63"),
+            "the refusal does not carry the measurement: {}",
+            error.message
+        );
     }
 
     #[test]
