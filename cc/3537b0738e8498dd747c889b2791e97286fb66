@@ -1,0 +1,23 @@
+crates/autotest-core/src/knowledge/author_context.rs
+  s_b7b29f2bdd03f8::t_7a9e4904503b96 10-14,46
+crates/autotest-core/src/knowledge/recipe_extract.rs
+  s_b7b29f2bdd03f8::t_58fccf713953eb 8-12,615-616,671,674,727,797,800-801,806,1004
+crates/autotest-core/src/knowledge/recipe_extract_tests.rs
+  s_b7b29f2bdd03f8::t_a60ee27c08951f 5-9,144,146,152,155,163,211,221,283,287,289,293,297,303,320,324,330,338,385-386,392,394-395,402-403,438,440,443,445,453,455-456,458,468-469,482,490,495,497,502,505,511,513,518,594,596,600,611,642,645-646,648-649,651-652,693,701,706,732,735,800,829,832
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "cc3537b0738e8498dd747c889b2791e97286fb66",
+  "prompts": {},
+  "sessions": {
+    "s_b7b29f2bdd03f8": {
+      "agent_id": {
+        "tool": "qoder-cn",
+        "id": "e2a14d0b-47ce-431f-9e32-6ca188928d50",
+        "model": "unknown"
+      },
+      "human_author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
