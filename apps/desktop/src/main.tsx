@@ -10,6 +10,7 @@ import App from "./App";
 import { ErrorBoundary, RoutePending } from "./features/app/chrome";
 import { initLanguageSync } from "./lib/app-language";
 import { installRendererErrorReporting } from "./lib/renderer-errors";
+import { installPerfGuard } from "./lib/perf-guard";
 import { installScrollbarReveal } from "./lib/scrollbar-reveal";
 import "./styles/globals.css";
 
@@ -38,6 +39,9 @@ if (document.documentElement.dataset.platform === "darwin") {
 // reach the diagnostics log only through console, so install this before React
 // takes over the page.
 installRendererErrorReporting();
+// Stalls a person feels (a page switch that hangs 300 ms) leave no trace in any
+// log; these lines turn them into evidence in the diagnostics file.
+installPerfGuard();
 // Scrollbars are transparent at rest (base.css); this marks the scrolling
 // element so the thumb shows while it moves, not only under the pointer.
 installScrollbarReveal(document);

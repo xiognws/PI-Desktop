@@ -89,26 +89,65 @@ export function clearRenderDiagnosticSamples(): void {
   samples.length = 0;
 }
 
+/**
+ * Report a stage that took long enough for a person to notice.
+ *
+ * The samples above are a troubleshooting aid that a build only keeps when it
+ * was loaded with the switch on; a switch that hangs a third of a second is not
+ * a troubleshooting aid, it is the complaint. This line goes to `console`, which
+ * main mirrors into the diagnostics log, so a slow switch is visible in
+ * production without turning anything on.
+ */
+const SLOW_STAGE_REPORT_MS = 100;
+
+function reportSlowStage(
+  stage: RenderDiagnosticStage,
+  durationMs: number,
+  detail: RenderDiagnosticFields,
+): void {
+  if (durationMs < SLOW_STAGE_REPORT_MS) return;
+  const summary = Object.entries(detail)
+    .filter(([, value]) => typeof value === "number" || typeof value === "boolean" || typeof value === "string")
+    .map(([key, value]) => `${key}=${String(value)}`)
+    .join(" ");
+  try {
+    console.warn(
+      `[perf] ${stage} ${Math.round(durationMs)}ms${summary ? ` ${summary}` : ""}`,
+    );
+  } catch {
+    // A torn-down frame can make `console` throw; reporting must never be the failure.
+  }
+}
+
 /** Start a bounded, content-free record for the current synchronous phase. */
 export function beginRenderDiagnostic(
   stage: RenderDiagnosticStage,
   fields: RenderDiagnosticFields = {},
 ): (result?: RenderDiagnosticFields) => void {
-  if (!enabled()) return () => undefined;
+  if (!enabled()) {
+    // Still measured, just not stored: only a slow phase prints anything.
+    if (typeof performance === "undefined") return () => undefined;
+    const startedAt = performance.now();
+    return (result = {}) => {
+      reportSlowStage(stage, performance.now() - startedAt, { ...fields, ...result });
+    };
+  }
   const key = `render-${++sequence}`;
   const startedAt = performance.now();
   append({ key, stage, phase: "start", at: startedAt, ...fields });
   return (result = {}) => {
     const at = performance.now();
+    const durationMs = at - startedAt;
     append({
       key,
       stage,
       phase: "end",
       at,
-      durationMs: at - startedAt,
+      durationMs,
       ...fields,
       ...result,
     });
+    reportSlowStage(stage, durationMs, { ...fields, ...result });
   };
 }
 
