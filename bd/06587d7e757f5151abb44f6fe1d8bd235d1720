@@ -1,0 +1,16 @@
+crates/agent-core/src/exec.rs
+  h_201ed4c689ac8b 270-277
+crates/agent-core/src/builtin_tools.rs
+  h_201ed4c689ac8b 443-449,972-985
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "bd06587d7e757f5151abb44f6fe1d8bd235d1720",
+  "prompts": {},
+  "humans": {
+    "h_201ed4c689ac8b": {
+      "author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
