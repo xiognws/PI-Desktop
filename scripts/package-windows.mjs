@@ -436,12 +436,51 @@ if (!skipAutotestUi) {
 // this agent's terminal allows it, and redirecting TMP/TEMP does not help. Run the
 // profile from a normal shell before offering it again.
 const hostExe = join(REPO, "target", "release", "pi-desktop-host-core.exe");
+const hostFingerprint = inputsFingerprint(RUST_INPUT_ROOTS, RUST_INPUT_FILES);
+
+// The kernel goes first, ahead of the two long crates.
+//
+// It is the one Rust input that can be missing outright, and the step that used
+// to check for it sat after host-core and autotest-core: a package that could
+// never finish spent sixteen minutes rebuilding around a binary that was not
+// there. Building it here also surfaces a kernel compile error before host-core
+// and autotest-core have paid for themselves, which is the same argument in the
+// failure case.
+const agentExe = join(REPO, "target", "release", "nubo-proto.exe");
+const agentStamp = join(REPO, "target", "release", ".package-stamp-kernel.json");
+if (!rebuildRust && rustBinaryIsFresh(agentExe, agentStamp, hostFingerprint)) {
+  step("build agent kernel (release)");
+  process.stdout.write("kernel is newer than every Rust input — keeping it\n");
+} else if (rebuildRust) {
+  step("build agent kernel (release)");
+  const kernel = run("cargo", [
+    "build", "--release", "-p", "agent-core", "--bin", "nubo-proto", "--locked",
+  ]);
+  if (kernel !== 0) process.exit(kernel);
+  writeStamp(agentStamp, {
+    fingerprint: hostFingerprint,
+    binaryMtimeMs: Math.round(statSync(agentExe).mtimeMs),
+  });
+} else {
+  // Let cargo decide — including when the binary is missing outright. The
+  // `build:agent-release` this branch used to prescribe is the very cargo
+  // invocation below, so naming it only sent the caller to run the same command
+  // by hand. A missing binary is a build, not an error.
+  const kernel = run("cargo", [
+    "build", "--release", "-p", "agent-core", "--bin", "nubo-proto", "--locked",
+  ]);
+  if (kernel !== 0) process.exit(kernel);
+  writeStamp(agentStamp, {
+    fingerprint: hostFingerprint,
+    binaryMtimeMs: Math.round(statSync(agentExe).mtimeMs),
+  });
+}
+
 // Cargo decides freshness, for the reason spelled out at the kernel step: the
 // mtime rule counts every crate in the tree, so touching autotest-core used to
 // force a ten-minute host-core rebuild for nothing. A build with nothing to do
 // costs about a second.
 step("build host-core (release)");
-const hostFingerprint = inputsFingerprint(RUST_INPUT_ROOTS, RUST_INPUT_FILES);
 const hostStamp = join(REPO, "target", "release", ".package-stamp-host-core.json");
 if (!rebuildRust && rustBinaryIsFresh(hostExe, hostStamp, hostFingerprint)) {
   process.stdout.write("host-core is newer than every Rust input — keeping it\n");
@@ -470,48 +509,9 @@ if (!rebuildRust && rustBinaryIsFresh(autotestExe, engineStamp, hostFingerprint)
   });
 }
 
-// The kernel ships from `target/release` too. This script used to only check that
-// it existed, which is the one half-install the tree cannot show: the UI and
-// host-core are fresh, the agent loop inside is days old, and every behaviour that
-// lives in the kernel silently is not the one that was just built. The same
-// fingerprint rule host-core uses applies here, and `--rebuild-rust` compiles it
-// rather than telling the caller to run a second command.
-const agentExe = join(REPO, "target", "release", "nubo-proto.exe");
-const agentStamp = join(REPO, "target", "release", ".package-stamp-kernel.json");
-if (!rebuildRust && rustBinaryIsFresh(agentExe, agentStamp, hostFingerprint)) {
-  step("build agent kernel (release)");
-  process.stdout.write("kernel is newer than every Rust input — keeping it\n");
-} else if (rebuildRust) {
-  step("build agent kernel (release)");
-  const kernel = run("cargo", [
-    "build", "--release", "-p", "agent-core", "--bin", "nubo-proto", "--locked",
-  ]);
-  if (kernel !== 0) process.exit(kernel);
-  writeStamp(agentStamp, {
-    fingerprint: hostFingerprint,
-    binaryMtimeMs: Math.round(statSync(agentExe).mtimeMs),
-  });
-} else if (!existsSync(agentExe)) {
-  process.stderr.write(
-    `missing ${agentExe}\nRun \`pnpm --filter @pi-workspace/desktop run build:agent-release\` first.\n`,
-  );
-  process.exit(3);
-} else {
-  // Let cargo decide. The mtime rule above walks every crate in the tree, so the
-  // kernel counted as stale whenever a crate it does not depend on — host-core,
-  // autotest-core — was touched. In a shared checkout that happens continuously,
-  // and every package ended up blocked behind someone else's typing. Building is
-  // a no-op when the dependency closure is unchanged, and it is the only judge
-  // that knows that closure.
-  const kernel = run("cargo", [
-    "build", "--release", "-p", "agent-core", "--bin", "nubo-proto", "--locked",
-  ]);
-  if (kernel !== 0) process.exit(kernel);
-  writeStamp(agentStamp, {
-    fingerprint: hostFingerprint,
-    binaryMtimeMs: Math.round(statSync(agentExe).mtimeMs),
-  });
-}
+// The kernel already shipped above, before the two long crates: it is the one
+// Rust input that can be missing outright, so it is also the one worth failing
+// on before host-core and autotest-core have been rebuilt.
 
 // The dependency-closure build above already ran the app's own `build`
 // (electron-vite), so running it again here bought a second identical bundle for
