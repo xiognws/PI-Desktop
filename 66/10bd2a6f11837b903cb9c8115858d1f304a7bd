@@ -1,0 +1,20 @@
+crates/agent-core/src/skills.rs
+  h_201ed4c689ac8b 179-184,187,189-192,467-488
+packages/agent-runtime/src/plugin-skills-prompt.ts
+  h_201ed4c689ac8b 34-43
+packages/agent-runtime/src/skill-catalog-budget.test.ts
+  h_201ed4c689ac8b 7,9,12-14,18-20,26-35,46,51,66-73
+packages/agent-runtime/src/skill-catalog-budget.ts
+  h_201ed4c689ac8b 4-13,20-21,26,31,33,37-39
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "6610bd2a6f11837b903cb9c8115858d1f304a7bd",
+  "prompts": {},
+  "humans": {
+    "h_201ed4c689ac8b": {
+      "author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
