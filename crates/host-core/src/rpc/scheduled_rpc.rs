@@ -203,6 +203,7 @@ fn handle_with_workspace_policy(
                     .permission_mode
                     .clone()
                     .or_else(|| automatic.then(|| "ask".into())),
+                smart_mode: None,
                 // Unattended runs keep the default tier (ADR 0334).
                 fast_mode: false,
             };

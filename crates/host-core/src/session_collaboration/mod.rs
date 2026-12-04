@@ -168,6 +168,7 @@ fn spawn(db: &Database, input: &Value) -> Result<Value> {
             thinking_level: Some(parent.summary.thinking_level),
             permission_mode: Some(parent.summary.permission_mode),
             // Delegated workers keep the default tier (ADR 0334).
+            smart_mode: None,
             fast_mode: false,
         },
     )?;
