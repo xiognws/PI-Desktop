@@ -1,0 +1,18 @@
+crates/host-core/src/rpc/mod.rs
+  h_201ed4c689ac8b 39,323-331,457-459,578-617,7448,7451,7460-7513
+docs/spec/03-runtime/06-host-rpc-protocol.md
+  h_201ed4c689ac8b 69-77
+docs/zh-CN/spec/03-runtime/06-host-rpc-protocol.md
+  h_201ed4c689ac8b 69
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "3abade04617e738934f9cbfe10052e148469f574",
+  "prompts": {},
+  "humans": {
+    "h_201ed4c689ac8b": {
+      "author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
