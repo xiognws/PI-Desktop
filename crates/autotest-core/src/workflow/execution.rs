@@ -31,6 +31,118 @@ fn round1(value: f64) -> f64 {
     (value * 10.0).round() / 10.0
 }
 
+/// The executor's run status, as this layer buckets it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Outcome {
+    Pass,
+    Fail,
+    Skip,
+    Error,
+    Cancelled,
+    /// The host could not run the script at all. Not a verdict.
+    Unavailable,
+}
+
+impl Outcome {
+    pub fn parse(raw: &str) -> Self {
+        match raw {
+            "pass" => Self::Pass,
+            "fail" => Self::Fail,
+            "skip" => Self::Skip,
+            "cancelled" => Self::Cancelled,
+            "unavailable" => Self::Unavailable,
+            // `error`, and anything the executor invents later, is a script-level
+            // failure to run — not a case verdict.
+            _ => Self::Error,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Pass => "pass",
+            Self::Fail => "fail",
+            Self::Skip => "skip",
+            Self::Error => "error",
+            Self::Cancelled => "cancelled",
+            Self::Unavailable => "unavailable",
+        }
+    }
+}
+
+/// The counters one batch produces.
+///
+/// Two levels, deliberately separate:
+///
+/// * **cases** — `pass` / `fail` / `skip`, summed from what pytest measured. These
+///   are the three columns the report prints, and `total = pass + fail + skip`.
+/// * **scripts** — how many scripts landed in each bucket. `error`, `cancelled` and
+///   `unavailable` exist only here, because a script that never ran has no case to
+///   count, and reporting it as a failing case would be a fabrication.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct Tally {
+    pub pass: i64,
+    pub fail: i64,
+    pub skip: i64,
+    pub error: i64,
+    pub cancelled: i64,
+    pub unavailable: i64,
+    pub skipped_scripts: i64,
+    pub scripts: i64,
+}
+
+impl Tally {
+    /// Fold one script's response in. `counts` is the executor's measured
+    /// `{pass, fail, skip}`; when it is absent or empty the run status stands in for
+    /// a single case.
+    pub fn record(&mut self, status: &str, counts: &Value) {
+        let outcome = Outcome::parse(status);
+        self.scripts += 1;
+        match outcome {
+            Outcome::Pass | Outcome::Fail => {}
+            Outcome::Skip => self.skipped_scripts += 1,
+            Outcome::Error => self.error += 1,
+            Outcome::Cancelled => self.cancelled += 1,
+            Outcome::Unavailable => self.unavailable += 1,
+        }
+        let measured = counts.as_object().map(|map| map.is_empty()).unwrap_or(true);
+        if !measured {
+            self.pass += counts.get("pass").and_then(Value::as_i64).unwrap_or(0);
+            self.fail += counts.get("fail").and_then(Value::as_i64).unwrap_or(0);
+            self.skip += counts.get("skip").and_then(Value::as_i64).unwrap_or(0);
+            return;
+        }
+        match outcome {
+            Outcome::Pass => self.pass += 1,
+            Outcome::Skip => self.skip += 1,
+            Outcome::Fail | Outcome::Error => self.fail += 1,
+            Outcome::Cancelled | Outcome::Unavailable => {}
+        }
+    }
+
+    pub fn total(&self) -> i64 {
+        self.pass + self.fail + self.skip
+    }
+
+    /// The `stats` object the report, the panel and the summary text all read.
+    pub fn stats(&self, duration_ms: f64) -> Value {
+        json!({
+            // total / pass / fail / skip count pytest cases; `scripts` keeps the
+            // script count, so "36 cases" and "36 scripts" are never conflated.
+            "total": self.total(),
+            "pass": self.pass,
+            "skip": self.skip,
+            "fail": self.fail,
+            // Script-level buckets, never folded into the columns above.
+            "error": self.error,
+            "cancelled": self.cancelled,
+            "unavailable": self.unavailable,
+            "skipped_scripts": self.skipped_scripts,
+            "scripts": self.scripts,
+            "duration_ms": round1(duration_ms),
+        })
+    }
+}
+
 /// Run scripts one after another.
 ///
 /// Serial on purpose: one batch shares a test environment, and running in
@@ -45,52 +157,21 @@ pub fn run_scripts(
 ) -> ApiResult<Value> {
     let timeout = Duration::from_secs_f64(timeout_s.max(0.1));
     let mut results: Vec<Value> = Vec::new();
-    let mut counts = [("pass", 0i64), ("fail", 0i64), ("error", 0i64), ("cancelled", 0i64)];
-    let mut tests = [("pass", 0i64), ("fail", 0i64), ("skip", 0i64)];
+    let mut tally = Tally::default();
     let mut started = 0.0f64;
 
     for script in scripts.iter().take(MAX_RESULTS) {
         let response = exec::execute_script(state, db_path, project_id, script, timeout)?;
-        let raw_status = response
+        let status = response
             .get("status")
             .and_then(Value::as_str)
             .unwrap_or("error")
             .to_string();
-        // The Python executor never reported a `skip` run status: an all-skip
-        // pytest run leaves the run at `pass` and the skip is visible in the
-        // counts. Folding it the same way keeps the workflow summary identical.
-        let status = if raw_status == "skip" {
-            "pass".to_string()
-        } else {
-            raw_status
-        };
-        let bucket = if counts.iter().any(|entry| entry.0 == status) {
-            status.clone()
-        } else {
-            "error".to_string()
-        };
-        for entry in counts.iter_mut() {
-            if entry.0 == bucket {
-                entry.1 += 1;
-            }
-        }
-
-        let measured = response.get("counts").cloned().unwrap_or_else(|| json!({}));
-        let measured_empty = measured.as_object().map(|map| map.is_empty()).unwrap_or(true);
-        if !measured_empty {
-            for key in ["pass", "fail", "skip"] {
-                let value = measured.get(key).and_then(Value::as_i64).unwrap_or(0);
-                for entry in tests.iter_mut() {
-                    if entry.0 == key {
-                        entry.1 += value;
-                    }
-                }
-            }
-        } else if status == "pass" {
-            tests[0].1 += 1;
-        } else if status == "fail" || status == "error" {
-            tests[1].1 += 1;
-        }
+        let counts = response.get("counts").cloned().unwrap_or_else(|| json!({}));
+        tally.record(&status, &counts);
+        // The row reports the bucket the fold used, so the per-row status and the
+        // columns can never disagree.
+        let status = Outcome::parse(&status).as_str();
 
         let duration = response
             .get("duration_ms")
@@ -104,6 +185,17 @@ pub fn run_scripts(
             "execution_id": response.get("execution_id").cloned().unwrap_or(Value::Null),
             "status": status,
             "success": response.get("success").and_then(Value::as_bool).unwrap_or(false),
+            // `false` means the host could not run the script at all (no
+            // interpreter, or no pytest). The status is then `unavailable`, not a
+            // verdict, and the reason travels with it.
+            "runnable": response
+                .get("runnable")
+                .and_then(Value::as_bool)
+                .unwrap_or(true),
+            "unavailable_reason": response
+                .get("unavailable_reason")
+                .cloned()
+                .unwrap_or(Value::Null),
             "duration_ms": round1(duration),
             "failure": tail(response.get("failure").and_then(Value::as_str).unwrap_or("")),
             "stdout_tail": tail(response.get("stdout").and_then(Value::as_str).unwrap_or("")),
@@ -111,23 +203,12 @@ pub fn run_scripts(
         }));
     }
 
-    let test_pass = tests[0].1;
-    let test_fail = tests[1].1;
-    let test_skip = tests[2].1;
     Ok(json!({
         "results": results,
-        "stats": {
-            // total / pass / fail count pytest cases; `scripts` keeps the script
-            // count, so "36 cases" and "36 scripts" are never conflated.
-            "total": test_pass + test_fail + test_skip,
-            "pass": test_pass,
-            "skip": test_skip,
-            "fail": test_fail,
-            "error": counts[2].1,
-            "cancelled": counts[3].1,
-            "scripts": results.len(),
-            "duration_ms": round1(started),
-        },
+        "stats": tally.stats(started),
+        // The batch ran only if every script had an interpreter to run in. `false`
+        // is the diagnostic that tells "nothing failed" apart from "nothing ran".
+        "runnable": tally.unavailable == 0,
     }))
 }
 

@@ -22,6 +22,9 @@ pub mod bugs;
 pub mod cases;
 pub mod consistency;
 pub mod dut_contract;
+pub mod dut_stub;
+#[cfg(test)]
+mod dut_stub_tests;
 pub mod exception_matrix;
 pub mod execution;
 pub mod extract;

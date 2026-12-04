@@ -210,6 +210,135 @@ impl Counts {
     }
 }
 
+/// Whether the host can actually run a script: the interpreter exists, and it can
+/// import pytest.
+///
+/// Without this probe a missing interpreter surfaced as `pytest 退出码 -1` folded
+/// into a *failure* — which reads like "the DUT failed" and is the one reading a
+/// test report must never manufacture. An unrunnable host is its own outcome.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Doctor {
+    pub runnable: bool,
+    pub interpreter: String,
+    pub version: String,
+    pub detail: String,
+}
+
+fn doctor_cache() -> &'static Mutex<std::collections::BTreeMap<String, Doctor>> {
+    static CACHE: std::sync::OnceLock<Mutex<std::collections::BTreeMap<String, Doctor>>> =
+        std::sync::OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(std::collections::BTreeMap::new()))
+}
+
+/// Ask the interpreter once per process: `-c "import sys"`, then `-m pytest
+/// --version`. Cached because a batch of twenty scripts must not pay for it twenty
+/// times, and because the answer cannot change inside one run.
+pub fn doctor(python: &Path) -> Doctor {
+    let key = python.to_string_lossy().to_string();
+    if let Some(found) = doctor_cache().lock().expect("doctor lock").get(&key) {
+        return found.clone();
+    }
+    let probed = probe_doctor(python);
+    doctor_cache()
+        .lock()
+        .expect("doctor lock")
+        .insert(key, probed.clone());
+    probed
+}
+
+fn probe_doctor(python: &Path) -> Doctor {
+    let (code, version) = run_probe(python, &["-c", "import sys;print(sys.version.split()[0])"]);
+    if code != 0 {
+        return Doctor {
+            runnable: false,
+            interpreter: python.to_string_lossy().to_string(),
+            version: String::new(),
+            detail: format!(
+                "无法执行：找不到可用的 Python 解释器（{}）{}",
+                python.display(),
+                first_line(&version)
+            ),
+        };
+    }
+    let (pytest_code, pytest_out) = run_probe(python, &["-m", "pytest", "--version"]);
+    if pytest_code != 0 {
+        return Doctor {
+            runnable: false,
+            interpreter: python.to_string_lossy().to_string(),
+            version: version.trim().to_string(),
+            detail: format!(
+                "无法执行：Python {} 里没有 pytest（{}）",
+                version.trim(),
+                first_line(&pytest_out)
+            ),
+        };
+    }
+    Doctor {
+        runnable: true,
+        interpreter: python.to_string_lossy().to_string(),
+        version: version.trim().to_string(),
+        detail: format!("{} / {}", version.trim(), first_line(&pytest_out)),
+    }
+}
+
+fn first_line(text: &str) -> String {
+    let line = text.trim().lines().next().unwrap_or("").trim().to_string();
+    let chars: Vec<char> = line.chars().collect();
+    if chars.len() > 160 {
+        chars[..160].iter().collect()
+    } else {
+        line
+    }
+}
+
+/// Run one probe with the same short poll the script runner uses, so a hung
+/// interpreter cannot hang the request.
+fn run_probe(python: &Path, args: &[&str]) -> (i32, String) {
+    let mut command = Command::new(python);
+    command
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut child = match command.spawn() {
+        Ok(child) => child,
+        Err(error) => return (-1, error.to_string()),
+    };
+    let deadline = Instant::now() + Duration::from_secs(15);
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => break,
+            Ok(None) => {}
+            Err(_) => break,
+        }
+        if Instant::now() > deadline {
+            let _ = child.kill();
+            return (-1, "解释器探测超时（15 秒）".to_string());
+        }
+        std::thread::sleep(POLL_INTERVAL);
+    }
+    let mut text = String::new();
+    if let Some(mut out) = child.stdout.take() {
+        let mut buffer = Vec::new();
+        let _ = out.read_to_end(&mut buffer);
+        text.push_str(&String::from_utf8_lossy(&buffer));
+    }
+    if let Some(mut err) = child.stderr.take() {
+        let mut buffer = Vec::new();
+        let _ = err.read_to_end(&mut buffer);
+        let tail = String::from_utf8_lossy(&buffer).to_string();
+        if !tail.trim().is_empty() {
+            if !text.trim().is_empty() {
+                text.push(' ');
+            }
+            text.push_str(&tail);
+        }
+    }
+    let code = child.wait().ok().and_then(|status| status.code()).unwrap_or(-1);
+    let normalised = text.replace("\r\n", "\n");
+    (code, normalised)
+}
+
 fn pytest_case_regex() -> &'static Regex {
     static RE: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
     RE.get_or_init(|| Regex::new(r"(?m)^def test_").expect("static pattern"))
@@ -406,15 +535,58 @@ pub fn execute_script(
     ))?;
 
     let step_started = Instant::now();
-    let outcome = run_child(
-        &script_path,
-        pytest_mode,
-        timeout,
-        &cancel,
-        state,
-        project_id,
-        execution_id,
-    );
+    let python = python_executable(&script_path);
+    let doctor = doctor(&python);
+    if !doctor.runnable {
+        // A host without an interpreter cannot run anything. Report it as such:
+        // folding it into `fail`/`pass` would put a verdict on a test that never
+        // ran, and a skip would be counted as a case somebody chose to defer.
+        let duration_ms = step_started.elapsed().as_secs_f64() * 1000.0;
+        let detail = json!({
+            "runnable": false,
+            "interpreter": doctor.interpreter,
+            "version": doctor.version,
+            "detail": doctor.detail,
+            "driver": if pytest_mode { "pytest" } else { "script" },
+        });
+        log.append(step_end(&run_id, &case_id, "unavailable", duration_ms, detail.clone()))?;
+        log.append(case_end(
+            &run_id,
+            &case_id,
+            "unavailable",
+            duration_ms,
+            Some(doctor.detail.as_str()),
+        ))?;
+        let zero = Counts::default();
+        log.append(run_end(&run_id, "unavailable", &zero, duration_ms))?;
+        conn.execute(
+            "UPDATE executions SET status = ?1, finished_at = CURRENT_TIMESTAMP, total = 0, \
+             passed = 0, failed = 0, running = 0, replay_hits = 0, model_calls = 0 WHERE id = ?2",
+            rusqlite::params!["无法执行", execution_id],
+        )?;
+        state.clear_run(project_id, execution_id);
+        let events = log.replay()?;
+        return Ok(json!({
+            "stdout": "",
+            "stderr": doctor.detail,
+            "returncode": Value::Null,
+            "success": false,
+            "runnable": false,
+            "unavailable_reason": doctor.detail,
+            "executor": executor_name,
+            "channel": channel,
+            "execution_id": execution_id,
+            "run_id": run_id,
+            "status": "unavailable",
+            "counts": { "pass": 0, "fail": 0, "skip": 0 },
+            "total": 0,
+            "status_label": "无法执行",
+            "failure": doctor.detail,
+            "duration_ms": round1(duration_ms),
+            "events": events,
+        }));
+    }
+    let outcome = run_child(&script_path, &python, pytest_mode, timeout, &cancel);
     let duration_ms = step_started.elapsed().as_secs_f64() * 1000.0;
 
     let mut counts = Counts::default();
@@ -665,15 +837,12 @@ struct ChildOutcome {
 /// the same and a runaway script cannot outlive the request.
 fn run_child(
     script_path: &Path,
+    python: &Path,
     pytest_mode: bool,
     timeout: Duration,
     cancel: &CancelFlag,
-    _state: &AppState,
-    _project_id: &str,
-    _execution_id: u32,
 ) -> ChildOutcome {
-    let python = python_executable(script_path);
-    let mut command = Command::new(&python);
+    let mut command = Command::new(python);
     if pytest_mode {
         command
             .arg("-m")

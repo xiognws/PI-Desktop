@@ -184,6 +184,14 @@ pub fn build_report(input: ReportInput<'_>) -> Value {
         total - skipped
     ));
     lines.push(format!("- 断言覆盖：真断言 {asserted} 条 / 骨架 {skipped} 条"));
+    // A host that could not run a script produced no verdict at all. Saying so here
+    // is the difference between "nothing failed" and "nothing ran".
+    let unavailable = int_field(&stats, "unavailable");
+    if unavailable > 0 {
+        lines.push(format!(
+            "- 无法执行脚本：{unavailable} 个（本机缺 Python 或 pytest，未计入通过/失败/跳过）"
+        ));
+    }
     lines.push(format!(
         "- 生成时间：{}",
         chrono::Local::now().format("%Y-%m-%d %H:%M:%S")

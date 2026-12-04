@@ -23,9 +23,12 @@ use super::routes::{
     field_bool, field_text, last_payload_or_empty, require_run, run_envelope, Ctx,
 };
 use super::{
-    assertion_gen, author_prompt, consistency, dut_contract, prompts, recipe_calls,
+    assertion_gen, author_prompt, consistency, dut_contract, dut_stub, prompts, recipe_calls,
     scripts as script_service, store, vacuity,
 };
+
+/// The generated fake device's file name in the project's scripts directory.
+pub const DUT_STUB_FILE: &str = "dut_stub.py";
 
 /// The interpreter used for the vacuity probe and for container documents.
 fn python_executable(service_root: &PathBuf) -> PathBuf {
@@ -175,13 +178,78 @@ pub async fn script_author(
             value
         }
     };
+    // The fake device. The documented calls the author step drafts have never
+    // executed, because there was nothing to call; this module is that something,
+    // built from the same contract rows and written next to the scripts so
+    // `import dut_stub` resolves. No device, no invented values — see
+    // [`dut_stub`] for the rule that decides every answer.
+    let (stub, stub_path) = match dut_stub::load(&conn, &project_id) {
+        Ok(stub) if !stub.is_empty() => {
+            let path = scripts_dir.join(DUT_STUB_FILE);
+            match std::fs::write(&path, stub.source()) {
+                Ok(()) => (Some(stub), Some(path)),
+                Err(error) => {
+                    tracing::warn!(
+                        project_id = %project_id,
+                        run_id = %run_id,
+                        detail = %error,
+                        "fake device could not be written; the scripts stay skeletons"
+                    );
+                    (None, None)
+                }
+            }
+        }
+        Ok(_) => (None, None),
+        Err(error) => {
+            tracing::warn!(
+                project_id = %project_id,
+                run_id = %run_id,
+                detail = %error.detail,
+                "fake device unavailable; the scripts stay skeletons"
+            );
+            (None, None)
+        }
+    };
+    // Per case: execute the documented call through the stub and assert whatever the
+    // entry documents. A case whose entries document nothing judgeable gets no body
+    // and keeps its skip — a body of bare calls would be a green test that checked
+    // nothing.
+    let mut bodies: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let mut body_gaps: Vec<Value> = Vec::new();
+    if let (Some(stub), Some(plan)) = (stub.as_ref(), recipe_plan.as_ref()) {
+        for case in &cases {
+            let title = case
+                .get("title")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
+            let Some(matched) = plan.matched.get(&title) else {
+                continue;
+            };
+            if assertions.contains_key(&title) {
+                // A function-point contract already asserted this case from the
+                // requirement's own numbers; the interface-derived body is weaker.
+                continue;
+            }
+            let built = stub.body(matched);
+            if built.is_runnable() {
+                bodies.insert(title.clone(), built.lines);
+            }
+            if !built.unanswered.is_empty() {
+                body_gaps.push(json!({
+                    "title": title,
+                    "entries": built.unanswered,
+                }));
+            }
+        }
+    }
     let authored = {
         let empty = BTreeMap::new();
         let blocks = recipe_plan
             .as_ref()
             .map(|plan| &plan.blocks)
             .unwrap_or(&empty);
-        script_service::author_scripts_with(&cases, &sdk, &assertions, blocks)
+        script_service::author_scripts_with(&cases, &sdk, &assertions, blocks, &bodies)
             .map_err(ApiError::internal)?
     };
     let mut asserted_by_type: Vec<(String, i64)> = Vec::new();
@@ -533,6 +601,26 @@ pub async fn script_author(
             "，{unasserted_cited} 个脚本对上了契约条目但还没有断言"
         ));
     }
+    if !bodies.is_empty() {
+        step_summary.push_str(&format!(
+            "，{} 个脚本带假设备真断言（执行的是契约条目，不是真实 DUT）",
+            bodies.len()
+        ));
+    }
+    if !body_gaps.is_empty() {
+        step_summary.push_str(&format!(
+            "，{} 个脚本的条目没有可判定属性，仍跳过",
+            body_gaps.len()
+        ));
+    }
+    if let Some(stub) = stub.as_ref() {
+        if !stub.contradictions.is_empty() {
+            step_summary.push_str(&format!(
+                "，契约条目自相矛盾 {} 处（默认值越界/范围反向）",
+                stub.contradictions.len()
+            ));
+        }
+    }
 
     let prompt = prompts::marker_or_error(&ctx.service_root(), "script-author");
     // The step is only `ok` when every deterministic check agrees: the prompt
@@ -578,6 +666,17 @@ pub async fn script_author(
                 .as_ref()
                 .map(|report| report.payload())
                 .unwrap_or(Value::Null),
+            "dut_stub": json!({
+                "file": stub_path.as_ref().map(|path| path.to_string_lossy().to_string()),
+                "answers": stub.as_ref().map(|stub| stub.answers.len()).unwrap_or(0),
+                "decidable": stub.as_ref().map(|stub| stub.decidable()).unwrap_or(0),
+                "contradictions": stub
+                    .as_ref()
+                    .map(|stub| stub.contradictions.clone())
+                    .unwrap_or_default(),
+                "scripts_asserted": bodies.len(),
+                "scripts_skipped": body_gaps.len(),
+            }),
         })),
     )?;
     store::touch_run(&conn, &run_id, Some("authored"), None)?;
@@ -588,7 +687,24 @@ pub async fn script_author(
     }
     let skeleton_remaining = created.len() as i64
         - assertions.len() as i64
+        - bodies.len() as i64
         - preserved.len() as i64;
+    let stub_payload = json!({
+        "file": stub_path.as_ref().map(|path| path.to_string_lossy().to_string()),
+        "answers": stub.as_ref().map(|stub| stub.answers.len()).unwrap_or(0),
+        "decidable": stub.as_ref().map(|stub| stub.decidable()).unwrap_or(0),
+        "unanswered": stub
+            .as_ref()
+            .map(|stub| stub.unanswered.clone())
+            .unwrap_or_default(),
+        "contradictions": stub
+            .as_ref()
+            .map(|stub| stub.contradictions.clone())
+            .unwrap_or_default(),
+        "scripts_asserted": bodies.len(),
+        "scripts_skipped": body_gaps.len(),
+        "gaps": body_gaps.iter().take(20).cloned().collect::<Vec<_>>(),
+    });
     let data = json!({
         "run_id": run_id,
         "script_total": created.len(),
@@ -599,6 +715,7 @@ pub async fn script_author(
         "asserted_generated": assertions.len(),
         "asserted_by_type": Value::Object(asserted_map),
         "skeleton_remaining": skeleton_remaining,
+        "dut_stub": stub_payload,
         "contract_notes": contract_notes.iter().take(20).cloned().collect::<Vec<_>>(),
         "contract_missing_cases": missing_notes.len(),
         "contract_missing_points": missing_points,

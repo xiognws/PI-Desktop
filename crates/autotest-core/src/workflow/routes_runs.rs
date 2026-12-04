@@ -149,7 +149,12 @@ fn run_batch_thread(
     let stats = payload["stats"].clone();
     let fail = stats["fail"].as_i64().unwrap_or(0);
     let error_count = stats["error"].as_i64().unwrap_or(0);
-    let step_status = if fail == 0 && error_count == 0 {
+    let unavailable = stats["unavailable"].as_i64().unwrap_or(0);
+    // An unrunnable host is neither success nor failure: the step says so instead of
+    // reporting "0 failed" over a batch that never executed.
+    let step_status = if unavailable > 0 {
+        "warning"
+    } else if fail == 0 && error_count == 0 {
         "ok"
     } else {
         "warning"
@@ -171,7 +176,7 @@ fn run_batch_thread(
         tracing::warn!(run_id = %run_id, detail = %error.detail, "close step");
     }
     let result_summary = format!(
-        "{pass}/{total_asserted} 通过（{skip} 条骨架跳过），失败 {fail}，异常 {error_count}",
+        "{pass}/{total_asserted} 通过（{skip} 条骨架跳过），失败 {fail}，异常 {error_count}, 无法执行 {unavailable}",
         total_asserted = total - skip
     );
     if let Err(error) = store::append_step(

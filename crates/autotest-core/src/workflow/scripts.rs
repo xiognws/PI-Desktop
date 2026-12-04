@@ -1,10 +1,12 @@
 //! Cases → pytest scripts (deterministic template).
 //!
-//! The generated file is a skeleton that can be collected and run: the case steps
-//! and expectations become module constants and the test function holds an
-//! explicit skip. Whoever fills in the implementation does not have to rewrite the
-//! header, the executor can collect the case immediately, and the report's case
-//! count lines up with the design stage.
+//! The generated file can be collected and run either way: the case steps and
+//! expectations become module constants, and the test body is one of two shapes —
+//! the assertions generated from the requirement's own clause numbers (or from the
+//! documented interface, through [`super::dut_stub`], which executes the documented
+//! call against a generated fake device), or an explicit `pytest.skip` when nothing
+//! judgeable is documented. A body of bare calls is never emitted: pytest would
+//! record a pass that checked nothing.
 //!
 //! The text is reproduced byte for byte, including the Python literal quoting of
 //! the module constants — the fixtures compare total line counts.
@@ -77,13 +79,19 @@ fn string_list(case: &Value, key: &str) -> Vec<String> {
 ///
 /// `contract_block` is the module-level block [`super::recipe_calls`] planned for
 /// this case: the documented call the script is going to make, written as code so
-/// the citation index can see it. It sits above the test function and outside it,
-/// so the skeleton's `pytest.skip` (and `python <file>` exiting 0) are untouched.
+/// the citation index can see it. It sits above the test function and outside it.
+///
+/// `runnable_body` is the body [`super::dut_stub`] built for the same case: the
+/// documented call, executed against the generated fake device, plus one assertion
+/// per documented property. It only arrives when at least one property was
+/// assertable — a body of bare calls would make pytest record a pass with nothing
+/// checked, which is the false pass the skeleton's explicit skip exists to prevent.
 pub fn author_script_with(
     case: &Value,
     sdk: &str,
     assertion_body: Option<&[String]>,
     contract_block: Option<&super::recipe_calls::Block>,
+    runnable_body: Option<&[String]>,
 ) -> Result<Value, String> {
     if sdk != "pytest" {
         return Err(format!("unsupported script sdk: {sdk}"));
@@ -173,13 +181,19 @@ pub fn author_script_with(
     };
     let slug = slug(case);
     let notice = pyrepr::repr_str(&format!("骨架未实现：{title}"));
-    let body_or_skip = match assertion_body {
-        // With contract assertions the function body is the assertions: no
-        // "skeleton not implemented" print any more.
-        Some(lines) if !lines.is_empty() => lines.join("\n"),
-        _ => format!(
-            "    if \"PYTEST_CURRENT_TEST\" in os.environ:\n        import pytest\n\n        pytest.skip(\"自动生成的骨架：补充被测调用与断言后重新执行\")\n    print({notice})"
-        ),
+    let skip_body = format!(
+        "    if \"PYTEST_CURRENT_TEST\" in os.environ:\n        import pytest\n\n        pytest.skip(\"自动生成的骨架：补充被测调用与断言后重新执行\")\n    print({notice})"
+    );
+    let (body_or_skip, asserted) = match assertion_body {
+        // A function-point contract with real clause numbers wins: it is the only
+        // body built from the requirement rather than from the interface.
+        Some(lines) if !lines.is_empty() => (lines.join("\n"), true),
+        _ => match runnable_body {
+            // The fake-device body: documented calls execute and each documented
+            // property is asserted. Never used when it asserts nothing.
+            Some(lines) if !lines.is_empty() => (lines.join("\n"), true),
+            _ => (skip_body, false),
+        },
     };
 
     let mut content = String::new();
@@ -190,8 +204,13 @@ pub fn author_script_with(
     content.push_str("生成方式：workflow author_script（确定性模板，未调用模型）\n");
     content.push_str("\n");
     content.push_str("两种运行方式都支持：\n");
-    content.push_str("  pytest <file>          收集为用例（骨架阶段 skip）\n");
-    content.push_str("  python <file>          直接执行（骨架阶段打印提示后退出 0）\n");
+    if asserted {
+        content.push_str("  pytest <file>          收集为用例（真断言，按契约条目取值）\n");
+        content.push_str("  python <file>          直接执行（同一个断言，失败即非零退出）\n");
+    } else {
+        content.push_str("  pytest <file>          收集为用例（骨架阶段 skip）\n");
+        content.push_str("  python <file>          直接执行（骨架阶段打印提示后退出 0）\n");
+    }
     content.push_str("\"\"\"\n");
     content.push_str("\n");
     content.push_str("import os\n");
@@ -230,8 +249,10 @@ pub fn author_script_with(
     content.push_str("    # 预期：\n");
     content.push_str(&expected_comment);
     content.push('\n');
-    content.push_str("    # 判定用 env 而不是 sys.modules：本文件自己 import 过 pytest 也不算\n");
-    content.push_str("    # \"在 pytest 里跑\"；PYTEST_CURRENT_TEST 只在 pytest 执行用例时存在。\n");
+    if !asserted {
+        content.push_str("    # 判定用 env 而不是 sys.modules：本文件自己 import 过 pytest 也不算\n");
+        content.push_str("    # \"在 pytest 里跑\"；PYTEST_CURRENT_TEST 只在 pytest 执行用例时存在。\n");
+    }
     content.push_str(&body_or_skip);
     content.push('\n');
     content.push('\n');
@@ -256,6 +277,10 @@ pub fn author_script_with(
             "expected": expected.len(),
             "lines": lines,
             "contract_refs": contract_refs,
+            // Whether the test body carries a real assertion. The report counts
+            // this, not `contract_refs`: a cited call the test never runs proves
+            // nothing, which is the state this field exists to make visible.
+            "asserted": asserted,
         },
     }))
 }
@@ -267,7 +292,7 @@ pub fn author_script(
     sdk: &str,
     assertion_body: Option<&[String]>,
 ) -> Result<Value, String> {
-    author_script_with(case, sdk, assertion_body, None)
+    author_script_with(case, sdk, assertion_body, None, None)
 }
 
 /// Batch authoring; anything past 200 cases is dropped, matching the case ceiling.
@@ -278,18 +303,23 @@ pub fn author_script(
 /// [`super::recipe_calls`]. A case without a block is authored exactly as before,
 /// so a project whose contract covers half its cases gets half citations instead
 /// of a batch that fails to generate.
+///
+/// `bodies` maps case title → the executable body [`super::dut_stub`] built for it.
+/// A case without one keeps the explicit skip.
 pub fn author_scripts_with(
     cases: &[Value],
     sdk: &str,
     assertions: &std::collections::BTreeMap<String, Vec<String>>,
     contracts: &std::collections::BTreeMap<String, super::recipe_calls::Block>,
+    bodies: &std::collections::BTreeMap<String, Vec<String>>,
 ) -> Result<Value, String> {
     let mut scripts: Vec<Value> = Vec::new();
     for case in cases.iter().take(200) {
         let title = case.get("title").and_then(Value::as_str).unwrap_or("");
         let body = assertions.get(title).map(|lines| lines.as_slice());
         let block = contracts.get(title);
-        scripts.push(author_script_with(case, sdk, body, block)?);
+        let stub_body = bodies.get(title).map(|lines| lines.as_slice());
+        scripts.push(author_script_with(case, sdk, body, block, stub_body)?);
     }
     let lines: i64 = scripts
         .iter()
@@ -299,6 +329,10 @@ pub fn author_scripts_with(
         .iter()
         .filter(|item| item["stats"]["contract_refs"].as_i64().unwrap_or(0) > 0)
         .count();
+    let asserted = scripts
+        .iter()
+        .filter(|item| item["stats"]["asserted"].as_bool().unwrap_or(false))
+        .count();
     Ok(json!({
         "scripts": scripts,
         "stats": {
@@ -306,6 +340,8 @@ pub fn author_scripts_with(
             "sdk": sdk,
             "lines": lines,
             "contracted": contracted,
+            "asserted": asserted,
+            "skipped": scripts.len().saturating_sub(asserted),
         },
     }))
 }

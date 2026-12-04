@@ -26,11 +26,11 @@
 //!   `其他三门/副驾解锁驱动`) is drafted as one string argument
 //!   (`client.call("CAN-H")`). Both are shapes the citation lexer reads, and
 //!   neither invents a name the document does not contain.
-//! * **It cannot change how a run behaves.** The drafted call sits in a `lambda`
-//!   the test never invokes, and the test body keeps its explicit `pytest.skip`:
-//!   a skeleton still skips, `python <file>` still exits 0, and the assertion
-//!   coverage the report prints does not move. Turning 20 skips into 20 failures
-//!   would be a worse regression than the one being fixed.
+//! * **It cannot change how a run behaves on its own.** The drafted call sits in a
+//!   `lambda` the test does not invoke through the block; a skeleton still skips,
+//!   and `python <file>` still exits 0. What actually executes the documented call
+//!   is the separate body [`super::dut_stub`] builds — and only when the entry
+//!   documents something a test can judge.
 //! * **A project with no contract still gets skeletons — and a reason.** Silence
 //!   is the failure mode this module exists to remove, so the plan carries
 //!   `skipped_reason` and the uncovered cases, and the route puts both in the
@@ -850,6 +850,7 @@ mod tests {
             "pytest",
             &BTreeMap::new(),
             &batch.blocks,
+            &BTreeMap::new(),
         )
         .expect("scripts");
         let content = authored["scripts"][0]["content"]
@@ -878,6 +879,7 @@ mod tests {
             "pytest",
             &BTreeMap::new(),
             &batch.blocks,
+            &BTreeMap::new(),
         )
         .expect("scripts");
 
@@ -922,6 +924,7 @@ mod tests {
             "pytest",
             &BTreeMap::new(),
             &batch.blocks,
+            &BTreeMap::new(),
         )
         .expect("scripts");
         let content = authored["scripts"][0]["content"].as_str().unwrap_or("");
@@ -1001,6 +1004,7 @@ mod tests {
             "pytest",
             &BTreeMap::new(),
             &batch.blocks,
+            &BTreeMap::new(),
         )
         .expect("scripts");
         let scripts = authored["scripts"].as_array().cloned().unwrap_or_default();
@@ -1143,6 +1147,7 @@ mod tests {
             "pytest",
             &BTreeMap::new(),
             &batch.blocks,
+            &BTreeMap::new(),
         )
         .expect("scripts");
         let mut indexed: Vec<(String, String)> = Vec::new();
@@ -1217,6 +1222,7 @@ mod tests {
             "pytest",
             &BTreeMap::new(),
             &batch.blocks,
+            &BTreeMap::new(),
         )
         .expect("scripts");
         let content = authored["scripts"][0]["content"]
@@ -1264,6 +1270,7 @@ mod tests {
             "pytest",
             &BTreeMap::new(),
             &batch.blocks,
+            &BTreeMap::new(),
         )
         .expect("scripts");
         let content = authored["scripts"][0]["content"]
@@ -1308,6 +1315,7 @@ mod tests {
             "pytest",
             &BTreeMap::new(),
             &batch.blocks,
+            &BTreeMap::new(),
         )
         .expect("scripts");
         let content = authored["scripts"][0]["content"]
