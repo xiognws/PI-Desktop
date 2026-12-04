@@ -7,7 +7,12 @@
  * presentation and composer input, which are now the Conversation
  * destination.
  */
-import type { AppSettings, GlobalPermissionMode, OutputStyleId } from "@pi-workspace/shared";
+import {
+  resolveSupervisorMode,
+  type AppSettings,
+  type GlobalPermissionMode,
+  type OutputStyleId,
+} from "@pi-workspace/shared";
 import { useTranslation } from "react-i18next";
 import { Input, SegmentedControl, SettingsToggle } from "../../../components/ui";
 import { SettingsMenuSelect } from "../../../components/settings/SettingsMenuSelect";
@@ -97,6 +102,30 @@ export function AgentBehaviorSettings({
           />
         </SettingsRow>
         <CommandShellRow settings={settings} saveSettings={saveSettings} />
+      </SettingsCard>
+
+      <SettingsCard
+        title={t("settings.supervisorTitle")}
+        description={t("settings.supervisorDesc")}
+      >
+        <SettingsRow
+          title={t("settings.supervisorMode")}
+          description={t("settings.supervisorModeDesc")}
+        >
+          <SegmentedControl
+            value={resolveSupervisorMode(settings.supervisor)}
+            onChange={(value) =>
+              void saveSettings({ supervisor: resolveSupervisorMode(value) })
+            }
+            options={[
+              { value: "off", label: t("settings.supervisorOff") },
+              { value: "observe", label: t("settings.supervisorObserve") },
+              { value: "active", label: t("settings.supervisorActive") },
+            ]}
+            label={t("settings.supervisorMode")}
+            role="group"
+          />
+        </SettingsRow>
       </SettingsCard>
 
       <SettingsCard

@@ -1317,6 +1317,14 @@ export const ptBR = {
     dismiss: "Dispensar"
   },
   settings: {
+    supervisorTitle: "Supervisor",
+    supervisorDesc: "Um roteador em segundo plano que observa turnos concluídos e decide se o trabalho precisa de um worker. Desligado por padrão: nada roda até você escolher um modo.",
+    supervisorMode: "Modo",
+    supervisorModeDesc: "Desligado: nada roda. Observar: o que ele teria feito é registrado e nada é despachado. Ativo: uma decisão pode iniciar um worker neste workspace.",
+    supervisorOff: "Desligado",
+    supervisorObserve: "Observar",
+    supervisorActive: "Ativo",
+    supervisorStarted: "O supervisor iniciou trabalho: {{detail}}",
 
     components: {
       title: "Componentes de dados",

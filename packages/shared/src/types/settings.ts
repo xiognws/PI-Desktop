@@ -84,6 +84,15 @@ export type AppSettings = {
    * rule costs nothing on the turns that behave. Absent means no rules.
    */
   streamRules?: StreamRuleSetting[];
+  /**
+   * How the background supervisor runs (ADR 0435, ADR 0417).
+   *
+   * `off` never feeds it an event; `observe` records what it would have done and
+   * dispatches nothing; `active` may start a provisional worker. Absent means
+   * `off`, so an installation that never touched the setting pays nothing for a
+   * feature it did not ask for.
+   */
+  supervisor?: import("../supervisor.js").SupervisorMode;
   /** Allow Agent mode to call TypeSafe Jev for explicit structured classifications. */
   jevEnabled?: boolean;
   /**

@@ -87,9 +87,12 @@ watchdog 488, recall 492, async_task 512 lines) behind thirteen
 `apps/desktop/electron/main/super-agent-bridge.ts`, which is wired unconditionally
 at `index.ts:1013,1031,1081`: every meaningful `turn_end` submits a trigger and
 drives one `superagent.pump`, decided by a local `qwen3-1.7b`, with the kernel
-running the worker turns. What is missing is not a caller but ownership — a
-setting, a visible result, and durable state. `docs/notes/super-agent-integration-plan.md`
-is the plan for that.
+running the worker turns. ADR 0435 gave that wiring an owner: the setting
+`AppSettings.supervisor` (`off` by default, `observe`, `active`), the kernel's
+snake_case `SubmitOutcome` and trigger wire shape read correctly, latency and router
+tokens on the pump log line, and a toast when a decision starts a worker. Still
+missing, and next: durable state (P1) and a visible work item (P2) —
+`docs/notes/super-agent-integration-plan.md` is the plan.
 
 
 What still does not exist and cannot be faked: an event intake (webhook/poll →

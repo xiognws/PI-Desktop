@@ -1,26 +1,51 @@
 /**
  * Contract for the Super Agent bridge — the TS-side event source that drives
- * the in-process local router (ADR 0417, Route A).
+ * the in-process local router (ADR 0417, Route A), under the user's setting
+ * (ADR 0435).
  *
  * Pinned here:
- *   - the bridge is a no-op until `configure()` resolves;
- *   - only `turn_end` events produce a trigger; any other event is ignored;
- *   - a stale `turn_end` (older than `maxTurnAgeMs`) is dropped, not submitted;
- *   - each submitted trigger drives exactly one `pumpSuperAgent`;
- *   - a `Queued` / `Recorded` outcome from `superagent.trigger` advances the
- *     bridge; anything else (Dropped, error) does not;
- *   - a pump failure is logged, not thrown, and the bridge keeps working.
+ *   - `off` is the default and spends nothing: no configure, no trigger, no pump;
+ *   - `observe` configures `record_only` and dispatches nothing;
+ *   - `active` configures `rule_allowlist`, and a `queued` trigger drives one pump;
+ *   - the trigger is in the kernel's wire shape (`source` object, `threadKey`
+ *     string, non-empty summary, unsolicited), because the previous shape was
+ *     rejected by `Trigger::from_value` and nobody noticed;
+ *   - the submit outcome is read as the kernel spells it (`queued`, `delivered`,
+ *     `recorded`, `dropped` — snake_case), because the previous comparison
+ *     against `"Queued"` meant no accepted trigger ever drove a pump;
+ *   - only `turn_end` events produce a trigger; a stale one is dropped;
+ *   - a pump failure is logged, not thrown, and the bridge keeps working;
+ *   - a dispatch is reported once through `onDecision`, and only then;
+ *   - a non-empty pump clears only the snapshot it covered.
+ *
+ * No Electron, no sidecar, no model: every call is an in-memory stub.
+ *
+ * Run with:
+ *   node --test --test-timeout=120000 electron/test/super-agent-bridge.test.mjs
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-const { createSuperAgentBridge } = await import("../main/super-agent-bridge.ts");
+const {
+  createSuperAgentBridge,
+  supervisorPolicyFor,
+  supervisorThreadKey,
+  triggerFor,
+} = await import("../main/super-agent-bridge.ts");
 
+/** The calls a bridge makes, with recording stubs in the kernel's own shapes. */
 function makeCalls(overrides = {}) {
   const calls = {
-    configureSuperAgent: async () => ({ superagent: { session: { id: "router-main" } } }),
-    submitSuperAgentTrigger: async () => ({ outcome: "Queued" }),
-    pumpSuperAgent: async () => ({ batch: 0, dispatched: [], delivered: 0, ignored: 0, requeued: 0, undecided: 0 }),
+    configureSuperAgent: async (sessionId) => ({ superagent: { session: { id: sessionId } } }),
+    submitSuperAgentTrigger: async () => ({ outcome: { route: "queued" } }),
+    pumpSuperAgent: async () => ({
+      batch: 0,
+      dispatched: [],
+      delivered: 0,
+      ignored: 0,
+      requeued: 0,
+      undecided: 0,
+    }),
     ...overrides,
   };
   return calls;
@@ -47,68 +72,156 @@ async function flush(ms = 5) {
   await new Promise((r) => setTimeout(r, ms));
 }
 
-test("bridge is inert before configure()", async () => {
+/** A bridge the user put in `active`, which is the mode allowed to decide. */
+async function activeBridge(overrides = {}, options = {}) {
+  const bridge = createSuperAgentBridge({
+    calls: makeCalls(overrides),
+    log: logs().log,
+    ...options,
+  });
+  await bridge.applyMode("active");
+  return bridge;
+}
+
+// ── the setting gates everything ────────────────────────────────────────────
+
+test("off is the default and spends nothing", async () => {
+  const configureCalls = [];
   const submitCalls = [];
   const pumpCalls = [];
-  const calls = makeCalls({
-    submitSuperAgentTrigger: async (t) => {
-      submitCalls.push(t);
-      return { outcome: "Queued" };
-    },
-    pumpSuperAgent: async (p) => {
-      pumpCalls.push(p);
-      return { batch: 1, dispatched: [["w-1", "worker-1"]], delivered: 0, ignored: 0, requeued: 0, undecided: 0 };
-    },
+  const bridge = createSuperAgentBridge({
+    calls: makeCalls({
+      configureSuperAgent: async () => {
+        configureCalls.push(1);
+        return {};
+      },
+      submitSuperAgentTrigger: async (t) => {
+        submitCalls.push(t);
+        return { outcome: { route: "queued" } };
+      },
+      pumpSuperAgent: async (p) => {
+        pumpCalls.push(p);
+        return {};
+      },
+    }),
+    log: logs().log,
   });
-  const bridge = createSuperAgentBridge({ calls, log: logs().log });
 
+  // Neither an explicit `configure()` nor an event may spend anything while off.
+  await bridge.configure();
   bridge.observe(turnEnd(Date.now()));
   await flush();
 
-  // Not configured, so neither the trigger nor the pump fired.
-  assert.equal(submitCalls.length, 0);
-  assert.equal(pumpCalls.length, 0);
+  assert.equal(configureCalls.length, 0, "off must not configure the kernel");
+  assert.equal(submitCalls.length, 0, "off must not submit a trigger");
+  assert.equal(pumpCalls.length, 0, "off must not pump");
 });
+
+test("observe configures record_only and never dispatches", async () => {
+  const configureCalls = [];
+  const pumpCalls = [];
+  const bridge = createSuperAgentBridge({
+    calls: makeCalls({
+      configureSuperAgent: async (sessionId, params) => {
+        configureCalls.push({ sessionId, params });
+        return { superagent: { session: { id: sessionId } } };
+      },
+      submitSuperAgentTrigger: async () => ({ outcome: { route: "recorded" } }),
+      pumpSuperAgent: async (p) => {
+        pumpCalls.push(p);
+        return {};
+      },
+    }),
+    log: logs().log,
+  });
+  await bridge.applyMode("observe");
+  bridge.observe(turnEnd(Date.now()));
+  await flush();
+
+  assert.deepEqual(configureCalls[0].params, supervisorPolicyFor("observe"));
+  assert.equal(configureCalls[0].params.policy.autonomy, "record_only");
+  assert.deepEqual(configureCalls[0].params.policy.rules, ["desktop:*"]);
+  assert.equal(pumpCalls.length, 0, "a recorded trigger has no batch to decide");
+});
+
+test("active configures rule_allowlist", async () => {
+  const configureCalls = [];
+  const bridge = createSuperAgentBridge({
+    calls: makeCalls({
+      configureSuperAgent: async (sessionId, params) => {
+        configureCalls.push({ sessionId, params });
+        return { superagent: { session: { id: sessionId } } };
+      },
+    }),
+    log: logs().log,
+  });
+  await bridge.applyMode("active");
+
+  assert.equal(configureCalls.length, 1);
+  assert.equal(configureCalls[0].sessionId, "router-main");
+  assert.equal(configureCalls[0].params.policy.autonomy, "rule_allowlist");
+});
+
+test("switching off stops the next trigger", async () => {
+  const submitCalls = [];
+  const bridge = await activeBridge({
+    submitSuperAgentTrigger: async (t) => {
+      submitCalls.push(t);
+      return { outcome: { route: "queued" } };
+    },
+  });
+
+  bridge.observe(turnEnd(Date.now(), "s-1", "turn-a"));
+  await flush();
+  assert.equal(submitCalls.length, 1);
+
+  await bridge.applyMode("off");
+  bridge.observe(turnEnd(Date.now(), "s-1", "turn-b"));
+  await flush();
+  assert.equal(submitCalls.length, 1, "off submits nothing further");
+});
+
+// ── what becomes a trigger ──────────────────────────────────────────────────
 
 test("only turn_end events produce a trigger", async () => {
   const submitCalls = [];
-  const pumpCalls = [];
-  const calls = makeCalls({
+  const bridge = await activeBridge({
     submitSuperAgentTrigger: async (t) => {
       submitCalls.push(t);
-      return { outcome: "Queued" };
-    },
-    pumpSuperAgent: async (p) => {
-      pumpCalls.push(p);
-      return { batch: 1, dispatched: [["w-1", "worker-1"]], delivered: 0, ignored: 0, requeued: 0, undecided: 0 };
+      return { outcome: { route: "queued" } };
     },
   });
-  const bridge = createSuperAgentBridge({ calls, log: logs().log });
-  await bridge.configure();
 
   bridge.observe(otherEvent(Date.now()));
   await flush();
 
   assert.equal(submitCalls.length, 0);
-  assert.equal(pumpCalls.length, 0);
 });
 
 test("turn_end produces one trigger and one pump", async () => {
   const submitCalls = [];
   const pumpCalls = [];
-  const calls = makeCalls({
-    submitSuperAgentTrigger: async (t) => {
-      submitCalls.push(t);
-      return { outcome: "Queued" };
-    },
-    pumpSuperAgent: async (p) => {
-      pumpCalls.push(p);
-      return { batch: 1, dispatched: [["w-1", "worker-1"]], delivered: 0, ignored: 0, requeued: 0, undecided: 0 };
-    },
-  });
   const { log, out } = logs();
-  const bridge = createSuperAgentBridge({ calls, log });
-  await bridge.configure();
+  const bridge = await activeBridge(
+    {
+      submitSuperAgentTrigger: async (t) => {
+        submitCalls.push(t);
+        return { outcome: { route: "queued" } };
+      },
+      pumpSuperAgent: async (p) => {
+        pumpCalls.push(p);
+        return {
+          batch: 1,
+          dispatched: [["w-1", "worker-1"]],
+          delivered: 0,
+          ignored: 0,
+          requeued: 0,
+          undecided: 0,
+        };
+      },
+    },
+    { log },
+  );
 
   bridge.observe(turnEnd(Date.now()));
   await flush();
@@ -116,10 +229,6 @@ test("turn_end produces one trigger and one pump", async () => {
   assert.equal(submitCalls.length, 1);
   assert.equal(pumpCalls.length, 1);
   assert.equal(pumpCalls[0].sessionId, "router-main");
-  assert.equal(submitCalls[0].source, "chat");
-  assert.equal(submitCalls[0].threadKey.source, "chat");
-  assert.match(submitCalls[0].content, /event=turn_end/);
-  assert.match(submitCalls[0].content, /fp=/);
   // The summary must come from the flat Rust response, not a nonexistent
   // `result.pump` object.
   const done = out.filter((l) => l.message === "super-agent pump completed");
@@ -128,24 +237,29 @@ test("turn_end produces one trigger and one pump", async () => {
     { batch: done[0].extra.batch, dispatched: done[0].extra.dispatched, undecided: done[0].extra.undecided },
     { batch: 1, dispatched: 1, undecided: 0 },
   );
+  // The decision's own latency and cost ride the same line (P0's baseline).
+  assert.equal(typeof done[0].extra.ms, "number");
 });
 
 test("stale turn_end is dropped without a trigger or pump", async () => {
   const submitCalls = [];
   const pumpCalls = [];
-  const calls = makeCalls({
-    submitSuperAgentTrigger: async (t) => {
-      submitCalls.push(t);
-      return { outcome: "Queued" };
-    },
-    pumpSuperAgent: async (p) => {
-      pumpCalls.push(p);
-      return { batch: 1, dispatched: [["w-1", "worker-1"]], delivered: 0, ignored: 0, requeued: 0, undecided: 0 };
-    },
-  });
   const { log, out } = logs();
-  const bridge = createSuperAgentBridge({ calls, log, maxTurnAgeMs: 1000 });
-  await bridge.configure();
+  const bridge = createSuperAgentBridge({
+    calls: makeCalls({
+      submitSuperAgentTrigger: async (t) => {
+        submitCalls.push(t);
+        return { outcome: { route: "queued" } };
+      },
+      pumpSuperAgent: async (p) => {
+        pumpCalls.push(p);
+        return {};
+      },
+    }),
+    log,
+    maxTurnAgeMs: 1000,
+  });
+  await bridge.applyMode("active");
 
   // Turn ended 5s ago; maxTurnAgeMs is 1s.
   bridge.observe(turnEnd(Date.now() - 5_000));
@@ -156,156 +270,181 @@ test("stale turn_end is dropped without a trigger or pump", async () => {
   assert.ok(out.some((l) => l.message === "super-agent: skipping stale turn_end"));
 });
 
-test("non-Queued trigger outcome does not drive a pump", async () => {
-  const pumpCalls = [];
-  const calls = makeCalls({
-    submitSuperAgentTrigger: async () => ({ outcome: "Dropped" }),
-    pumpSuperAgent: async (p) => {
-      pumpCalls.push(p);
-      return { batch: 1, dispatched: [["w-1", "worker-1"]], delivered: 0, ignored: 0, requeued: 0, undecided: 0 };
-    },
-  });
-  const bridge = createSuperAgentBridge({ calls, log: logs().log });
-  await bridge.configure();
+// ── the trigger's wire shape ────────────────────────────────────────────────
 
-  bridge.observe(turnEnd(Date.now()));
-  await flush();
+test("the trigger is in the kernel's wire shape", () => {
+  const trigger = triggerFor(turnEnd(1_000, "sess-42", "turn-99"));
 
-  assert.equal(pumpCalls.length, 0);
-});
+  // `Trigger::from_value` reads these two as JSON shapes; the old `source:
+  // "chat"` string and object thread key were rejected as `invalid_params`.
+  assert.deepEqual(trigger.source, { kind: "chat", channel: "desktop:sess-42" });
+  assert.equal(typeof trigger.threadKey, "string");
+  assert.equal(trigger.threadKey, supervisorThreadKey("sess-42"));
+  assert.match(trigger.threadKey, /^desktop:/, "the bridge's rule covers this prefix");
 
-test("pump failure is logged, not thrown, and bridge keeps working", async () => {
-  let pumpFailures = 0;
-  const calls = makeCalls({
-    pumpSuperAgent: async () => {
-      if (pumpFailures === 0) {
-        pumpFailures++;
-        // Mirrors rpcErrorFromWire for an RpcError::app from the kernel: the code is carried as errorCode.
-        throw Object.assign(new Error("PROVIDER_NOT_CONFIGURED"), { code: -32000, errorCode: "PROVIDER_NOT_CONFIGURED" });
-      }
-      return { batch: 1, dispatched: [["w-1", "worker-1"]], delivered: 0, ignored: 0, requeued: 0, undecided: 0 };
-    },
-  });
-  const { log, out } = logs();
-  const bridge = createSuperAgentBridge({ calls, log });
-  await bridge.configure();
+  // Required by `Trigger::validate`, and the only text the local model sees.
+  assert.match(trigger.summary, /session=sess-42/);
+  assert.match(trigger.summary, /turn=turn-99/);
+  assert.match(trigger.summary, /event=turn_end/);
+  assert.match(trigger.summary, /fp=/);
 
-  bridge.observe(turnEnd(Date.now()));
-  await flush();
-  assert.ok(out.some((l) => l.level === "warn" && l.message.includes("super-agent pump failed") && l.message.includes("PROVIDER_NOT_CONFIGURED")));
+  // Unsolicited on purpose: the supervisor decides, `observe` records.
+  assert.equal(trigger.addressedToAgent, false);
 
-  // A second turn still pumps successfully.
-  bridge.observe(turnEnd(Date.now()));
-  await flush();
-  assert.ok(out.some((l) => l.message === "super-agent pump completed"));
-});
-
-test("configure failure is retryable on the next configure() call", async () => {
-  let configureAttempts = 0;
-  const calls = makeCalls({
-    configureSuperAgent: async () => {
-      configureAttempts++;
-      if (configureAttempts === 1) throw new Error("sidecar not ready");
-      return { superagent: { session: { id: "router-main" } } };
-    },
-  });
-  const { log, out } = logs();
-  const bridge = createSuperAgentBridge({ calls, log });
-
-  // First attempt fails; the bridge records a warning and resets so a later
-  // call can retry.
-  await bridge.configure();
-  assert.equal(configureAttempts, 1);
-  assert.ok(out.some((l) => l.message.includes("configure failed")));
-
-  // A second configure attempt succeeds and the bridge is now live.
-  await bridge.configure();
-  assert.equal(configureAttempts, 2);
-  // No second failure logged.
-  assert.equal(
-    out.filter((l) => l.message.includes("configure failed")).length,
-    1,
-  );
-});
-
-test("multiple turn_end events each drive their own pump (no dedup)", async () => {
-  const pumpCalls = [];
-  const calls = makeCalls({
-    pumpSuperAgent: async (p) => {
-      pumpCalls.push(p);
-      return { batch: 1, dispatched: [["w-1", "worker-1"]], delivered: 0, ignored: 0, requeued: 0, undecided: 0 };
-    },
-  });
-  const bridge = createSuperAgentBridge({ calls, log: logs().log });
-  await bridge.configure();
-
-  bridge.observe(turnEnd(Date.now(), "s-1", "t-1"));
-  bridge.observe(turnEnd(Date.now(), "s-1", "t-2"));
-  await flush();
-
-  // Two distinct turns → two triggers → two pumps.
-  assert.equal(pumpCalls.length, 2);
-});
-
-test("trigger carries the session and turn ids in its content", async () => {
-  const submitCalls = [];
-  const calls = makeCalls({
-    submitSuperAgentTrigger: async (t) => {
-      submitCalls.push(t);
-      return { outcome: "Queued" };
-    },
-  });
-  const bridge = createSuperAgentBridge({ calls, log: logs().log });
-  await bridge.configure();
-
-  bridge.observe({ sessionId: "sess-42", turnId: "turn-99", ts: Date.now(), event: { type: "turn_end" } });
-  await flush();
-
-  assert.equal(submitCalls.length, 1);
-  assert.match(submitCalls[0].content, /session=sess-42/);
-  assert.match(submitCalls[0].content, /turn=turn-99/);
-  assert.match(submitCalls[0].content, /event=turn_end/);
-  assert.equal(submitCalls[0].sessionRef, "sess-42");
+  // Two turns are two triggers; the same turn twice is one.
+  assert.equal(trigger.id, triggerFor(turnEnd(1_000, "sess-42", "turn-99")).id);
+  assert.notEqual(trigger.id, triggerFor(turnEnd(1_000, "sess-42", "turn-100")).id);
 });
 
 // Negative control: if the fingerprint were a constant, `fp=` alone would still
 // match, so prove two distinct turns produce two distinct fingerprints.
 test("distinct turns produce distinct fingerprints", async () => {
   const submitCalls = [];
-  const calls = makeCalls({
+  const bridge = await activeBridge({
     submitSuperAgentTrigger: async (t) => {
       submitCalls.push(t);
-      return { outcome: "Queued" };
+      return { outcome: { route: "queued" } };
     },
   });
-  const bridge = createSuperAgentBridge({ calls, log: logs().log });
-  await bridge.configure();
 
   bridge.observe({ sessionId: "s", turnId: "t-a", ts: Date.now(), event: { type: "turn_end" } });
   bridge.observe({ sessionId: "s", turnId: "t-b", ts: Date.now(), event: { type: "turn_end" } });
   await flush();
 
   assert.equal(submitCalls.length, 2);
-  const fp = (t) => t.content.match(/fp=([0-9a-f]+)/)[1];
+  const fp = (t) => t.summary.match(/fp=([0-9a-f]+)/)[1];
   assert.notEqual(fp(submitCalls[0]), fp(submitCalls[1]));
 });
 
-test("rule fallback is logged as a warn with its reason", async () => {
-  const calls = makeCalls({
-    pumpSuperAgent: async () => ({
-      batch: 2,
-      dispatched: [],
-      delivered: 0,
-      ignored: 1,
-      requeued: 0,
-      undecided: 1,
-      fallback: "rules",
-      reason: "router provider failed",
-    }),
-  });
+// ── the submit outcome's spelling ───────────────────────────────────────────
+
+test("only queued and delivered drive a pump", async () => {
+  for (const route of ["queued", "delivered"]) {
+    const pumpCalls = [];
+    const bridge = await activeBridge({
+      submitSuperAgentTrigger: async () => ({ outcome: { route } }),
+      pumpSuperAgent: async (p) => {
+        pumpCalls.push(p);
+        return {};
+      },
+    });
+    bridge.observe(turnEnd(Date.now()));
+    await flush();
+    assert.equal(pumpCalls.length, 1, `${route} drives one decision`);
+  }
+
+  // `recorded` and `dropped` are finished at intake; the PascalCase spelling the
+  // bridge used to compare against is not a route at all.
+  for (const route of ["recorded", "dropped", "Queued", "Recorded", undefined]) {
+    const pumpCalls = [];
+    const bridge = await activeBridge({
+      submitSuperAgentTrigger: async () => ({ outcome: { route } }),
+      pumpSuperAgent: async (p) => {
+        pumpCalls.push(p);
+        return {};
+      },
+    });
+    bridge.observe(turnEnd(Date.now()));
+    await flush();
+    assert.equal(pumpCalls.length, 0, `${String(route)} has nothing to decide`);
+  }
+});
+
+test("a rejected submit is logged with its reason and never pumps", async () => {
+  const pumpCalls = [];
   const { log, out } = logs();
-  const bridge = createSuperAgentBridge({ calls, log });
-  await bridge.configure();
+  const bridge = await activeBridge(
+    {
+      submitSuperAgentTrigger: async () => {
+        throw new Error("invalid_params: trigger.threadKey is required");
+      },
+      pumpSuperAgent: async (p) => {
+        pumpCalls.push(p);
+        return {};
+      },
+    },
+    { log },
+  );
+
+  bridge.observe(turnEnd(Date.now()));
+  await flush();
+
+  assert.equal(pumpCalls.length, 0);
+  const rejected = out.find((l) => l.message.includes("super-agent trigger submit failed"));
+  assert.ok(rejected, "a rejected submit must be visible in the log");
+  assert.equal(rejected.level, "warn");
+  // The reason travels on the entry, so the next reader sees *why* it was rejected.
+  assert.match(String(rejected.extra.error), /threadKey/);
+});
+
+// ── failures and retries ────────────────────────────────────────────────────
+
+test("pump failure is logged, not thrown, and bridge keeps working", async () => {
+  let pumpFailures = 0;
+  const { log, out } = logs();
+  const bridge = await activeBridge(
+    {
+      pumpSuperAgent: async () => {
+        if (pumpFailures === 0) {
+          pumpFailures++;
+          // Mirrors rpcErrorFromWire for an RpcError::app from the kernel: the code is carried as errorCode.
+          throw Object.assign(new Error("PROVIDER_NOT_CONFIGURED"), { code: -32000, errorCode: "PROVIDER_NOT_CONFIGURED" });
+        }
+        return { batch: 1, dispatched: [["w-1", "worker-1"]], delivered: 0, ignored: 0, requeued: 0, undecided: 0 };
+      },
+    },
+    { log },
+  );
+
+  bridge.observe(turnEnd(Date.now()));
+  await flush();
+  assert.ok(out.some((l) => l.level === "warn" && l.message.includes("super-agent pump failed") && l.message.includes("PROVIDER_NOT_CONFIGURED")));
+
+  // A second turn still pumps successfully.
+  bridge.observe(turnEnd(Date.now(), "s-1", "t-2"));
+  await flush();
+  assert.ok(out.some((l) => l.message === "super-agent pump completed"));
+});
+
+test("configure failure is retryable on the next mode change", async () => {
+  let configureAttempts = 0;
+  const bridge = createSuperAgentBridge({
+    calls: makeCalls({
+      configureSuperAgent: async (sessionId) => {
+        configureAttempts++;
+        if (configureAttempts === 1) throw new Error("sidecar not ready");
+        return { superagent: { session: { id: sessionId } } };
+      },
+    }),
+    log: logs().log,
+  });
+
+  // First attempt fails; the bridge records a warning and leaves the kernel
+  // unconfigured, so a later mode change retries instead of pretending it is up.
+  await bridge.applyMode("active");
+  assert.equal(configureAttempts, 1);
+
+  await bridge.applyMode("observe");
+  assert.equal(configureAttempts, 2);
+});
+
+test("rule fallback is logged as a warn with its reason", async () => {
+  const { log, out } = logs();
+  const bridge = await activeBridge(
+    {
+      pumpSuperAgent: async () => ({
+        batch: 2,
+        dispatched: [],
+        delivered: 0,
+        ignored: 1,
+        requeued: 0,
+        undecided: 1,
+        fallback: "rules",
+        reason: "router provider failed",
+      }),
+    },
+    { log },
+  );
 
   bridge.observe(turnEnd(Date.now()));
   await flush();
@@ -321,22 +460,24 @@ test("rule fallback is logged as a warn with its reason", async () => {
 
 test("pump summary counts come from the flat response", async () => {
   let pumpCalls = 0;
-  const calls = makeCalls({
-    pumpSuperAgent: async () => {
-      pumpCalls++;
-      return {
-        batch: 7,
-        dispatched: [["w-1", "first"], ["w-2", "second"], ["w-3", "third"]],
-        delivered: 2,
-        ignored: 1,
-        requeued: 0,
-        undecided: 4,
-      };
-    },
-  });
   const { log, out } = logs();
-  const bridge = createSuperAgentBridge({ calls, log });
-  await bridge.configure();
+  const bridge = await activeBridge(
+    {
+      pumpSuperAgent: async () => {
+        pumpCalls++;
+        return {
+          batch: 7,
+          dispatched: [["w-1", "first"], ["w-2", "second"], ["w-3", "third"]],
+          delivered: 2,
+          ignored: 1,
+          requeued: 0,
+          undecided: 4,
+          usage: { inputTokens: 512, outputTokens: 24 },
+        };
+      },
+    },
+    { log },
+  );
 
   bridge.observe(turnEnd(Date.now()));
   await flush();
@@ -354,24 +495,100 @@ test("pump summary counts come from the flat response", async () => {
     },
     { batch: 7, dispatched: 3, ignored: 1, undecided: 4 },
   );
+  // What the decision cost, on the same line, so P1 can compare before/after.
+  assert.equal(done[0].extra.routerInputTokens, 512);
+  assert.equal(done[0].extra.routerOutputTokens, 24);
 });
+
+// ── the one visible line ────────────────────────────────────────────────────
+
+test("a dispatch is reported once through onDecision", async () => {
+  const decisions = [];
+  const bridge = createSuperAgentBridge({
+    calls: makeCalls({
+      pumpSuperAgent: async () => ({
+        batch: 1,
+        dispatched: [["w-1", "worker-1"]],
+        delivered: 0,
+        ignored: 0,
+        requeued: 0,
+        undecided: 0,
+      }),
+    }),
+    log: logs().log,
+    onDecision: (summary) => decisions.push(summary),
+  });
+  await bridge.applyMode("active");
+
+  bridge.observe(turnEnd(Date.now()));
+  await flush();
+
+  assert.equal(decisions.length, 1);
+  assert.deepEqual(decisions[0].workers, ["worker-1"]);
+});
+
+test("a batch that dispatches nothing is silent", async () => {
+  const decisions = [];
+  const bridge = createSuperAgentBridge({
+    calls: makeCalls({
+      pumpSuperAgent: async () => ({
+        batch: 1,
+        dispatched: [],
+        delivered: 0,
+        ignored: 1,
+        requeued: 0,
+        undecided: 0,
+      }),
+    }),
+    log: logs().log,
+    onDecision: (summary) => decisions.push(summary),
+  });
+  await bridge.applyMode("active");
+
+  bridge.observe(turnEnd(Date.now()));
+  await flush();
+
+  assert.equal(decisions.length, 0);
+});
+
+// ── the queue's snapshot discipline ─────────────────────────────────────────
+
+test("multiple turn_end events each drive their own pump (no dedup)", async () => {
+  const pumpCalls = [];
+  const bridge = await activeBridge({
+    pumpSuperAgent: async (p) => {
+      pumpCalls.push(p);
+      return { batch: 1, dispatched: [["w-1", "worker-1"]], delivered: 0, ignored: 0, requeued: 0, undecided: 0 };
+    },
+  });
+
+  bridge.observe(turnEnd(Date.now(), "s-1", "t-1"));
+  bridge.observe(turnEnd(Date.now(), "s-1", "t-2"));
+  await flush();
+
+  // Two distinct turns → two triggers → two pumps.
+  assert.equal(pumpCalls.length, 2);
+});
+
 test("a non-empty pump clears only its own snapshot, leaving later triggers pending", async () => {
   let resolveFirst;
   const first = new Promise((resolve) => { resolveFirst = resolve; });
   let releaseSecond;
   const gate = new Promise((resolve) => { releaseSecond = resolve; });
   let pumpCount = 0;
-  const calls = makeCalls({
-    pumpSuperAgent: async () => {
-      pumpCount += 1;
-      if (pumpCount === 1) return first;
-      if (pumpCount === 2) { await gate; return { batch: 0, dispatched: [], delivered: 0, ignored: 0, requeued: 0, undecided: 0 }; }
-      return { batch: 0, dispatched: [], delivered: 0, ignored: 0, requeued: 0, undecided: 0 };
-    },
-  });
   const { log, out } = logs();
-  const bridge = createSuperAgentBridge({ calls, log });
-  await bridge.configure();
+  const empty = { batch: 0, dispatched: [], delivered: 0, ignored: 0, requeued: 0, undecided: 0 };
+  const bridge = await activeBridge(
+    {
+      pumpSuperAgent: async () => {
+        pumpCount += 1;
+        if (pumpCount === 1) return first;
+        if (pumpCount === 2) { await gate; return empty; }
+        return empty;
+      },
+    },
+    { log },
+  );
 
   bridge.observe(turnEnd(Date.now(), "s-1", "t-1"));
   await flush();
@@ -405,13 +622,15 @@ test("a non-empty pump clears only its own snapshot, leaving later triggers pend
   assert.equal(t1.extra.pending, 1, "T2 stays pending after T1's non-empty batch");
   assert.deepEqual(done.filter((l) => l !== t1).map((l) => l.extra.pending), [0, 0], "no leaked/duplicated pending state");
 });
+
 test("logged pending count is zero after a successful non-empty pump", async () => {
-  const calls = makeCalls({
-    pumpSuperAgent: async () => ({ batch: 1, dispatched: [["worker-1", "fix-ci"]], delivered: 1, ignored: 0, requeued: 0, undecided: 0 }),
-  });
   const { log, out } = logs();
-  const bridge = createSuperAgentBridge({ calls, log });
-  await bridge.configure();
+  const bridge = await activeBridge(
+    {
+      pumpSuperAgent: async () => ({ batch: 1, dispatched: [["worker-1", "fix-ci"]], delivered: 1, ignored: 0, requeued: 0, undecided: 0 }),
+    },
+    { log },
+  );
 
   bridge.observe(turnEnd(Date.now(), "s-1", "t-1"));
   await flush();

@@ -1323,6 +1323,14 @@ export const zhCN = {
     dismiss: "关闭",
   },
   settings: {
+    supervisorTitle: "监督器",
+    supervisorDesc: "后台路由：读取已完成的回合，判断是否需要派工。默认关闭，选择模式前不会运行任何东西。",
+    supervisorMode: "模式",
+    supervisorModeDesc: "关闭：完全不运行。观察：只记录它本来会做什么，不派工。启用：决策可以在当前工作区启动执行者。",
+    supervisorOff: "关闭",
+    supervisorObserve: "观察",
+    supervisorActive: "启用",
+    supervisorStarted: "监督器已开始工作：{{detail}}",
 
     components: {
       title: "数据组件",

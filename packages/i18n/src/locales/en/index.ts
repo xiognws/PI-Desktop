@@ -1330,6 +1330,14 @@ export const en = {
     dismiss: "Dismiss",
   },
   settings: {
+    supervisorTitle: "Supervisor",
+    supervisorDesc: "A background router that watches finished turns and decides whether work needs a worker. Off by default: nothing runs until you choose a mode.",
+    supervisorMode: "Mode",
+    supervisorModeDesc: "Off: nothing runs. Observe: what it would have done is recorded and nothing is dispatched. Active: a decision may start a worker in this workspace.",
+    supervisorOff: "Off",
+    supervisorObserve: "Observe",
+    supervisorActive: "Active",
+    supervisorStarted: "Supervisor started work: {{detail}}",
 
     components: {
       title: "Data components",

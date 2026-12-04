@@ -1323,6 +1323,14 @@ export const zhTW = {
     dismiss: "關閉",
   },
   settings: {
+    supervisorTitle: "監督器",
+    supervisorDesc: "背景路由：讀取已完成的回合，判斷是否需要派工。預設關閉，選擇模式前不會執行任何東西。",
+    supervisorMode: "模式",
+    supervisorModeDesc: "關閉：完全不執行。觀察：只記錄它原本會做什麼，不派工。啟用：決策可以在目前工作區啟動執行者。",
+    supervisorOff: "關閉",
+    supervisorObserve: "觀察",
+    supervisorActive: "啟用",
+    supervisorStarted: "監督器已開始工作：{{detail}}",
 
     components: {
       title: "資料組件",

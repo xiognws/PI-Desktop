@@ -1318,6 +1318,14 @@ export const de = {
     "dismiss": "Verwerfen"
   },
   "settings": {
+    "supervisorTitle": "Supervisor",
+    "supervisorDesc": "Ein Hintergrund-Router, der abgeschlossene Turns beobachtet und entscheidet, ob Arbeit einen Worker braucht. Standardmäßig aus: bis Sie einen Modus wählen, läuft nichts.",
+    "supervisorMode": "Modus",
+    "supervisorModeDesc": "Aus: nichts läuft. Beobachten: was er getan hätte, wird aufgezeichnet, nichts wird verteilt. Aktiv: eine Entscheidung darf einen Worker in diesem Arbeitsbereich starten.",
+    "supervisorOff": "Aus",
+    "supervisorObserve": "Beobachten",
+    "supervisorActive": "Aktiv",
+    "supervisorStarted": "Supervisor hat Arbeit gestartet: {{detail}}",
 
     "components": {
       "title": "Datengruppen",

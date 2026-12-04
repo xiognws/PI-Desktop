@@ -87,6 +87,14 @@ time.
 
 Effort: ~1 session.
 
+**Shipped 2026-12-04** (ADR 0435): the `supervisor` setting (`off` default,
+`observe`, `active`) replaces the always-on wiring, the kernel's trigger wire
+shape and snake_case `SubmitOutcome` are read correctly for the first time, the
+pump log line carries latency and router tokens, and a dispatch is announced in one
+line. `scripts/e2e-superagent-bridge.mjs` is tracked and walks all three modes in a
+real app. G2 below still stands: nothing is persisted, so a restart or a mode change
+starts from an empty kernel.
+
 - Setting `runtime.supervisor` = `off | observe | active`, default **off** on the
   first landing. Today's behaviour (decide on every turn, invisible) is the one
   state that cannot be defended, and turning it off is also the cheapest proof

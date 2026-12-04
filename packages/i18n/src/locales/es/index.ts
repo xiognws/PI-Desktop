@@ -1318,6 +1318,14 @@ export const es = {
     "dismiss": "Descartar"
   },
   "settings": {
+    "supervisorTitle": "Supervisor",
+    "supervisorDesc": "Un enrutador en segundo plano que observa los turnos terminados y decide si el trabajo necesita un worker. Desactivado por defecto: nada se ejecuta hasta que elija un modo.",
+    "supervisorMode": "Modo",
+    "supervisorModeDesc": "Desactivado: no se ejecuta nada. Observar: se registra lo que habría hecho y no se despacha nada. Activo: una decisión puede iniciar un worker en este espacio de trabajo.",
+    "supervisorOff": "Desactivado",
+    "supervisorObserve": "Observar",
+    "supervisorActive": "Activo",
+    "supervisorStarted": "El supervisor inició trabajo: {{detail}}",
 
     "components": {
       "title": "Componentes de datos",

@@ -1327,6 +1327,14 @@ export const tr = {
     dismiss: "Kapat",
   },
   settings: {
+    supervisorTitle: "Denetleyici",
+    supervisorDesc: "Tamamlanan turları izleyip işin bir worker gerektirip gerektirmediğine karar veren arka plan yönlendiricisi. Varsayılan olarak kapalı: bir kip seçene kadar hiçbir şey çalışmaz.",
+    supervisorMode: "Kip",
+    supervisorModeDesc: "Kapalı: hiçbir şey çalışmaz. İzle: ne yapacağı kaydedilir, hiçbir şey dağıtılmaz. Etkin: bir karar bu çalışma alanında worker başlatabilir.",
+    supervisorOff: "Kapalı",
+    supervisorObserve: "İzle",
+    supervisorActive: "Etkin",
+    supervisorStarted: "Denetleyici iş başlattı: {{detail}}",
 
     components: {
       title: "Veri bileşenleri",

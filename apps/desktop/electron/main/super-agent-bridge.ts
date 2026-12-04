@@ -12,15 +12,30 @@
  *     signal — the one event the app already produces on every completed turn;
  *   - a trigger is submitted the moment a turn ends, and the same turn drives
  *     one `pump` (event-driven, not a timer — no empty batches when idle);
- *   - the bridge is inert (a no-op) until the sidecar is up and the router
- *     session is configured, so it can be constructed and observed before
- *     `startSidecar`.
+ *   - the bridge is inert while the user's setting is `off`, and inert until the
+ *     sidecar is up and the router session is configured, so it can be
+ *     constructed and observed before `startSidecar`;
+ *   - a mode change reconfigures the kernel, because `superagent.configure`
+ *     builds a fresh router with a fresh policy.
+ *
+ * The wire shapes below are the kernel's, not ours: `Trigger::from_value`
+ * (`crates/agent-core/src/super_agent/trigger.rs`) reads
+ * `{id, source:{kind, channel}, threadKey, summary, body?, actor?,
+ * addressedToAgent?, urgency?}`, and `superagent.trigger` answers a
+ * `SubmitOutcome` whose `route` is snake_case (`queued`, `delivered`,
+ * `recorded`, `dropped`). Getting either half wrong is silent — the submit is
+ * rejected, or the pump never runs — so
+ * `apps/desktop/test/super-agent-bridge.test.mjs` pins both.
  *
  * It observes events it is *not* allowed to act on — the renderer never sees
  * this module.
  */
 import { createHash } from "node:crypto";
-import type { AgentEventEnvelope } from "@pi-workspace/shared";
+import {
+  resolveSupervisorMode,
+  type AgentEventEnvelope,
+  type SupervisorMode,
+} from "@pi-workspace/shared";
 
 /**
  * The sidecar methods the bridge needs. Narrow enough to stub in tests; the
@@ -30,6 +45,8 @@ export interface SuperAgentBridgeCalls {
   configureSuperAgent: (sessionId: string, params?: Record<string, unknown>) => Promise<unknown>;
   submitSuperAgentTrigger: (trigger: Record<string, unknown>) => Promise<unknown>;
   pumpSuperAgent: (params: Record<string, unknown>) => Promise<unknown>;
+  /** Optional so existing test stubs stay valid; no-op when absent. */
+  warmupSuperAgent?: (params: Record<string, unknown>) => Promise<unknown>;
 }
 
 export interface CreateSuperAgentBridgeOptions {
@@ -40,6 +57,16 @@ export interface CreateSuperAgentBridgeOptions {
    */
   sessionId?: string;
   calls: SuperAgentBridgeCalls;
+  /**
+   * What the stored setting said when the bridge was built. Defaults to `off`:
+   * a bridge nobody told a mode must not spend a token.
+   */
+  mode?: SupervisorMode;
+  /**
+   * Called once per pump that started work, so the shell can say so in one line.
+   * Never called for a batch that only ignored, recorded or requeued.
+   */
+  onDecision?: (summary: SuperAgentDecisionSummary) => void;
   /**
    * Test seam: a clock. Defaults to `Date.now`.
    */
@@ -117,6 +144,24 @@ export interface SuperAgentPumpResult {
   workers?: SuperAgentPumpWorker[];
   usage?: SuperAgentPumpUsage;
 }
+/** What `superagent.trigger` answered: the kernel's `SubmitOutcome`. */
+export interface SuperAgentSubmitOutcome {
+  triggerId?: string;
+  route?: "queued" | "delivered" | "recorded" | "dropped";
+  reason?: string;
+}
+
+/** What a pump that started work is worth telling a person. */
+export interface SuperAgentDecisionSummary {
+  /** Worker names the decision started, in kernel order. */
+  workers: string[];
+  ignored: number;
+  undecided: number;
+  at: number;
+  /** How long the decision took, including the local-model call. */
+  ms: number;
+}
+
 /**
  * The default router session. The id is stable across runs so the
  * `super-agent/<id>/` isolation root and the decision log keep accumulating in
@@ -127,61 +172,135 @@ const DEFAULT_SESSION_ID = "router-main";
 const DEFAULT_MAX_TURN_AGE_MS = 60_000;
 /** Cap on how many triggers a single pump round will submit. */
 const DEFAULT_MAX_PER_PUMP = 4;
+/**
+ * The one rule this source writes. A rule matches a thread key exactly, or as a
+ * prefix when it names a trailing `*`; every key the bridge creates starts with
+ * `desktop:` (`supervisorThreadKey` below), so this rule covers exactly the
+ * events this app produces and nothing else.
+ */
+const SUPERVISOR_RULE = "desktop:*";
+/** The actor every bridge trigger carries: this app, on the user's behalf. */
+const AGENT_ACTOR = "pi-desktop";
 
 /**
- * Build the bridge. The returned `observe` is cheap and side-effect-free until
- * `configure` has completed; calling it before then is safe (no-op).
+ * The policy a mode configures the kernel with.
+ *
+ * `observe` asks for `record_only`: the kernel records what it would have done
+ * and never builds a batch, which is why observing costs no inference. `active`
+ * asks for `rule_allowlist`, the only autonomy that turns an unaddressed event
+ * into a dispatch; the worker it starts is provisional.
+ */
+export function supervisorPolicyFor(mode: SupervisorMode): Record<string, unknown> {
+  if (mode === "off") return {};
+  return {
+    policy: {
+      autonomy: mode === "observe" ? "record_only" : "rule_allowlist",
+      rules: [SUPERVISOR_RULE],
+    },
+  };
+}
+
+/** The thread one session's turns belong to; every bridge trigger shares it. */
+export function supervisorThreadKey(sessionId: string): string {
+  return `desktop:${sessionId}:turns`;
+}
+
+/**
+ * Build the bridge. The returned `observe` is cheap and side-effect-free until a
+ * mode above `off` has been applied; calling it before then is safe (no-op).
  */
 export function createSuperAgentBridge({
   sessionId = DEFAULT_SESSION_ID,
   calls,
+  mode: initialMode,
+  onDecision,
   now = Date.now,
   maxTurnAgeMs = DEFAULT_MAX_TURN_AGE_MS,
   maxPerPump = DEFAULT_MAX_PER_PUMP,
   log,
 }: CreateSuperAgentBridgeOptions): {
+  /** Configure the kernel for the current mode; a no-op when it already holds it. */
   configure: () => Promise<void>;
+  /** Apply the stored mode, reconfiguring the kernel when the mode changed. */
+  applyMode: (mode: SupervisorMode) => Promise<void>;
+  warmup: () => Promise<void>;
   observe: (envelope: AgentEventEnvelope) => void;
 } {
-  let configured = false;
-  let configuring: Promise<void> | null = null;
-  let lastPumpAt: number | null = null;
+  let mode: SupervisorMode = resolveSupervisorMode(initialMode);
+  /**
+   * The mode the kernel currently holds, or `null` when it holds none. Tracked
+   * as the mode rather than a boolean because a mode change is a different
+   * policy, and `superagent.configure` builds a fresh router every time.
+   */
+  let configured: SupervisorMode | null = null;
+  /** Serialises configuration so a fast off → observe → active settles on the last value. */
+  let applying: Promise<void> = Promise.resolve();
   let pending: PendingTrigger[] = [];
 
-  function configure(): Promise<void> {
-    // A configure already in flight is shared, but its result is flattened to
-    // `void`: the caller (a startup hook) must never see the sidecar's error.
-    if (configuring) return configuring.then(() => undefined);
-    const attempt = (async () => {
-      const result = (await calls.configureSuperAgent(sessionId, {})) as
-        | { superagent?: { session?: { id?: string } } }
-        | undefined;
+  /**
+   * Configure the kernel for whatever `mode` says now.
+   *
+   * Failures are swallowed on purpose — the supervisor must never break the main
+   * session — and leave `configured` at `null`, so the next mode change, trigger
+   * or restart retries instead of pretending the kernel is set up.
+   */
+  async function configureCurrent(): Promise<void> {
+    const requested = mode;
+    if (requested === "off" || requested === configured) return;
+    try {
+      const result = (await calls.configureSuperAgent(
+        sessionId,
+        supervisorPolicyFor(requested),
+      )) as { superagent?: { session?: { id?: string } } } | undefined;
       const serverId = result?.superagent?.session?.id;
-      if (serverId) {
-        log("info", "super-agent router session configured", { id: serverId, requested: sessionId });
-      }
-      configured = true;
-    })();
-    configuring = attempt
-      .then(() => {
-        // Success: keep `configured`, and keep the settled promise so a caller
-        // that awaits again short-circuits instead of reconfiguring.
-        configuring = Promise.resolve();
-      })
-      .catch((error) => {
-        // Failure: reset so the next (re)start or trigger can retry. Swallowed
-        // on purpose — the supervisor must never break the main session.
-        configured = false;
-        configuring = null;
-        log("warn", "super-agent configure failed; will retry on next start", {
-          error: error instanceof Error ? error.message : String(error),
-        });
+      configured = requested;
+      log("info", "super-agent router session configured", {
+        id: serverId,
+        requested: sessionId,
+        mode: requested,
       });
-    return configuring.then(() => undefined);
+    } catch (error) {
+      log("warn", "super-agent configure failed; will retry on next mode change", {
+        mode: requested,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
+
+  function configure(): Promise<void> {
+    applying = applying.then(configureCurrent);
+    return applying;
+  }
+
+  function applyMode(next: SupervisorMode): Promise<void> {
+    mode = resolveSupervisorMode(next);
+    if (mode === "off") {
+      // Nothing may run from here on. The kernel keeps whatever state it had;
+      // the next mode above `off` reconfigures it.
+      configured = null;
+      pending = [];
+      return Promise.resolve();
+    }
+    return configure();
+  }
+
+  /**
+   * Warm the local inference backend once at sidecar start. The call is
+   * deliberately fire-and-forget: a missing stub, a disconnected sidecar or a
+   * rejected RPC must never block or break the bridge.
+   */
+  async function warmup(): Promise<void> {
+    const call = calls.warmupSuperAgent;
+    if (!call) return;
+    try {
+      await Promise.resolve(call({})).catch(() => undefined);
+    } catch {
+      // Harmless: warmup failure must never affect the bridge.
+    }
   }
 
   function observe(envelope: AgentEventEnvelope): void {
-    if (!configured) return;
+    if (mode === "off" || configured === null) return;
     if (envelope.event.type !== "turn_end") return;
 
     // A turn with no real content is not a decision point.
@@ -195,42 +314,43 @@ export function createSuperAgentBridge({
       return;
     }
 
-    const trigger = {
-      source: "chat",
-      sourceId: `turn-${envelope.sessionId}`,
-      sender: "pi-desktop",
-      content: turnSummary(envelope),
-      threadKey: {
-        source: "chat",
-        sourceId: `turn-${envelope.sessionId}`,
-        topic: "turn-outcome",
-        recency: envelope.ts,
-      },
-      observedAt: envelope.ts,
-      sessionRef: envelope.sessionId,
-    };
+    const trigger = triggerFor(envelope);
 
     void (async () => {
-      let enqueued = false;
+      let queued = false;
       try {
-        const outcome = (await calls.submitSuperAgentTrigger(trigger)) as { outcome?: string } | undefined;
-        enqueued = outcome?.outcome === "Queued" || outcome?.outcome === "Recorded";
+        const answer = (await calls.submitSuperAgentTrigger(trigger)) as
+          | { outcome?: SuperAgentSubmitOutcome }
+          | undefined;
+        const route = answer?.outcome?.route;
+        // `recorded` and `dropped` mean the kernel finished with this event at
+        // intake: no batch exists, so a pump would only cost a round trip.
+        queued = route === "queued" || route === "delivered";
+        if (!queued) {
+          log("info", "super-agent accepted a trigger without a decision", {
+            route,
+            reason: answer?.outcome?.reason,
+          });
+          return;
+        }
       } catch (error) {
         log("warn", "super-agent trigger submit failed; dropping", {
           error: error instanceof Error ? error.message : String(error),
         });
         return;
       }
-      if (!enqueued) return;
 
-      const entry: PendingTrigger = { id: trigger.threadKey.sourceId, at: envelope.ts, content: trigger.content };
+      const entry: PendingTrigger = {
+        id: String(trigger.id),
+        at: envelope.ts,
+        content: String(trigger.summary),
+      };
       pending.push(entry);
       if (pending.length > maxPerPump) {
         // Drop the oldest so a burst never grows the queue unboundedly.
         pending.splice(0, pending.length - maxPerPump);
       }
-      lastPumpAt = now();
-      void pumpOnce(lastPumpAt, [...pending]);
+      void pumpOnce(now(), [...pending]);
     })();
   }
 
@@ -244,14 +364,22 @@ export function createSuperAgentBridge({
         if (at !== -1) pending.splice(at, 1);
       }
 
+      const dispatched = result?.dispatched ?? [];
       const summary: Record<string, unknown> = {
         batch: result?.batch ?? 0,
-        dispatched: result?.dispatched?.length ?? 0,
+        dispatched: dispatched.length,
         ignored: result?.ignored ?? 0,
         undecided: result?.undecided ?? 0,
         pending: pending.length,
         at: pumpAt,
+        // The decision's own latency, including the local-model call, and what it
+        // cost: P0's baseline for "the router is the new bottleneck".
+        ms: now() - pumpAt,
       };
+      if (result?.usage) {
+        summary.routerInputTokens = result.usage.inputTokens;
+        summary.routerOutputTokens = result.usage.outputTokens;
+      }
       if (result?.fallback !== undefined) {
         log("warn", "super-agent pump completed via rule fallback (not the local model)", {
           ...summary,
@@ -261,6 +389,15 @@ export function createSuperAgentBridge({
         return;
       }
       log("info", "super-agent pump completed", summary);
+      if (dispatched.length > 0) {
+        onDecision?.({
+          workers: dispatched.map(([, name]) => name),
+          ignored: result?.ignored ?? 0,
+          undecided: result?.undecided ?? 0,
+          at: pumpAt,
+          ms: now() - pumpAt,
+        });
+      }
     } catch (error) {
       log("warn", "super-agent pump failed (e.g. PROVIDER_NOT_CONFIGURED); triggers kept for next round", {
         error: error instanceof Error ? error.message : String(error),
@@ -268,7 +405,7 @@ export function createSuperAgentBridge({
     }
   }
 
-  return { configure, observe };
+  return { configure, applyMode, warmup, observe };
 }
 
 interface PendingTrigger {
@@ -293,14 +430,27 @@ function hasMeaningfulTurn(envelope: AgentEventEnvelope): boolean {
 }
 
 /**
- * A short, model-readable summary of the turn. The router's prompt is built
- * from the `content` of each trigger (see `RouterPrompt::push_trigger`), so
- * this string is the only thing the local model actually sees.
+ * One trigger in the kernel's wire shape (`Trigger::from_value`).
  *
- * We deliberately keep it tiny — the local model's context is small, and the
- * router prompt has a 6k-token cap.
+ * Two details are load-bearing, and both were wrong before ADR 0435: `source` is
+ * an object `{kind, channel}`, not the string `"chat"`, and `threadKey` is a
+ * string, not an object carrying source/topic/recency. Either mistake makes
+ * `superagent.trigger` answer `invalid_params`, and a bridge that logged the
+ * warning and moved on never submitted a single event.
+ *
+ * `addressedToAgent` stays `false` on purpose: whether an unrequested event
+ * deserves work is exactly the question the supervisor exists to answer, and
+ * `observe` must be able to record that answer instead of acting on it.
+ * `RoutePolicy::classify` short-circuits on an addressed trigger and skips the
+ * question entirely.
+ *
+ * The summary is the only text the router's local model ever sees for this
+ * event — the prompt is built from it (`RouterPrompt::push_trigger`) — so it
+ * names the event, the session, the turn and a stable fingerprint, and claims
+ * nothing about what the turn did, because `turn_end` does not carry that. It is
+ * kept tiny: the local model's context is small and the prompt has a 6k cap.
  */
-function turnSummary(envelope: AgentEventEnvelope): string {
+export function triggerFor(envelope: AgentEventEnvelope): Record<string, unknown> {
   const event = envelope.event;
   const parts: string[] = [];
   if (envelope.sessionId) parts.push(`session=${envelope.sessionId}`);
@@ -314,10 +464,23 @@ function turnSummary(envelope: AgentEventEnvelope): string {
   }
   // A stable, short fingerprint of the envelope so two identical turns are
   // distinguishable from two different ones in the decision log.
-  const fp = createHash("sha256")
+  const fingerprint = createHash("sha256")
     .update(`${envelope.sessionId}:${envelope.turnId ?? ""}:${envelope.ts}`)
     .digest("hex")
     .slice(0, 8);
-  parts.push(`fp=${fp}`);
-  return parts.join(" ");
+  parts.push(`fp=${fingerprint}`);
+  const summary = parts.join(" ");
+  return {
+    // The id carries the turn, so a replay of the same turn is the same trigger
+    // and the kernel answers `dropped` with "already accepted" instead of
+    // queueing it twice.
+    id: `turn:${envelope.sessionId}:${envelope.turnId ?? fingerprint}`,
+    source: { kind: "chat", channel: `desktop:${envelope.sessionId}` },
+    threadKey: supervisorThreadKey(envelope.sessionId),
+    summary,
+    body: summary,
+    actor: AGENT_ACTOR,
+    addressedToAgent: false,
+    urgency: "normal",
+  };
 }

@@ -1318,6 +1318,14 @@ export const fr = {
     "dismiss": "Ignorer"
   },
   "settings": {
+    "supervisorTitle": "Superviseur",
+    "supervisorDesc": "Un routeur en arrière-plan qui observe les tours terminés et décide si le travail nécessite un worker. Désactivé par défaut : rien ne s'exécute avant que vous choisissiez un mode.",
+    "supervisorMode": "Mode",
+    "supervisorModeDesc": "Désactivé : rien ne s'exécute. Observer : ce qu'il aurait fait est enregistré et rien n'est distribué. Actif : une décision peut démarrer un worker dans cet espace de travail.",
+    "supervisorOff": "Désactivé",
+    "supervisorObserve": "Observer",
+    "supervisorActive": "Actif",
+    "supervisorStarted": "Le superviseur a lancé du travail : {{detail}}",
 
     "components": {
       "title": "Composants de données",

@@ -20253,3 +20253,20 @@ does not qualify native Electron interaction or live-provider execution.
 #### E2E-ISSUE-1926-scratch-prefix
 
 Build two actual runtimes with identical configuration and different scratch directories. Their leading runtime system sections match; each trailing context retains its own path. Check PowerShell/POSIX guidance and custom system prompt behavior. Coverage: runtime.test.ts. No paid provider requests or cache-hit claims.
+
+#### E2E-SUPERVISOR-setting-gates-the-router (ADR 0435)
+
+Boot a real Electron app against a local fixture provider, then drive the real
+settings IPC through the three supervisor modes and read the app's own runtime log
+after each. `off` (the shipped default): a fully booted app writes no `super-agent
+router session configured` line at all. `observe`: saving the setting reconfigures
+the running router with `autonomy: record_only`, and one real turn reaches the kernel
+and is recorded without any `superagent.pump` line. `active`: saving again
+reconfigures with `rule_allowlist`, and the next turn drives a pump that either
+completes or fails with a named reason (a build without the bundled local router model
+is the usual one), which is surfaced rather than swallowed. Entry:
+`node scripts/e2e-superagent-bridge.mjs` (`pnpm test:e2e:superagent`). Controlled
+coverage of the same contract, without Electron: `apps/desktop/test/super-agent-bridge.test.mjs`
+(trigger wire shape, snake_case submit outcome, one pump per queued trigger, stale and
+non-`turn_end` events ignored) and `packages/shared/src/supervisor.test.ts` (the mode
+enum and the `off` fallback). No paid provider requests.

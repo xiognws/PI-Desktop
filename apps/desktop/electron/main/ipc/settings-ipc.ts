@@ -29,6 +29,12 @@ export type SettingsIpcDependencies = {
   applyDeveloperMode: (settings?: { developerMode?: unknown } | null) => void;
   applyPreventScreenSleep: (settings?: { preventScreenSleep?: unknown } | null) => void;
   applyKeepAwakeWhileRunning: (settings?: { keepAwakeWhileRunning?: unknown } | null) => void;
+  /**
+   * Hand the saved supervisor mode to the bridge that owns it (ADR 0435). The
+   * write already succeeded by the time this runs, so it must not throw: a
+   * supervisor that cannot be reconfigured is a log line, not a failed save.
+   */
+  applySupervisorSetting: (settings?: { supervisor?: unknown } | null) => void;
   applyUpdatePreference: (preference: UpdatePreference) => void;
   resolveEffectiveCommandShell: () => Promise<unknown>;
   /**
@@ -75,6 +81,7 @@ export function registerSettingsIpc({
   applyDeveloperMode,
   applyPreventScreenSleep,
   applyKeepAwakeWhileRunning,
+  applySupervisorSetting,
   applyUpdatePreference,
   resolveEffectiveCommandShell,
   notifySessionsChanged,
@@ -159,6 +166,11 @@ export function registerSettingsIpc({
     if (typeof (validatedSettings as { keepAwakeWhileRunning?: unknown })
       .keepAwakeWhileRunning === "boolean") {
       applyKeepAwakeWhileRunning(validatedSettings as { keepAwakeWhileRunning: boolean });
+    }
+    // The supervisor reads its mode from the saved value, and a change has to
+    // reach the running router without a restart (ADR 0435).
+    if ((validatedSettings as { supervisor?: unknown }).supervisor !== undefined) {
+      applySupervisorSetting(validatedSettings as { supervisor?: unknown });
     }
     if (typeof (validatedSettings as { preventScreenSleep?: unknown })
       .preventScreenSleep === "boolean") {

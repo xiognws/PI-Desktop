@@ -25,6 +25,7 @@ import {
   IPC,
   IPC_WHITELIST,
   isActiveInProject,
+  resolveSupervisorMode,
   type ActivationScope,
   type AgentEventEnvelope,
   type AppSettings,
@@ -89,7 +90,10 @@ import { MainProcessState } from "./bootstrap/main-state";
 import { registerApplicationActivation } from "./bootstrap/app-activation";
 import { createHostRuntime } from "./runtime/host";
 import { createSidecarRuntime } from "./runtime/sidecar";
-import { createSuperAgentBridge } from "./super-agent-bridge";
+import {
+  createSuperAgentBridge,
+  type SuperAgentDecisionSummary,
+} from "./super-agent-bridge";
 import { createEventPersistence } from "./runtime/event-persistence";
 import { createAgentEventBatcher, isStreamedAgentEvent } from "./runtime/agent-event-batcher";
 import { focusedSessionId } from "./runtime/focused-session";
@@ -971,6 +975,23 @@ function announceSkillReview(envelope: AgentEventEnvelope): void {
   sendToRenderer(IPC.event.toast, { message: notice });
 }
 
+/**
+ * The supervisor started work, so say so once (ADR 0435).
+ *
+ * Its decisions otherwise live in the runtime log. A person who turned the
+ * setting on is entitled to see that it acted and what it acted on; a batch that
+ * only ignored or recorded stays silent, because that is the normal answer.
+ */
+function announceSupervisorDecision(summary: SuperAgentDecisionSummary): void {
+  const dict = catalogs[resolveLocale(mainState.updaterLocale)] as unknown as {
+    settings?: Record<string, string>;
+  };
+  const notice = (
+    dict.settings?.supervisorStarted ?? "Supervisor started work: {{detail}}"
+  ).replace("{{detail}}", summary.workers.join(" · "));
+  sendToRenderer(IPC.event.toast, { message: notice });
+}
+
 const sidecarRuntime = createSidecarRuntime({
   runtimeState,
   steeringReplies,
@@ -1015,9 +1036,35 @@ const superAgentBridge = createSuperAgentBridge({
     configureSuperAgent: sidecarRuntime.configureSuperAgent,
     submitSuperAgentTrigger: sidecarRuntime.submitSuperAgentTrigger,
     pumpSuperAgent: sidecarRuntime.pumpSuperAgent,
+    warmupSuperAgent: sidecarRuntime.warmupSuperAgent,
   },
+  // `off` until the stored setting says otherwise (ADR 0435): the bridge is
+  // built before the host can answer for settings, and a supervisor nobody asked
+  // for must not spend a token in the meantime.
+  onDecision: (summary) => announceSupervisorDecision(summary),
   log: (level, message, extra) => logger.app("runtime", level, message, extra),
 });
+
+/**
+ * Apply the stored supervisor mode, once the host can answer for settings.
+ *
+ * A missing host or a failed read leaves the bridge where it is (`off`), which
+ * is the same place an installation that never chose a mode ends up.
+ */
+async function applySupervisorMode(): Promise<void> {
+  const host = getHost();
+  if (!host) {
+    // The mode is read once the host can answer. Without it the bridge stays
+    // `off`, which is the safe state — but say so, because a supervisor that
+    // silently never starts is the failure this setting exists to end.
+    logger.app("runtime", "warn", "supervisor mode not read: host unavailable");
+    return;
+  }
+  const settings = (await host.call("settings.get").catch(() => null)) as
+    | { supervisor?: unknown }
+    | null;
+  await superAgentBridge.applyMode(resolveSupervisorMode(settings?.supervisor));
+}
 
 emitAgentEvent = (envelope: AgentEventEnvelope) => {
   announceSkillReview(envelope);
@@ -1075,10 +1122,11 @@ runtimeLifecycle = createRuntimeLifecycle({
   isQuitting: () => mainState.quitting,
   getDisplayLocale: () => applicationAppearanceState.updaterLocale,
   afterSidecarReady: () => {
-    // The router session only needs `configure` once the sidecar is live.
-    // `configure()` is idempotent and swallows its own errors, so this is safe
-    // to call on every (re)start.
-    void superAgentBridge.configure();
+    // The router session only needs configuring once the sidecar is live, and
+    // the mode comes from settings, which the host answers for. Applying it is
+    // idempotent and swallows its own errors, so this is safe on every (re)start.
+    void applySupervisorMode();
+    void superAgentBridge.warmup();
   },
 });
 const { bootHostStatus, bootBackends } = runtimeLifecycle;
@@ -1174,6 +1222,8 @@ function registerIpc() {
     applyDeveloperMode,
     applyPreventScreenSleep,
     applyKeepAwakeWhileRunning,
+    applySupervisorSetting: (settings: { supervisor?: unknown } | null) =>
+      void superAgentBridge.applyMode(resolveSupervisorMode(settings?.supervisor)),
     resolveEffectiveCommandShell,
     modelsDevCatalog,
     vendorOAuth,

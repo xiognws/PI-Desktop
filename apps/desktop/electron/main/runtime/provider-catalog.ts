@@ -5,6 +5,7 @@ import {
   isCommandShellId,
   normalizeRadialMenuPreferences,
   radialMenuWriteError,
+  resolveSupervisorMode,
   validateNetworkProxy,
   type CommandShellId,
   type ModelBinding,
@@ -178,6 +179,7 @@ export function createProviderCatalogRuntime({
       scheduledTasksEnabled: (value as T & { scheduledTasksEnabled?: unknown })
         .scheduledTasksEnabled !== false,
       jevEnabled: (value as T & { jevEnabled?: unknown }).jevEnabled === true,
+      supervisor: resolveSupervisorMode((value as T & { supervisor?: unknown }).supervisor),
       transcriptDisplayMode:
         (value as T & { transcriptDisplayMode?: unknown }).transcriptDisplayMode === "flat" ||
         (value as T & { transcriptDisplayMode?: unknown }).transcriptDisplayMode === "command-first" ||
@@ -211,6 +213,7 @@ export function createProviderCatalogRuntime({
       macosWindowTranslucency?: unknown;
       startupAnimation?: unknown;
       transcriptDisplayMode?: unknown;
+      supervisor?: unknown;
       radialMenu?: unknown;
       autoCollapseSettledGroups?: unknown;
       autoCollapseThinking?: unknown;
@@ -280,6 +283,16 @@ export function createProviderCatalogRuntime({
       value.transcriptDisplayMode !== "fully-folded"
     ) {
       throw Object.assign(new Error("transcriptDisplayMode is invalid"), {
+        errorCode: ErrorCodes.INVALID_PARAMS,
+      });
+    }
+    if (
+      Object.prototype.hasOwnProperty.call(value, "supervisor") &&
+      value.supervisor !== "off" &&
+      value.supervisor !== "observe" &&
+      value.supervisor !== "active"
+    ) {
+      throw Object.assign(new Error("supervisor is invalid"), {
         errorCode: ErrorCodes.INVALID_PARAMS,
       });
     }
