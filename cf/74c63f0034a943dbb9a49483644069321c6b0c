@@ -1,0 +1,20 @@
+docs/adr/0437-a-work-item-is-the-unit-and-its-stage-is-derived.md
+  h_201ed4c689ac8b 1
+docs/adr/0438-proactive-work-names-the-rule-that-allowed-it.md
+  h_201ed4c689ac8b 1
+docs/adr/0439-a-policy-change-reaches-the-supervisor-without-replacing-it.md
+  h_201ed4c689ac8b 1
+docs/adr/README.md
+  h_201ed4c689ac8b 477-479
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "cf74c63f0034a943dbb9a49483644069321c6b0c",
+  "prompts": {},
+  "humans": {
+    "h_201ed4c689ac8b": {
+      "author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
