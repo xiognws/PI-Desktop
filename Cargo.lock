@@ -39,7 +39,7 @@ dependencies = [
 
 [[package]]
 name = "agent-core"
-version = "0.22.0"
+version = "0.22.6"
 dependencies = [
  "base64 0.22.1",
  "llama-sys",
@@ -117,7 +117,7 @@ checksum = "f2032f911046de80f0a198e0901378627c33f59ea0ac00e363d481118bd70a53"
 
 [[package]]
 name = "autotest-core"
-version = "0.22.0"
+version = "0.22.6"
 dependencies = [
  "anyhow",
  "axum",
@@ -782,7 +782,7 @@ checksum = "7f24254aa9a54b5c858eaee2f5bccdb46aaf0e486a595ed5fd8f86ba55232a70"
 
 [[package]]
 name = "host-core"
-version = "0.22.0"
+version = "0.22.6"
 dependencies = [
  "aes-gcm",
  "anyhow",
@@ -1170,7 +1170,7 @@ checksum = "47d9d19d1d6efa0109d2f65ff4c85cddd50bd572e5a00127ab10987290bcefae"
 
 [[package]]
 name = "llama-sys"
-version = "0.22.0"
+version = "0.22.6"
 dependencies = [
  "windows-sys 0.61.2",
 ]
@@ -1324,7 +1324,7 @@ dependencies = [
 
 [[package]]
 name = "native-text"
-version = "0.22.0"
+version = "0.22.6"
 dependencies = [
  "windows-sys 0.61.2",
 ]
@@ -1871,7 +1871,7 @@ dependencies = [
 
 [[package]]
 name = "sandbox-probe"
-version = "0.22.0"
+version = "0.22.6"
 dependencies = [
  "mxc-sdk",
  "serde_json",
