@@ -1718,9 +1718,7 @@ pub async fn execute_tool_with_file_lease(
                     .unwrap_or_else(|| shell::default_shell_id().to_string());
                 BashExecutionOptions::local(id, timeout_ms)
             });
-            tool_bash(workspace, scratch, args, options, shell_budgets)
-                .await
-                .map_err(Into::into)
+            tool_bash(workspace, scratch, args, options, shell_budgets).await
         }
         name if office::recognizes(name) => match workspace {
             // The worker is a child process of the host, so nothing it does can
@@ -3597,7 +3595,7 @@ async fn bash_contained(
     timeout_ms: u64,
     options: &BashExecutionOptions,
     budgets: ShellBudgets,
-) -> Result<Value, (String, String)> {
+) -> Result<Value, hashline::ToolError> {
     use crate::tools::containment::grants::GrantTable;
     use crate::tools::containment::sandbox;
 
@@ -3628,10 +3626,11 @@ async fn bash_contained(
         sandbox::PROFILE_NAME,
     )
     .map_err(|refusal| {
-        (
-            "SANDBOX_REFUSED".to_string(),
+        hashline::ToolError::new(
+            "SANDBOX_REFUSED",
             format!("this call asked for the sandbox and it could not be established: {refusal}"),
         )
+        .with_extra(refusal.tool_extra())
     })?;
 
     // Both pipes are drained while the command runs: waiting first deadlocks as soon as a
@@ -3645,8 +3644,8 @@ async fn bash_contained(
     let (stderr_raw, stderr_total) = join_bounded(stderr_task).await;
 
     if exit.timed_out {
-        return Err((
-            "TIMEOUT".to_string(),
+        return Err(hashline::ToolError::new(
+            "TIMEOUT",
             format!("command timed out after {timeout_ms} ms inside the sandbox"),
         ));
     }
@@ -3715,12 +3714,12 @@ async fn tool_bash(
     args: &Value,
     options: BashExecutionOptions,
     budgets: ShellBudgets,
-) -> Result<Value, (String, String)> {
-    let root = require_workspace(workspace)?;
+) -> Result<Value, hashline::ToolError> {
+    let root = require_workspace(workspace).map_err(hashline::ToolError::from)?;
     let command = args
         .get("command")
         .and_then(|v| v.as_str())
-        .ok_or_else(|| ("INVALID_ARGUMENT".into(), "command required".into()))?;
+        .ok_or_else(|| hashline::ToolError::new("INVALID_ARGUMENT", "command required"))?;
 
     // Background path: register the process with the detached registry and
     // return immediately. No timeout budget, no cancellation wiring — the
@@ -3728,9 +3727,9 @@ async fn tool_bash(
     // `backgroundTasks.changed` / `backgroundTasks.*` RPC.
     if options.run_in_background {
         let Some(app_state) = options.app_state.as_ref() else {
-            return Err((
-                "INVALID_ARGUMENT".into(),
-                "background execution requires host state (not available for local calls)".into(),
+            return Err(hashline::ToolError::new(
+                "INVALID_ARGUMENT",
+                "background execution requires host state (not available for local calls)",
             ));
         };
         let started = crate::background_tasks::spawn_background_task_detached(
@@ -3832,7 +3831,9 @@ async fn tool_bash(
             // to start). Replaying it here yields what the user would have got
             // without sessions at all.
         }
-        shell_session::PersistentAttempt::Done(result) => return result,
+        shell_session::PersistentAttempt::Done(result) => {
+            return result.map_err(hashline::ToolError::from)
+        }
     }
 
     let config = ToolRunnerStartConfig {
@@ -3931,16 +3932,20 @@ async fn tool_bash(
     notifier.finish();
 
     match stop {
-        BashStop::TimedOut => Err(bash_timeout_error(timeout_ms)),
-        BashStop::Aborted => Err(bash_aborted_error()),
-        BashStop::LifecycleFailed(error) => Err((
-            "TOOL_FAILED".into(),
+        BashStop::TimedOut => Err(hashline::ToolError::from(bash_timeout_error(timeout_ms))),
+        BashStop::Aborted => Err(hashline::ToolError::from(bash_aborted_error())),
+        BashStop::LifecycleFailed(error) => Err(hashline::ToolError::new(
+            "TOOL_FAILED",
             format!("bash process lifecycle failed: {error}"),
         )),
         BashStop::Exited(waited) => {
             let status = waited
-                .map_err(|error| ("TOOL_FAILED".into(), format!("bash wait failed: {error}")))?
-                .map_err(|error| ("TOOL_FAILED".into(), format!("bash failed: {error}")))?;
+                .map_err(|error| {
+                    hashline::ToolError::new("TOOL_FAILED", format!("bash wait failed: {error}"))
+                })?
+                .map_err(|error| {
+                    hashline::ToolError::new("TOOL_FAILED", format!("bash failed: {error}"))
+                })?;
             bash_success_result(
                 &stdout,
                 &stderr,
