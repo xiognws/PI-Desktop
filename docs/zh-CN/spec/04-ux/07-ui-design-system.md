@@ -164,6 +164,7 @@ Pi-Workspace 的行为类似于桌面应用程序 shell，因此意外拖动
 | `--color-warning` | `#ff8549` | orange-400 系列 | 警告、小心 |
 | `--color-error` | `#ff6764` | red-400 系列 | 错误，被拒绝 |
 | `--color-info` | `#9aa0a6` | gray-300 | 信息性 |
+| `--ds-diff-add` | `#2f9e63` | 新增的 diff 行（更深的绿，与品牌/成功绿区分） | diff 中的新增行 |
 
 ### 4.3 浅色主题（Qoder 浅色）
 
@@ -183,6 +184,7 @@ Pi-Workspace 的行为类似于桌面应用程序 shell，因此意外拖动
 | `--color-border-subtle` | `color-mix(#1f2328 5%, transparent)` | 侧边栏边缘/分隔线 |
 | `--color-accent` | `#15803d` | 主要强调、CTA（较深绿，配白色墨） |
 | `--color-success`/警告/错误 | 绿色-600 / 橙色-600 / 红色-600 | 状态 |
+| `--ds-diff-add` | `#0b743c` | 新增的 diff 行（更深，白底上满足 4.5:1） |
 
 **不变：**切勿在 `data-theme="light"` 下使用原始 `gray-0` (`#fff`) 绘制镀铬文本。使用 `--ds-text-primary` / `--ds-text-secondary`。
 

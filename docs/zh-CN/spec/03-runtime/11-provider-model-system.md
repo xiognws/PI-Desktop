@@ -553,6 +553,7 @@ Main 暴露 `pi-desktop/in-app-providers/credits`，入参 `{ id, refresh? }`。
 | 请求因积分被拒（402 / hard credit） | 该轮对话自己的错误，带积分不足文案 |
 | 积分读取失败 | 设置卡片与浮层中的错误状态——绝不是数字 |
 | 提供商没有积分界面 | 什么都没有；指示是缺席，而不是空样式 |
+| WorkBuddy 桌面应用不在磁盘上 | 网关仍然启动并列出模型；该轮对话报告 `not_signed_in`，并有一条警告点名 `WORKBUDDY_ELECTRON_BIN` |
 
 ### 8b.7 设置键
 
