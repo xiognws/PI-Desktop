@@ -30,7 +30,7 @@
  *   binaries with the unsigned bundled ones unless the wheel cache is complete.
  */
 import { spawnSync } from "node:child_process";
-import { existsSync, statSync } from "node:fs";
+import { existsSync, readdirSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { assertLlamaRuntime } from "./check-llama-runtime.mjs";

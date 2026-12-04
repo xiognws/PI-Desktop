@@ -11,13 +11,17 @@
  * - it is only attached while the surface is visible, because a
  *   `WebContentsView` always draws above renderer content — the renderer stays
  *   the visibility authority, as it is for plugin work-panel views;
- * - it loads loopback URLs only, through the same guard the window uses.
+ * - it loads loopback URLs only, through the same guard the window uses;
+ * - where it *is* is read from the page, not from what was loaded into it: the
+ *   workbench routes itself (a project card opens `/project/<id>/pipeline`), and
+ *   the shell's menu is enabled from that answer.
  *
  * Electron is injected rather than imported, so `node --test` can drive the
  * whole lifecycle with a fake view and no Electron process (same seam as
  * `autotest/window.ts`).
  */
 
+import { isLoopbackUrl } from "./window";
 import { WORKBENCH_THEME_CSS, workbenchThemeScript, type WorkbenchTheme } from "./workbench-theme";
 
 export type WorkbenchBounds = {
@@ -27,22 +31,38 @@ export type WorkbenchBounds = {
   height: number;
 };
 
+/** One of the load events this module follows; they carry no URL. */
+type WorkbenchLoadEvent = "did-start-loading" | "did-finish-load";
+
+/**
+ * Navigation events. Both hand the committed URL as the second argument, and
+ * `did-navigate-in-page` — which is what a client-side route change produces —
+ * also says whether the navigation happened in the main frame.
+ */
+type WorkbenchNavigationEvent = "did-navigate" | "did-navigate-in-page";
+
 /** The subset of `WebContentsView` this module uses. */
 export type WorkbenchViewLike = {
   webContents: {
     loadURL(url: string): Promise<unknown> | unknown;
     isDestroyed?: () => boolean;
     close?: () => void;
+    /**
+     * The live document URL. A client-side route change moves this without any
+     * load, so it — not a cached value — is what `location()` reports.
+     */
+    getURL?: () => string;
     /** Present on a real `WebContents`; the fake in tests may omit them. */
     insertCSS?: (css: string) => Promise<unknown> | unknown;
     executeJavaScript?: (code: string) => Promise<unknown> | unknown;
     /**
      * `webContents.on`. Present on a real `WebContents` only: the fake in tests
-     * omits it, and the module then relies on the `loadURL` promises alone.
+     * omits it, and the module then relies on the `loadURL` promises and
+     * `getURL()` alone.
      */
     on?: (
-      event: "did-start-loading" | "did-finish-load",
-      listener: () => void,
+      event: WorkbenchLoadEvent | WorkbenchNavigationEvent,
+      listener: (event?: unknown, url?: string, isMainFrame?: boolean) => void,
     ) => void;
   };
   setBounds(bounds: WorkbenchBounds): void;
@@ -103,7 +123,7 @@ export class AutotestWorkbenchView {
     if (!this.view) {
       this.view = this.deps.createView();
       this.url = url;
-      this.watchDocumentLoads(this.view);
+      this.watchPageEvents(this.view);
       void Promise.resolve(this.view.webContents.loadURL(url))
         .then(() => this.applyThemeNow())
         .catch((error: unknown) => {
@@ -126,7 +146,8 @@ export class AutotestWorkbenchView {
   }
 
   /**
-   * Re-apply the palette whenever a document arrives.
+   * Follow the page: its palette whenever a document arrives, and its URL
+   * whenever it moves — including moves that are not a document load.
    *
    * The `loadURL` promises cover the loads this module starts, but the page can
    * also reload itself — then nothing in this module runs until the next attach,
@@ -137,8 +158,12 @@ export class AutotestWorkbenchView {
    * document gets the stylesheet exactly once: the `loadURL` promise and the
    * event both end up calling `applyThemeNow`, and whichever runs second finds
    * `themeCssInserted` already true.
+   *
+   * The navigation events below are here for the URL only. They are not
+   * documents — `did-navigate-in-page` is explicitly the same one — so they must
+   * not disturb the palette guard.
    */
-  private watchDocumentLoads(view: WorkbenchViewLike): void {
+  private watchPageEvents(view: WorkbenchViewLike): void {
     const contents = view.webContents;
     if (!contents.on) return;
     contents.on("did-start-loading", () => {
@@ -147,6 +172,45 @@ export class AutotestWorkbenchView {
     contents.on("did-finish-load", () => {
       this.applyThemeNow();
     });
+    // The page moves on its own: the workbench opens a project's pipeline from a
+    // card click, and its router pushes that route without a document load — so
+    // nothing this module calls ever sees the new URL. Both events carry it.
+    // They are not a new document (the same-document one especially), so the
+    // palette guard is deliberately left alone here.
+    contents.on("did-navigate", (_event, url) => this.rememberUrl(url));
+    contents.on("did-navigate-in-page", (_event, url, isMainFrame) => {
+      // A sub-frame route change is not where the page is.
+      if (isMainFrame === false) return;
+      this.rememberUrl(url);
+    });
+  }
+
+  /** Keep the cached URL as the fallback `location()` needs. */
+  private rememberUrl(url: string | undefined): void {
+    if (typeof url === "string" && isLoopbackUrl(url)) this.url = url;
+  }
+
+  /**
+   * Where the page is, preferring the live URL over the cached one.
+   *
+   * `this.url` records what this module last *asked* for: what `loadURL` was
+   * handed. The page moves without asking — the workbench's Vue router turns a
+   * project card into `/project/<id>/pipeline` — so the cache lags, and
+   * `getURL()` is the authority. Reading it also repairs the cache, which keeps
+   * `currentUrl()` (re-attach) on the route the user is looking at even if a
+   * navigation event was missed.
+   */
+  private resolvedUrl(): string | null {
+    let live: string | null = null;
+    try {
+      const raw = this.view?.webContents.getURL?.();
+      live = typeof raw === "string" && isLoopbackUrl(raw) ? raw : null;
+    } catch {
+      // A destroyed or half-built webContents: fall back to what was cached.
+      live = null;
+    }
+    if (live) this.url = live;
+    return live ?? this.url;
   }
 
   /**
@@ -255,11 +319,19 @@ export class AutotestWorkbenchView {
     this.attached = false;
   }
 
-  /** Where the page currently is, as a path (`/project/<id>/pipeline`). */
+  /**
+   * Where the page currently is, as a path (`/project/<id>/pipeline`).
+   *
+   * Read from the page, not from what this module last loaded: the workbench
+   * routes itself when a project card is clicked, and a cached URL would still
+   * say `/` — which is what left the surface's menu disabled after the user had
+   * visibly opened a project.
+   */
   location(): string {
-    if (!this.url) return "/";
+    const url = this.resolvedUrl();
+    if (!url) return "/";
     try {
-      return new URL(this.url).pathname || "/";
+      return new URL(url).pathname || "/";
     } catch {
       return "/";
     }
@@ -275,9 +347,11 @@ export class AutotestWorkbenchView {
    * forgets the page in that case, and this guards the paths that do not.
    */
   currentUrl(port: number | null | undefined): string | null {
-    if (!this.url || typeof port !== "number" || !Number.isInteger(port)) return null;
+    if (typeof port !== "number" || !Number.isInteger(port)) return null;
+    const url = this.resolvedUrl();
+    if (!url) return null;
     try {
-      return new URL(this.url).port === String(port) ? this.url : null;
+      return new URL(url).port === String(port) ? url : null;
     } catch {
       return null;
     }
@@ -292,9 +366,10 @@ export class AutotestWorkbenchView {
    */
   navigate(path: string): string {
     const target = path.startsWith("/") ? path : `/${path}`;
-    if (!this.view || !this.url) return this.location();
+    const current = this.resolvedUrl();
+    if (!this.view || !current) return this.location();
     try {
-      const base = new URL(this.url).origin;
+      const base = new URL(current).origin;
       this.url = `${base}${target}`;
       // A navigation is a new document. `insertCSS` belongs to the document it
       // was injected into, so the stylesheet that hides the page's own title bar

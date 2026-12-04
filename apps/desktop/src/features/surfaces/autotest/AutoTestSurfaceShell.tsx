@@ -6,6 +6,7 @@ import { IconChevronRight, IconSidebar } from "../../../components/icons";
 import { api } from "../../../lib/api";
 import { useAppStore } from "../../../stores/app-store";
 import type { SurfaceShellProps } from "../registry";
+import { parseLocation, projectRowDisabled } from "./location";
 import { AUTOTEST_OVERVIEW_VIEW, AUTOTEST_PIPELINE, AUTOTEST_WIKI_VIEW } from "./pipeline";
 import { PipelineOverviewPage } from "./native/PipelineOverviewPage";
 import { KnowledgePage } from "./native/KnowledgePage";
@@ -40,13 +41,6 @@ const FAILED_RETRY_MS = 25_000;
 
 /** How often the surface re-reads the page's route, to keep the menu honest. */
 const LOCATION_POLL_MS = 1_500;
-
-/** `/project/<id>/<view>` → id and view; `/` → neither. */
-function parseLocation(path: string): { projectId: string; view: string } {
-  const match = /^\/project\/([^/]+)(?:\/([^/?#]+))?/.exec(path);
-  if (!match) return { projectId: "", view: "" };
-  return { projectId: decodeURIComponent(match[1]), view: match[2] ?? "" };
-}
 
 /**
  * The window's resolved palette.
@@ -191,7 +185,9 @@ export function AutoTestSurfaceShell({ overlaysOpen, runtime }: SurfaceShellProp
   }, [attach, visible]);
 
   // The page can move on its own (a project card opens its pipeline), so the menu
-  // follows the page rather than assuming the click that started it.
+  // follows the page rather than assuming the click that started it. Main answers
+  // with the page's own URL, so a route the workbench pushed in place is visible
+  // here on the next tick — no click of ours is involved.
   useEffect(() => {
     if (!visible || state !== "ready") return;
     let cancelled = false;
@@ -346,7 +342,7 @@ export function AutoTestSurfaceShell({ overlaysOpen, runtime }: SurfaceShellProp
                       )}
                       data-nav="autotest-nav-overview"
                       aria-current={view === AUTOTEST_OVERVIEW_VIEW ? "page" : undefined}
-                      aria-disabled={projectId ? undefined : true}
+                      aria-disabled={projectRowDisabled(projectId)}
                       onClick={() =>
                         projectId && void go(`/project/${projectId}/${AUTOTEST_OVERVIEW_VIEW}`)
                       }
@@ -361,7 +357,7 @@ export function AutoTestSurfaceShell({ overlaysOpen, runtime }: SurfaceShellProp
                       className={cx("autotest-nav-item", view === AUTOTEST_WIKI_VIEW && "is-active")}
                       data-nav="autotest-nav-wiki"
                       aria-current={view === AUTOTEST_WIKI_VIEW ? "page" : undefined}
-                      aria-disabled={projectId ? undefined : true}
+                      aria-disabled={projectRowDisabled(projectId)}
                       onClick={() =>
                         projectId && void go(`/project/${projectId}/${AUTOTEST_WIKI_VIEW}`)
                       }
@@ -377,7 +373,7 @@ export function AutoTestSurfaceShell({ overlaysOpen, runtime }: SurfaceShellProp
                         className={cx("autotest-nav-item", view === item.path && "is-active")}
                         data-nav={`autotest-nav-${item.path}`}
                         aria-current={view === item.path ? "page" : undefined}
-                        aria-disabled={projectId ? undefined : true}
+                        aria-disabled={projectRowDisabled(projectId)}
                         onClick={() => projectId && void go(`/project/${projectId}/${item.path}`)}
                       >
                         <span className="autotest-nav-step">{item.step}</span>
@@ -391,7 +387,7 @@ export function AutoTestSurfaceShell({ overlaysOpen, runtime }: SurfaceShellProp
                     data-nav="autotest-nav-home"
                     onClick={() => void go("/")}
                   >
-                    全部项目
+                    {t("autotest.surface.allProjects")}
                   </button>
                 </nav>
               {/* The service's controls live at the foot of the column, not in the

@@ -3,8 +3,10 @@
  *
  * The rules worth pinning are the ones that are invisible until they fail: a
  * hide must not reload the page (the workbench is a stateful app), a re-show
- * must reuse it, a port change must reload it, and a rect the renderer has not
- * measured yet must not attach a zero-sized view over the surface.
+ * must reuse it, a port change must reload it, a rect the renderer has not
+ * measured yet must not attach a zero-sized view over the surface, and a route
+ * the page opened itself must be what `location()` reports — the shell's menu
+ * is enabled from it.
  *
  * Electron is injected, so this runs without an Electron process.
  */
@@ -21,16 +23,27 @@ const { AutotestWorkbenchView, scaleWorkbenchBounds, boundsAreUsable } = await i
   "../autotest/workbench-view.ts"
 );
 
-function harness({ zoom = 1 } = {}) {
+/**
+ * `events` supplies a `webContents.on` seam, so a test can emit the navigation
+ * events a real page produces; `liveUrl` supplies `getURL()`, which is where a
+ * client-side route change actually shows up.
+ */
+function harness({ zoom = 1, events = false, liveUrl = false } = {}) {
   const state = { added: 0, removed: 0, attached: 0, closed: 0 };
   const loads = [];
   const bounds = [];
   const css = [];
   const scripts = [];
-  const makeView = () => ({
-    webContents: {
+  const makeView = () => {
+    const node = {
+      url: "",
+      handlers: {},
+    };
+    node.webContents = {
       loadURL(url) {
         loads.push(url);
+        // A real load commits and becomes the document URL.
+        node.url = url;
         return Promise.resolve();
       },
       isDestroyed: () => state.closed > 0,
@@ -45,11 +58,18 @@ function harness({ zoom = 1 } = {}) {
         scripts.push(code);
         return Promise.resolve(true);
       },
-    },
-    setBounds(rect) {
+    };
+    if (liveUrl) node.webContents.getURL = () => node.url;
+    if (events) {
+      node.webContents.on = (event, listener) => {
+        node.handlers[event] = listener;
+      };
+    }
+    node.setBounds = (rect) => {
       bounds.push(rect);
-    },
-  });
+    };
+    return node;
+  };
   const created = [];
   const view = new AutotestWorkbenchView({
     addView: () => {
@@ -67,7 +87,11 @@ function harness({ zoom = 1 } = {}) {
       return next;
     },
   });
-  return { view, state, loads, bounds, created, css, scripts };
+  /** The view the module is driving, as the test sees it. */
+  const page = () => created.at(-1);
+  /** Fire one of the events Electron would fire, with Electron's arguments. */
+  const emit = (event, ...args) => page().handlers[event]?.(...args);
+  return { view, state, loads, bounds, created, css, scripts, page, emit };
 }
 
 const RECT = { x: 48, y: 0, width: 900, height: 700 };
@@ -244,4 +268,70 @@ test("a discarded page gets the palette again", () => {
     .then(() => {
       assert.equal(css.length, 2, "a new page needs its own stylesheet");
     });
+});
+
+test("a route the page opened itself is where location() says it is", () => {
+  const { view, loads, page, emit } = harness({ events: true, liveUrl: true });
+  const url = "http://127.0.0.1:4000/";
+  view.show(url, RECT);
+  assert.equal(view.location(), "/");
+
+  // A project card click: the workbench's Vue router pushes the route in place.
+  // Nothing this module called learns about it, which is exactly the state that
+  // left the surface's menu disabled over a project the user had just opened.
+  page().url = "http://127.0.0.1:4000/project/p1/pipeline";
+  emit("did-navigate-in-page", {}, "http://127.0.0.1:4000/project/p1/pipeline", true);
+
+  assert.equal(view.location(), "/project/p1/pipeline");
+  // An in-page route change is not a document load, so the page keeps its state.
+  assert.deepEqual(loads, [url]);
+  // Re-attaching lands on that route instead of sending the page home.
+  assert.equal(view.currentUrl(4000), "http://127.0.0.1:4000/project/p1/pipeline");
+});
+
+test("location() reads the live URL even when no navigation event arrived", () => {
+  // No `on` at all: this is the fake, but it is also a real Electron page whose
+  // event was missed. `getURL()` alone has to answer.
+  const { view, page } = harness({ liveUrl: true });
+  view.show("http://127.0.0.1:4000/", RECT);
+  page().url = "http://127.0.0.1:4000/project/p2/cases";
+  assert.equal(view.location(), "/project/p2/cases");
+  assert.equal(view.currentUrl(4000), "http://127.0.0.1:4000/project/p2/cases");
+});
+
+test("without a live URL the last navigation event is the fallback", () => {
+  const { view, emit } = harness({ events: true });
+  view.show("http://127.0.0.1:4000/", RECT);
+  assert.equal(view.location(), "/");
+
+  emit("did-navigate", {}, "http://127.0.0.1:4000/project/p3/scripts");
+  assert.equal(view.location(), "/project/p3/scripts");
+
+  // A sub-frame route change is not where the page is.
+  emit("did-navigate-in-page", {}, "http://127.0.0.1:4000/project/other/reports", false);
+  assert.equal(view.location(), "/project/p3/scripts");
+
+  // Nothing outside loopback can become the page's address.
+  emit("did-navigate", {}, "https://example.com/hijacked");
+  assert.equal(view.location(), "/project/p3/scripts");
+  assert.equal(view.currentUrl(4000), "http://127.0.0.1:4000/project/p3/scripts");
+});
+
+test("navigate() still anchors the path at the page's own origin", () => {
+  const { view, loads, page } = harness({ liveUrl: true });
+  view.show("http://127.0.0.1:4000/", RECT);
+
+  // No leading slash is still accepted, and still lands under the origin.
+  assert.equal(view.navigate("project/p1/cases"), "/project/p1/cases");
+  assert.deepEqual(loads.at(-1), "http://127.0.0.1:4000/project/p1/cases");
+
+  // An absolute URL is not a way out of the origin: it becomes a path on it.
+  view.navigate("https://evil.example/takeover");
+  assert.deepEqual(loads.at(-1), "http://127.0.0.1:4000/https://evil.example/takeover");
+
+  // A page that routed itself elsewhere is still replaced, not compounded.
+  page().url = "http://127.0.0.1:4000/project/p9/pipeline";
+  view.navigate("/project/p1/wiki");
+  assert.deepEqual(loads.at(-1), "http://127.0.0.1:4000/project/p1/wiki");
+  assert.equal(view.location(), "/project/p1/wiki");
 });
