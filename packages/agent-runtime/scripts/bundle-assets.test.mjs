@@ -44,7 +44,10 @@ function onePixelPng() {
   ]);
 }
 
-it("bundles a runnable image-resize worker and its Photon WASM asset", async () => {
+// Bundling the whole runtime with esbuild and then starting a worker out of the result
+// is real work, not a unit: measured at ~5.0-7.5s on a loaded machine, which is why the
+// default 5s budget reported it as a failure the code never had.
+it("bundles a runnable image-resize worker and its Photon WASM asset", { timeout: 120_000 }, async () => {
   const root = await mkdtemp(join(testTempRoot(), "pi-runtime-image-resize-"));
   const bundle = join(root, "bundle");
 
