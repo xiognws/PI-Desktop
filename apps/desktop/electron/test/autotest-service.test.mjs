@@ -7,6 +7,7 @@
  */
 
 import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { register } from "node:module";
 import { tmpdir } from "node:os";
@@ -19,6 +20,7 @@ register(pathToFileURL(join(here, "..", "..", "test", "helpers", "ts-import-hook
 
 const {
   AutotestService,
+  backendCommand,
   buildServiceEnv,
   pickFreePort,
   removeRuntimeFile,
@@ -26,23 +28,63 @@ const {
   resolveServiceDir,
   writeRuntimeFile,
 } = await import("../autotest/service.ts");
+const { setPreferredPythonPath } = await import("../main/python-runtime.ts");
 
 /** 造一个最小的仓库布局：源码服务 + 自带 python。 */
-async function makeRepo(root) {
+async function makeRepo(root, { python = true } = {}) {
   const moduleDir = join(root, "apps", "desktop", "electron", "autotest");
   await mkdir(join(moduleDir), { recursive: true });
   await mkdir(join(root, "services", "autotest", "src", "autotest", "api"), { recursive: true });
   await writeFile(join(root, "services", "autotest", "src", "autotest", "api", "server.py"), "# app\n");
   const pythonRuntime = join(root, "apps", "desktop", "resources", "python", "runtime");
-  await mkdir(join(pythonRuntime, "bin"), { recursive: true });
-  await mkdir(join(root, "apps", "desktop", "resources", "python", "site-packages"), { recursive: true });
-  await writeFile(join(pythonRuntime, "python.exe"), "");
-  await writeFile(join(pythonRuntime, "bin", "python3"), "");
+  if (python) {
+    await mkdir(join(pythonRuntime, "bin"), { recursive: true });
+    await mkdir(join(root, "apps", "desktop", "resources", "python", "site-packages"), { recursive: true });
+    await writeFile(join(pythonRuntime, "python.exe"), "");
+    await writeFile(join(pythonRuntime, "bin", "python3"), "");
+  }
   return { moduleDir, pythonRuntime };
+}
+
+/**
+ * 仓库里构建好的引擎二进制：真实服务是 Rust 写的，跑一次只要几百毫秒，
+ * 所以「没有 Python 也能 ready」可以用真进程验证而不是靠桩。没构建过就跳过。
+ */
+const repoRoot = join(here, "..", "..", "..", "..");
+const engineBinary = [
+  process.env.PI_AUTOTEST_ENGINE ?? "",
+  join(repoRoot, "target", "release", process.platform === "win32" ? "pi-autotest.exe" : "pi-autotest"),
+  join(repoRoot, "target", "debug", process.platform === "win32" ? "pi-autotest.exe" : "pi-autotest"),
+].find((candidate) => candidate && existsSync(candidate));
+
+/** 让这台机器上「没有可用的 Python」：清空 PATH，且不允许退回自带运行时。 */
+function withoutPython() {
+  const saved = { PATH: process.env.PATH, strategy: process.env.PI_PYTHON_STRATEGY };
+  process.env.PATH = "";
+  process.env.PI_PYTHON_STRATEGY = "system";
+  setPreferredPythonPath("");
+  return () => {
+    if (saved.PATH === undefined) delete process.env.PATH;
+    else process.env.PATH = saved.PATH;
+    if (saved.strategy === undefined) delete process.env.PI_PYTHON_STRATEGY;
+    else process.env.PI_PYTHON_STRATEGY = saved.strategy;
+  };
+}
+
+/**
+ * 引擎要在这里建自己的平台库。
+ *
+ * 不用 `os.tmpdir()`：这台机器的终端防护不允许该二进制在系统临时目录里创建
+ * 数据库文件（`unable to open database file`），而项目树里可以。放在被 git 忽略的
+ * `node_modules/.cache` 下，既不污染工作区，也不会在别处变成一条假失败。
+ */
+async function engineScratch() {
+  return await mkdtemp(join(repoRoot, "node_modules", ".cache", "autotest-service-"));
 }
 
 function clearEnv() {
   delete process.env.PI_AUTOTEST_SERVICE_DIR;
+  delete process.env.PI_AUTOTEST_ENGINE;
   delete process.env.PI_DESKTOP_PYTHON;
   delete process.env.PI_AUTOTEST_PYTHON;
 }
@@ -182,4 +224,85 @@ test("restart 重新尝试启动，失败原因不会被吞掉", async () => {
   } finally {
     await rm(root, { recursive: true, force: true });
   }
+});
+
+test("没有 Python 时 start() 仍然走到 ready，只在日志里记一行 python unavailable", {
+  skip: engineBinary ? false : "no pi-autotest build in target/ — integration case skipped",
+}, async () => {
+  clearEnv();
+  const restore = withoutPython();
+  process.env.PI_AUTOTEST_ENGINE = engineBinary;
+  const root = await engineScratch();
+  const logs = [];
+  const { moduleDir } = await makeRepo(root, { python: false });
+  const service = new AutotestService({
+    dataDir: root,
+    moduleDir,
+    log: (message) => logs.push(message),
+  });
+  try {
+    // 这次安装既没有 `resources/python`，机器上也没有解释器——正是没有 Python
+    // 的安装包看到的样子。服务本体是 Rust 二进制，不该因此起不来。
+    assert.equal(resolvePythonRuntime({ dataDir: root, moduleDir }), null);
+    await service.start();
+
+    const state = service.state();
+    assert.equal(state.status, "ready", `start must not fail on a missing interpreter: ${state.error}`);
+    assert.equal(state.error, "");
+    assert.ok(state.port > 0);
+    assert.ok(
+      logs.some((line) => line.includes("python unavailable")),
+      `the absence of an interpreter must be logged: ${logs.join(" | ")}`,
+    );
+    // 没有解释器时不能把 `AUTOTEST_PYTHON` 指给不存在的路径：服务自己会退回 PATH。
+    assert.ok(!logs.some((line) => line.includes("no autotest engine binary")));
+
+    // ready 的唯一凭据是描述文件，agent 侧就是靠它连上来的。
+    const written = JSON.parse(await readFile(service.runtimePath, "utf8"));
+    assert.equal(written.port, state.port);
+    assert.equal(written.workspace, join(root, "autotest", "workspace"));
+  } finally {
+    await service.stop();
+    restore();
+    clearEnv();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("没有引擎二进制也没有 Python 时不假装 ready，错误同时说明两件事", async () => {
+  clearEnv();
+  const restore = withoutPython();
+  const root = await mkdtemp(join(tmpdir(), "autotest-svc-"));
+  try {
+    const { moduleDir } = await makeRepo(root, { python: false });
+    const logs = [];
+    const service = new AutotestService({
+      dataDir: root,
+      moduleDir,
+      log: (message) => logs.push(message),
+    });
+    await service.start();
+    const state = service.state();
+    assert.equal(state.status, "failed");
+    assert.match(state.error, /no autotest engine binary and no python runtime/);
+    assert.ok(logs.some((line) => line.includes("python unavailable")));
+  } finally {
+    restore();
+    clearEnv();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("buildServiceEnv 在没有解释器时不设 PYTHONHOME，PYTHONPATH 只剩源码与依赖", () => {
+  const env = buildServiceEnv(null, "/svc", "/ws", "/db/platform.db", { PYTHONPATH: "", PATH: "/bin" });
+  const sep = process.platform === "win32" ? ";" : ":";
+  assert.deepEqual(env.PYTHONPATH.split(sep), [join("/svc", "src"), join("/svc", ".deps")]);
+  assert.equal(env.PYTHONHOME, undefined);
+  assert.equal(env.PYTHONUTF8, "1");
+  // 没有解释器 = 没有 uvicorn 服务可退；引擎在时不需要这两个字段中的任何一个。
+  assert.equal(backendCommand(null, null, 4100), null);
+  assert.deepEqual(backendCommand("/svc/pi-autotest", null, 4100), {
+    command: "/svc/pi-autotest",
+    args: ["--host", "127.0.0.1", "--port", "4100"],
+  });
 });

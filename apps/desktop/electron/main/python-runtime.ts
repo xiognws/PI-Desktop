@@ -422,8 +422,15 @@ export function resolvePythonRuntime(
   // The interpreter picked in Settings. Honoured as given, even without the
   // document libraries: it is a decision, and the card that set it says what the
   // interpreter is missing so the choice stays informed.
+  //
+  // `strategy === "bundled"` used to discard that decision outright. That is only
+  // sound while there is a bundle to be loyal to: on an install that ships no
+  // interpreter, the choice made in Settings is the only way to get one, and
+  // ignoring it leaves the user with a setting that silently does nothing. So the
+  // bundle wins only when it actually exists.
+  const bundledAvailable = Boolean(bundledAssets);
   const preferred = (options.preferred ?? preferredPythonPath).trim();
-  if (strategy !== "bundled" && preferred && existsSync(preferred)) {
+  if ((strategy !== "bundled" || !bundledAvailable) && preferred && existsSync(preferred)) {
     if (bundledAssets && sameExecutable(preferred, bundledAssets.executable)) {
       return { state: "present", runtime: bundledAssets };
     }

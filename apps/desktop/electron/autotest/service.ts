@@ -6,8 +6,11 @@
  *
  * 服务本体是仓库自己的 `pi-autotest`（Rust，`crates/autotest-core`）：它负责平台
  * 的全部 73 条接口、SQLite 与工作台静态资源。解释器只在两处出现——脚本执行器
- * 跑用户的 pytest，以及 `.docx/.xlsx` 等容器格式抽文本——所以这里仍会解析
- * Python 运行时并把它的路径交给服务，而不是由服务自己猜。
+ * 跑用户的 pytest，以及 `.docx/.xlsx` 等容器格式抽文本——而且那两处由服务自己
+ * 在用到时解决（`AUTOTEST_PYTHON` 缺失时退回 PATH，再缺就只让那一次调用报错）。
+ * 所以 **Python 是可选的**：这里解析它、把结果交给服务、缺了记一行日志，但不
+ * 拿它当启动前置条件。一个没有 Python 的安装包必须照样有健康检查、路由、知识库
+ * 和配方册。
  *
  * 失败一律 fail-soft：服务起不来时应用照常使用，只是 autotest 工具会报连接失败。
  *
@@ -100,6 +103,13 @@ export function resolveServiceDir(options: AutotestServiceOptions): string | nul
     join(moduleDir, "..", "..", "..", "..", "services", "autotest"),
   ].filter((value) => value.trim().length > 0);
   for (const candidate of candidates) {
+    // The Rust engine ships as a binary beside its prompts and pages, and the
+    // Python tree it replaced is gone — so a packaged install that carries
+    // `pi-autotest.exe` has no `src/autotest/api/server.py` to test for, and the
+    // service was reported missing on a directory that was right there. Either
+    // layout counts now; the Python marker stays for older trees.
+    const engine = join(candidate, process.platform === "win32" ? "pi-autotest.exe" : "pi-autotest");
+    if (existsSync(engine) || existsSync(join(candidate, "prompts"))) return candidate;
     if (existsSync(join(candidate, "src", "autotest", "api", "server.py"))) return candidate;
   }
   return null;
@@ -107,31 +117,74 @@ export function resolveServiceDir(options: AutotestServiceOptions): string | nul
 
 export type PythonRuntime = { exe: string; home: string; sitePackages: string };
 
+/** 要拉起的后端进程：自带引擎优先，其次是完全依赖解释器的 Python 服务。 */
+export function backendCommand(
+  engine: string | null,
+  python: PythonRuntime | null,
+  port: number,
+): { command: string; args: string[] } | null {
+  if (engine) return { command: engine, args: ["--host", "127.0.0.1", "--port", String(port)] };
+  if (python) {
+    return {
+      command: python.exe,
+      args: [
+        "-m",
+        "uvicorn",
+        "autotest.api.server:app",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        String(port),
+      ],
+    };
+  }
+  return null;
+}
+
+export type PythonRuntimeLookup = {
+  /** `null` when no interpreter could be resolved — not an error, see below. */
+  runtime: PythonRuntime | null;
+  /** Why it is missing, for the log line and for the feature that needs it. */
+  reason: string;
+};
+
 /**
  * 解释器：与主进程共用同一条解析链（用户显式指定 → 数据目录里的 venv → PATH →
  * 自带运行时）。
  *
  * 这里不再维护一份自己的顺序：两份规则曾经分叉——主进程跑工具用一个 Python、
  * autotest 用另一个，同一台机器上两套库各说各话。`python-runtime.ts` 是唯一答案，
- * autotest 只是把它提供的解释器拿去起 uvicorn。
+ * autotest 只是把它提供的解释器转交给服务。
+ *
+ * 返回 `runtime: null` 是合法结果，不是故障：服务本体的健康检查、路由、知识库、
+ * 配方册都不需要解释器，只有跑用例和抽容器文本需要。调用方据此决定是否把
+ * `AUTOTEST_PYTHON` 传下去，而不是据此拒绝启动。
  */
-export function resolvePythonRuntime(options: AutotestServiceOptions): PythonRuntime | null {
+export function resolvePythonRuntimeStatus(options: AutotestServiceOptions): PythonRuntimeLookup {
   const resolved = resolveSharedPythonRuntime({
     dataDir: options.dataDir,
     ...(options.resourcesPath ? { resourcesPath: options.resourcesPath } : {}),
     ...(options.moduleDir ? { moduleDir: options.moduleDir } : {}),
   });
-  if (resolved.state !== "present") return null;
+  if (resolved.state !== "present") return { runtime: null, reason: resolved.reason };
   return {
-    exe: resolved.runtime.executable,
-    home: resolved.runtime.home,
-    sitePackages: resolved.runtime.sitePackages,
+    runtime: {
+      exe: resolved.runtime.executable,
+      home: resolved.runtime.home,
+      sitePackages: resolved.runtime.sitePackages,
+    },
+    reason: "",
   };
 }
 
-/** 服务子进程的环境：只有一个解释器，依赖放 `.deps`，自带 site-packages 一并挂上。 */
+/** 宽松版：只要解释器或 null。保留给调用方不关心原因的地方。 */
+export function resolvePythonRuntime(options: AutotestServiceOptions): PythonRuntime | null {
+  return resolvePythonRuntimeStatus(options).runtime;
+}
+
+/** 服务子进程的环境：依赖放 `.deps`；有解释器时再挂上它自己的 home 与库目录。 */
 export function buildServiceEnv(
-  python: PythonRuntime,
+  python: PythonRuntime | null,
   serviceDir: string,
   workspace: string,
   platformDb: string,
@@ -140,16 +193,15 @@ export function buildServiceEnv(
   const pythonPath = [
     join(serviceDir, "src"),
     join(serviceDir, ".deps"),
-    python.sitePackages,
+    ...(python && python.sitePackages ? [python.sitePackages] : []),
     parent.PYTHONPATH ?? "",
   ]
     .filter((value) => value.length > 0)
     .join(process.platform === "win32" ? ";" : ":");
-  return {
+  const env: NodeJS.ProcessEnv = {
     ...parent,
     PYTHONIOENCODING: "utf-8",
     PYTHONUTF8: "1",
-    PYTHONHOME: python.home,
     PYTHONPATH: pythonPath,
     AUTOTEST_WORKSPACE: workspace,
     // 平台库固定落在数据目录：服务以 `<resources>/autotest` 为 cwd 启动，
@@ -157,6 +209,11 @@ export function buildServiceEnv(
     AUTOTEST_PLATFORM_DB: platformDb,
     AUTOTEST_PARENT_PID: String(process.pid),
   };
+  // 只有自带运行时才有 home；给用户自己的解释器设 `PYTHONHOME` 会直接把它弄坏，
+  // 所以没有 home 时必须清掉，而不是留一个空串继承下去。
+  if (python && python.home) env.PYTHONHOME = python.home;
+  else delete env.PYTHONHOME;
+  return env;
 }
 
 /** 取一个本机空闲端口；服务固定 loopback，不对外暴露。 */
@@ -269,11 +326,18 @@ export class AutotestService {
       this.fail(log, "autotest service sources not found (services/autotest or <resources>/autotest)");
       return;
     }
-    const python = resolvePythonRuntime(this.options);
-    if (!python) {
-      this.fail(log, "python runtime not found (resources/python or PI_DESKTOP_PYTHON)");
-      return;
-    }
+
+    // Python is optional. The platform service is our own Rust binary: it serves
+    // health, routing, the knowledge base and the recipe library without an
+    // interpreter, and resolves one per call when a feature actually runs user
+    // pytest scripts or extracts text from a container format. Failing the whole
+    // start on a missing interpreter turned "no Python in this install" into
+    // "the whole workbench is unavailable", which is what a package built without
+    // `resources/python` looked like.
+    const python = resolvePythonRuntimeStatus(this.options);
+    if (!python.runtime) log(`[autotest] python unavailable: ${python.reason}`);
+
+    const engine = resolveEngineBinary(this.options, serviceDir);
 
     let port: number;
     try {
@@ -282,35 +346,31 @@ export class AutotestService {
       this.fail(log, `could not allocate a port: ${String(error)}`);
       return;
     }
-    this.port = port;
-    mkdirSync(this.workspace, { recursive: true });
 
     // The platform service is our own binary. It answers in tens of milliseconds
     // instead of the 2.4-3.0 s an interpreter needs to import uvicorn, and it is
-    // signed by the same build as the rest of the app. `python` is handed over
-    // because the executor still runs the user's pytest scripts with it.
-    const engine = resolveEngineBinary(this.options, serviceDir);
-    const env = {
-      ...buildServiceEnv(python, serviceDir, this.workspace, this.platformDbPath),
-      AUTOTEST_PYTHON: python.exe,
-    };
-    const child = engine
-      ? spawn(engine, ["--host", "127.0.0.1", "--port", String(port)], {
-          cwd: serviceDir,
-          env,
-          windowsHide: true,
-          stdio: ["ignore", "pipe", "pipe"],
-        })
-      : spawn(
-          python.exe,
-          ["-m", "uvicorn", "autotest.api.server:app", "--host", "127.0.0.1", "--port", String(port)],
-          {
-            cwd: serviceDir,
-            env,
-            windowsHide: true,
-            stdio: ["ignore", "pipe", "pipe"],
-          },
-        );
+    // signed by the same build as the rest of the app. The Python sources are the
+    // fallback for a build that has no engine, which needs an interpreter of its
+    // own — the one case where a missing Python is fatal.
+    const backend = backendCommand(engine, python.runtime, port);
+    if (!backend) {
+      this.fail(log, `no autotest engine binary and no python runtime (${python.reason})`);
+      return;
+    }
+    this.port = port;
+    mkdirSync(this.workspace, { recursive: true });
+
+    // `AUTOTEST_PYTHON` is handed over only when we have one: leaving it unset is
+    // the service's own signal to fall back to `PATH`, and to report a missing
+    // interpreter on the one request that needed it rather than at startup.
+    const env = buildServiceEnv(python.runtime, serviceDir, this.workspace, this.platformDbPath);
+    if (python.runtime) env.AUTOTEST_PYTHON = python.runtime.exe;
+    const child = spawn(backend.command, backend.args, {
+      cwd: serviceDir,
+      env,
+      windowsHide: true,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
     if (!engine) {
       // Only reached when the engine binary is missing from an install: the
       // Python sources still ship, so the workbench keeps working.

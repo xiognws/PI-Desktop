@@ -22,18 +22,22 @@ const isWin = process.platform === "win32";
 const exeName = isWin ? "python.exe" : "bin/python3";
 const venvExe = isWin ? "Scripts/python.exe" : "bin/python3";
 
-function fixture() {
+function fixture({ bundled = true } = {}) {
   const root = mkdtempSync(join(tmpdir(), "py-chain-"));
   const dataDir = join(root, "data");
   const resources = join(root, "resources");
-  const bundled = join(resources, "python");
-  mkdirSync(join(bundled, "runtime"), { recursive: true });
-  writeFileSync(join(bundled, "runtime", exeName), "");
-  mkdirSync(join(bundled, "site-packages"), { recursive: true });
-  writeFileSync(
-    join(bundled, "MANIFEST.json"),
-    JSON.stringify({ schemaVersion: 1, python: "3.12.13", platform: "win32", wheels: [], files: [] }),
-  );
+  const bundledPath = join(resources, "python");
+  // An install built without `resources/python` has no tree at all — the case a
+  // customer sees when the packaging config does not ship an interpreter.
+  if (bundled) {
+    mkdirSync(join(bundledPath, "runtime"), { recursive: true });
+    writeFileSync(join(bundledPath, "runtime", exeName), "");
+    mkdirSync(join(bundledPath, "site-packages"), { recursive: true });
+    writeFileSync(
+      join(bundledPath, "MANIFEST.json"),
+      JSON.stringify({ schemaVersion: 1, python: "3.12.13", platform: "win32", wheels: [], files: [] }),
+    );
+  }
   const systemBin = join(root, "bin");
   mkdirSync(systemBin, { recursive: true });
   writeFileSync(join(systemBin, isWin ? "python.exe" : "python3"), "");
@@ -41,7 +45,7 @@ function fixture() {
     root,
     dataDir,
     resources,
-    bundled,
+    bundled: bundledPath,
     systemExe: join(systemBin, isWin ? "python.exe" : "python3"),
     env: { PATH: systemBin },
     cleanup: () => rmSync(root, { recursive: true, force: true }),
@@ -208,6 +212,61 @@ test("strategy=system fails loudly instead of silently using the bundle", () => 
       canRunTools: () => true,
     });
     assert.equal(runtime.state, "missing");
+  } finally {
+    fx.cleanup();
+  }
+});
+
+test("a bundle-less install honours the interpreter chosen in Settings, even under strategy=bundled", () => {
+  // The package that ships no `resources/python` has exactly one way to get an
+  // interpreter: the path stored by Settings → System → Python interpreter. A
+  // strategy of `bundled` used to discard it and report "no Python found", so the
+  // setting silently did nothing on the installs that needed it most.
+  const fx = fixture({ bundled: false });
+  try {
+    const runtime = resolvePythonRuntime({
+      dataDir: fx.dataDir,
+      resourcesPath: fx.resources,
+      // Keep the module-relative candidates out of the picture: a development
+      // checkout has its own `resources/python`, and this case is about an install
+      // that has none.
+      moduleDir: join(fx.root, "module"),
+      env: { PATH: "" },
+      strategy: "bundled",
+      preferred: fx.systemExe,
+      probe: () => "3.12",
+      canRunTools: () => true,
+    });
+    assert.equal(runtime.state, "present");
+    assert.equal(runtime.runtime.source, "settings");
+    assert.equal(runtime.runtime.executable, fx.systemExe);
+    // Nothing shipped, so nothing may be borrowed from a bundle that is not there.
+    assert.equal(runtime.runtime.home, "");
+    assert.equal(runtime.runtime.sitePackages, "");
+  } finally {
+    fx.cleanup();
+  }
+});
+
+test("strategy=bundled still keeps the shipped interpreter when one exists", () => {
+  // The other half of the same rule: the setting is a fallback for a missing
+  // bundle, not an override of a present one.
+  const fx = fixture();
+  try {
+    const runtime = resolvePythonRuntime({
+      dataDir: fx.dataDir,
+      resourcesPath: fx.resources,
+      moduleDir: join(fx.root, "module"),
+      env: { PATH: "" },
+      strategy: "bundled",
+      preferred: fx.systemExe,
+      probe: () => "3.12",
+      canRunTools: () => true,
+    });
+    assert.equal(runtime.state, "present");
+    assert.notEqual(runtime.runtime.source, "settings");
+    assert.equal(runtime.runtime.source, "bundled");
+    assert.equal(runtime.runtime.executable, join(fx.bundled, "runtime", exeName));
   } finally {
     fx.cleanup();
   }
