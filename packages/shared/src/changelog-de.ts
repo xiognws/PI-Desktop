@@ -2,6 +2,13 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const deEntries: ChangelogEntry[] = [
   {
+    version: "0.22.9",
+    date: "2026-12-04",
+    highlights: [
+      "Der Smart-Modus beaufsichtigt wieder jeden Zug: Die starke Hälfte eröffnet den Zug, entscheidet, wie viel Arbeit die Anfrage ist, delegiert sie paketweise per `Task` an den Worker und prüft jeden Bericht, bevor das nächste Paket startet. Einen ganzen Zug an die günstige Hälfte zu geben war zuvor die Voreinstellung — ohne Planung und ohne Prüfung; das ist jetzt optional.",
+    ],
+  },
+  {
     version: "0.22.8",
     date: "2026-12-04",
     highlights: [

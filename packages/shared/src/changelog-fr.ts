@@ -2,6 +2,13 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const frEntries: ChangelogEntry[] = [
   {
+    version: "0.22.9",
+    date: "2026-12-04",
+    highlights: [
+      "Le mode intelligent supervise à nouveau chaque tour : la moitié forte ouvre le tour, décide de la charge de travail, la répartit en paquets via `Task` vers l'ouvrier et juge chaque rapport avant le paquet suivant. Confier tout le tour à la moitié économique était la valeur par défaut — sans cadrage ni verdict ; c'est désormais une option.",
+    ],
+  },
+  {
     version: "0.22.8",
     date: "2026-12-04",
     highlights: [

@@ -2,6 +2,13 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const zhTWEntries: ChangelogEntry[] = [
   {
+    version: "0.22.9",
+    date: "2026-12-04",
+    highlights: [
+      "智慧模式恢復為「每回合都由主檔主導」：主模型開場判斷這活有多大，用 `Task` 把活按包派給副檔，逐包驗收再派下一包。以前預設整輪交給副檔、沒人規劃也沒人驗收，現在那條改成設定裡的可選項。",
+    ],
+  },
+  {
     version: "0.22.8",
     date: "2026-12-04",
     highlights: [

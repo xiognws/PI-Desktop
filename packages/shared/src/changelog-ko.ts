@@ -2,6 +2,13 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const koEntries: ChangelogEntry[] = [
   {
+    version: "0.22.9",
+    date: "2026-12-04",
+    highlights: [
+      "스마트 모드가 다시 모든 턴을 감독합니다. 상위 모델이 턴을 열어 작업량을 판단하고, `Task`로 작업을 묶어 하위 모델에 맡기고, 보고를 검토한 뒤 다음 묶음을 보냅니다. 턴 전체를 저렴한 쪽에 넘기는 것이 기본값이었지만 이제는 설정에서 선택하는 옵션입니다.",
+    ],
+  },
+  {
     version: "0.22.8",
     date: "2026-12-04",
     highlights: [

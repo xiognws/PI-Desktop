@@ -669,7 +669,10 @@ pub fn delegation_details(view: &DelegationView) -> Value {
         if !view.model_id.is_empty() {
             operation.insert("modelId".into(), json!(view.model_id));
         }
-        details.insert("operations".into(), json!([{ "usage": Value::Object(operation) }]));
+        details.insert(
+            "operations".into(),
+            json!([{ "usage": Value::Object(operation) }]),
+        );
     }
     Value::Object(details)
 }
@@ -1039,10 +1042,20 @@ impl Tool for TaskTool {
             Some(models) => format!("{catalog}\n\n{models}"),
             None => catalog,
         };
+        // Two readers, two rules. A supervised turn has a worker registered as its
+        // default delegation model: the strong half is there to scope and judge, and
+        // telling it to prefer typing is what leaves the pair idle. Every other turn
+        // keeps the ordinary advice, because a lone model that delegates its own work
+        // spends a round trip to move a step down the hall.
+        let stance = if self.hub.default_model_key().is_some() {
+            "Who does what: this turn is supervised. You scope the request, cut it into packages, and dispatch each package with `Task` — omit `model`, which runs it on the pair's worker. The worker does the searching, editing, commands and tests; you judge the report before the next package starts. The harness enforces this: until a report arrives, workspace, shell and network tools are refused here. Do not do the worker's typing yourself."
+        } else {
+            "Prefer doing the work yourself. Only delegate when it saves significant context or enables genuine parallelism — not for tasks you can finish in a few tool calls."
+        };
         ToolSpec::new(
             TASK_TOOL_NAME,
             format!(
-                "Start one subagent in the background and return immediately; you keep working while it runs, then converge with TaskWait when you need its report.\n\nPrefer doing the work yourself. Only delegate when it saves significant context or enables genuine parallelism — not for tasks you can finish in a few tool calls.\n\n`task` is the delegate's only instruction. It cannot see this conversation, and you cannot correct it while it runs, so state the goal, the paths and facts it cannot infer, and exactly what to report back.\n\nTo run delegates concurrently, emit several Task calls in one assistant message. Call TaskStop only to cancel.\n\nAvailable subagents:\n{catalog_section}"
+                "Start one subagent in the background and return immediately; you keep working while it runs, then converge with TaskWait when you need its report.\n\n{stance}\n\n`task` is the delegate's only instruction. It cannot see this conversation, and you cannot correct it while it runs, so state the goal, the paths and facts it cannot infer, and exactly what to report back.\n\nTo run delegates concurrently, emit several Task calls in one assistant message. Call TaskStop only to cancel.\n\nAvailable subagents:\n{catalog_section}"
             ),
             json!({
                 "type": "object",
@@ -2015,7 +2028,10 @@ mod tests {
 
         let (_, details) = settled_tool_result("call-9", &view);
 
-        assert_eq!(details["usage"]["inputTokens"], 12_000, "the plain counts stay readable");
+        assert_eq!(
+            details["usage"]["inputTokens"], 12_000,
+            "the plain counts stay readable"
+        );
         let operation = &details["operations"][0]["usage"];
         assert_eq!(operation["operationId"], "delegation:del-7");
         assert_eq!(operation["inputTokens"], 12_000);
@@ -2049,7 +2065,9 @@ mod tests {
         let (result, _) = settled_tool_result("call-11", &view);
 
         assert!(
-            result.content.contains("the flag is in src/main.rs on line 42"),
+            result
+                .content
+                .contains("the flag is in src/main.rs on line 42"),
             "the row must carry what the worker found: {}",
             result.content
         );
@@ -2109,7 +2127,10 @@ mod tests {
 
         let (_, details) = settled_tool_result("call-10", &view);
 
-        assert!(details.get("operations").is_none(), "no spend, no operation");
+        assert!(
+            details.get("operations").is_none(),
+            "no spend, no operation"
+        );
         assert!(details.get("usage").is_none(), "no spend, no counts");
     }
 
@@ -2287,6 +2308,33 @@ mod tests {
             .await
             .expect("a delegation starts");
         assert_eq!(hub.registry.snapshot()[0].model_id, "cheap/model-x");
+    }
+
+    /// A supervised turn is told to dispatch, not to type.
+    ///
+    /// The same tool serves both shapes, and the wording decided which one the
+    /// strong half believes: with a worker registered as the default delegation
+    /// model, "prefer doing the work yourself" leaves that worker idle for the
+    /// whole turn, which is the failure the pair exists to prevent.
+    #[tokio::test]
+    async fn a_supervised_turn_is_told_to_dispatch_the_work() {
+        let supervised = hub_with_models_and_default(
+            Arc::new(InstantRunner),
+            vec!["cheap/model-x"],
+            Some("cheap/model-x"),
+        );
+        let supervised_spec = TaskTool::new(supervised).spec();
+        assert!(
+            supervised_spec.description.contains("this turn is supervised"),
+            "the supervisor stance is missing: {}",
+            supervised_spec.description
+        );
+        assert!(supervised_spec.description.contains("judge the report"));
+
+        let lone = hub_with_models_and_default(Arc::new(InstantRunner), vec![], None);
+        let lone_spec = TaskTool::new(lone).spec();
+        assert!(lone_spec.description.contains("Prefer doing the work yourself"));
+        assert!(!lone_spec.description.contains("this turn is supervised"));
     }
 
     /// An explicit key still wins, and a default nobody authorized is dropped

@@ -2,6 +2,13 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const zhCNEntries: ChangelogEntry[] = [
   {
+    version: "0.22.9",
+    date: "2026-12-04",
+    highlights: [
+      "智能模式恢复为「每回合都由主档主导」：主模型开场判断这活有多大，用 `Task` 把活按包派给副档，逐包验收再派下一包。以前默认整轮交给副档、没人规划也没人验收，现在那条改成设置里的可选项。",
+    ],
+  },
+  {
     version: "0.22.8",
     date: "2026-12-04",
     highlights: [

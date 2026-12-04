@@ -2,6 +2,13 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const trEntries: ChangelogEntry[] = [
   {
+    version: "0.22.9",
+    date: "2026-12-04",
+    highlights: [
+      "Akıllı mod yine her turu denetliyor: güçlü yarı turu açar, işin büyüklüğüne karar verir, işi `Task` ile paketler hâlinde işçiye verir ve her raporu bir sonraki paketten önce denetler. Turu tümüyle ucuz yarıya vermek varsayılandı — plan ve denetim olmadan; artık isteğe bağlı.",
+    ],
+  },
+  {
     version: "0.22.8",
     date: "2026-12-04",
     highlights: [

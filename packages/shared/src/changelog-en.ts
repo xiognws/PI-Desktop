@@ -2,6 +2,13 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const enEntries: ChangelogEntry[] = [
   {
+    version: "0.22.9",
+    date: "2026-12-04",
+    highlights: [
+      "Smart mode supervises every turn again: the strong half opens the turn, decides how much work the request is, dispatches it to the worker in packages with `Task`, and judges each report before the next one starts. Handing a whole turn to the cheap half used to be the default, which answered the turn end to end with nobody scoping or judging it; that is now opt-in in Settings.",
+    ],
+  },
+  {
     version: "0.22.8",
     date: "2026-12-04",
     highlights: [

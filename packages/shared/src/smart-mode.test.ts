@@ -82,18 +82,16 @@ describe("smart mode policy normalization", () => {
 
 describe("turn routing", () => {
   it("routes and delegates by default, and only a plain turn is cheap", () => {
-    // Both switches are on: the main model holds the turn it was given, dispatches
-    // the execution with `Task` when the turn needs work, and a plain conversational
-    // prompt is answered by the cheap half end to end. Routing used to default off
-    // after an audit found cheap turns ending on a sentence with nothing escalating;
-    // the kernel now sends such a turn back to take the step (the narration nudge),
-    // which is what makes the cheap half safe to hand a whole turn again.
-    expect(DEFAULT_SMART_POLICY.turnRouting).toBe(true);
+    // Supervision is per turn: every turn opens on the strong half, which scopes the
+    // request, dispatches packages and judges the reports. Handing a whole turn to the
+    // cheap half is the other mechanism — it answers the turn end to end with nobody
+    // scoping or judging — so it is opt-in, not the default.
+    expect(DEFAULT_SMART_POLICY.turnRouting).toBe(false);
     expect(DEFAULT_SMART_POLICY.delegateToSub).toBe(true);
-    expect(decideTurnTier(signals())).toEqual({ tier: "sub", reason: "simple-turn" });
+    expect(decideTurnTier(signals())).toEqual({ tier: "main", reason: "smart-off" });
 
-    // A turn that asks for work still goes to the supervising half.
-    expect(decideTurnTier(signals({ prompt: "跑一下测试" }))).toEqual({
+    // With routing turned on, the classifier decides which turns may go cheap.
+    expect(decideTurnTier(signals({ prompt: "跑一下测试" }), ROUTING_ON)).toEqual({
       tier: "main",
       reason: "tool-intent",
     });
@@ -356,8 +354,8 @@ describe("the app-wide pair", () => {
       smartModeSubProviderId: "b",
       smartModeSubModelId: "b-1",
     });
-    // Unset switches keep the defaults: routing on, delegation on.
-    expect(fromSettings?.policy.turnRouting).toBe(true);
+    // Unset switches keep the defaults: supervision with delegation, routing off.
+    expect(fromSettings?.policy.turnRouting).toBe(false);
     expect(fromSettings?.policy.delegateToSub).toBe(true);
   });
 
@@ -414,6 +412,7 @@ describe("smart-mode policy migration", () => {
     // What every session stored before the thresholds were re-measured.
     const stored = {
       ...DEFAULT_SMART_POLICY,
+      turnRouting: true,
       escalateAfterToolErrors: 2,
       escalateAfterTotalToolErrors: 8,
       escalateAfterSteps: 120,
@@ -442,6 +441,7 @@ describe("smart-mode policy migration", () => {
       sub: { providerId: "q", modelId: "n" },
       policy: {
         ...DEFAULT_SMART_POLICY,
+        turnRouting: true,
         escalateAfterToolErrors: 2,
         escalateAfterTotalToolErrors: 8,
         escalateAfterSteps: 120,
@@ -468,7 +468,7 @@ describe("smart-mode policy migration", () => {
 });
 
 describe("intents the shell grew after the classifier was written", () => {
-  const main = (prompt: string) => decideTurnTier(signals({ prompt }));
+  const main = (prompt: string) => decideTurnTier(signals({ prompt }), ROUTING_ON);
 
   it("sends browser, hook, plugin and skill work to the main model", () => {
     for (const prompt of [

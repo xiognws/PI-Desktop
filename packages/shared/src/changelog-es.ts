@@ -2,6 +2,13 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const esEntries: ChangelogEntry[] = [
   {
+    version: "0.22.9",
+    date: "2026-12-04",
+    highlights: [
+      "El modo inteligente vuelve a supervisar cada turno: la mitad fuerte abre el turno, decide cuánto trabajo es, lo reparte en paquetes con `Task` al trabajador y juzga cada informe antes del siguiente paquete. Entregar el turno entero a la mitad barata era lo predeterminado —sin plan ni veredicto—; ahora es opcional.",
+    ],
+  },
+  {
     version: "0.22.8",
     date: "2026-12-04",
     highlights: [

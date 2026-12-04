@@ -2,6 +2,13 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const ptBREntries: ChangelogEntry[] = [
   {
+    version: "0.22.9",
+    date: "2026-12-04",
+    highlights: [
+      "O modo inteligente volta a supervisionar cada turno: a metade forte abre o turno, decide quanto trabalho é, distribui em pacotes com `Task` para o trabalhador e julga cada relatório antes do próximo pacote. Entregar o turno inteiro à metade barata era o padrão — sem escopo nem veredito; agora é opcional.",
+    ],
+  },
+  {
     version: "0.22.8",
     date: "2026-12-04",
     highlights: [

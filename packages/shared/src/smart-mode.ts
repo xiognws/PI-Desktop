@@ -180,22 +180,22 @@ export function migrateSmartPolicy(policy: SmartModePolicy): SmartModePolicy {
  * `Task`, and every report comes back to the main model for review. That is what
  * `delegateToSub` configures, and it is on by default.
  *
- * Routing whole turns to the cheap half is on as well, and it is a different
- * decision from delegation: a turn nobody objected to (short, no code markers, no
- * tool intent) is answered by the cheap half end to end, and `delegateToSub` still
- * governs the turns the main model owns. It was off while a cheap turn could end
- * on a sentence with nothing escalating; the kernel's narration nudge closes that
- * hole, so the cheap half may take plain conversational turns again.
+ * Routing a whole turn to the cheap half is a different mechanism, and it is off
+ * by default: it hands the turn to the worker end to end, which is the opposite of
+ * supervision — nobody scopes the work, nobody judges the result, and the pair is
+ * idle precisely on the turns where a plan and a verdict would pay. Supervision is
+ * per turn: the strong half opens every turn, decides how much work the request is,
+ * dispatches it in packages, and judges each report. A user who wants the cheap
+ * half to answer a plain question outright can turn routing back on; the pair still
+ * supervises the turns the strong half owns.
  */
 export const DEFAULT_SMART_POLICY: SmartModePolicy = {
-  // Whole-turn routing is on by default, together with `delegateToSub`: the pair
-  // supervises and delegates, and a plain conversational turn is answered by the
-  // cheap half. It was off while the cheap half could end a turn on a sentence
-  // ("let me read the file:") with nothing escalating — that failure is corrected
-  // now by the kernel's narration nudge, which sends such a turn back to take the
-  // step in the same turn. A user who does not want the pair simply picks one
-  // model, which clears the session's snapshot.
-  turnRouting: true,
+  // Off: the split happens *inside* the turn (`delegateToSub`), not by handing the
+  // whole turn to the cheap half. Every turn opens on the strong half, which scopes
+  // the work, dispatches packages with `Task`, and judges each report — that is the
+  // mechanism the pair exists for, and it needs the strong half to see the request.
+  // Routing a whole turn to the worker is opt-in.
+  turnRouting: false,
   // Two consecutive failures handed the turn over on a rule the cheap half did not
   // deserve: measured over eight days, 75 of 92 hand-overs were this brake, and the
   // cheap half's tool-error rate (10.6%) was *lower* than the strong half's (14.4%).
