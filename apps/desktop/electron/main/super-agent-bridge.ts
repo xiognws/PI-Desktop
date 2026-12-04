@@ -38,6 +38,8 @@ import {
 } from "@pi-workspace/shared";
 import {
   type BackgroundTaskFact,
+  type ScheduledRunFact,
+  triggerForFailedScheduledRun,
   triggerForFinishedTask,
 } from "./supervisor-task-events.ts";
 
@@ -264,6 +266,8 @@ export function createSuperAgentBridge({
   stopItem: (itemId: string, reason?: string) => Promise<unknown>;
   /** A background command finished: the supervisor's own source of new work. */
   reportTaskFinished: (task: BackgroundTaskFact) => void;
+  /** A scheduled automation settled. Only a failure becomes an event. */
+  reportScheduledRun: (fact: ScheduledRunFact) => void;
 } {
   let mode: SupervisorMode = resolveSupervisorMode(initialMode);
   /**
@@ -466,6 +470,21 @@ export function createSuperAgentBridge({
     );
   }
 
+  /**
+   * A scheduled automation settled. A failure is an environment event nobody
+   * addressed, so the policy decides whether it may start work — that is the point
+   * of `observe` versus `active`.
+   */
+  function reportScheduledRun(fact: ScheduledRunFact): void {
+    if (mode === "off" || configured === null) return;
+    const trigger = triggerForFailedScheduledRun(
+      fact,
+      supervisorThreadKey(fact.sessionId),
+    );
+    if (!trigger) return;
+    submitTrigger(trigger, now());
+  }
+
   async function pumpOnce(pumpAt: number, covered: PendingTrigger[]): Promise<void> {
     try {
       const result = (await calls.pumpSuperAgent({ sessionId })) as SuperAgentPumpResult | undefined;
@@ -555,6 +574,7 @@ export function createSuperAgentBridge({
     items,
     stopItem,
     reportTaskFinished,
+    reportScheduledRun,
   };
 }
 

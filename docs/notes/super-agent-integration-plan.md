@@ -215,10 +215,18 @@ an `internal` trigger on the session's own thread
 command that stays in the registry is reported once. `stopped` is not a source: a
 person killed it.
 
-**Still to do:** the remaining sources — watchdog verdicts and scheduled-automation
-results (`crates/host-core/src/scheduled/`) do not yet become triggers, and no workflow
-step boundary is emitted (ADR 0433). No app-level E2E: Electron cannot start in the
-agent context this was built in.
+*The scheduled source*: a run whose turn ends `error` becomes an unaddressed
+`calendar` trigger on that run's own thread (`triggerForFailedScheduledRun`), reported
+from `plans.ts` after the host settles the run and carrying the schedule's title —
+`scheduled.finishRun` now answers with `{ ok, task: { id, title } }` so nobody has to
+quote a uuid at a person. `completed` is not news and `aborted` is a person's decision,
+so neither becomes an event. Because the trigger is *not* addressed, the policy decides:
+`desktop:*` covers the thread, so `active` dispatches it (worker `provisional`, rule
+named) and `observe` records it — the P3 acceptance path, end to end, without a person.
+
+**Still to do:** watchdog verdicts (P5 puts them on the clock; today
+`superagent.watchdog` is called by hand) and workflow step boundaries (ADR 0433 emits
+none). No app-level E2E: Electron cannot start in the agent context this was built in.
 
 ### P4 — Policy surface: who may start work
 

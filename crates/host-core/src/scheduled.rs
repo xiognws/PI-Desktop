@@ -494,6 +494,24 @@ pub fn finish_run(
     Ok(n > 0)
 }
 
+/// The task that owns a run, as an announcement needs it.
+///
+/// A run's failure is what the supervisor hears about, and a person reads a task
+/// title, not a run id: the lookup lives here because the relationship is the
+/// database's, not the caller's.
+pub fn run_task(db: &Database, run_id: &str) -> Result<Option<(String, String)>> {
+    let found = db
+        .conn()
+        .prepare_cached(
+            "SELECT t.id, t.title FROM task_runs r
+             JOIN scheduled_tasks t ON t.id = r.task_id
+             WHERE r.id = ?1",
+        )?
+        .query_row(params![run_id], |row| Ok((row.get(0)?, row.get(1)?)))
+        .optional()?;
+    Ok(found)
+}
+
 fn run_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<TaskRun> {
     Ok(TaskRun {
         id: row.get(0)?,

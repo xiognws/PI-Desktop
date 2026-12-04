@@ -919,6 +919,11 @@ const planRuntime = createPlanRuntime({
   isQuitting: () => mainState.quitting,
   onTurnSettled: sessionCollaboration.settle,
   onTurnEnded: (sessionId, turnId, end) => modeServices.runs.settleTurn(sessionId, turnId, end),
+  /**
+   * A scheduled run settled. The supervisor hears it and decides whether the failure
+   * is work; a person's own schedule failing is reported, never dispatched directly.
+   */
+  onScheduledRunFinished: (finished) => superAgentBridge.reportScheduledRun(finished),
 });
 const {
   finishTurn,

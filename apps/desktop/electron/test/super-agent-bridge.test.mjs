@@ -849,3 +849,54 @@ test("with the supervisor off a finished command is not reported at all", async 
   await flush(10);
   assert.deepEqual(submitted, []);
 });
+
+test("a failed scheduled run reaches the kernel as an unaddressed calendar event", async () => {
+  const submitted = [];
+  const bridge = await activeBridge({
+    submitSuperAgentTrigger: async (trigger) => {
+      submitted.push(trigger);
+      return { outcome: { route: "queued" } };
+    },
+    pumpSuperAgent: async () => ({ batch: 1, dispatched: [], delivered: 0, ignored: 0, requeued: 0, undecided: 0 }),
+  });
+
+  bridge.reportScheduledRun({
+    runId: "run-1",
+    sessionId: "s-1",
+    title: "Nightly check",
+    status: "error",
+    errorCode: "TIMEOUT",
+  });
+  await flush(10);
+
+  assert.equal(submitted.length, 1);
+  assert.equal(submitted[0].source.kind, "calendar");
+  assert.equal(
+    submitted[0].addressedToAgent,
+    false,
+    "the policy decides, not the sender",
+  );
+  assert.match(submitted[0].summary, /Nightly check/);
+
+  // A completed run is not news, and a stopped one is a person's decision.
+  bridge.reportScheduledRun({ runId: "run-2", sessionId: "s-1", status: "completed" });
+  bridge.reportScheduledRun({ runId: "run-3", sessionId: "s-1", status: "aborted" });
+  await flush(10);
+  assert.equal(submitted.length, 1);
+});
+
+test("with the supervisor off a failed schedule is not reported", async () => {
+  const submitted = [];
+  const bridge = createSuperAgentBridge({
+    calls: makeCalls({
+      submitSuperAgentTrigger: async (trigger) => {
+        submitted.push(trigger);
+        return { outcome: { route: "queued" } };
+      },
+    }),
+    log: logs().log,
+  });
+  bridge.reportScheduledRun({ runId: "run-1", sessionId: "s-1", status: "error" });
+  await flush(10);
+  assert.deepEqual(submitted, []);
+});

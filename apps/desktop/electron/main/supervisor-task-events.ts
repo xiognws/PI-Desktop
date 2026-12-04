@@ -133,3 +133,51 @@ export function createBackgroundTaskFeed(options: {
     },
   };
 }
+
+/** One run of a scheduled automation, as the end of its turn reports it. */
+export interface ScheduledRunFact {
+  runId: string;
+  sessionId: string;
+  /** The schedule's own id and title, when the host named them. */
+  taskId?: string;
+  title?: string;
+  /** The turn's end status: `completed`, `aborted`, `error`. */
+  status: string;
+  errorCode?: string;
+}
+
+/**
+ * A run that failed is what a supervisor can act on.
+ *
+ * `completed` is not news — the work the person scheduled happened — and `aborted`
+ * means somebody stopped it, which is a decision, not a signal.
+ */
+export function isScheduledFailure(status: string): boolean {
+  return status === "error" || status === "failed";
+}
+
+/**
+ * The kernel's trigger for a scheduled run that failed, or `null` when there is
+ * nothing to report.
+ *
+ * Unlike a finished background command this one is *not* addressed to the agent:
+ * nobody asked for it, so a written rule has to cover the thread before the
+ * supervisor acts, and in `record_only` it is recorded instead. That is the whole
+ * point of the autonomy setting.
+ */
+export function triggerForFailedScheduledRun(
+  fact: ScheduledRunFact,
+  threadKey: string,
+): Record<string, unknown> | null {
+  if (!isScheduledFailure(fact.status)) return null;
+  const label = fact.title?.trim() || fact.taskId || fact.runId;
+  const code = fact.errorCode ? ` (${fact.errorCode})` : "";
+  return {
+    id: `schedule:${fact.runId}:${fact.status}`,
+    source: { kind: "calendar", channel: "internal:scheduled" },
+    threadKey,
+    summary: `scheduled task "${label}" failed${code}`,
+    body: `run ${fact.runId} of "${label}" ended ${fact.status}${code} in session ${fact.sessionId}`,
+    addressedToAgent: false,
+  };
+}

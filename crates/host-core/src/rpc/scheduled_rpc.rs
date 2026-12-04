@@ -283,7 +283,14 @@ fn handle_with_workspace_policy(
                 params.get("errorCode").and_then(|v| v.as_str()),
             )
             .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?;
-            Ok(json!({ "ok": ok }))
+            // The task travels with the answer so an announcement can name the
+            // schedule a person wrote instead of the run's uuid.
+            let task = scheduled::run_task(&st.db, run_id)
+                .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?;
+            Ok(json!({
+                "ok": ok,
+                "task": task.map(|(id, title)| json!({ "id": id, "title": title })),
+            }))
         }
         "scheduled.listRuns" => {
             let task_id = params.get("taskId").and_then(|v| v.as_str());
@@ -414,6 +421,10 @@ mod tests {
         )
         .unwrap();
         assert_eq!(settled["ok"], json!(true));
+        // The answer names the schedule, so a caller can say "Nightly failed"
+        // instead of quoting a run id at a person.
+        assert_eq!(settled["task"]["id"], json!(id));
+        assert_eq!(settled["task"]["title"], json!("Nightly"));
         handle(&st, "scheduled.delete", json!({"id":id})).unwrap();
         assert_eq!(
             flag(&run_session),

@@ -12,7 +12,9 @@ const {
   createBackgroundTaskFeed,
   finishedSince,
   hasFinished,
+  isScheduledFailure,
   trackStates,
+  triggerForFailedScheduledRun,
   triggerForFinishedTask,
 } = await import("../main/supervisor-task-events.ts");
 
@@ -113,4 +115,59 @@ test("a host answer that is not a task list reports nothing and does not throw",
   });
   await feed.refresh();
   assert.deepEqual(reported, []);
+});
+
+test("a scheduled failure is an event and a completion is not", () => {
+  assert.equal(isScheduledFailure("error"), true);
+  assert.equal(isScheduledFailure("failed"), true);
+  // The schedule ran: the work the person asked for happened.
+  assert.equal(isScheduledFailure("completed"), false);
+  // Somebody stopped it. That is a decision, not a signal.
+  assert.equal(isScheduledFailure("aborted"), false);
+});
+
+test("a failed schedule is reported unaddressed, so a rule has to cover it", () => {
+  const trigger = triggerForFailedScheduledRun(
+    {
+      runId: "run-1",
+      sessionId: "s-9",
+      taskId: "task-7",
+      title: "Nightly dependency check",
+      status: "error",
+      errorCode: "PROVIDER_NOT_CONFIGURED",
+    },
+    "supervisor:s-9",
+  );
+  assert.ok(trigger, "a failed run is an event");
+  assert.equal(trigger.id, "schedule:run-1:error");
+  assert.deepEqual(trigger.source, { kind: "calendar", channel: "internal:scheduled" });
+  assert.equal(trigger.threadKey, "supervisor:s-9");
+  assert.match(trigger.summary, /Nightly dependency check/);
+  assert.match(trigger.summary, /failed/);
+  assert.match(trigger.summary, /PROVIDER_NOT_CONFIGURED/);
+  assert.equal(
+    trigger.addressedToAgent,
+    false,
+    "nobody asked for this: a written rule decides whether it may act",
+  );
+});
+
+test("a completed or stopped schedule produces no event at all", () => {
+  const base = { runId: "run-2", sessionId: "s-1", title: "Nightly" };
+  assert.equal(triggerForFailedScheduledRun({ ...base, status: "completed" }, "t"), null);
+  assert.equal(triggerForFailedScheduledRun({ ...base, status: "aborted" }, "t"), null);
+});
+
+test("a run with no title still names something a person can read", () => {
+  const trigger = triggerForFailedScheduledRun(
+    { runId: "run-3", sessionId: "s-1", taskId: "task-3", status: "failed" },
+    "t",
+  );
+  assert.match(trigger.summary, /task-3/);
+
+  const anonymous = triggerForFailedScheduledRun(
+    { runId: "run-4", sessionId: "s-1", status: "failed" },
+    "t",
+  );
+  assert.match(anonymous.summary, /run-4/);
 });

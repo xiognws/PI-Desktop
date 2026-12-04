@@ -71,6 +71,21 @@ export type PlanRuntimeDependencies = {
    * release their claim here so a failed persistence cannot strand a run.
    */
   onTurnEnded?: (sessionId: string, turnId: string, end: { reason: TurnEndReason; usage?: MessageUsage; errorCode?: string }) => Promise<void>;
+  /**
+   * A scheduled run's turn ended. The supervisor is the only listener that turns
+   * this into work: a schedule that failed is the app's own reason to act.
+   */
+  onScheduledRunFinished?: (finished: ScheduledRunFinished) => void;
+};
+
+/** What a settled scheduled run knows about itself when it ends. */
+export type ScheduledRunFinished = {
+  runId: string;
+  sessionId: string;
+  status: string;
+  errorCode?: string;
+  taskId?: string;
+  title?: string;
 };
 
 export function createPlanRuntime({
@@ -97,6 +112,7 @@ export function createPlanRuntime({
   isQuitting,
   onTurnSettled,
   onTurnEnded,
+  onScheduledRunFinished,
 }: PlanRuntimeDependencies): {
   finishTurn: FinishTurn;
   finishApprovedExecution: (executionId: string, status: PlanExecutionFinishStatus, errorCode?: string) => Promise<void>;
@@ -265,7 +281,21 @@ function finishTurn(
 
       if (runId && runtimeState.host) {
         await runtimeState.host
-          .call("scheduled.finishRun", { runId, status: reason, errorCode })
+          .call<{ ok: boolean; task?: { id: string; title: string } | null }>(
+            "scheduled.finishRun",
+            { runId, status: reason, errorCode },
+          )
+          .then((settled) => {
+            // The supervisor hears every settled run and decides for itself what a
+            // failure means; this module only reports the fact and never starts work.
+            onScheduledRunFinished?.({
+              runId,
+              sessionId: id,
+              status: reason,
+              ...(errorCode ? { errorCode } : {}),
+              ...(settled?.task ? { taskId: settled.task.id, title: settled.task.title } : {}),
+            });
+          })
           .catch((e) =>
             logger.app("persistence", "warn", "finishRun failed", {
               sessionId: id,
