@@ -232,6 +232,20 @@ none). No app-level E2E: Electron cannot start in the agent context this was bui
 
 Effort: ~1.5 sessions.
 
+**Shipped 2026-12-04** (ADR 0439). Settings → Agent behavior → Supervisor now carries
+the policy, not just the mode: the rule list (one per line, `desktop:*` default), the
+people whose requests count, and the worker ceiling (1–64, clamped in shared, in the
+RPC and in the kernel). The kernel keeps the policy as live state behind its own mutex
+(`SuperAgent::set_policy`), and `superagent.policy` updates it **in place** — replacing
+the instance would have dropped the workers the change is supposed to leave alone. Main
+picks the path: a mode change still reconfigures, a policy change on a live supervisor
+takes the update. Revalidation on resume is the new behaviour: an unaddressed
+environment event is refused (`RULE_REVOKED`) when no written rule covers its thread
+any more, while an addressed event and the kernel's own `internal` traffic always pass.
+Proven at the RPC boundary: tighten the rules while an item runs — the item keeps
+running, finishes normally, and the next unaddressed event on that thread is refused;
+a mode switch to `off` still tears the supervisor down.
+
 - Settings → Supervisor: autonomy, `maxWorkers` (1–64, already clamped in
   `sidecar.rs:3260`), the rule list as text, and the allowed actors per source.
 - Rules are prompt text plus an id, not a schema (upstream's choice, and the

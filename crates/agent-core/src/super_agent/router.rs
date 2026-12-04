@@ -223,6 +223,14 @@ impl RoutePolicy {
         }
     }
 
+    /// Whether a written rule covers this thread.
+    ///
+    /// The question a resumed item asks before acting on an event nobody addressed:
+    /// a policy that was tightened while the item ran must be able to say no.
+    pub fn rule_covers(&self, key: &ThreadKey) -> bool {
+        self.matching_rule(key).is_some()
+    }
+
     /// The written rule that covers this thread, if any.
     ///
     /// The rule itself, not a `bool`: a proactive decision has to name what allowed

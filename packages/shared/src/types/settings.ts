@@ -93,6 +93,16 @@ export type AppSettings = {
    * feature it did not ask for.
    */
   supervisor?: import("../supervisor.js").SupervisorMode;
+  /**
+   * The written rules the supervisor may act on (ADR 0439). Absent means the
+   * default `desktop:*`; an explicitly emptied list means no rule may act, which is
+   * how a deployment narrows authority without switching the supervisor off.
+   */
+  supervisorRules?: string[];
+  /** People whose requests count. Absent or empty means anyone. */
+  supervisorActors?: string[];
+  /** How many workers may run at once (1–64). Absent means the default. */
+  supervisorMaxWorkers?: number;
   /** Allow Agent mode to call TypeSafe Jev for explicit structured classifications. */
   jevEnabled?: boolean;
   /**

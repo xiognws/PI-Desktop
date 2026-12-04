@@ -33,6 +33,9 @@
 import { createHash } from "node:crypto";
 import {
   resolveSupervisorMode,
+  supervisorPolicy,
+  supervisorPolicySettings,
+  type SupervisorPolicySettings,
   type AgentEventEnvelope,
   type SupervisorMode,
 } from "@pi-workspace/shared";
@@ -60,6 +63,13 @@ export interface SuperAgentBridgeCalls {
     itemId: string;
     reason?: string;
   }) => Promise<unknown>;
+  /** Change the policy without replacing the supervisor (ADR 0439). */
+  setSuperAgentPolicy?: (params: {
+    sessionId: string;
+    policy: Record<string, unknown>;
+    /** The ceiling travels with the policy: both change in one settings save. */
+    maxWorkers?: number;
+  }) => Promise<unknown>;
 }
 
 export interface CreateSuperAgentBridgeOptions {
@@ -75,6 +85,15 @@ export interface CreateSuperAgentBridgeOptions {
    * a bridge nobody told a mode must not spend a token.
    */
   mode?: SupervisorMode;
+  /**
+   * The saved supervisor settings (rules, actors, worker ceiling). Absent means the
+   * defaults, which is what an installation that only ever picked a mode has.
+   */
+  settings?: {
+    supervisorRules?: unknown;
+    supervisorActors?: unknown;
+    supervisorMaxWorkers?: unknown;
+  } | null;
   /**
    * Called once per pump that started work, so the shell can say so in one line.
    * Never called for a batch that only ignored, recorded or requeued.
@@ -204,32 +223,24 @@ export const SUPERVISOR_ROUTER_SESSION = DEFAULT_SESSION_ID;
 const DEFAULT_MAX_TURN_AGE_MS = 60_000;
 /** Cap on how many triggers a single pump round will submit. */
 const DEFAULT_MAX_PER_PUMP = 4;
-/**
- * The one rule this source writes. A rule matches a thread key exactly, or as a
- * prefix when it names a trailing `*`; every key the bridge creates starts with
- * `desktop:` (`supervisorThreadKey` below), so this rule covers exactly the
- * events this app produces and nothing else.
- */
-const SUPERVISOR_RULE = "desktop:*";
 /** The actor every bridge trigger carries: this app, on the user's behalf. */
 const AGENT_ACTOR = "pi-desktop";
 
 /**
- * The policy a mode configures the kernel with.
+ * The policy a mode configures the kernel with, from the settings a person saved.
  *
  * `observe` asks for `record_only`: the kernel records what it would have done
  * and never builds a batch, which is why observing costs no inference. `active`
  * asks for `rule_allowlist`, the only autonomy that turns an unaddressed event
- * into a dispatch; the worker it starts is provisional.
+ * into a dispatch; the worker it starts is provisional. The rules, the actors and
+ * the worker ceiling are the person's, resolved in one place
+ * (`supervisorPolicySettings`), never hardcoded here.
  */
-export function supervisorPolicyFor(mode: SupervisorMode): Record<string, unknown> {
-  if (mode === "off") return {};
-  return {
-    policy: {
-      autonomy: mode === "observe" ? "record_only" : "rule_allowlist",
-      rules: [SUPERVISOR_RULE],
-    },
-  };
+export function supervisorPolicyFor(
+  mode: SupervisorMode,
+  settings?: SupervisorPolicySettings,
+): Record<string, unknown> {
+  return supervisorPolicy(mode, settings ?? supervisorPolicySettings());
 }
 
 /** The thread one session's turns belong to; every bridge trigger shares it. */
@@ -245,6 +256,7 @@ export function createSuperAgentBridge({
   sessionId = DEFAULT_SESSION_ID,
   calls,
   mode: initialMode,
+  settings: initialSettings,
   onDecision,
   readState,
   writeState,
@@ -258,6 +270,15 @@ export function createSuperAgentBridge({
   configure: () => Promise<void>;
   /** Apply the stored mode, reconfiguring the kernel when the mode changed. */
   applyMode: (mode: SupervisorMode) => Promise<void>;
+  /**
+   * Apply saved settings: the mode decides whether a supervisor exists at all, the
+   * rules/actors/ceiling are pushed to the one that already exists, because
+   * replacing it would drop the workers already running.
+   */
+  applyPolicy: (
+    mode: SupervisorMode,
+    settings: SupervisorPolicySettings,
+  ) => Promise<void>;
   warmup: () => Promise<void>;
   observe: (envelope: AgentEventEnvelope) => void;
   /** The work items as a panel reads them. Empty when the kernel has none. */
@@ -270,6 +291,8 @@ export function createSuperAgentBridge({
   reportScheduledRun: (fact: ScheduledRunFact) => void;
 } {
   let mode: SupervisorMode = resolveSupervisorMode(initialMode);
+  /** The resolved policy inputs; a change reaches the kernel in place (ADR 0439). */
+  let policySettings: SupervisorPolicySettings = supervisorPolicySettings(initialSettings);
   /**
    * The mode the kernel currently holds, or `null` when it holds none. Tracked
    * as the mode rather than a boolean because a mode change is a different
@@ -333,7 +356,7 @@ export function createSuperAgentBridge({
       // so no event can arrive against a half-restored supervisor (ADR 0436).
       const restore = await readStoredState();
       const result = (await calls.configureSuperAgent(sessionId, {
-        ...supervisorPolicyFor(requested),
+        ...supervisorPolicyFor(requested, policySettings),
         ...(restore ? { restore } : {}),
       })) as
         | {
@@ -375,6 +398,51 @@ export function createSuperAgentBridge({
       return Promise.resolve();
     }
     return configure();
+  }
+
+  /**
+   * Push the current settings into the running supervisor.
+   *
+   * Only when a supervisor exists: `off` has nothing to update, and the next mode
+   * above `off` configures from these same settings anyway.
+   */
+  async function pushPolicy(): Promise<void> {
+    if (mode === "off" || configured === null) return;
+    if (!calls.setSuperAgentPolicy) return;
+    try {
+      const result = (await calls.setSuperAgentPolicy({
+        sessionId,
+        policy: supervisorPolicyFor(mode, policySettings).policy as Record<string, unknown>,
+        maxWorkers: policySettings.maxWorkers,
+      })) as { liveWorkers?: number; maxWorkers?: number } | undefined;
+      log("info", "super-agent policy updated in place", {
+        mode,
+        rules: policySettings.rules,
+        actors: policySettings.actors.length,
+        maxWorkers: result?.maxWorkers ?? policySettings.maxWorkers,
+        liveWorkers: result?.liveWorkers,
+      });
+    } catch (error) {
+      // The kernel keeps its previous policy; the next configure carries these.
+      log("warn", "super-agent policy update failed; keeping the previous policy", {
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
+
+  function applyPolicy(
+    next: SupervisorMode,
+    settings: SupervisorPolicySettings,
+  ): Promise<void> {
+    policySettings = settings;
+    const resolved = resolveSupervisorMode(next);
+    // A mode change replaces the instance (there is no supervisor to update when it
+    // was off), so only a policy change on a live one takes the in-place path.
+    if (resolved !== mode || resolved === "off" || configured === null) {
+      return applyMode(resolved);
+    }
+    applying = applying.then(pushPolicy);
+    return applying;
   }
 
   /**
@@ -569,6 +637,7 @@ export function createSuperAgentBridge({
   return {
     configure,
     applyMode,
+    applyPolicy,
     warmup,
     observe,
     items,

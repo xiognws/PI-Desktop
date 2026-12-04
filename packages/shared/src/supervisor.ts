@@ -37,3 +37,103 @@ export function isSupervisorMode(value: unknown): value is SupervisorMode {
 export function resolveSupervisorMode(value: unknown): SupervisorMode {
   return isSupervisorMode(value) ? value : DEFAULT_SUPERVISOR_MODE;
 }
+
+/**
+ * The rule that lets the supervisor act on this app's own events.
+ *
+ * Every thread key main creates starts with `desktop:`, so one prefix rule covers
+ * the events this app produces and nothing else. It is the default, not the only
+ * option: a deployment that wants narrower authority edits the list.
+ */
+export const DEFAULT_SUPERVISOR_RULE = "desktop:*";
+
+/** How many workers the supervisor may run at once (the kernel clamps the same range). */
+export const SUPERVISOR_MAX_WORKERS = { min: 1, max: 64, default: 4 } as const;
+
+/**
+ * A rules entry a person typed: trimmed, non-empty, and never duplicated.
+ *
+ * A hand-edited settings file can hold a string where the app writes an array, so a
+ * string is read as its lines and commas rather than as "no rules" — silently
+ * removing every rule would be the one failure mode this setting must not have.
+ */
+function cleanList(value: unknown): string[] {
+  if (typeof value === "string") {
+    return cleanList(value.split(/[\n,]/));
+  }
+  if (!Array.isArray(value)) return [];
+  const seen = new Set<string>();
+  for (const entry of value) {
+    if (typeof entry !== "string") continue;
+    const trimmed = entry.trim();
+    if (trimmed.length === 0) continue;
+    seen.add(trimmed);
+  }
+  return [...seen];
+}
+
+/**
+ * The written rules the supervisor may act on.
+ *
+ * An absent setting means the default rule, not "no rules": a person who turned the
+ * supervisor on asked for it to work, and an empty list would make `active` behave
+ * like `observe` without saying so. An explicitly emptied list is honoured, because
+ * turning rules off one by one is how a deployment narrows authority.
+ */
+export function resolveSupervisorRules(value: unknown): string[] {
+  if (value === undefined || value === null) return [DEFAULT_SUPERVISOR_RULE];
+  return cleanList(value);
+}
+
+/** People whose requests count. Empty means anyone, which is the default. */
+export function resolveSupervisorActors(value: unknown): string[] {
+  return cleanList(value);
+}
+
+/**
+ * The worker ceiling, clamped to the range the kernel enforces. A value that is not
+ * a positive integer falls back to the default instead of refusing to start.
+ */
+export function resolveSupervisorMaxWorkers(value: unknown): number {
+  const { min, max, default: fallback } = SUPERVISOR_MAX_WORKERS;
+  if (typeof value !== "number" || !Number.isFinite(value)) return fallback;
+  return Math.min(max, Math.max(min, Math.round(value)));
+}
+
+/** Everything a policy needs from settings, resolved once. */
+export type SupervisorPolicySettings = {
+  rules: string[];
+  actors: string[];
+  maxWorkers: number;
+};
+
+export function supervisorPolicySettings(settings?: {
+  supervisorRules?: unknown;
+  supervisorActors?: unknown;
+  supervisorMaxWorkers?: unknown;
+} | null): SupervisorPolicySettings {
+  return {
+    rules: resolveSupervisorRules(settings?.supervisorRules),
+    actors: resolveSupervisorActors(settings?.supervisorActors),
+    maxWorkers: resolveSupervisorMaxWorkers(settings?.supervisorMaxWorkers),
+  };
+}
+
+/**
+ * The kernel policy for a mode, as `superagent.configure` / `superagent.policy` read
+ * it. `off` configures nothing: a supervisor nobody asked for must not exist.
+ */
+export function supervisorPolicy(
+  mode: SupervisorMode,
+  settings: SupervisorPolicySettings,
+): Record<string, unknown> {
+  if (mode === "off") return {};
+  return {
+    policy: {
+      autonomy: mode === "observe" ? "record_only" : "rule_allowlist",
+      rules: settings.rules,
+      actors: settings.actors,
+    },
+    maxWorkers: settings.maxWorkers,
+  };
+}

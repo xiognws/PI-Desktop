@@ -21,6 +21,7 @@ import { UserHooksSection } from "../user-hooks/UserHooksSection";
 import { WorkflowRunsSection } from "../workflow-runs/WorkflowRunsSection";
 import { GoalBudgetSettingsRow } from "../../modes/GoalBudgetSettingsRow";
 import { CommandShellRow, SettingsCard, SettingsRow } from "../primitives";
+import { SupervisorPolicyRows } from "../supervisor/SupervisorPolicyRows";
 import { useAppStore } from "../../../stores/app-store";
 
 export function AgentBehaviorSettings({
@@ -126,6 +127,13 @@ export function AgentBehaviorSettings({
             role="group"
           />
         </SettingsRow>
+        {/*
+          The policy rows appear only once a supervisor exists: a rule list for a
+          supervisor that is switched off is a setting nobody can observe the effect of.
+        */}
+        {resolveSupervisorMode(settings.supervisor) === "off" ? null : (
+          <SupervisorPolicyRows settings={settings} saveSettings={saveSettings} />
+        )}
       </SettingsCard>
 
       <SettingsCard

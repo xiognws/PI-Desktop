@@ -900,3 +900,53 @@ test("with the supervisor off a failed schedule is not reported", async () => {
   await flush(10);
   assert.deepEqual(submitted, []);
 });
+
+test("a policy change reaches the running supervisor without replacing it", async () => {
+  let configured = 0;
+  const policies = [];
+  const bridge = createSuperAgentBridge({
+    calls: makeCalls({
+      configureSuperAgent: async (sessionId) => {
+        configured += 1;
+        return { superagent: { session: { id: sessionId } } };
+      },
+      setSuperAgentPolicy: async (params) => {
+        policies.push(params);
+        return { liveWorkers: 2, maxWorkers: params.maxWorkers };
+      },
+    }),
+    log: logs().log,
+  });
+  await bridge.applyMode("active");
+  assert.equal(configured, 1);
+
+  await bridge.applyPolicy("active", {
+    rules: ["desktop:*", "internal:ci-*"],
+    actors: ["xiongws"],
+    maxWorkers: 6,
+  });
+  assert.equal(configured, 1, "the supervisor was updated, not replaced");
+  assert.equal(policies.length, 1);
+  assert.deepEqual(policies[0].policy.rules, ["desktop:*", "internal:ci-*"]);
+  assert.deepEqual(policies[0].policy.actors, ["xiongws"]);
+  assert.equal(policies[0].maxWorkers, 6);
+
+  // A mode change still reconfigures: `off` has no supervisor to update, and the
+  // next mode above it configures from these same settings.
+  await bridge.applyPolicy("off", { rules: [], actors: [], maxWorkers: 6 });
+  await bridge.applyPolicy("active", { rules: [], actors: [], maxWorkers: 6 });
+  assert.equal(configured, 2);
+  const lastConfigure = policies.length;
+  assert.equal(lastConfigure, 1, "turning it back on does not take the update path");
+});
+
+test("a policy pushed on a build without the call is not an error", async () => {
+  const bridge = createSuperAgentBridge({
+    calls: makeCalls(),
+    log: logs().log,
+  });
+  await bridge.applyMode("active");
+  // The kernel keeps the policy it was configured with; the next configure carries
+  // the new one, and nothing throws in the meantime.
+  await bridge.applyPolicy("active", { rules: [], actors: [], maxWorkers: 2 });
+});

@@ -142,6 +142,8 @@ export function createSidecarRuntime({
   snapshotSuperAgent: (params: { sessionId: string }) => Promise<unknown>;
   /** The work items one router session holds, with their derived stage. */
   listSuperAgentItems: (params: { sessionId: string }) => Promise<unknown>;
+  /** Change the routing policy in place, without replacing the supervisor. */
+  setSuperAgentPolicy: (params: { sessionId: string; policy: Record<string, unknown> }) => Promise<unknown>;
   /** Stop one work item: its record stays, its authority goes. */
   stopSuperAgentItem: (params: {
     sessionId: string;
@@ -987,6 +989,15 @@ export function createSidecarRuntime({
     return sidecar.call("superagent.items", params);
   };
 
+  const setSuperAgentPolicy = async (params: {
+    sessionId: string;
+    policy: Record<string, unknown>;
+  }): Promise<unknown> => {
+    const sidecar = runtimeState.sidecar;
+    if (!sidecar) throw hostUnavailable();
+    return sidecar.call("superagent.policy", params);
+  };
+
   const stopSuperAgentItem = async (params: {
     sessionId: string;
     itemId: string;
@@ -1022,6 +1033,7 @@ export function createSidecarRuntime({
     warmupSuperAgent,
     snapshotSuperAgent,
     listSuperAgentItems,
+    setSuperAgentPolicy,
     stopSuperAgentItem,
     configureSuperAgent,
     submitSuperAgentTrigger,

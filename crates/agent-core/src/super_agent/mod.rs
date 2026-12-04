@@ -322,6 +322,12 @@ pub struct SuperAgentSnapshot {
 /// the supervisor. That keeps the rules testable without a provider.
 pub struct SuperAgent {
     config: SuperAgentConfig,
+    /// The routing policy, changeable while the supervisor runs (ADR 0439).
+    ///
+    /// Not part of `config`, which is read-only after construction: a policy change
+    /// has to reach the next event without replacing the instance, because replacing
+    /// it would drop the workers the change is meant to leave alone.
+    policy: Mutex<RoutePolicy>,
     state: Mutex<State>,
     async_tasks: Mutex<AsyncTasks>,
     watchdog: Watchdog,
@@ -347,6 +353,7 @@ impl SuperAgent {
             }),
             async_tasks: Mutex::new(AsyncTasks::default()),
             watchdog: Watchdog::new(config.watchdog.clone()),
+            policy: Mutex::new(config.policy.clone()),
             config,
         }
     }
@@ -354,6 +361,41 @@ impl SuperAgent {
     /// A fresh supervisor over the default policy, for a router session.
     pub fn with_router_session(router_session: impl Into<String>) -> Self {
         Self::new(SuperAgentConfig::new(router_session))
+    }
+
+    /// The policy in force right now.
+    pub fn policy(&self) -> RoutePolicy {
+        self.policy
+            .lock()
+            .expect("super agent policy poisoned")
+            .clone()
+    }
+
+    /// The worker ceiling in force.
+    pub fn max_workers(&self) -> usize {
+        self.state
+            .lock()
+            .expect("super agent state poisoned")
+            .workers
+            .max_workers()
+    }
+
+    /// Change the worker ceiling without touching the workers already running.
+    pub fn set_max_workers(&self, max_workers: usize) {
+        self.state
+            .lock()
+            .expect("super agent state poisoned")
+            .workers
+            .set_max_workers(max_workers);
+    }
+
+    /// Replace the policy and return the one that was in force.
+    ///
+    /// In-flight workers are untouched on purpose: a stricter rule revokes authority
+    /// at the next event, not by cancelling work that is already on disk (ADR 0439).
+    pub fn set_policy(&self, policy: RoutePolicy) -> RoutePolicy {
+        let mut current = self.policy.lock().expect("super agent policy poisoned");
+        std::mem::replace(&mut *current, policy)
     }
 
     pub fn config(&self) -> &SuperAgentConfig {
@@ -404,7 +446,21 @@ impl SuperAgent {
                 .map(|record| record.status.is_live())
                 .unwrap_or(false)
         });
+        // Reading the policy is safe under the state lock because nothing ever holds
+        // the policy guard while taking the state lock: `set_policy` only swaps it.
+        let policy = self.policy();
         if let Some(worker_id) = owner {
+            // A stricter policy revokes authority at the next event rather than by
+            // killing work already on disk (ADR 0439). So the idle owner only takes
+            // an event nobody asked for while a written rule still covers its thread.
+            let still_allowed = trigger.addressed_to_agent
+                || !trigger.source.kind.is_environment()
+                || policy.rule_covers(&trigger.thread_key);
+            if !still_allowed {
+                Self::count(&mut state, "RULE_REVOKED");
+                return SubmitOutcome::new(trigger.id, SubmitRoute::Dropped)
+                    .with_reason("no written rule covers this thread any more");
+            }
             let delivered = state.workers.deliver(&worker_id, trigger.clone());
             return match delivered {
                 Ok(()) => {
@@ -422,7 +478,7 @@ impl SuperAgent {
             };
         }
 
-        match self.config.policy.classify(&trigger) {
+        match policy.classify(&trigger) {
             Classification::Accept { rule } => {
                 if let Some(rule) = rule {
                     state.provisional.insert(trigger.id.clone());
@@ -514,7 +570,7 @@ impl SuperAgent {
     /// Take the next router batch, or `None` when nothing waits.
     pub fn take_batch(&self) -> Option<RouterBatch> {
         let mut state = self.state.lock().expect("super agent state poisoned");
-        let batch = state.queue.take_batch(self.config.policy.max_batch.max(1));
+        let batch = state.queue.take_batch(self.policy().max_batch.max(1));
         if batch.is_empty() {
             return None;
         }

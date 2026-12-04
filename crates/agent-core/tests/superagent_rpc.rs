@@ -914,6 +914,157 @@ async fn the_same_event_in_record_only_names_its_rule_and_starts_nothing() {
 }
 
 #[tokio::test]
+async fn a_tightened_policy_leaves_the_running_item_alone_and_refuses_the_next_event() {
+    let (sidecar, _) = sidecar();
+    call(
+        &sidecar,
+        1,
+        "superagent.configure",
+        json!({
+            "sessionId": "r",
+            "maxWorkers": 2,
+            "policy": {"autonomy": "rule_allowlist", "rules": ["t-*"]},
+        }),
+    )
+    .await;
+    call(
+        &sidecar,
+        2,
+        "superagent.trigger",
+        json!({"sessionId": "r", "trigger": trigger("m-1", "t-1", "start work")}),
+    )
+    .await;
+    call(
+        &sidecar,
+        3,
+        "superagent.pump",
+        json!({
+            "sessionId": "r",
+            "driveWorkers": false,
+            "provider": decision_provider(json!({
+                "triggerIds": ["feishu:dev#m-1"],
+                "action": "dispatch",
+                "worker": {"name": "worker", "mission": "work"},
+            })),
+        }),
+    )
+    .await;
+
+    // The person takes the rule away while the item is running.
+    let changed = call(
+        &sidecar,
+        4,
+        "superagent.policy",
+        json!({
+            "sessionId": "r",
+            "policy": {"autonomy": "rule_allowlist", "rules": []},
+        }),
+    )
+    .await;
+    assert_eq!(changed["result"]["policy"]["rules"], json!([]));
+    assert_eq!(changed["result"]["previous"]["rules"], json!(["t-*"]));
+    assert_eq!(
+        changed["result"]["liveWorkers"], 1,
+        "changing the policy does not kill work already in flight"
+    );
+
+    // The item finishes normally under the policy it started with.
+    call(
+        &sidecar,
+        5,
+        "superagent.report",
+        json!({"sessionId": "r", "workerId": "worker-1", "status": "settled", "text": "done"}),
+    )
+    .await;
+    let items = call(&sidecar, 6, "superagent.items", json!({"sessionId": "r"})).await;
+    assert_eq!(
+        item_for(&items["result"]["items"], "t-1")["stage"],
+        "awaiting_review"
+    );
+
+    // A later event nobody addressed would resume that item; with the rule gone it is
+    // refused instead of quietly waking the worker back up. The `trigger` helper's
+    // chat event is addressed, which is the case that must still work below.
+    let again = call(
+        &sidecar,
+        7,
+        "superagent.trigger",
+        json!({
+            "sessionId": "r",
+            "trigger": json!({
+                "id": "automation:revoke-1",
+                "source": {"kind": "calendar", "channel": "internal:scheduled"},
+                "threadKey": "t-1",
+                "summary": "carry on",
+                "addressedToAgent": false,
+            }),
+        }),
+    )
+    .await;
+    assert_eq!(again["result"]["outcome"]["route"], "dropped");
+    assert!(again["result"]["outcome"]["reason"]
+        .as_str()
+        .unwrap()
+        .contains("no written rule covers this thread any more"));
+
+    // An addressed event still works: the person asking is never blocked by policy.
+    let addressed = call(
+        &sidecar,
+        8,
+        "superagent.trigger",
+        json!({
+            "sessionId": "r",
+            "trigger": json!({
+                "id": "m-3",
+                "source": {"kind": "chat", "channel": "feishu:dev"},
+                "threadKey": "t-1",
+                "summary": "please carry on",
+                "addressedToAgent": true,
+            }),
+        }),
+    )
+    .await;
+    assert_eq!(addressed["result"]["outcome"]["route"], "delivered");
+}
+
+#[tokio::test]
+async fn the_policy_in_force_is_readable_and_a_bad_autonomy_falls_back() {
+    let (sidecar, _) = sidecar();
+    call(
+        &sidecar,
+        1,
+        "superagent.configure",
+        json!({
+            "sessionId": "r",
+            "policy": {"autonomy": "rule_allowlist", "rules": ["desktop:*"], "actors": ["xiongws"]},
+        }),
+    )
+    .await;
+    let changed = call(
+        &sidecar,
+        2,
+        "superagent.policy",
+        json!({
+            "sessionId": "r",
+            "policy": {"autonomy": "nonsense", "rules": ["a", "b"]},
+            "maxWorkers": 6,
+        }),
+    )
+    .await;
+    assert_eq!(changed["result"]["policy"]["autonomy"], "addressed_only");
+    assert_eq!(
+        changed["result"]["maxWorkers"], 6,
+        "the ceiling changes in the same call, without replacing the supervisor"
+    );
+    assert_eq!(changed["result"]["policy"]["rules"], json!(["a", "b"]));
+    assert_eq!(
+        changed["result"]["previous"]["actors"],
+        json!(["xiongws"]),
+        "the previous policy is reported so a caller can say what changed"
+    );
+}
+
+#[tokio::test]
 async fn a_background_run_starts_at_once_and_its_result_becomes_an_event() {
     let (sidecar, _) = sidecar();
     call(

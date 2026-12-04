@@ -680,6 +680,7 @@ impl Sidecar {
             "superagent.threads" => self.superagent_threads(request),
             "superagent.recall" => self.superagent_recall(request),
             "superagent.workerStop" => self.superagent_worker_stop(request),
+            "superagent.policy" => self.superagent_policy(request),
             "superagent.items" => self.superagent_items(request),
             "superagent.itemStop" => self.superagent_item_stop(request),
             "superagent.watchdog" => self.superagent_watchdog(request),
@@ -3214,45 +3215,7 @@ impl Sidecar {
         let session_id = request.require_str("sessionId")?;
         let mut config = crate::super_agent::SuperAgentConfig::new(session_id);
         if let Some(policy) = request.params.get("policy") {
-            let mut route = crate::super_agent::RoutePolicy::permissive();
-            if let Some(autonomy) = policy.get("autonomy").and_then(Value::as_str) {
-                route.autonomy = match autonomy {
-                    "rule_allowlist" | "allowlist" | "allowList" => {
-                        crate::super_agent::Autonomy::RuleAllowlist
-                    }
-                    "record_only" | "recordOnly" => crate::super_agent::Autonomy::RecordOnly,
-                    _ => crate::super_agent::Autonomy::AddressedOnly,
-                };
-            }
-            if let Some(sources) = policy.get("sources").and_then(Value::as_array) {
-                route.allowed_sources = sources
-                    .iter()
-                    .filter_map(Value::as_str)
-                    .filter_map(crate::super_agent::SourceKind::parse)
-                    .collect();
-            }
-            if let Some(channels) = policy.get("channels").and_then(Value::as_array) {
-                route.allowed_channels = channels
-                    .iter()
-                    .filter_map(Value::as_str)
-                    .map(str::to_string)
-                    .collect();
-            }
-            if let Some(actors) = policy.get("actors").and_then(Value::as_array) {
-                route.allowed_actors = actors
-                    .iter()
-                    .filter_map(Value::as_str)
-                    .map(str::to_string)
-                    .collect();
-            }
-            if let Some(rules) = policy.get("rules").and_then(Value::as_array) {
-                route.rules = rules
-                    .iter()
-                    .filter_map(Value::as_str)
-                    .map(str::to_string)
-                    .collect();
-            }
-            config.policy = route;
+            config.policy = route_policy_from(policy);
         }
         if let Some(max_workers) = request.params.get("maxWorkers").and_then(Value::as_u64) {
             config.max_workers = max_workers.clamp(1, 64) as usize;
@@ -3570,6 +3533,37 @@ impl Sidecar {
         let worker_id = request.require_str("workerId")?;
         let agent = self.super_agent(session_id)?;
         Ok(json!({ "stopped": agent.stop_worker(worker_id) }))
+    }
+
+    /// Change the routing policy without replacing the supervisor (ADR 0439).
+    ///
+    /// In-flight workers keep running: a stricter rule takes effect at the next
+    /// event, because cancelling work already on disk leaves half-finished state
+    /// behind. The reply says what is now in force, which is what a settings panel
+    /// echoes back.
+    fn superagent_policy(&self, request: &Request) -> Result<Value, RpcError> {
+        let session_id = request.require_str("sessionId")?;
+        let next = request
+            .params
+            .get("policy")
+            .ok_or_else(|| RpcError::invalid_params("`policy` is required"))?;
+        let max_workers = request
+            .params
+            .get("maxWorkers")
+            .and_then(Value::as_u64)
+            .map(|value| value.clamp(1, 64) as usize);
+        let agent = self.super_agent(session_id)?;
+        let previous = agent.set_policy(route_policy_from(next));
+        if let Some(max_workers) = max_workers {
+            agent.set_max_workers(max_workers);
+        }
+        let current = agent.policy();
+        Ok(json!({
+            "policy": policy_summary(&current),
+            "previous": policy_summary(&previous),
+            "maxWorkers": agent.max_workers(),
+            "liveWorkers": agent.status().live_workers,
+        }))
     }
 
     /// The work items as a panel reads them: derived stage plus the last report.
@@ -6855,4 +6849,65 @@ mod prompt_parameter_tests {
         assert_eq!(sent.len(), 1);
         assert_eq!(sent[0].model, "gw-large");
     }
+}
+
+/// The routing policy a `policy` object describes.
+///
+/// One parser for `configure` and `policy`: two copies would drift, and the copy a
+/// settings change used would be the one nobody noticed.
+fn route_policy_from(policy: &Value) -> crate::super_agent::RoutePolicy {
+    use crate::super_agent::{Autonomy, RoutePolicy, SourceKind};
+
+    let mut route = RoutePolicy::permissive();
+    if let Some(autonomy) = policy.get("autonomy").and_then(Value::as_str) {
+        route.autonomy = match autonomy {
+            "rule_allowlist" | "allowlist" | "allowList" => Autonomy::RuleAllowlist,
+            "record_only" | "recordOnly" => Autonomy::RecordOnly,
+            _ => Autonomy::AddressedOnly,
+        };
+    }
+    if let Some(sources) = policy.get("sources").and_then(Value::as_array) {
+        route.allowed_sources = sources
+            .iter()
+            .filter_map(Value::as_str)
+            .filter_map(SourceKind::parse)
+            .collect();
+    }
+    if let Some(channels) = policy.get("channels").and_then(Value::as_array) {
+        route.allowed_channels = channels
+            .iter()
+            .filter_map(Value::as_str)
+            .map(str::to_string)
+            .collect();
+    }
+    if let Some(actors) = policy.get("actors").and_then(Value::as_array) {
+        route.allowed_actors = actors
+            .iter()
+            .filter_map(Value::as_str)
+            .map(str::to_string)
+            .collect();
+    }
+    if let Some(rules) = policy.get("rules").and_then(Value::as_array) {
+        route.rules = rules
+            .iter()
+            .filter_map(Value::as_str)
+            .map(str::to_string)
+            .collect();
+    }
+    route
+}
+
+/// What a panel reads: the policy as it is in force, without the batch size.
+fn policy_summary(policy: &crate::super_agent::RoutePolicy) -> Value {
+    json!({
+        "autonomy": policy.autonomy.as_str(),
+        "rules": policy.rules,
+        "sources": policy
+            .allowed_sources
+            .iter()
+            .map(|kind| kind.as_str())
+            .collect::<Vec<_>>(),
+        "channels": policy.allowed_channels,
+        "actors": policy.allowed_actors,
+    })
 }

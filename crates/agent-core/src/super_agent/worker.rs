@@ -348,6 +348,15 @@ impl WorkerRegistry {
         }
     }
 
+    /// Change the ceiling without touching the workers already running.
+    ///
+    /// Lowering it does not stop anybody: it only means no new worker starts until
+    /// the live count drops under the new limit, which is what "do not kill work in
+    /// flight" means for a capacity setting.
+    pub fn set_max_workers(&mut self, max_workers: usize) {
+        self.max_workers = max_workers.clamp(1, MAX_WORKERS);
+    }
+
     pub fn max_workers(&self) -> usize {
         self.max_workers
     }

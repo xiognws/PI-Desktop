@@ -26,6 +26,7 @@ import {
   IPC_WHITELIST,
   isActiveInProject,
   resolveSupervisorMode,
+  supervisorPolicySettings,
   type ActivationScope,
   type AgentEventEnvelope,
   type AppSettings,
@@ -1055,6 +1056,12 @@ const superAgentBridge = createSuperAgentBridge({
     submitSuperAgentTrigger: sidecarRuntime.submitSuperAgentTrigger,
     pumpSuperAgent: sidecarRuntime.pumpSuperAgent,
     warmupSuperAgent: sidecarRuntime.warmupSuperAgent,
+    // P2: the dock's two calls. Without these the bridge answers an empty list and
+    // refuses every stop, which reads as "no work" rather than "not wired".
+    listSuperAgentItems: sidecarRuntime.listSuperAgentItems,
+    stopSuperAgentItem: sidecarRuntime.stopSuperAgentItem,
+    // P4: a policy change reaches the running supervisor without replacing it.
+    setSuperAgentPolicy: sidecarRuntime.setSuperAgentPolicy,
   },
   // The router session is named here, once, so the snapshot the bridge restores and
   // the row host-core stores can never address different sessions (ADR 0436).
@@ -1105,10 +1112,16 @@ async function applySupervisorMode(): Promise<void> {
     logger.app("runtime", "warn", "supervisor mode not read: host unavailable");
     return;
   }
-  const settings = (await host.call("settings.get").catch(() => null)) as
-    | { supervisor?: unknown }
-    | null;
-  await superAgentBridge.applyMode(resolveSupervisorMode(settings?.supervisor));
+  const settings = (await host.call("settings.get").catch(() => null)) as {
+    supervisor?: unknown;
+    supervisorRules?: unknown;
+    supervisorActors?: unknown;
+    supervisorMaxWorkers?: unknown;
+  } | null;
+  await superAgentBridge.applyPolicy(
+    resolveSupervisorMode(settings?.supervisor),
+    supervisorPolicySettings(settings),
+  );
 }
 
 emitAgentEvent = (envelope: AgentEventEnvelope) => {
@@ -1271,8 +1284,18 @@ function registerIpc() {
     applyDeveloperMode,
     applyPreventScreenSleep,
     applyKeepAwakeWhileRunning,
-    applySupervisorSetting: (settings: { supervisor?: unknown } | null) =>
-      void superAgentBridge.applyMode(resolveSupervisorMode(settings?.supervisor)),
+    applySupervisorSetting: (
+      settings: {
+        supervisor?: unknown;
+        supervisorRules?: unknown;
+        supervisorActors?: unknown;
+        supervisorMaxWorkers?: unknown;
+      } | null,
+    ) =>
+      void superAgentBridge.applyPolicy(
+        resolveSupervisorMode(settings?.supervisor),
+        supervisorPolicySettings(settings),
+      ),
     resolveEffectiveCommandShell,
     modelsDevCatalog,
     vendorOAuth,
