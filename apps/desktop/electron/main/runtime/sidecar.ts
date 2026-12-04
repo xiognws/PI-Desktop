@@ -133,6 +133,12 @@ export function createSidecarRuntime({
    */
   pumpSuperAgent: (params: Record<string, unknown>) => Promise<unknown>;
   /**
+   * Warm the local inference backend once, right after sidecar start, so the
+   * first real router decision does not pay the model load cost. Failure is
+   * harmless: the kernel reports `ok: false` and keeps its rule fallback.
+   */
+  warmupSuperAgent: (params: { localModel?: Record<string, unknown> }) => Promise<unknown>;
+  /**
    * Create (or reconfigure) the long-lived router session. Must be called once
    * before any `superagent.trigger` / `superagent.pump` for the same id,
    * otherwise the kernel refuses the call with a `SuperAgentNotFound` error.
@@ -934,6 +940,18 @@ export function createSidecarRuntime({
     });
   };
 
+  const warmupSuperAgent = async (
+    params: { localModel?: Record<string, unknown> } = {},
+  ): Promise<unknown> => {
+    const sidecar = runtimeState.sidecar;
+    if (!sidecar) return undefined;
+    const localModel = params.localModel ?? localModelSpec(resourcesPath);
+    return sidecar.call("superagent.warmup", {
+      ...params,
+      ...(localModel ? { localModel } : {}),
+    });
+  };
+
   const configureSuperAgent = async (
     sessionId: string,
     params?: Record<string, unknown>,
@@ -956,6 +974,7 @@ export function createSidecarRuntime({
     wireSidecar,
     startSidecar,
     pumpSuperAgent,
+    warmupSuperAgent,
     configureSuperAgent,
     submitSuperAgentTrigger,
   };

@@ -34,7 +34,7 @@ use std::sync::mpsc as std_mpsc;
 use std::time::Duration;
 
 use serde_json::Value;
-use tokio::sync::oneshot;
+use tokio::sync::{oneshot, watch};
 use tracing::{debug, warn};
 
 use super::{BoxFuture, CancelToken, ChatRequest, Provider, ProviderStream, StreamEvent, Usage};
@@ -42,6 +42,17 @@ use crate::error::{AgentError, ProviderErrorKind};
 use crate::message::{Role, StopReason};
 
 type Result<T> = std::result::Result<T, AgentError>;
+
+/// Await readiness of a cached local backend without changing the `Provider`
+/// trait: `Provider` is `Send + Sync` but not `Any`, so `Arc<dyn Provider>`
+/// cannot be downcast; callers keep the typed `Arc` alongside the provider.
+/// Non-local callers simply do not use this helper.
+pub(crate) async fn wait_ready(
+    backend: &Arc<LocalInferenceBackend>,
+    timeout: Duration,
+) -> std::result::Result<(), String> {
+    backend.wait_ready(timeout).await
+}
 
 /// Model that the local backend runs.
 ///
@@ -184,6 +195,9 @@ pub struct LocalInferenceBackend {
     worker: Option<std_mpsc::Sender<Job>>,
     /// Why the worker is absent, surfaced in the error the caller sees.
     unavailable: Option<String>,
+    /// Flips to `true` after `Engine::load` succeeds. The worker owns the sender;
+    /// every handle built here shares this receiver so warmup can await the load.
+    ready: watch::Receiver<bool>,
 }
 
 impl std::fmt::Debug for LocalInferenceBackend {
@@ -259,11 +273,13 @@ impl LocalInferenceBackend {
     /// it, so a multi-second load does not block sidecar start-up. A load
     /// failure is reported on the first request rather than by panicking here.
     pub fn new(config: LocalInferenceConfig) -> Self {
-        match spawn_worker(&config) {
+        let (ready_tx, ready_rx) = watch::channel(false);
+        match spawn_worker(&config, ready_tx) {
             Ok(worker) => Self {
                 config,
                 worker: Some(worker),
                 unavailable: None,
+                ready: ready_rx,
             },
             Err(detail) => {
                 debug!(
@@ -275,6 +291,7 @@ impl LocalInferenceBackend {
                     config,
                     worker: None,
                     unavailable: Some(detail),
+                    ready: ready_rx,
                 }
             }
         }
@@ -285,6 +302,33 @@ impl LocalInferenceBackend {
     /// per request, because it is decided asynchronously.
     pub fn is_available(&self) -> bool {
         self.worker.is_some()
+    }
+
+    /// Wait until the worker has finished `Engine::load`, or fail.
+    ///
+    /// Returns `Ok(())` only after the model is actually usable. A load failure,
+    /// a failure to spawn the worker, or `timeout` elapsing returns `Err` with a
+    /// short reason; callers should fall back to rules. This never touches the
+    /// worker thread itself, so it is safe to call from async code.
+    pub async fn wait_ready(&self, timeout: Duration) -> std::result::Result<(), String> {
+        if let Some(reason) = &self.unavailable {
+            return Err(reason.clone());
+        }
+        let mut ready = self.ready.clone();
+        if *ready.borrow() {
+            return Ok(());
+        }
+        match tokio::time::timeout(timeout, ready.changed()).await {
+            Err(_) => Err(format!("local model load timed out after {:?}", timeout)),
+            Ok(Err(err)) => Err(format!("local model readiness channel closed: {}", err)),
+            Ok(Ok(_)) if *ready.borrow() => Ok(()),
+            Ok(Ok(_)) => Err("local model worker stopped before becoming ready".into()),
+        }
+    }
+
+    /// `true` once the worker has actually loaded the model (not just spawned).
+    pub fn is_ready(&self) -> bool {
+        *self.ready.borrow()
     }
 
     /// Bundle-relative path of the weights, for packaging and diagnostics.
@@ -419,21 +463,31 @@ impl Provider for LocalInferenceBackend {
 /// model that fails to load is reported on every request instead.
 fn spawn_worker(
     config: &LocalInferenceConfig,
+    ready: watch::Sender<bool>,
 ) -> std::result::Result<std_mpsc::Sender<Job>, String> {
     let (tx, rx) = std_mpsc::channel::<Job>();
     let config = config.clone();
     std::thread::Builder::new()
         .name("local-inference".to_string())
-        .spawn(move || worker_main(config, rx))
+        .spawn(move || worker_main(config, rx, ready))
         .map_err(|error| format!("could not spawn the local inference thread: {error}"))?;
     Ok(tx)
 }
 
 /// Worker loop. Loads the engine once, then serves requests until the channel
 /// closes (the backend was dropped).
-fn worker_main(config: LocalInferenceConfig, jobs: std_mpsc::Receiver<Job>) {
+fn worker_main(
+    config: LocalInferenceConfig,
+    jobs: std_mpsc::Receiver<Job>,
+    ready: watch::Sender<bool>,
+) {
     let mut engine = match Engine::load(&config) {
-        Ok(engine) => engine,
+        Ok(engine) => {
+            // Only a real `Engine::load` marks the backend ready; `is_available`
+            // alone still means "thread spawned" and nothing more.
+            let _ = ready.send(true);
+            engine
+        }
         Err(detail) => {
             warn!(
                 target: "agent_core::provider::local_inference",

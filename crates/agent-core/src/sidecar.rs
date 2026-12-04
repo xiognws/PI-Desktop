@@ -26,6 +26,7 @@ use crate::error::Result;
 use crate::event::{AgentEventEnvelope, CompactionReason, EventSink};
 use crate::host_bridge::{tool_spec_from_value, HostBridge, HostTool};
 use crate::message::Message;
+use crate::provider::local_inference::LocalInferenceBackend;
 use crate::provider::http::{HttpProvider, HttpProviderConfig};
 use crate::provider::scripted::ScriptedProvider;
 use crate::provider::{BoxFuture, Provider, StreamEvent};
@@ -404,6 +405,11 @@ pub struct Sidecar {
     /// [`crate::provider::local_inference::LocalInferenceConfig`]. Without this,
     /// every pump would spawn a worker and reload the GGUF from scratch.
     local_provider: Mutex<HashMap<String, Arc<dyn Provider>>>,
+    /// The same backends, typed, so warmup can await model readiness. `Provider`
+    /// is `Send + Sync` but not `Any`, so `Arc<dyn Provider>` cannot be
+    /// downcast; keeping a typed `Arc` alongside each cache entry avoids
+    /// widening the trait for every provider.
+    local_backend: Mutex<HashMap<String, Arc<LocalInferenceBackend>>>,
     tools: Mutex<Arc<ToolRegistry>>,
     /// What the host declared, apart from what this kernel installed.
     ///
@@ -495,6 +501,7 @@ impl Sidecar {
             out,
             provider: Mutex::new(None),
             local_provider: Mutex::new(HashMap::new()),
+            local_backend: Mutex::new(HashMap::new()),
             // Every tool call in this process passes this registry, so the execution
             // boundary is installed once, here, and cannot be forgotten per call site.
             tools: Mutex::new(Arc::new(
@@ -666,6 +673,7 @@ impl Sidecar {
             "superagent.configure" => self.superagent_configure(request),
             "superagent.trigger" => self.superagent_trigger(request),
             "superagent.pump" => self.superagent_pump(request).await,
+            "superagent.warmup" => self.superagent_warmup(request).await,
             "superagent.report" => self.superagent_report(request),
             "superagent.status" => self.superagent_status(request),
             "superagent.threads" => self.superagent_threads(request),
@@ -3274,6 +3282,34 @@ impl Sidecar {
         Ok(json!({ "outcome": outcome }))
     }
 
+    /// Warm the bundled router model without blocking a pump.
+    ///
+    /// Filling the provider cache is cheap; the `Engine::load` happens on the
+    /// worker thread, so we await readiness here instead. A load failure is
+    /// reported in the response as `{"ok": false, "reason": ...}` and never as
+    /// an RPC error — the desktop calls this fire-and-forget and rules must keep
+    /// answering when the local model is unavailable.
+    async fn superagent_warmup(&self, request: &Request) -> Result<Value, RpcError> {
+        use std::time::Duration;
+
+        use crate::provider::local_inference as local;
+
+        let spec = request
+            .params
+            .get("localModel")
+            .ok_or_else(|| RpcError::invalid_params("`localModel` is required"))?;
+        // Fills the backend cache; the same call the pump path makes, so warmup
+        // never builds a second worker for a model a pump already loaded.
+        let backend = self
+            .local_provider_for_spec(spec)
+            .ok_or_else(|| RpcError::invalid_params("`localModel` is not a local backend"))?;
+
+        match local::wait_ready(&backend, Duration::from_secs(60)).await {
+            Ok(()) => Ok(json!({ "ok": true })),
+            Err(reason) => Ok(json!({ "ok": false, "reason": reason })),
+        }
+    }
+
     /// One router decision over whatever is queued.
     ///
     /// The decision is a real provider request (no tools, JSON answer). Applying it
@@ -3579,7 +3615,7 @@ impl Sidecar {
         // to rules — it never blocks the pipeline.
         if let Some(spec) = request.params.get("localModel") {
             if let Some(provider) = self.local_provider_for_spec(spec) {
-                return Ok(provider);
+                return Ok(provider as Arc<dyn Provider>);
             }
         }
 
@@ -3613,24 +3649,27 @@ impl Sidecar {
     /// misses can therefore both build; the last writer wins, and both values
     /// are `Arc`-clonable so every caller gets a valid provider. Failed backends
     /// are cached too, so a missing model/DLL does not reload on every pump.
-    fn local_provider_for_spec(&self, spec: &Value) -> Option<Arc<dyn Provider>> {
+    fn local_provider_for_spec(&self, spec: &Value) -> Option<Arc<LocalInferenceBackend>> {
         use crate::provider::local_inference as local;
 
         let config = local::LocalInferenceBackend::config_from_spec(spec);
         let key = local::config_cache_key(&config);
 
-        if let Ok(cache) = self.local_provider.lock() {
+        if let Ok(cache) = self.local_backend.lock() {
             if let Some(cached) = cache.get(&key) {
                 return Some(cached.clone());
             }
         }
 
-        let provider = local::from_spec(spec)?;
+        let backend = Arc::new(LocalInferenceBackend::new(config));
 
         if let Ok(mut cache) = self.local_provider.lock() {
-            cache.insert(key, provider.clone());
+            cache.insert(key.clone(), backend.clone() as Arc<dyn Provider>);
         }
-        Some(provider)
+        if let Ok(mut cache) = self.local_backend.lock() {
+            cache.insert(key, Arc::clone(&backend));
+        }
+        Some(backend)
     }
 
     /// Read or replace the execution policy.

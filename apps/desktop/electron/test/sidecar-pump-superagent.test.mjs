@@ -265,7 +265,35 @@ test("pumpSuperAgent rejects with hostUnavailable error when sidecar is not runn
   );
 });
 
-// ── 5. configureSuperAgent forwards sessionId merged with params ────────────
+// ── 6b. warmupSuperAgent forwards method and localModel with kind "local" ────
+
+test("warmupSuperAgent forwards 'superagent.warmup' with localModel.kind='local'", async () => {
+  const resourcesPath = "C:/fake/resources";
+  const { deps, calls } = makeDeps({ resourcesPath });
+  const runtime = createSidecarRuntime(deps);
+
+  await runtime.warmupSuperAgent({});
+
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].method, "superagent.warmup");
+  const expected = localModelSpec(resourcesPath);
+  assert.ok(expected, "localModelSpec should return a spec for a non-empty path");
+  assert.deepEqual(calls[0].params.localModel, expected);
+  // `from_spec()` only builds the local provider when kind is "local"; removing
+  // the spread in warmupSuperAgent must make this assertion fail.
+  assert.equal(calls[0].params.localModel.kind, "local");
+});
+
+test("warmupSuperAgent is harmless when the sidecar is not running", async () => {
+  const { deps, runtimeState } = makeDeps({ resourcesPath: "C:/fake/resources" });
+  runtimeState.sidecar = null;
+  const runtime = createSidecarRuntime(deps);
+
+  const result = await runtime.warmupSuperAgent({});
+  assert.equal(result, undefined);
+});
+
+// ── 6. configureSuperAgent forwards sessionId merged with params ────────────
 
 test("configureSuperAgent forwards sessionId merged with params as superagent.configure", async () => {
   const { deps, calls } = makeDeps({ resourcesPath: "" });
