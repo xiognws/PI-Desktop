@@ -1,7 +1,7 @@
 /** Shared public types grouped by the owning application domain. */
 import type { Mode } from "./common.js";
-import type { GlobalPermissionMode } from "./permissions.js";
 import type { SessionThinkingLevel } from "./models.js";
+import type { GlobalPermissionMode } from "./permissions.js";
 
 export type AppVersionInfo = {
   name: string;

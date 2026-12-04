@@ -1,5 +1,7 @@
 import {
+  type Annotation,
   type AppMenuCommand,
+  appendAnnotationBlock,
   isActiveInProject,
   isThemeColorScheme,
   KEYBOARD_SHORTCUTS,
@@ -16,22 +18,14 @@ import { installRendererApi } from "../../capture/renderer-api";
 import { StartupAnimation } from "../../components/StartupAnimation";
 import { StartupSplash } from "../../components/StartupSplash";
 import { api } from "../../lib/api";
-import { SURFACE_RAIL_WIDTH } from "../surfaces/rail-metrics";
-import { scheduledWorkspaceCache } from "../scheduled/scheduled-workspace-cache";
-import { composerSuggestion } from "../chat/composer/plugins/suggestion-bridge";
-import { composerDraftBridge } from "../chat/composer/plugins/draft-bridge";
-import { useElementAnnotations } from "../chat/composer/element-annotations-store";
-import { appendAnnotationBlock, type Annotation } from "@pi-workspace/shared";
-import { usePluginBrowseState } from "../plugins/browse-state";
-import { subscribeRemoteInteractions } from "../../lib/remote-interactions";
-import { startModesSync } from "../modes/modes-sync";
 import { playNotificationChime } from "../../lib/notification-sound";
+import { subscribeRemoteInteractions } from "../../lib/remote-interactions";
+import { DEFAULT_SETTINGS_TAB } from "../../lib/settings-search";
 import {
   clampSidebarWidth,
   loadSidebarWidth,
   saveSidebarWidth,
 } from "../../lib/sidebar-preferences";
-import { DEFAULT_SETTINGS_TAB } from "../../lib/settings-search";
 import { sidebarWidthBudget } from "../../lib/sidebar-resize";
 import { requestTranscriptFind } from "../../lib/transcript-find-request";
 import { commitWorkPanelPresentation } from "../../lib/work-panel-presentation";
@@ -46,6 +40,13 @@ import {
   pluginWorkPanelTab,
 } from "../../lib/work-panel-tabs";
 import { useAppStore } from "../../stores/app-store";
+import { useElementAnnotations } from "../chat/composer/element-annotations-store";
+import { composerDraftBridge } from "../chat/composer/plugins/draft-bridge";
+import { composerSuggestion } from "../chat/composer/plugins/suggestion-bridge";
+import { startModesSync } from "../modes/modes-sync";
+import { usePluginBrowseState } from "../plugins/browse-state";
+import { scheduledWorkspaceCache } from "../scheduled/scheduled-workspace-cache";
+import { SURFACE_RAIL_WIDTH } from "../surfaces/rail-metrics";
 import { useSidebarTransition } from "./useSidebarTransition";
 import { useStartupAnimation } from "./useStartupAnimation";
 import { useStartupWatchdog } from "./useStartupWatchdog";
@@ -1048,6 +1049,7 @@ export function useAppShellRuntime() {
       offBrowserOpenFile();
       offBrowserState();
       offPluginViewReveal();
+      offBrowserPicked();
       offHostStatus();
       offNotificationChanged();
       offComposerSuggestion();
