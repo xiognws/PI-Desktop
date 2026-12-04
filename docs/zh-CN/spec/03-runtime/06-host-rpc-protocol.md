@@ -66,7 +66,7 @@ MVP 传输决策 (**D001**)：
 ### 2. 1 运行时准入和背压
 
 Host-core 不会为每个请求创建无限的任务或子进程。
-RPC 调度程序将活动请求上限限制为 32。然后，`tools.execute` 输入
+RPC 调度程序按请求种类各持一个池，而不是共用一个上限：`tools.execute` 与 `tools.workspaceExecute` 使用 32 个许可，其余方法（会话读写、设置、握手）使用预留的 8 个。因此一个回合即使扇出成多个子代理、把工具池占满，桌面用来保持可用的读与追加也不会被拒；拆分前实测：32 个长工具调用在飞时，`session.get`、`settings.get`、`session.appendMessage` 均在毫秒级返回 `HOST_OVERLOADED`。然后，`tools.execute` 输入
 有界执行预算：
 
 - 总共 16 次工具执行

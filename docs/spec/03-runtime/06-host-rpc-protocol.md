@@ -66,8 +66,15 @@ host and is handled by the normal Electron supervision path.
 ### 2.1 Runtime admission and backpressure
 
 Host-core does not create an unbounded task or subprocess for every request.
-The RPC dispatcher caps active requests at 32. `tools.execute` then enters a
-bounded execution budget:
+The RPC dispatcher keeps a bounded pool per request kind rather than one shared
+cap: `tools.execute` and `tools.workspaceExecute` draw on 32 permits, and every
+other method — session reads and appends, settings, handshake — draws on a
+reserved 8. A turn that fans out to sub-agents can therefore occupy the tool pool
+completely without refusing the reads and appends the desktop needs to stay
+usable; measured on the ship before the split, 32 long tool calls in flight made
+`session.get`, `settings.get` and `session.appendMessage` all answer
+`HOST_OVERLOADED` within milliseconds. `tools.execute` then enters a bounded
+execution budget:
 
 - 16 total tool executions
 - 4 concurrent `Bash` processes globally, 2 per session

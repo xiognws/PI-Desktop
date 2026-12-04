@@ -36,7 +36,7 @@ use std::time::{Duration, Instant};
 use anyhow::{anyhow, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use tokio::sync::{mpsc, oneshot, Mutex, Semaphore};
+use tokio::sync::{mpsc, oneshot, Mutex, OwnedSemaphorePermit, Semaphore};
 
 use crate::agent_capabilities::CapabilityLevel;
 use crate::artifacts;
@@ -320,7 +320,15 @@ pub async fn serve(state: Arc<Mutex<AppState>>) -> Result<()> {
     // their own class/session budgets below; this cap protects the host from
     // non-tool RPC bursts and prevents an unbounded tokio task fan-out.
     const MAX_IN_FLIGHT_RPC: usize = 32;
-    let request_slots = Arc::new(Semaphore::new(MAX_IN_FLIGHT_RPC));
+    // Tool execution and the control plane get separate pools. Measured before
+    // this split: 32 long `tools.execute` calls in flight made `session.get`,
+    // `settings.get` and `session.appendMessage` all answer `HOST_OVERLOADED` within
+    // milliseconds, and the desktop only retries that for 750 ms — so a turn that
+    // fans out to sub-agents could not read or append anything until the tools
+    // finished. A reserved pool means a busy tool path can no longer refuse the
+    // reads and appends the UI needs to stay alive.
+    const MAX_IN_FLIGHT_CONTROL_RPC: usize = 8;
+    let pools = RequestPools::new(MAX_IN_FLIGHT_RPC, MAX_IN_FLIGHT_CONTROL_RPC);
     let mut request_tasks = tokio::task::JoinSet::new();
 
     // Keep stdio off Tokio's blocking pool. Under process/thread pressure,
@@ -446,9 +454,9 @@ pub async fn serve(state: Arc<Mutex<AppState>>) -> Result<()> {
                 let params = req.params.unwrap_or(json!({}));
                 let state = state.clone();
                 let tx = tx.clone();
-                let permit = match request_slots.clone().try_acquire_owned() {
-                    Ok(permit) => permit,
-                    Err(_) => {
+                let permit = match pools.try_acquire(&method) {
+                    Some(permit) => permit,
+                    None => {
                         let response = JsonRpcResponse {
                             jsonrpc: "2.0",
                             id,
@@ -567,6 +575,46 @@ const RPC_PERMISSION_WAIT_CAP_MS: u64 = 120_000;
 /// deadline because the Host owns a multi-step cloud operation. `tools.execute`
 /// follows its own effective tool timeout (plus permission cap and grace); all
 /// other methods use the fixed budget.
+/// Request capacity, split so a busy tool path cannot refuse the control plane.
+///
+/// Both pools are bounded: the tool pool stops one turn's fan-out from becoming an
+/// unbounded task fan-out, and the control pool keeps reads, appends and settings
+/// answerable while tools run. Measured before the split — 32 long tool calls in
+/// flight — every control method answered `HOST_OVERLOADED` in milliseconds, and the
+/// desktop retries that for only 750 ms.
+struct RequestPools {
+    tools: Arc<Semaphore>,
+    control: Arc<Semaphore>,
+}
+
+impl RequestPools {
+    fn new(tools: usize, control: usize) -> Self {
+        Self {
+            tools: Arc::new(Semaphore::new(tools)),
+            control: Arc::new(Semaphore::new(control)),
+        }
+    }
+
+    /// Take a permit from the pool this method belongs to, or nothing when full.
+    fn try_acquire(&self, method: &str) -> Option<OwnedSemaphorePermit> {
+        let pool = if is_tool_dispatch(method) {
+            self.tools.clone()
+        } else {
+            self.control.clone()
+        };
+        pool.try_acquire_owned().ok()
+    }
+}
+
+/// Whether a method is a tool dispatch, and so draws on the tool pool.
+///
+/// The control plane — session reads, message appends, settings, handshake — must
+/// never queue behind tool execution: those are the calls the desktop makes to stay
+/// usable while a turn runs.
+fn is_tool_dispatch(method: &str) -> bool {
+    matches!(method, "tools.execute" | "tools.workspaceExecute")
+}
+
 fn request_budget_ms(method: &str, params: &Value) -> Option<u64> {
     if method == "configSync.syncNow" {
         // One sync may contain arbitrarily many individually bounded S3
@@ -7397,10 +7445,10 @@ mod tests {
     use tokio::sync::{mpsc, Mutex};
 
     use super::{
-        capability_err, handle_request, parse_capability_query, parse_capability_target,
+        capability_err, handle_request, is_tool_dispatch, parse_capability_query, parse_capability_target,
         peek_jsonrpc_id, provider_rpc_err, request_budget_ms, resolve_plan_workspace,
         resolve_tool_workspace, resolve_tool_workspace_for_call, response_for, rpc_err, scope_err,
-        skill_err, with_request_budget, JsonRpcError, RPC_REQUEST_BUDGET_MS,
+        skill_err, with_request_budget, JsonRpcError, RequestPools, RPC_REQUEST_BUDGET_MS,
     };
     use crate::agent_capabilities::CapabilityLevel;
     use crate::plans::{PlanResolveParams, PlanSubmitParams};
@@ -7408,6 +7456,60 @@ mod tests {
     use crate::sessions;
     use crate::state::AppState;
     use std::time::Duration;
+
+    /// A turn that fans out to sub-agents fills the tool pool; the desktop still
+    /// has to read its session and append the messages the turn produced.
+    ///
+    /// Measured on the host before this split: 32 long `tools.execute` calls made
+    /// `session.get`, `settings.get` and `session.appendMessage` all answer
+    /// `HOST_OVERLOADED` within milliseconds.
+    #[tokio::test]
+    async fn a_full_tool_pool_still_leaves_the_control_plane_answerable() {
+        let pools = RequestPools::new(3, 2);
+
+        let mut held = Vec::new();
+        for index in 0..3 {
+            held.push(
+                pools
+                    .try_acquire("tools.execute")
+                    .unwrap_or_else(|| panic!("tool permit {index} should be available")),
+            );
+        }
+        assert!(
+            pools.try_acquire("tools.execute").is_none(),
+            "the tool pool must still be bounded"
+        );
+
+        for method in ["session.get", "settings.get", "session.appendMessage"] {
+            assert!(
+                pools.try_acquire(method).is_some(),
+                "{method} must not be refused while tools run"
+            );
+        }
+
+        // The control requests above returned their permits; the tool pool is
+        // untouched by them, so it is still exactly full.
+        assert!(pools.try_acquire("tools.execute").is_none());
+        held.clear();
+        assert!(pools.try_acquire("tools.execute").is_some());
+    }
+
+    #[test]
+    fn only_tool_dispatches_draw_on_the_tool_pool() {
+        for method in ["tools.execute", "tools.workspaceExecute"] {
+            assert!(is_tool_dispatch(method), "{method} is a tool dispatch");
+        }
+        for method in [
+            "app.handshake",
+            "session.get",
+            "session.appendMessage",
+            "settings.get",
+            "memory.stats",
+            "session.ledger.list",
+        ] {
+            assert!(!is_tool_dispatch(method), "{method} is control plane");
+        }
+    }
 
     #[tokio::test]
     async fn bounded_history_mutation_rpcs_return_only_mutation_metadata() {
