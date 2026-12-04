@@ -461,7 +461,10 @@ export const ko = {
       },
       citations: {
         title: "이 항목을 인용하는 스크립트",
-        empty: "없음. 엔진이 아직 항목→스크립트 색인을 제공하지 않으므로 이 페이지는 나열할 수 없습니다.",
+        empty: "없음. 이 프로젝트의 어떤 스크립트도 이 항목을 언급하지 않습니다.",
+        line: "{{line}}번째 줄",
+        verified: "{{at}} 통과",
+        failed: "인용 색인을 읽지 못했습니다: {{detail}}",
       },
       exemplars: {
         title: "예시 스크립트",
@@ -2032,7 +2035,8 @@ sklm: {
     preventScreenSleep: "화면 절전 방지",
     preventScreenSleepDesc: "앱이 실행되는 동안 화면이 꺼지지 않도록 합니다. 모든 플랫폼에서 시스템 전원 관리 API를 사용합니다.",
     toolSandbox: "도구 샌드박스",
-    toolSandboxDesc: "명령이 어느 경계 뒤에서 실행되는지. 컨테이너를 만들 수 없으면 해당 호출을 거부합니다. 제한 토큰은 아직 사용할 수 없습니다.",
+    toolSandboxDesc: "명령이 어느 경계 뒤에서 실행되는지 정합니다. \"컨테이너\"는 코드, 스니펫, 포매터를 AppContainer 안에서 실행하며 작업 공간 밖 읽기를 거부합니다. shell은 쓰기 제한 토큰으로 실행되어 쓰기가 작업 공간과 세션 스크래치로 제한됩니다. 얻을 수 없는 경계를 요구한 호출은 그대로 실행되지 않고 거부됩니다.",
+    toolSandboxPosixShell: "git-bash는 경계 안에서 시작할 수 없으므로 shell 호출은 이유와 함께 거부됩니다. 샌드박스 명령에는 PowerShell을 사용하세요.",
     toolSandboxOff: "끔",
     toolSandboxContainer: "컨테이너",
     toolSandboxRestricted: "제한 토큰",

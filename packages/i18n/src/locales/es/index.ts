@@ -452,7 +452,10 @@ export const es = {
       },
       "citations": {
         "title": "Scripts que citan esta entrada",
-        "empty": "Ninguno. El motor aún no publica un índice entrada→script, así que esta página no puede listarlos.",
+        "empty": "Ninguno. Ningún script de este proyecto nombra esta entrada.",
+        "line": "línea {{line}}",
+        "verified": "superado el {{at}}",
+        "failed": "No se pudo leer el índice de citas: {{detail}}"
       },
       "exemplars": {
         "title": "Scripts de ejemplo",
@@ -1335,7 +1338,8 @@ export const es = {
       "reset": "Restaurar el distribuido"
     },
     toolSandbox: "Sandbox de herramientas",
-    toolSandboxDesc: "Detrás de qué límite se ejecuta un comando. «Contenedor» rechaza la llamada si no se puede crear; «token restringido» aún no está disponible.",
+    toolSandboxDesc: "Detrás de qué límite se ejecuta un comando. \"Contenedor\" ejecuta código, fragmentos y el formateador en un AppContainer que rechaza lecturas fuera del espacio de trabajo; el shell se ejecuta tras un token con restricción de escritura, que limita las escrituras al espacio de trabajo y al scratch de la sesión. Una llamada que pide un límite que no puede obtener se rechaza, nunca se ejecuta sin protección.",
+    toolSandboxPosixShell: "git-bash no puede iniciarse dentro del límite, así que una llamada de shell se rechaza con el motivo. Usa PowerShell para comandos en sandbox.",
     toolSandboxOff: "Desactivado",
     toolSandboxContainer: "Contenedor",
     toolSandboxRestricted: "Token restringido",

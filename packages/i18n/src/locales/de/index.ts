@@ -452,7 +452,10 @@ export const de = {
       },
       "citations": {
         "title": "Skripte, die diesen Eintrag zitieren",
-        "empty": "Keine. Die Engine veröffentlicht noch keinen Index Eintrag→Skript, deshalb kann diese Seite sie nicht auflisten.",
+        "empty": "Keine. Kein Skript in diesem Projekt nennt diesen Eintrag.",
+        "line": "Zeile {{line}}",
+        "verified": "bestanden am {{at}}",
+        "failed": "Der Zitationsindex konnte nicht gelesen werden: {{detail}}"
       },
       "exemplars": {
         "title": "Beispielskripte",
@@ -1335,7 +1338,8 @@ export const de = {
       "reset": "Mitgelieferte wiederherstellen"
     },
     toolSandbox: "Werkzeug-Sandbox",
-    toolSandboxDesc: "Hinter welcher Grenze ein Befehl läuft. „Container“ lehnt den Aufruf ab, wenn der Container nicht hergestellt werden kann; „eingeschränktes Token“ ist noch nicht verfügbar.",
+    toolSandboxDesc: "Hinter welcher Grenze ein Befehl läuft. \"Container\" führt Code, Snippets und den Formatierer in einem AppContainer aus, der Lesezugriffe außerhalb des Arbeitsbereichs verweigert; die Shell läuft hinter einem schreibbeschränkten Token, das Schreibzugriffe auf Arbeitsbereich und Sitzungs-Scratch begrenzt. Ein Aufruf, der eine Grenze verlangt, die er nicht bekommt, wird abgelehnt statt ungeschützt zu laufen.",
+    toolSandboxPosixShell: "git-bash kann innerhalb der Grenze nicht starten, daher wird ein Shell-Aufruf mit Begründung abgelehnt. Verwende für sandboxed-Befehle PowerShell.",
     toolSandboxOff: "Aus",
     toolSandboxContainer: "Container",
     toolSandboxRestricted: "Eingeschränktes Token",

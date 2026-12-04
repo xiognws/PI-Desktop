@@ -452,7 +452,10 @@ export const fr = {
       },
       "citations": {
         "title": "Scripts citant cette entrée",
-        "empty": "Aucun. Le moteur ne publie pas encore d'index entrée→script, cette page ne peut donc pas les lister.",
+        "empty": "Aucun. Aucun script de ce projet ne nomme cette entrée.",
+        "line": "ligne {{line}}",
+        "verified": "réussi le {{at}}",
+        "failed": "L'index des citations n'a pas pu être lu : {{detail}}"
       },
       "exemplars": {
         "title": "Scripts d'exemple",
@@ -1335,7 +1338,8 @@ export const fr = {
       "reset": "Rétablir celui fourni"
     },
     toolSandbox: "Bac à sable des outils",
-    toolSandboxDesc: "Derrière quelle limite une commande s'exécute. « Conteneur » refuse l'appel s'il ne peut pas être créé ; « jeton restreint » n'est pas encore disponible.",
+    toolSandboxDesc: "Derrière quelle limite une commande s'exécute. \"Conteneur\" exécute le code, les extraits et le formateur dans un AppContainer qui refuse les lectures hors de l'espace de travail ; le shell s'exécute derrière un jeton à écriture restreinte, qui limite les écritures à l'espace de travail et au scratch de la session. Un appel qui demande une limite qu'il ne peut pas obtenir est refusé, jamais exécuté sans protection.",
+    toolSandboxPosixShell: "git-bash ne peut pas démarrer à l'intérieur de la limite : un appel de shell est refusé avec le motif. Utilisez PowerShell pour les commandes sandboxées.",
     toolSandboxOff: "Désactivé",
     toolSandboxContainer: "Conteneur",
     toolSandboxRestricted: "Jeton restreint",

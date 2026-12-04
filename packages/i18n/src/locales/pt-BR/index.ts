@@ -451,7 +451,10 @@ export const ptBR = {
       },
       citations: {
         title: "Scripts que citam esta entrada",
-        empty: "Nenhum. O motor ainda não publica um índice entrada→script, então esta página não pode listá-los.",
+        empty: "Nenhum. Nenhum script deste projeto menciona esta entrada.",
+        line: "linha {{line}}",
+        verified: "aprovado em {{at}}",
+        failed: "Não foi possível ler o índice de citações: {{detail}}",
       },
       exemplars: {
         title: "Scripts de exemplo",
@@ -2001,7 +2004,8 @@ export const ptBR = {
     preventScreenSleep: "Impedir suspensão da tela",
     preventScreenSleepDesc: "Mantém a tela ligada enquanto o app está em execução. Usa as APIs de gerenciamento de energia do sistema em todas as plataformas.",
     toolSandbox: "Sandbox de ferramentas",
-    toolSandboxDesc: "Atrás de qual limite um comando roda. «Contêiner» recusa a chamada quando não pode ser criado; «token restrito» ainda não está disponível.",
+    toolSandboxDesc: "Atrás de qual limite um comando é executado. \"Contêiner\" executa código, trechos e o formatador em um AppContainer que recusa leituras fora do espaço de trabalho; o shell executa atrás de um token com restrição de escrita, que limita gravações ao espaço de trabalho e ao scratch da sessão. Uma chamada que pede um limite que não pode obter é recusada, nunca executada sem proteção.",
+    toolSandboxPosixShell: "o git-bash não inicia dentro do limite, então uma chamada de shell é recusada com o motivo. Use PowerShell para comandos em sandbox.",
     toolSandboxOff: "Desligado",
     toolSandboxContainer: "Contêiner",
     toolSandboxRestricted: "Token restrito",

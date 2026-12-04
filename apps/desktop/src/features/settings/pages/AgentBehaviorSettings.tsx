@@ -272,6 +272,14 @@ export function AgentBehaviorSettings({
         <SettingsRow
           title={t("settings.toolSandbox")}
           description={t("settings.toolSandboxDesc")}
+          // The one thing a user has to know before turning this on: a POSIX shell cannot
+          // start under any boundary the host offers, so a bash call is refused by name.
+          // Saying it only in the help icon would be saying it too late.
+          detail={
+            (settings.toolSandbox ?? "off") === "off"
+              ? undefined
+              : t("settings.toolSandboxPosixShell")
+          }
         >
           <SettingsMenuSelect
             value={settings.toolSandbox ?? "off"}

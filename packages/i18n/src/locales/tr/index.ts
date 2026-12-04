@@ -461,7 +461,10 @@ export const tr = {
       },
       citations: {
         title: "Bu kaydı alıntılayan betikler",
-        empty: "Yok. Motor henüz kayıt→betik dizini yayımlamıyor, bu sayfa onları listeleyemez.",
+        empty: "Yok. Bu projede hiçbir betik bu kaydı anmıyor.",
+        line: "satır {{line}}",
+        verified: "{{at}} tarihinde geçti",
+        failed: "Alıntı dizini okunamadı: {{detail}}",
       },
       exemplars: {
         title: "Örnek betikler",
@@ -2032,7 +2035,8 @@ sklm: {
     preventScreenSleep: "Ekran uykusunu engelle",
     preventScreenSleepDesc: "Uygulama çalışırken ekranı açık tutar. Tüm platformlarda sistem güç yönetimi API'lerini kullanır.",
     toolSandbox: "Araç korumalı alanı",
-    toolSandboxDesc: "Bir komutun hangi sınırın arkasında çalıştığı. «Konteyner» oluşturulamazsa çağrıyı reddeder; «kısıtlı belirteç» henüz kullanılamıyor.",
+    toolSandboxDesc: "Bir komutun hangi sınırın arkasında çalıştığı. \"Konteyner\" kodu, parçacıkları ve biçimlendiriciyi çalışma alanı dışındaki okumaları reddeden bir AppContainer içinde çalıştırır; shell ise yazmaları çalışma alanı ve oturum scratch diziniyle sınırlayan yazma kısıtlı bir jetonun arkasında çalışır. Alamayacağı bir sınırı isteyen çağrı, korumasız çalıştırılmak yerine reddedilir.",
+    toolSandboxPosixShell: "git-bash sınır içinde başlayamaz, bu yüzden shell çağrısı nedeniyle birlikte reddedilir. Sandbox'lı komutlar için PowerShell kullanın.",
     toolSandboxOff: "Kapalı",
     toolSandboxContainer: "Konteyner",
     toolSandboxRestricted: "Kısıtlı belirteç",

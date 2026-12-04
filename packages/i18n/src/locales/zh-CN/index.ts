@@ -454,7 +454,10 @@ export const zhCN = {
       },
       citations: {
         title: "引用这条的脚本",
-        empty: "暂无。引擎还没有发布「条目→脚本」的索引，这一页列不出来。",
+        empty: "暂无。这个项目还没有脚本提到这条条目。",
+        line: "第 {{line}} 行",
+        verified: "通过于 {{at}}",
+        failed: "引用索引读取失败：{{detail}}",
       },
       exemplars: {
         title: "范例脚本",
@@ -2022,7 +2025,8 @@ sklm: {
     preventScreenSleep: "阻止屏幕休眠",
     preventScreenSleepDesc: "应用运行时保持屏幕常亮，跨平台使用系统电源管理接口。",
     toolSandbox: "工具沙箱",
-    toolSandboxDesc: "命令运行在哪一层边界之后。选「容器」时，容器建不起来就拒绝该调用；「受限令牌」暂不可用。",
+    toolSandboxDesc: "命令运行在哪一层边界之后。选「容器」时，代码、代码片段与格式化在 AppContainer 内运行（拒绝读取工作区之外）；shell 运行在写受限令牌之下，写入只限工作区与会话临时目录。要不到边界的调用会被拒绝，绝不裸跑。",
+    toolSandboxPosixShell: "git-bash 无法在沙箱内启动，因此 shell 调用会被拒绝并说明原因。沙箱内请改用 PowerShell。",
     toolSandboxOff: "关闭",
     toolSandboxContainer: "容器",
     toolSandboxRestricted: "受限令牌",

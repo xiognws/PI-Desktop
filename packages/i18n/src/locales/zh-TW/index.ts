@@ -454,7 +454,10 @@ export const zhTW = {
       },
       citations: {
         title: "引用這條的腳本",
-        empty: "暫無。引擎還沒有發布「條目→腳本」的索引，這一頁列不出來。",
+        empty: "暫無。這個專案還沒有腳本提到這條條目。",
+        line: "第 {{line}} 行",
+        verified: "通過於 {{at}}",
+        failed: "引用索引讀取失敗：{{detail}}",
       },
       exemplars: {
         title: "範例腳本",
@@ -2022,7 +2025,8 @@ sklm: {
     preventScreenSleep: "防止螢幕休眠",
     preventScreenSleepDesc: "應用程式執行時保持螢幕常亮，跨平台使用系統電源管理介面。",
     toolSandbox: "工具沙箱",
-    toolSandboxDesc: "指令執行在哪一層邊界之後。選「容器」時，容器建不起來就拒絕該呼叫；「受限權杖」暫不可用。",
+    toolSandboxDesc: "命令執行在哪一層邊界之後。選「容器」時，程式碼、程式碼片段與格式化在 AppContainer 內執行（拒絕讀取工作區之外）；shell 執行在寫受限權杖之下，寫入只限工作區與工作階段暫存目錄。要不到邊界的呼叫會被拒絕，絕不裸跑。",
+    toolSandboxPosixShell: "git-bash 無法在沙箱內啟動，因此 shell 呼叫會被拒絕並說明原因。沙箱內請改用 PowerShell。",
     toolSandboxOff: "關閉",
     toolSandboxContainer: "容器",
     toolSandboxRestricted: "受限權杖",

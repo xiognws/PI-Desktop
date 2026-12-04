@@ -459,7 +459,10 @@ export const en = {
       },
       citations: {
         title: "Scripts citing this entry",
-        empty: "None. The engine publishes no entry-to-script index yet, so this page cannot list them.",
+        empty: "None. No script in this project names this entry.",
+        line: "line {{line}}",
+        verified: "passed {{at}}",
+        failed: "The citation index could not be read: {{detail}}",
       },
       exemplars: {
         title: "Exemplar scripts",
@@ -2036,7 +2039,8 @@ sklm: {
     preventScreenSleep: "Prevent screen sleep",
     preventScreenSleepDesc: "Keep the display awake while the app is running. Uses system power management APIs on all platforms.",
     toolSandbox: "Tool sandbox",
-    toolSandboxDesc: "Which boundary a command runs behind. \"Container\" refuses the call when the container cannot be established; \"restricted token\" is not available yet.",
+    toolSandboxDesc: "Which boundary a command runs behind. \"Container\" runs code, snippets and the formatter in an AppContainer that refuses reads outside the workspace; the shell runs behind a write-restricted token, which limits writes to the workspace and the session scratch. A call that asked for a boundary it cannot get is refused, never run bare.",
+    toolSandboxPosixShell: "git-bash cannot start inside the boundary, so a shell call is refused with the reason. Use PowerShell for sandboxed commands.",
     toolSandboxOff: "Off",
     toolSandboxContainer: "Container",
     toolSandboxRestricted: "Restricted token",

@@ -182,9 +182,19 @@ pub fn decide(
             }),
             Err(refusal) => Err(refusal),
         },
-        SandboxPolicy::RestrictedToken => Err(SandboxRefusal::Unavailable(
-            "the restricted-token fallback is not implemented, so it cannot be used".to_string(),
-        )),
+        // Kept for stored settings and written down honestly: the mechanism now exists, but
+        // it starts a shell and not this host's interpreter (measured: `0xC0000142`), so a
+        // code call that asked for it would be a call that cannot run. It therefore gets the
+        // container, which is strictly the stronger boundary and does run.
+        SandboxPolicy::RestrictedToken => match availability {
+            Ok(_) => Ok(ContainmentDecision {
+                effective: EffectiveContainment::Contained {
+                    profile: PROFILE_NAME.to_string(),
+                },
+                reason: format!("{reason} (restricted token resolved to the container)"),
+            }),
+            Err(refusal) => Err(refusal),
+        },
     }
 }
 
@@ -1495,16 +1505,29 @@ mod tests {
         assert_eq!(decision.audit_payload()["kind"], "contained");
     }
 
-    /// An unimplemented degradation must refuse, not pretend. Same rule as above, applied
-    /// to the fallback: if it ran, the record would claim a boundary that does not exist.
+    /// The `restricted` setting resolves to the container for code tools, and says so in
+    /// the record: the write-restricted token runs a shell but not this host's interpreter
+    /// (measured: `0xC0000142`), so a snippet that asked for it must get the stronger
+    /// boundary rather than a call that cannot run at all.
     #[test]
-    fn the_unimplemented_fallback_refuses_rather_than_pretending() {
-        let refusal = decide(
+    fn the_restricted_setting_resolves_to_the_container_for_code() {
+        let decision = decide(
             SandboxPolicy::RestrictedToken,
             Ok("S-1-15-2-1".to_string()),
             "policy asked for the fallback",
+        )
+        .expect("a decision");
+        assert_eq!(
+            decision.effective,
+            EffectiveContainment::Contained {
+                profile: PROFILE_NAME.to_string()
+            }
         );
-        assert!(matches!(refusal, Err(SandboxRefusal::Unavailable(_))));
+        assert!(
+            decision.reason.contains("resolved to the container"),
+            "the record does not say what was substituted: {}",
+            decision.reason
+        );
     }
 
     /// The launcher has to be able to say whether containment works here at all, and the
