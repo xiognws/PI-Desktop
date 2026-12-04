@@ -1,11 +1,11 @@
 crates/agent-core/tests/superagent_rpc.rs
-  h_201ed4c689ac8b 125-205,873-940
+  h_201ed4c689ac8b 124-205,125-205,873-940,873-942
   h_201ed4c689ac8b 124,941-942
 crates/agent-core/src/super_agent/router.rs
-  h_201ed4c689ac8b 309-328,350-390
+  h_201ed4c689ac8b 309-328,350-390,350-392
   h_201ed4c689ac8b 391-392
 crates/host-core/src/db/repositories.rs
-  h_201ed4c689ac8b 169,397-398
+  h_201ed4c689ac8b 169,397-398,397-400
   h_201ed4c689ac8b 399-400
 crates/host-core/src/main.rs
   h_201ed4c689ac8b 43-45,56,119
@@ -22,20 +22,20 @@ crates/host-core/src/super_agent_state.rs
 apps/desktop/electron/main/index.ts
   h_201ed4c689ac8b 95,98-101,990-996,1053-1055,1060-1067
 crates/host-core/src/rpc/mod.rs
-  h_201ed4c689ac8b 54,2201-2207,2209-2210,2220-2224,2226-2227,2290-2291,2294,2337-2340,2372-2375,2397-2401,2440-2446,3005-3010,3703-3750,10124-10126,10494-10502,10542-10544,11941-11942,12038-12039
+  h_201ed4c689ac8b 54,2201-2207,2209-2210,2220-2224,2226-2227,2290-2291,2294,2337-2340,2372-2375,2397-2401,2440-2446,3005-3010,3703-3750,3703-3751,10124-10126,10494-10502,10542-10544,10542-10545,11941-11942,12038-12039
   h_201ed4c689ac8b 3751,10545
 crates/agent-core/src/sidecar.rs
-  h_201ed4c689ac8b 30,674,3266-3291,3296,3537-3548,5983-5985
+  h_201ed4c689ac8b 30,674,3266-3291,3296,3537-3548,3537-3550,5983-5985
   h_201ed4c689ac8b 3549-3550
 crates/agent-core/src/super_agent/trigger.rs
-  h_201ed4c689ac8b 367-391,459-460,515-528
+  h_201ed4c689ac8b 367-391,459-460,515-528,515-530
   h_201ed4c689ac8b 529-530
 apps/desktop/electron/test/super-agent-bridge.test.mjs
   h_201ed4c689ac8b 554-677
 crates/agent-core/src/super_agent/recall.rs
   h_201ed4c689ac8b 153-171
 apps/desktop/electron/main/super-agent-bridge.ts
-  h_201ed4c689ac8b 71-82,184-189,236-238,261-298,311-322,329,331-333,425-427,467-469
+  h_201ed4c689ac8b 70-82,71-82,184-189,236-238,261-298,311-322,329,331-333,425-427,467-469
   h_201ed4c689ac8b 70
 crates/host-core/src/db.rs
   h_201ed4c689ac8b 10,34,37,42-43,67-69,73-75
@@ -46,10 +46,10 @@ apps/desktop/electron/main/runtime/sidecar.ts
 apps/desktop/electron/main/super-agent-state.ts
   h_201ed4c689ac8b 1-102
 crates/agent-core/src/super_agent/worker.rs
-  h_201ed4c689ac8b 116,157-163,180-182,190-191,266-281,346-380
+  h_201ed4c689ac8b 116,157-163,180-182,190-191,266-281,346-380,346-382
   h_201ed4c689ac8b 381-382
 crates/agent-core/src/super_agent/mod.rs
-  h_201ed4c689ac8b 49-50,269-305,802-818,820-852,1227-1290
+  h_201ed4c689ac8b 49-50,269-305,802-818,802-854,820-852,1227-1290,1227-1292
   h_201ed4c689ac8b 819,853-854,1291-1292
 crates/host-core/src/db/superagent_state_test.rs
   h_201ed4c689ac8b 1-114
