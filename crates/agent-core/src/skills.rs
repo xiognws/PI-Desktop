@@ -176,14 +176,20 @@ pub fn entry(skill: &SkillDef) -> String {
 }
 
 fn entry_chars(skill: &SkillDef) -> usize {
-    skill.id.chars().count()
-        + skill.description.as_deref().unwrap_or("").chars().count()
-        + ENTRY_OVERHEAD_CHARS
+    // What the prompt actually pays: the rendered line. Counting the *raw* description
+    // made the gate lie in the expensive direction — a real library of 79 skills reported
+    // 9,090 characters every turn while the section the model received was far smaller,
+    // because `entry()` cuts each description at 60 characters. A warning that is wrong
+    // every turn is a warning nobody reads.
+    entry(skill).chars().count()
 }
 
-/// Characters the catalog costs in the prompt.
+/// Characters the catalog costs in the prompt: every rendered line, joined by newlines.
 pub fn catalog_chars(skills: &[SkillDef]) -> usize {
-    skills.iter().map(entry_chars).sum()
+    match skills.len() {
+        0 => 0,
+        count => skills.iter().map(entry_chars).sum::<usize>() + count - 1,
+    }
 }
 
 /// What the catalog costs, and whether that cost has stopped being free.
@@ -456,6 +462,28 @@ mod tests {
         let tight = catalog_budget(&catalog(), 10);
         assert!(tight.over);
         assert_eq!(tight.skills, 2);
+    }
+
+    #[test]
+    fn the_budget_counts_the_lines_the_prompt_shows() {
+        // The gate and the prompt must agree, or the warning is about a different
+        // number than the one being paid.
+        let skills = vec![
+            skill("a", "A", Some("short")),
+            skill(
+                "a-very-long-identifier-for-one-skill",
+                "Long",
+                Some(&"x".repeat(400)),
+            ),
+        ];
+        let entries = skills
+            .iter()
+            .map(entry)
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert_eq!(catalog_chars(&skills), entries.chars().count());
+        // A description longer than the index cap is paid for at the cap, not in full.
+        assert!(catalog_chars(&skills) < 400);
     }
 
     #[test]

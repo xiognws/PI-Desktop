@@ -31,7 +31,16 @@ export const SKILL_SECTION_PREFIX = "skill:";
  */
 export const SKILL_DESCRIPTION_INDEX_CHARS = 60;
 
-function skillEntry(skill: PluginSkillDef): string {
+/**
+ * One catalog line, as the prompt pays for it.
+ *
+ * Exported so the budget counts exactly what the renderer writes: the two used to
+ * disagree, because the budget added up the raw descriptions while this function cut
+ * them at the index cap.
+ */
+export function skillEntry(
+  skill: Pick<PluginSkillDef, "id" | "name"> & { description?: string | null },
+): string {
   const raw = skill.description?.trim() ?? "";
   const description =
     raw.length > SKILL_DESCRIPTION_INDEX_CHARS
