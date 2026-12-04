@@ -807,6 +807,8 @@ export const ko = {
     copyErrorDetails: "세부 정보 복사",
     errorProvider: "AI 프로바이더",
     errorModel: "모델",
+    tierMain: '상위',
+    tierSub: '하위',
     servedByModel: "요청: {{requested}}; 실제 응답 모델: {{served}}",
     previewFile: "사이드 패널에서 미리 보기",
     filePreview: "파일 미리 보기",

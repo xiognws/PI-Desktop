@@ -807,6 +807,8 @@ export const tr = {
     copyErrorDetails: "Ayrıntıları kopyala",
     errorProvider: "AI servisi",
     errorModel: "Model",
+    tierMain: 'Ana',
+    tierSub: 'Alt',
     servedByModel: "İstenen: {{requested}}; yanıtlayan: {{served}}",
     previewFile: "Yan panelde önizle",
     filePreview: "Dosya önizlemesi",

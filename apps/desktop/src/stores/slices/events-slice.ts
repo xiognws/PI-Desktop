@@ -626,6 +626,10 @@ export function createEventsSlice({
           void get().refreshSessions();
           break;
         case "turn_end":
+          // The reply is durable now, so the host knows which model answered it.
+          // Pull that onto the message already on screen: the chip belongs to
+          // this turn, not to the next time the session is opened.
+          void get().attachServedModels(envelope.sessionId);
           break;
         case "message_start":
           set((state) =>

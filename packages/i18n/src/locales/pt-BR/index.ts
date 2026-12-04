@@ -797,6 +797,8 @@ export const ptBR = {
     actionSlotMore: "Mais ações",
     errorProvider: "Provedor de IA",
     errorModel: "Modelo",
+    tierMain: 'Principal',
+    tierSub: 'Sub',
     servedByModel: "Solicitado: {{requested}}; atendido por {{served}}",
     previewFile: "Pré-visualizar no painel lateral",
     filePreview: "Pré-visualização do arquivo",

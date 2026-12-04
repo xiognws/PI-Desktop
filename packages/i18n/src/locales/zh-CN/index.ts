@@ -800,6 +800,8 @@ export const zhCN = {
     copyErrorDetails: "复制详情",
     errorProvider: "AI 服务",
     errorModel: "模型",
+    tierMain: '主',
+    tierSub: '副',
     servedByModel: "请求 {{requested}}，实际由 {{served}} 响应",
     previewFile: "在侧边面板预览",
     filePreview: "文件预览",

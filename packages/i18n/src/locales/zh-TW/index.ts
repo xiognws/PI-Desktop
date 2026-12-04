@@ -800,6 +800,8 @@ export const zhTW = {
     copyErrorDetails: "複製詳情",
     errorProvider: "AI 服務",
     errorModel: "模型",
+    tierMain: '主',
+    tierSub: '副',
     servedByModel: "請求 {{requested}}，實際由 {{served}} 回應",
     previewFile: "在側邊面板預覽",
     filePreview: "檔案預覽",

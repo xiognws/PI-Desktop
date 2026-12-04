@@ -2579,6 +2579,13 @@ fn stamp_turn_model(
     let Some(object) = meta.as_object_mut() else {
         return Ok(());
     };
+    // A delegate's own rows belong to the delegate, not to the turn that
+    // dispatched it: their work ran on the worker model, and stamping them with
+    // the orchestrator's binding would print the strong half's name over the
+    // cheap half's tools.
+    if object.contains_key("parentToolCallId") || object.contains_key("agentName") {
+        return Ok(());
+    }
     object
         .entry("modelId")
         .or_insert_with(|| json!(model_id));

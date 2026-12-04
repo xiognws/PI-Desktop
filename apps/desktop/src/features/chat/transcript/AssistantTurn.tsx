@@ -25,6 +25,7 @@ import {
   type TurnProcessRunSegment,
 } from "../../../lib/turn-process";
 import { sessionAllows } from "../../../lib/remote-session-safety";
+import { servedTierOf } from "../../../lib/served-model";
 import { resolveTranscriptDisplayMode } from "../../../lib/transcript-display-mode";
 import { reviewChangeFromMessage } from "../../../lib/workspace-review";
 
@@ -300,6 +301,10 @@ export const AssistantTurn = memo(function AssistantTurn({
   const modelSource = metaMessage?.modelId ? metaMessage : latestUsageMessage;
   const modelId = modelSource?.modelId;
   const responseModelId = modelSource?.responseModelId;
+  // Which half of the pair produced this reply, when the session runs one. The
+  // binding is compared, not the label: a session that switched models keeps no
+  // tier rather than claiming the wrong one.
+  const servedTier = servedTierOf(session?.smartMode ?? null, modelId);
   const complete = !isActive && !summary.hasError && summary.hasContent && Boolean(actionMessage);
   // A live reply is joined only on menu/copy demand. Finished reply plugins
   // still receive exactly the text that the completed turn's Copy action uses.
@@ -431,6 +436,7 @@ export const AssistantTurn = memo(function AssistantTurn({
         {!isActive && metaMessage ? (
           <MessageMeta
             modelId={modelId}
+            servedTier={servedTier}
             responseModelId={responseModelId}
             usage={usage}
             responseDurationMs={responseDurationMs}

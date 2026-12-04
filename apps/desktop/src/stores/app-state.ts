@@ -343,6 +343,16 @@ export type AppState = {
   errorRetriable?: boolean | null;
   bootstrap: () => Promise<void>;
   refreshSessions: (options?: RefreshSessionsOptions) => Promise<void>;
+  /**
+   * Copy the served model onto the messages already in memory.
+   *
+   * A finished turn keeps the messages the live stream built, and those never
+   * learn which model answered it — the host stamps that when it persists the
+   * row. Re-reading the session and merging only the binding means the chip
+   * appears at the end of a turn instead of after switching away and back, and a
+   * reading position or a folded group is never disturbed.
+   */
+  attachServedModels: (sessionId: string) => Promise<void>;
   prefetchSession: (id: string) => Promise<void>;
   /** Stop prefetches queued by a hover the pointer has already left. */
   cancelSessionPrefetch: () => void;

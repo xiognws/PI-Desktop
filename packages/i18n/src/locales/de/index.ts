@@ -795,6 +795,8 @@ export const de = {
     "copyErrorDetails": "Details kopieren",
     "errorProvider": "KI-Anbieter",
     "errorModel": "Modell",
+    "tierMain": 'Haupt',
+    "tierSub": 'Sub',
     "servedByModel": "Angefordert: {{requested}}; ausgeführt von {{served}}",
     "previewFile": "Vorschau im Seitenbereich",
     "filePreview": "Dateivorschau",

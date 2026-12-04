@@ -4074,3 +4074,27 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* Which half of a smart pair answered: the model id alone makes a reader map two
+   names back to main and sub before "who did the work" means anything. */
+.message-meta-tier {
+  margin-right: 4px;
+  padding: 0 4px;
+  border-radius: var(--radius-sm);
+  background: color-mix(in oklab, var(--ds-text-primary) 10%, transparent);
+  color: var(--ds-text-primary);
+  font-weight: 600;
+}
+
+.message-meta-chip.model.is-sub .message-meta-tier {
+  background: color-mix(in oklab, var(--ds-accent, #7c6cf0) 22%, transparent);
+}
+
+/* The delegate's model, on the row that dispatched it: the difference between
+   "the strong half ran this" and "it handed this to the cheap half". */
+.tool-row-model {
+  margin-left: 4px;
+  color: var(--ds-text-tertiary);
+  font-size: var(--text-xs);
+  white-space: nowrap;
+}

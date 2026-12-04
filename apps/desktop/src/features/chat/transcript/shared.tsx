@@ -162,6 +162,7 @@ export function CopyButton({
 }
 export function MessageMeta({
   modelId,
+  servedTier,
   responseModelId,
   usage,
   responseDurationMs,
@@ -169,6 +170,14 @@ export function MessageMeta({
   responseOutputEstimated,
 }: {
   modelId?: string;
+  /**
+   * Which half of a smart pair answered, when the session runs one.
+   *
+   * The model id alone does not say it: `deepseek-v4.1-flash` and
+   * `hy4flash-free` are two names a reader has to map back to main and sub before
+   * "who is doing the work" means anything.
+   */
+  servedTier?: "main" | "sub";
   /** Concrete model the provider reported serving the turn, when it differs. */
   responseModelId?: string;
   usage?: MessageUsage;
@@ -201,7 +210,15 @@ export function MessageMeta({
             {responseModelId}
           </span>
         ) : (
-          <span className="message-meta-chip model" title={modelId}>
+          <span
+            className={`message-meta-chip model${servedTier ? ` is-${servedTier}` : ""}`}
+            title={modelId}
+          >
+            {servedTier ? (
+              <span className="message-meta-tier">
+                {t(servedTier === "sub" ? "chat.tierSub" : "chat.tierMain")}
+              </span>
+            ) : null}
             {modelId}
           </span>
         )

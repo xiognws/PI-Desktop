@@ -357,3 +357,29 @@ fn a_turn_without_a_model_stamps_nothing() {
     let shown = get_session(&db, &session).unwrap().unwrap().messages;
     assert_eq!(shown.iter().find(|row| row.id == "a1").unwrap().model_id, None);
 }
+
+/// A delegate's rows keep their own provenance instead of borrowing the turn's.
+///
+/// Delegated work runs on the worker model; printing the orchestrator's binding on
+/// those rows is exactly the label error this stamp exists to prevent, one level
+/// down.
+#[test]
+fn a_delegates_rows_are_not_stamped_with_the_turn_model() {
+    let (_dir, db, session) = fixture();
+    let turn = begin_turn(&db, &session, Some("p-workbuddy"), Some("deepseek-v4.1-flash")).unwrap();
+    let delegated: UiMessage = serde_json::from_value(json!({
+        "id": "t-delegated",
+        "role": "tool",
+        "content": "ran",
+        "createdAt": "2026-10-26T00:00:00Z",
+        "toolName": "Bash",
+        "toolCallId": "call_delegate",
+        "parentToolCallId": "call_task",
+        "agentName": "explorer",
+    }))
+    .unwrap();
+    append_message(&db, &session, &delegated, Some(&turn)).unwrap();
+    let shown = get_session(&db, &session).unwrap().unwrap().messages;
+    let row = shown.iter().find(|m| m.id == "t-delegated").unwrap();
+    assert_eq!(row.model_id, None);
+}

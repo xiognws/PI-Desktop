@@ -795,6 +795,8 @@ export const fr = {
     "copyErrorDetails": "Copier les détails",
     "errorProvider": "Fournisseur d'IA",
     "errorModel": "Modèle",
+    "tierMain": 'Principal',
+    "tierSub": 'Sub',
     "servedByModel": "Demandé : {{requested}} ; servi par {{served}}",
     "previewFile": "Aperçu dans le panneau latéral",
     "filePreview": "Aperçu du fichier",

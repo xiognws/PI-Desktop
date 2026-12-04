@@ -16,6 +16,7 @@ import {
 } from "../../lib/session-transcript";
 import { optimisticUserMessage } from "../../lib/session-transcript";
 import { withReviewChangeState } from "../../lib/workspace-review";
+import { mergeServedModel } from "../../lib/served-model";
 import { settleStoppedAssistantMetrics } from "../../lib/context-usage";
 import type { AppState } from "../app-state";
 import type { SessionRuntime } from "../runtime/session-runtime";
@@ -43,6 +44,7 @@ export function createTranscriptSlice({
   flushPendingSessionConfiguration,
 }: TranscriptSliceDependencies): Pick<
   AppState,
+  | "attachServedModels"
   | "compactContext"
   | "retryAssistantMessage"
   | "editUserMessage"
@@ -63,6 +65,28 @@ export function createTranscriptSlice({
       ?? { id: state.activeSessionId ?? "" }, "canEditMessages");
   };
   return {
+    /**
+     * Copy the served model onto the messages already in memory.
+     *
+     * A finished turn keeps the messages the live stream built, and those never
+     * learn which model answered it — the host stamps that when it persists the
+     * row. Re-reading the session and merging only the binding means the chip
+     * appears at the end of a turn instead of after switching away and back, and
+     * a reading position or a folded group is never disturbed.
+     */
+    attachServedModels: async (sessionId: string) => {
+      const detail = await api.getSession(sessionId);
+      const served = new Map(
+        (detail.session?.messages ?? [])
+          .filter((message) => message.modelId)
+          .map((message) => [message.id, message] as const),
+      );
+      if (served.size === 0) return;
+      set((state) => {
+        const messages = mergeServedModel(state.messages, served);
+        return messages === state.messages ? state : { messages };
+      });
+    },
     compactContext: async () => {
       const state = get();
       const sessionId = state.activeSessionId;

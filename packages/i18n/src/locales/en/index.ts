@@ -810,6 +810,8 @@ export const en = {
     actionSlotMore: "More actions",
     errorProvider: "AI provider",
     errorModel: "Model",
+    tierMain: 'Main',
+    tierSub: 'Sub',
     servedByModel: "Requested {{requested}}; served by {{served}}",
     previewFile: "Preview in the side panel",
     filePreview: "File preview",

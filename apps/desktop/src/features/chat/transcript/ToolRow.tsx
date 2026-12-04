@@ -278,7 +278,10 @@ function HostToolRow({
     action === "delegate" && !lifecycle
       ? delegateAgentName(message, delegate)
       : "";
-  const modelId = variant === "topology" ? delegateModelId(message) : "";
+  // The delegate's model is worth showing on the row that dispatched it, not only
+  // in the topology view: it is the difference between "the strong half ran this"
+  // and "the strong half handed it to the cheap half".
+  const modelId = delegateModelId(message);
   const thinkingLevel =
     variant === "topology" ? delegateThinkingLevel(message) : undefined;
   const thinkingLabel = thinkingLevel ?? "";
@@ -541,6 +544,11 @@ function HostToolRow({
             {agentName ? (
               <span className="tool-row-agent" title={t("chat.subagentAgent")}>
                 {agentName}
+              </span>
+            ) : null}
+            {agentName && modelId ? (
+              <span className="tool-row-model" title={modelId}>
+                {modelId}
               </span>
             ) : null}
             {summary ? (
