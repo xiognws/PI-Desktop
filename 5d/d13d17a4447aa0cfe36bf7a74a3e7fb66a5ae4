@@ -1,0 +1,58 @@
+apps/desktop/electron/main/bootstrap/startup.ts
+  h_201ed4c689ac8b 110-114,218,461-464
+apps/desktop/electron/main/index.ts
+  h_201ed4c689ac8b 132,782-792,1077-1078,1245,1588,1619-1621,1629
+apps/desktop/electron/main/runtime/sidecar.ts
+  h_201ed4c689ac8b 145-146,994-999,1045
+apps/desktop/electron/main/super-agent-bridge.ts
+  h_201ed4c689ac8b 73-74,294-298,548-589,696
+apps/desktop/electron/test/super-agent-bridge.test.mjs
+  h_201ed4c689ac8b 953-1018
+apps/desktop/src/features/settings/supervisor/SupervisorPolicyRows.tsx
+  h_201ed4c689ac8b 16,22,48,111-120
+crates/agent-core/src/sidecar.rs
+  h_201ed4c689ac8b 3593,3598-3602,3613-3614
+crates/agent-core/src/super_agent/mod.rs
+  h_201ed4c689ac8b 1064-1069,1073-1118
+crates/agent-core/tests/superagent_rpc.rs
+  h_201ed4c689ac8b 1067-1147
+docs/adr/0440-the-watchdog-runs-on-the-app-clock-and-its-verdicts-are-notices.md
+  h_201ed4c689ac8b 1-84
+docs/notes/super-agent-integration-plan.md
+  h_201ed4c689ac8b 268-282
+packages/i18n/src/locales/de/index.ts
+  h_201ed4c689ac8b 1343-1344
+packages/i18n/src/locales/en/index.ts
+  h_201ed4c689ac8b 1355-1356
+packages/i18n/src/locales/es/index.ts
+  h_201ed4c689ac8b 1343-1344
+packages/i18n/src/locales/fr/index.ts
+  h_201ed4c689ac8b 1343-1344
+packages/i18n/src/locales/ko/index.ts
+  h_201ed4c689ac8b 1352-1353
+packages/i18n/src/locales/pt-BR/index.ts
+  h_201ed4c689ac8b 1342-1343
+packages/i18n/src/locales/tr/index.ts
+  h_201ed4c689ac8b 1352-1353
+packages/i18n/src/locales/zh-CN/index.ts
+  h_201ed4c689ac8b 1348-1349
+packages/i18n/src/locales/zh-TW/index.ts
+  h_201ed4c689ac8b 1348-1349
+packages/shared/src/supervisor.test.ts
+  h_201ed4c689ac8b 12,100,114-129
+packages/shared/src/supervisor.ts
+  h_201ed4c689ac8b 103-113,119-120,127,133
+packages/shared/src/types/settings.ts
+  h_201ed4c689ac8b 106-110,354-359
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "5dd13d17a4447aa0cfe36bf7a74a3e7fb66a5ae4",
+  "prompts": {},
+  "humans": {
+    "h_201ed4c689ac8b": {
+      "author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
