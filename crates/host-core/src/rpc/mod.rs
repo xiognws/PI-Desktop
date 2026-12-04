@@ -10018,42 +10018,60 @@ mod tests {
             .map(|shell| shell.id)
     }
 
-    #[cfg(windows)]
-    fn sleeping_bash_command() -> &'static str {
-        "Start-Sleep -Seconds 30"
+    /// A command that sleeps far longer than the test's timeout, in the shell's dialect.
+    fn sleeping_bash_command(shell_id: &str) -> &'static str {
+        match crate::tools::shell::dialect_for_id(shell_id) {
+            Some("powershell") => "Start-Sleep -Seconds 30",
+            Some("cmd") => "ping -n 31 127.0.0.1 >nul",
+            _ => "sleep 30",
+        }
     }
 
-    #[cfg(not(windows))]
-    fn sleeping_bash_command() -> &'static str {
-        "sleep 30"
+    /// A command that writes `value` into `path`, in the shell's dialect.
+    fn write_marker_command(shell_id: &str, path: &Path, value: &str) -> String {
+        match crate::tools::shell::dialect_for_id(shell_id) {
+            Some("powershell") => format!("[IO.File]::WriteAllText('{}', '{value}')", path.display()),
+            Some("cmd") => format!("echo {value}> \"{}\"", path.display()),
+            _ => format!("printf {value} > '{}'", path.display()),
+        }
     }
 
-    #[cfg(windows)]
-    fn descendant_marker_bash_command(started: &Path, late: &Path) -> String {
-        format!(
-            "$null = Start-Process -FilePath powershell.exe -ArgumentList @('-NoLogo','-NoProfile','-Command',\"Start-Sleep -Milliseconds 1000; [IO.File]::WriteAllText('{}', 'late')\") -WindowStyle Hidden; [IO.File]::WriteAllText('{}', 'started'); Start-Sleep -Seconds 30",
-            late.display(),
-            started.display()
-        )
+    /// Starts a child that writes a late marker, writes the early marker itself, then
+    /// sleeps past the test's timeout - in the shell's dialect, because the tool runs it
+    /// under whichever shell is effective rather than under the host's platform.
+    fn descendant_marker_bash_command(shell_id: &str, started: &Path, late: &Path) -> String {
+        match crate::tools::shell::dialect_for_id(shell_id) {
+            Some("powershell") => format!(
+                "$null = Start-Process -FilePath powershell.exe -ArgumentList @('-NoLogo','-NoProfile','-Command',\"Start-Sleep -Milliseconds 1000; [IO.File]::WriteAllText('{}', 'late')\") -WindowStyle Hidden; [IO.File]::WriteAllText('{}', 'started'); Start-Sleep -Seconds 30",
+                late.display(),
+                started.display()
+            ),
+            Some("cmd") => format!(
+                "start /b \"\" cmd /c \"ping -n 2 127.0.0.1>nul & echo late> {}\" & echo started> {} & ping -n 31 127.0.0.1 >nul",
+                late.display(),
+                started.display()
+            ),
+            _ => format!(
+                "(sleep 1; printf late > '{}') & printf started > '{}'; sleep 30",
+                late.display(),
+                started.display()
+            ),
+        }
     }
 
-    #[cfg(not(windows))]
-    fn descendant_marker_bash_command(started: &Path, late: &Path) -> String {
-        format!(
-            "(sleep 1; printf late > '{}') & printf started > '{}'; sleep 30",
-            late.display(),
-            started.display()
-        )
-    }
-
-    #[cfg(windows)]
-    fn output_bash_command() -> &'static str {
-        "[Console]::Out.Write('out-π'); [Console]::Error.Write('err-π')"
-    }
-
-    #[cfg(not(windows))]
-    fn output_bash_command() -> &'static str {
-        "printf 'out-π'; printf 'err-π' >&2"
+    /// The command that writes to both streams, written in the dialect of the shell under
+    /// test.
+    ///
+    /// It follows the *shell*, not the host: this test runs against whichever shell is
+    /// effective, and on a machine whose default is git-bash a PowerShell-only body is a
+    /// syntax error rather than a pair of streams - which is exactly what it reported
+    /// before this changed: `ok: false` with no output.
+    fn output_bash_command(shell_id: &str) -> &'static str {
+        match crate::tools::shell::dialect_for_id(shell_id) {
+            Some("powershell") => "[Console]::Out.Write('out-π'); [Console]::Error.Write('err-π')",
+            Some("cmd") => "echo out-π& echo err-π 1>&2",
+            _ => "printf 'out-π'; printf 'err-π' >&2",
+        }
     }
 
     async fn wait_for_bash_registration(
@@ -11318,10 +11336,7 @@ mod tests {
         .unwrap();
         let state = Arc::new(Mutex::new(app_state));
         let (tx, _rx) = mpsc::unbounded_channel();
-        #[cfg(windows)]
-        let command = format!("[IO.File]::WriteAllText('{}', 'ran')", marker.display());
-        #[cfg(not(windows))]
-        let command = format!("touch '{}'", marker.display());
+        let command = write_marker_command(&current_shell_id, &marker, "ran");
 
         let result = handle_request(
             state,
@@ -11371,11 +11386,7 @@ mod tests {
         )
         .unwrap();
         let state = Arc::new(Mutex::new(app_state));
-        let command = if cfg!(windows) {
-            format!("[IO.File]::WriteAllText('{}', 'ran')", marker.display())
-        } else {
-            format!("touch '{}'", marker.display())
-        };
+        let command = write_marker_command(&current_shell_id, &marker, "ran");
 
         let result = handle_request(
             state,
@@ -11443,7 +11454,7 @@ mod tests {
                     "sessionId": session_id,
                     "toolCallId": "abort-before-approval",
                     "toolName": "Bash",
-                    "args": { "command": sleeping_bash_command() },
+                    "args": { "command": sleeping_bash_command(&shell_id) },
                     "expectedCommandShellId": shell_id,
                     "expectedCommandShellDialect": crate::tools::shell::dialect_for_id(&shell_id),
                     "mode": "agent"
@@ -11530,7 +11541,7 @@ mod tests {
                     "sessionId": session_id,
                     "toolCallId": "pending-read",
                     "toolName": "Bash",
-                    "args": { "command": sleeping_bash_command() },
+                    "args": { "command": sleeping_bash_command(&shell_id) },
                     "expectedCommandShellId": shell_id,
                     "expectedCommandShellDialect": crate::tools::shell::dialect_for_id(&shell_id),
                     "mode": "agent"
@@ -11741,7 +11752,7 @@ mod tests {
                     "sessionId": session_id,
                     "toolCallId": "abort-during-approval",
                     "toolName": "Bash",
-                    "args": { "command": sleeping_bash_command() },
+                    "args": { "command": sleeping_bash_command(&shell_id) },
                     "expectedCommandShellId": shell_id,
                     "expectedCommandShellDialect": crate::tools::shell::dialect_for_id(&shell_id),
                     "mode": "agent"
@@ -11825,7 +11836,7 @@ mod tests {
         .unwrap();
         let state = Arc::new(Mutex::new(app_state));
         let (tx, _rx) = mpsc::unbounded_channel();
-        let started_command = descendant_marker_bash_command(&started_marker, &late_marker);
+        let started_command = descendant_marker_bash_command(&shell_id, &started_marker, &late_marker);
         let session_id = session.id.clone();
         let pending_state = state.clone();
         let pending_task = tokio::spawn(async move {
@@ -11921,7 +11932,7 @@ mod tests {
         let (tx, _rx) = mpsc::unbounded_channel();
         let timeout_started = project.join("timeout-started.txt");
         let timeout_late = project.join("timeout-late.txt");
-        let timeout_command = descendant_marker_bash_command(&timeout_started, &timeout_late);
+        let timeout_command = descendant_marker_bash_command(&shell_id, &timeout_started, &timeout_late);
         let timeout_result = handle_request(
             state.clone(),
             "tools.execute",
@@ -11954,7 +11965,7 @@ mod tests {
                 "sessionId": "missing-session",
                 "toolCallId": "early-error",
                 "toolName": "Bash",
-                "args": { "command": sleeping_bash_command() },
+                "args": { "command": sleeping_bash_command(&shell_id) },
                 "expectedCommandShellId": shell_id,
                 "expectedCommandShellDialect": crate::tools::shell::dialect_for_id(&shell_id),
                 "mode": "agent"
@@ -12005,7 +12016,7 @@ mod tests {
                 "sessionId": session.id,
                 "toolCallId": "output-call",
                 "toolName": "Bash",
-                "args": { "command": output_bash_command() },
+                "args": { "command": output_bash_command(&shell_id) },
                 "expectedCommandShellId": shell_id,
                 "expectedCommandShellDialect": crate::tools::shell::dialect_for_id(&shell_id),
                 "mode": "agent"
