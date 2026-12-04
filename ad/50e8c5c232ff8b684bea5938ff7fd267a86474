@@ -1,0 +1,33 @@
+apps/pi-host/package.json
+  s_b7b29f2bdd03f8::t_3ad3469b49fa5c 3
+packages/shared/src/changelog-de.ts
+  s_b7b29f2bdd03f8::t_cd00bd9b2c6134 4-10
+packages/shared/src/changelog-en.ts
+  s_b7b29f2bdd03f8::t_63570970d45d1e 4-10
+packages/shared/src/changelog-ko.ts
+  s_b7b29f2bdd03f8::t_0a4bb0c227f45e 4-10
+packages/shared/src/changelog-pt-BR.ts
+  s_b7b29f2bdd03f8::t_06b5dc8157fc73 4-10
+packages/shared/src/changelog-tr.ts
+  s_b7b29f2bdd03f8::t_ba7f5452b2fc3a 4-10
+packages/shared/src/changelog-zh-CN.ts
+  s_b7b29f2bdd03f8::t_29b85978937b30 4-10
+packages/shared/src/changelog-zh-TW.ts
+  s_b7b29f2bdd03f8::t_d3749eba6d1070 4-10
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "ad50e8c5c232ff8b684bea5938ff7fd267a86474",
+  "prompts": {},
+  "sessions": {
+    "s_b7b29f2bdd03f8": {
+      "agent_id": {
+        "tool": "qoder-cn",
+        "id": "e2a14d0b-47ce-431f-9e32-6ca188928d50",
+        "model": "unknown"
+      },
+      "human_author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
