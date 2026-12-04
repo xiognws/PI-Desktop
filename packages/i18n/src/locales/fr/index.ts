@@ -2064,6 +2064,8 @@ sklm: {
     "streamRulesEnabled": "Règle active",
     "smoothStreaming": "Streaming fluide",
     "smoothStreamingDesc": "Libère le texte diffusé caractère par caractère pour un effet machine à écrire. Automatiquement désactivé lorsque le système préfère un mouvement réduit.",
+    "resumeInterruptedTurns": "Reprendre les tours inachevés",
+    "resumeInterruptedTurnsDesc": "Après une fermeture ou un plantage, relancer les tours encore en cours. Ils reprennent un par un après un court compte à rebours.",
     "inlineVisualizations": "Visualisations intégrées",
     "inlineVisualizationsDesc": "Affiche les cartes HTML interactives que l'agent écrit dans le répertoire de visualisations de la session. Désactivé par défaut : le prompt n'annonce aucun répertoire de visualisations, la compétence visualize est retirée et les lignes de référence existantes restent masquées.",
     "preventScreenSleep": "Empêcher la mise en veille",
@@ -3546,7 +3548,14 @@ sklm: {
       "continue": "Continuer",
       "dismiss": "Ignorer"
     }
-  }
+  },
+  startupResume: {
+    "title": "Travail inachevé",
+    "message": "{{n}} tours étaient encore en cours à la fermeture. Reprise dans {{seconds}} s, un par un.",
+    "running": "Reprise… {{n}} restant",
+    "resumeNow": "Reprendre maintenant",
+    "dismiss": "Pas maintenant",
+  },
 } satisfies EnglishCatalog;
 
 export default fr;

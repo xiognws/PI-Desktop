@@ -2066,6 +2066,8 @@ sklm: {
     streamRulesEnabled: "규칙 사용",
     smoothStreaming: "부드러운 스트리밍",
     smoothStreamingDesc: "스트리밍 텍스트를 한 글자씩 타자기 효과로 표시합니다. 시스템에서 동작 줄이기를 선호하면 자동으로 비활성화됩니다.",
+    resumeInterruptedTurns: "미완료 턴 이어서 실행",
+    resumeInterruptedTurnsDesc: "종료되거나 충돌한 뒤에도 실행 중이던 턴을 다시 실행합니다. 짧은 카운트다운 후 하나씩 재개합니다.",
     inlineVisualizations: "인라인 시각화",
     inlineVisualizationsDesc: "에이전트가 세션 시각화 디렉터리에 작성한 대화형 HTML 카드를 대화에 표시합니다. 기본적으로 꺼져 있습니다: 프롬프트에 시각화 디렉터리를 제공하지 않고 visualize 스킬을 숨기며 기존 참조 줄도 표시하지 않습니다.",
     preventScreenSleep: "화면 절전 방지",
@@ -3588,6 +3590,13 @@ importConfirm: "가져온 확장은 에이전트 프로세스 안에서 에이�
       continue: "계속",
       dismiss: "닫기",
     },
+  },
+  startupResume: {
+    title: "미완료 작업",
+    message: "종료 시 {{n}}개의 턴이 실행 중이었습니다. {{seconds}}초 후 하나씩 재개합니다.",
+    running: "재개 중… {{n}}개 남음",
+    resumeNow: "지금 재개",
+    dismiss: "나중에",
   },
 } satisfies EnglishCatalog;
 

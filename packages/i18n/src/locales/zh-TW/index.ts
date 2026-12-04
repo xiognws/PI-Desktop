@@ -2056,6 +2056,8 @@ sklm: {
     streamRulesEnabled: "啟用規則",
     smoothStreaming: "平滑串流顯示",
     smoothStreamingDesc: "將串流文字逐字釋放，產生打字機效果。系統開啟「減少動態效果」時自動停用。",
+    resumeInterruptedTurns: "啟動時繼續未完成的會話",
+    resumeInterruptedTurnsDesc: "退出或崩潰後，自動繼續當時仍在執行的會話；倒數結束後逐一恢復。",
     inlineVisualizations: "聊天內嵌視覺化",
     inlineVisualizationsDesc: "在對話中顯示智慧代理寫入工作階段視覺化目錄的互動式 HTML 卡片。預設停用：不向模型提供視覺化目錄，同時隱藏 visualize 技能，歷史引用行也不再顯示。",
     preventScreenSleep: "防止螢幕休眠",
@@ -3550,6 +3552,13 @@ sklm: {
       continue: "繼續",
       dismiss: "關閉",
     },
+  },
+  startupResume: {
+    title: "有未完成的任務",
+    message: "關閉時有 {{n}} 個會話仍在執行，{{seconds}} 秒後依序繼續。",
+    running: "正在繼續…剩餘 {{n}} 個",
+    resumeNow: "立即繼續",
+    dismiss: "忽略",
   },
 } satisfies EnglishCatalog;
 

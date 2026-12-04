@@ -42,6 +42,8 @@ import { registerProviderIpc } from "./provider-ipc";
 import { registerMemoryIpc } from "./memory-ipc";
 import { registerScheduledIpc } from "./scheduled-ipc";
 import { registerSessionIpc } from "./session-ipc";
+import { registerStartupIpc } from "./startup-ipc";
+import type { StartupResumeTracker } from "../runtime/startup-resume";
 import { registerSettingsIpc } from "./settings-ipc";
 import { registerStorageIpc } from "../storage/ipc";
 import { registerConfigSyncIpc } from "./config-sync-ipc";
@@ -65,6 +67,8 @@ import { hostUnavailable } from "./host-unavailable";
 export type RegisterIpcDependencies = {
   isQuitting: () => boolean;
   ipcMain: IpcMain;
+  /** Turns the previous run left unfinished; the renderer resumes them. */
+  startupResume: StartupResumeTracker;
   getMainWindow: () => BrowserWindow | null;
   getHost: () => HostProcess | null;
   /** Supervisor that owns the in-app provider gateways (WorkBuddy). */
@@ -155,6 +159,7 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     updater,
     dataDir,
     activeTurns,
+    startupResume,
     completionNoticeTurns,
     isTurnDispatchable,
     sessionProjects,
@@ -316,6 +321,7 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     setViewingSessionId: setNotificationViewingSessionId,
     sendToRenderer,
   });
+  registerStartupIpc({ registrar, startupResume });
   registerSessionIpc({
     registrar,
     getHost,

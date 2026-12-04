@@ -2066,6 +2066,8 @@ sklm: {
     streamRulesEnabled: "Kural etkin",
     smoothStreaming: "Düzgün akış",
     smoothStreamingDesc: "Akan metni daktilo efekti için karakter karakter gösterir. Sistem hareket azaltmayı tercih ettiğinde otomatik devre dışı kalır.",
+    resumeInterruptedTurns: "Yarım kalan turları sürdür",
+    resumeInterruptedTurnsDesc: "Kapatma veya çökme sonrası hâlâ çalışan turları yeniden başlatır. Kısa bir geri sayımdan sonra tek tek sürdürülür.",
     inlineVisualizations: "Satır içi görselleştirmeler",
     inlineVisualizationsDesc: "Aracının oturumun görselleştirme dizinine yazdığı etkileşimli HTML kartlarını gösterir. Varsayılan olarak kapalı: istem görselleştirme dizinini bildirmez, visualize becerisi gizlenir ve mevcut referans satırları gösterilmez.",
     preventScreenSleep: "Ekran uykusunu engelle",
@@ -3587,6 +3589,13 @@ importConfirm: "İçe aktarılan uzantılar ajan sürecinde, ajanın kendi araç
       continue: "Devam et",
       dismiss: "Kapat",
     },
+  },
+  startupResume: {
+    title: "Yarım kalan iş",
+    message: "Kapatıldığında {{n}} tur hâlâ çalışıyordu. {{seconds}} sn sonra tek tek sürdürülecek.",
+    running: "Sürdürülüyor… {{n}} kaldı",
+    resumeNow: "Şimdi sürdür",
+    dismiss: "Şimdi değil",
   },
 } satisfies EnglishCatalog;
 

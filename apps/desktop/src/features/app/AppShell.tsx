@@ -8,6 +8,7 @@ import { SearchDialog } from "../../components/SearchDialog";
 import { StartupRecovery } from "../../components/StartupRecovery";
 import { ToastHost } from "../../components/Toast";
 import { UpdateBanner } from "../../components/UpdateBanner";
+import { ResumeBanner } from "../../components/ResumeBanner";
 import { cx } from "../../components/ui";
 import { WindowControls } from "../../components/WindowControls";
 import { useCopyTex } from "../../hooks/use-copy-tex";
@@ -185,6 +186,7 @@ export function AppShell() {
           <PluginRendererHost />
           <ExtensionPromptHost />
           <UpdateBanner />
+          <ResumeBanner />
           {page === "settings" ? (
             <Suspense fallback={<RoutePending />}>
               <SettingsPage />

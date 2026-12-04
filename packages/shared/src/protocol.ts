@@ -19,7 +19,7 @@ export const APP_NAME = "Pi-Workspace";
  * instead of abandoning it.
  */
 export const DATA_IDENTIFIER = "PiWorkspace";
-export const APP_VERSION = "0.22.6";
+export const APP_VERSION = "0.22.9";
 
 export const APP_MENU_COMMANDS = [
   "newTask",
@@ -187,6 +187,10 @@ export const IPC = {
     sessionActivateRevision: "pi-desktop/session/activateRevision",
     sessionGetScratchPath: "pi-desktop/session/getScratchPath",
     sessionOpenScratchPath: "pi-desktop/session/openScratchPath",
+    /** Turns the previous run left unfinished, for a startup resume. */
+    startupResumePending: "pi-desktop/startup/resume/pending",
+    /** The resume was handled (or dismissed) — never offer it twice. */
+    startupResumeAcknowledge: "pi-desktop/startup/resume/acknowledge",
     projectOpenFolder: "pi-desktop/project/openFolder",
     settingsGet: "pi-desktop/settings/get",
     settingsSet: "pi-desktop/settings/set",

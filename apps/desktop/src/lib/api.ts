@@ -1018,6 +1018,13 @@ export const api = {
     invoke<{ ok: boolean; path: string }>(IPC.invoke.sessionOpenScratchPath, {
       sessionId,
     }),
+  /** Turns the previous run left unfinished, or null when there is nothing. */
+  startupResumePending: () =>
+    invoke<{ takenAt: number; clean: boolean; sessions: Array<{ sessionId: string; turnId: string }> } | null>(
+      IPC.invoke.startupResumePending,
+    ),
+  /** The resume ran or was dismissed — the offer must not repeat. */
+  acknowledgeStartupResume: () => invoke<{ ok: boolean }>(IPC.invoke.startupResumeAcknowledge),
   openProjectFolder: (path: string) =>
     invoke<{ ok: boolean; path: string }>(IPC.invoke.projectOpenFolder, path),
   renameSession: (id: string, title: string) =>

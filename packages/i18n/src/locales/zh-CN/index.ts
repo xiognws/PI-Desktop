@@ -2056,6 +2056,8 @@ sklm: {
     "streamRulesEnabled": "启用该规则",
     smoothStreaming: "平滑流式显示",
     smoothStreamingDesc: "将流式文本逐字释放，产生打字机效果。系统开启“减少动态效果”时自动禁用。",
+    resumeInterruptedTurns: "启动时继续未完成的会话",
+    resumeInterruptedTurnsDesc: "退出或崩溃后，自动继续当时仍在运行的会话；倒计时结束后逐个恢复。",
     inlineVisualizations: "聊天内嵌可视化",
     inlineVisualizationsDesc: "在对话中显示智能体写入会话可视化目录的交互式 HTML 卡片。默认关闭：不向模型提供可视化目录，同时隐藏 visualize 技能，历史引用行也不再显示。",
     preventScreenSleep: "阻止屏幕休眠",
@@ -3552,6 +3554,13 @@ sklm: {
       continue: "继续",
       dismiss: "关闭",
     },
+  },
+  startupResume: {
+    title: "有未完成的任务",
+    message: "关闭时有 {{n}} 个会话仍在运行，{{seconds}} 秒后依次继续。",
+    running: "正在继续…剩余 {{n}} 个",
+    resumeNow: "立即继续",
+    dismiss: "忽略",
   },
 } satisfies EnglishCatalog;
 

@@ -2064,6 +2064,8 @@ sklm: {
     "streamRulesEnabled": "Regla activada",
     "smoothStreaming": "Transmisión suave",
     "smoothStreamingDesc": "Libera el texto transmitido carácter por carácter para un efecto de máquina de escribir. Se desactiva automáticamente cuando el sistema prefiere movimiento reducido.",
+    "resumeInterruptedTurns": "Reanudar turnos inacabados",
+    "resumeInterruptedTurnsDesc": "Tras cerrar o fallar, vuelve a ejecutar los turnos que seguían en marcha. Se reanudan uno a uno tras una breve cuenta atrás.",
     "inlineVisualizations": "Visualizaciones en línea",
     "inlineVisualizationsDesc": "Muestra las tarjetas HTML interactivas que el agente escribe en el directorio de visualizaciones de la sesión. Desactivado por defecto: el prompt no anuncia ningún directorio de visualizaciones, la habilidad visualize no se ofrece y las líneas de referencia existentes quedan ocultas.",
     "preventScreenSleep": "Evitar suspensión de pantalla",
@@ -3546,7 +3548,14 @@ sklm: {
       "continue": "Continuar",
       "dismiss": "Descartar"
     }
-  }
+  },
+  startupResume: {
+    "title": "Trabajo inacabado",
+    "message": "Al cerrar seguían en marcha {{n}} turnos. Se reanudan en {{seconds}} s, uno a uno.",
+    "running": "Reanudando… quedan {{n}}",
+    "resumeNow": "Reanudar ahora",
+    "dismiss": "Ahora no",
+  },
 } satisfies EnglishCatalog;
 
 export default es;

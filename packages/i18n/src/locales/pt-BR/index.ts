@@ -2035,6 +2035,8 @@ export const ptBR = {
     streamRulesEnabled: "Regra ativada",
     smoothStreaming: "Exibição gradual",
     smoothStreamingDesc: "Exibe o texto recebido caractere por caractere, criando um efeito de máquina de escrever. É desativada automaticamente quando o sistema está configurado para reduzir animações.",
+    resumeInterruptedTurns: "Retomar turnos inacabados",
+    resumeInterruptedTurnsDesc: "Após fechar ou falhar, execute novamente os turnos que ainda estavam em andamento. Eles são retomados um de cada vez após uma breve contagem.",
     inlineVisualizations: "Visualizações embutidas",
     inlineVisualizationsDesc: "Mostra os cartões HTML interativos que o agente escreve no diretório de visualizações da sessão. Desativado por padrão: o prompt não anuncia diretório de visualizações, a habilidade visualize fica oculta e as linhas de referência existentes permanecem escondidas.",
     preventScreenSleep: "Impedir suspensão da tela",
@@ -3522,7 +3524,14 @@ export const ptBR = {
       continue: "Continuar",
       dismiss: "Dispensar"
     }
-  }
+  },
+  startupResume: {
+    title: "Trabalho inacabado",
+    message: "Ao fechar, {{n}} turnos ainda estavam em andamento. Retomando em {{seconds}} s, um de cada vez.",
+    running: "Retomando… faltam {{n}}",
+    resumeNow: "Retomar agora",
+    dismiss: "Agora não",
+  },
 } satisfies EnglishCatalog;
 
 export default ptBR;

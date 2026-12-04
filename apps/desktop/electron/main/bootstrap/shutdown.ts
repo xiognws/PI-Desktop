@@ -49,6 +49,8 @@ export type ShutdownDependencies = {
   getSidecar: () => AgentSidecar | null;
   getMcpControl: () => McpControlServer | null;
   activeTurns: Map<string, string>;
+  /** Writes the final running-session snapshot as the quit interrupts them. */
+  startupResume: { stop(): void };
   persistenceOutbox: PersistenceOutbox;
   inflightCheckpointer: InflightCheckpointer;
   flushEventPersistence: () => Promise<void>;
@@ -79,6 +81,7 @@ export function registerShutdownHandlers({
   getSidecar,
   getMcpControl,
   activeTurns,
+  startupResume,
   persistenceOutbox,
   inflightCheckpointer,
   flushEventPersistence,
@@ -205,6 +208,10 @@ export function registerShutdownHandlers({
       // aborted final rows can reach the transcript while host-core is alive;
       // whatever does not make it in time is covered by the last checkpoint
       // (D299). Bounded: a quit must not hang on an unresponsive provider.
+      // The exact snapshot goes first, while `activeTurns` still holds every
+      // live turn: it is what the next start resumes from, and the aborts below
+      // are what empty the map.
+      startupResume.stop();
       await settleRunningTurnsForQuit({
         activeTurns,
         getHost,

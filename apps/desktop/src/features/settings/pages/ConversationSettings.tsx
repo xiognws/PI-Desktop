@@ -50,6 +50,20 @@ export function ConversationSettings({
           />
         </SettingsRow>
         <SettingsRow
+          title={t("settings.resumeInterruptedTurns")}
+          description={t("settings.resumeInterruptedTurnsDesc")}
+        >
+          <SettingsToggle
+            checked={settings.resumeInterruptedTurnsOnStart !== false}
+            label={t("settings.resumeInterruptedTurns")}
+            onChange={() =>
+              void saveSettings({
+                resumeInterruptedTurnsOnStart: !(settings.resumeInterruptedTurnsOnStart !== false),
+              })
+            }
+          />
+        </SettingsRow>
+        <SettingsRow
           title={t("settings.inlineVisualizations")}
           description={t("settings.inlineVisualizationsDesc")}
         >

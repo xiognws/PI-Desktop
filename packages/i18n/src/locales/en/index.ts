@@ -2070,6 +2070,8 @@ sklm: {
     streamRulesEnabled: "Rule enabled",
     smoothStreaming: "Smooth streaming",
     smoothStreamingDesc: "Release streamed text character by character for a typewriter effect. Automatically disabled when the system prefers reduced motion.",
+    resumeInterruptedTurns: "Resume unfinished turns",
+    resumeInterruptedTurnsDesc: "After a quit or a crash, run the turns that were still going again. They resume one at a time after a short countdown.",
     inlineVisualizations: "Inline visualizations",
     inlineVisualizationsDesc: "Show the interactive HTML cards the agent writes into the session's visualization directory. Off by default: the prompt advertises no visualization directory, the visualize skill is withheld, and existing reference lines stay hidden.",
     preventScreenSleep: "Prevent screen sleep",
@@ -3597,6 +3599,13 @@ importConfirm: "Imported extensions run inside the agent process with the same a
       continue: "Continue",
       dismiss: "Dismiss",
     },
+  },
+  startupResume: {
+    title: "Unfinished work",
+    message: "{{n}} turns were still running when the app closed. Resuming in {{seconds}}s, one at a time.",
+    running: "Resuming… {{n}} left",
+    resumeNow: "Resume now",
+    dismiss: "Not now",
   },
 } as const;
 

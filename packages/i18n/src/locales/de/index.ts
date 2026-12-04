@@ -2064,6 +2064,8 @@ sklm: {
     "streamRulesEnabled": "Regel aktiv",
     "smoothStreaming": "Sanftes Streaming",
     "smoothStreamingDesc": "Gibt gestreamten Text zeichenweise aus, um einen Schreibmaschineneffekt zu erzeugen. Wird automatisch deaktiviert, wenn das System reduzierte Bewegung bevorzugt.",
+    "resumeInterruptedTurns": "Unterbrochene Turnen fortsetzen",
+    "resumeInterruptedTurnsDesc": "Nach einem Beenden oder Absturz die Turnen erneut starten, die noch liefen. Sie laufen nach einem kurzen Countdown nacheinander weiter.",
     "inlineVisualizations": "Inline-Visualisierungen",
     "inlineVisualizationsDesc": "Zeigt die interaktiven HTML-Karten, die der Agent in das Visualisierungsverzeichnis der Sitzung schreibt. Standardmäßig aus: Der Prompt nennt kein Visualisierungsverzeichnis, der visualize-Skill wird zurückgehalten und vorhandene Referenzzeilen bleiben ausgeblendet.",
     "preventScreenSleep": "Bildschirmsperre verhindern",
@@ -3546,7 +3548,14 @@ sklm: {
       "continue": "Weiter",
       "dismiss": "Verwerfen"
     }
-  }
+  },
+  startupResume: {
+    "title": "Unterbrochene Arbeit",
+    "message": "Beim Beenden liefen noch {{n}} Turnen. Fortsetzung in {{seconds}} s, nacheinander.",
+    "running": "Wird fortgesetzt… {{n}} verbleibend",
+    "resumeNow": "Jetzt fortsetzen",
+    "dismiss": "Nicht jetzt",
+  },
 } satisfies EnglishCatalog;
 
 export default de;
