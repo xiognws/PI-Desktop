@@ -1,0 +1,16 @@
+packages/agent-runtime/scripts/bundle-assets.test.mjs
+  h_201ed4c689ac8b 47-50
+packages/agent-runtime/vitest.config.ts
+  h_201ed4c689ac8b 5-10
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "671c3ff27e3dd2d9fbc1f220a9ad3846b819ec2f",
+  "prompts": {},
+  "humans": {
+    "h_201ed4c689ac8b": {
+      "author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
