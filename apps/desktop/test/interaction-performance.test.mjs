@@ -45,7 +45,10 @@ test("chat configuration errors still navigate to agent settings", () => {
 test("secondary destinations stay outside the initial shell bundle", () => {
   assert.match(appShell, /const SettingsPage = lazy/);
   assert.match(appShell, /import\("\.\.\/\.\.\/pages\/SettingsPage"\)/);
-  assert.match(appShell, /import\("\.\.\/\.\.\/pages\/PluginsPage"\)/);
+  // Plugins stopped being a page the shell imports when surfaces took over the
+  // window (11a0e13b7): the shell lazy-loads the surface shells, and no
+  // destination page may sit in the initial bundle as a static import.
+  assert.doesNotMatch(appShell, /^import\s[^;]*pages\/(Settings|Plugins)Page/m);
   assert.match(appShell, /<Suspense fallback=\{<RoutePending \/>\}>/);
 });
 

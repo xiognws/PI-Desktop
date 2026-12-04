@@ -249,7 +249,7 @@ test("native anchoring covers the read, the follow writer covers the tail", asyn
   );
   assert.match(styles, /\.thread-scroll\[data-follow="false"\] \{\s*overflow-anchor: auto;/);
   assert.match(styles, /\.thread-scroll\[data-follow="true"\] \{\s*overflow-anchor: none;/);
-  assert.match(component, /data-follow=\{showJump \? "false" : "true"\}/);
+  assert.match(component, /data-follow=\{showJump && !loadingOlder \? "false" : "true"\}/);
 });
 
 test("a history hold never writes a jump larger than the viewport", async () => {
@@ -263,4 +263,36 @@ test("a history hold never writes a jump larger than the viewport", async () => 
   );
   assert.match(hook, /const nudge =\n?\s*Number\.isFinite\(delta\) && rect\.height > 0 && Math\.abs\(delta\) <= scroller\.clientHeight;/);
   assert.match(hook, /else if \(!nudge\) \{\s*held\.point = contentPoint\(scroller, content, held\.position\);/);
+});
+
+test("one writer owns the position, chosen by who is reading", async () => {
+  // Native anchoring holds the reader's text inside the frame; the app's hold is
+  // a second writer on the same scrollTop and it measured with a forced layout on
+  // every scroll event, which is the stutter while a turn streams.
+  const { readFileSync } = await import("node:fs");
+  const paging = readFileSync(
+    new URL("../src/features/chat/transcript/hooks/useTranscriptHistoryPaging.ts", import.meta.url),
+    "utf8",
+  );
+  const scroll = readFileSync(
+    new URL("../src/features/chat/transcript/hooks/useTranscriptScroll.ts", import.meta.url),
+    "utf8",
+  );
+  assert.match(paging, /const browserOwnsPosition = useCallback\(\s*\(\) => holdRef\.current === null && callbacks\.current\.isReaderOwned\(\),/);
+  // Both entry points bail out before any measurement or write.
+  assert.equal((paging.match(/if \(browserOwnsPosition\(\)\) \{/g) ?? []).length, 2);
+  assert.match(paging, /if \(browserOwnsPosition\(\)\) \{\s*readingRef\.current = null;\s*return false;/);
+  assert.match(scroll, /isReaderOwned: \(\) => !pinnedRef\.current,/);
+});
+
+test("the reading bookmark is one hit test, not a scan of every row", async () => {
+  // `captureTranscriptReadingPosition` runs on every scroll event and on every
+  // streaming delta's resize. Scanning the mounted rows cost a rect per row ahead
+  // of the reader; the row at the top edge is a single hit test.
+  const { readFileSync } = await import("node:fs");
+  const source = readFileSync(new URL("../src/lib/transcript-reading-position.ts", import.meta.url), "utf8");
+  assert.match(source, /function visibleRowAtPoint\(/);
+  assert.match(source, /const hit = visibleRowAtPoint\(content, viewport\);\s*if \(hit\) \{/);
+  // The scan stays as the fallback for documents without a hit test.
+  assert.match(source, /for \(const selector of \["\[data-message-id\]", "\[data-minimap-id\]"\]\) \{/);
 });

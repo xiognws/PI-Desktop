@@ -43,12 +43,18 @@ function contentPoint(scroller: HTMLElement, content: HTMLElement, position: Tra
 
 /** Single-flight page IO and pre-paint anchoring follow the reader's newest
  * position without blocking input. Cancelled IO cannot acquire a newer target. */
-export function useTranscriptHistoryPaging({ scrollRef, contentRef, visible, sourceHead, canRetain, onStart, onPosition, onSettled }: {
+export function useTranscriptHistoryPaging({ scrollRef, contentRef, visible, sourceHead, canRetain, isReaderOwned, onStart, onPosition, onSettled }: {
   scrollRef: RefObject<HTMLDivElement | null>;
   contentRef: RefObject<HTMLDivElement | null>;
   visible: boolean;
   sourceHead: string | undefined;
   canRetain: (paging: boolean) => boolean;
+  /**
+   * True when the reader, not follow, owns the scroll position. The scroll shell
+   * turns native anchoring on for exactly that state, so a hold here would be a
+   * second writer on the same `scrollTop`.
+   */
+  isReaderOwned: () => boolean;
   onStart: () => void;
   onPosition: (top: number) => void;
   onSettled: () => void;
@@ -69,8 +75,22 @@ export function useTranscriptHistoryPaging({ scrollRef, contentRef, visible, sou
   const retry = useCallback(() => { autoBlockedRef.current = false; }, []);
   const [phase, setPhase] = useState<"idle" | "mount" | "page">("idle");
   const [, refresh] = useState(0);
-  const callbacks = useRef({ canRetain, onStart, onPosition, onSettled });
-  callbacks.current = { canRetain, onStart, onPosition, onSettled };
+  const callbacks = useRef({ canRetain, isReaderOwned, onStart, onPosition, onSettled });
+  callbacks.current = { canRetain, isReaderOwned, onStart, onPosition, onSettled };
+  /**
+   * While the reader owns the viewport, native anchoring already holds their text
+   * across every estimate-to-real layout change, and it does it inside the frame.
+   * A hold on top of that re-measures with `getBoundingClientRect` on every scroll
+   * event - a forced layout while `content-visibility` rows are laying out - and
+   * then writes a correction the browser had already made, which is what the
+   * reader sees as drift, worst while a turn streams and every delta resizes the
+   * content. Paging keeps its hold: replacing history above the reader is a commit
+   * the browser cannot anchor across.
+   */
+  const browserOwnsPosition = useCallback(
+    () => holdRef.current === null && callbacks.current.isReaderOwned(),
+    [],
+  );
   const readingHold = useCallback(() => {
     if (!callbacks.current.canRetain(holdRef.current !== null)) {
       readingRef.current = null;
@@ -102,6 +122,13 @@ export function useTranscriptHistoryPaging({ scrollRef, contentRef, visible, sou
   }, [contentRef, scrollRef]);
   const isHeld = useCallback(() => holdRef.current !== null, []);
   const track = useCallback((windowSize = 0) => {
+    // Nothing to hold: the browser is holding it. Returning before the reads is
+    // the difference between a scroll event that costs a forced layout and one
+    // that costs nothing.
+    if (browserOwnsPosition()) {
+      readingRef.current = null;
+      return;
+    }
     let held = readingHold();
     if (!held && callbacks.current.canRetain(false)) {
       held = captureHold(windowSize);
@@ -129,8 +156,14 @@ export function useTranscriptHistoryPaging({ scrollRef, contentRef, visible, sou
       held.point = contentPoint(scroller, content, held.position);
     }
     held.top = scroller.scrollTop;
-  }, [captureHold, contentRef, readingHold, scrollRef]);
+  }, [browserOwnsPosition, captureHold, contentRef, readingHold, scrollRef]);
   const restore = useCallback(() => {
+    // Same split as `track`: while the reader owns the viewport the browser's
+    // anchoring is the writer, and a second write on the same frame is the drift.
+    if (browserOwnsPosition()) {
+      readingRef.current = null;
+      return false;
+    }
     const held = readingHold();
     const scroller = scrollRef.current;
     const content = contentRef.current;
@@ -170,7 +203,7 @@ export function useTranscriptHistoryPaging({ scrollRef, contentRef, visible, sou
     if (Math.abs(scroller.scrollTop - before) > 1) held.stableFrames = 0;
     callbacks.current.onPosition(scroller.scrollTop);
     return changed || Math.abs(scroller.scrollTop - before) > 0.5;
-  }, [contentRef, readingHold, scrollRef, track]);
+  }, [browserOwnsPosition, contentRef, readingHold, scrollRef, track]);
 
   const run = useCallback((action: () => void | Promise<void>, windowSize: number, page = false) => {
     const scroller = scrollRef.current;

@@ -210,6 +210,10 @@ export function useTranscriptScroll({
     scrollRef, contentRef, visible: paneVisible, sourceHead: messages[0]?.id, onStart: startHistoryReading,
     canRetain: (paging) => paneVisible && !pinnedRef.current && (paging || (!latestNavigation.isActive() &&
       !readingPositionPendingRef.current && !isDisclosureAnchorHeld() && !searchTarget)),
+    // Native anchoring is the writer while the reader holds the viewport (the
+    // scroll shell turns it on for exactly this state); while follow is pinned
+    // this hook still owns the position around a page.
+    isReaderOwned: () => !pinnedRef.current,
     onPosition: recordScrollPosition, onSettled: rememberReadingPosition,
   });
   const releaseNavigationFollow = useCallback(() => {

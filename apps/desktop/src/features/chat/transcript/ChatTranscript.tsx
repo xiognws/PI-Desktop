@@ -503,13 +503,15 @@ function TranscriptBody({
         rows means a row that has not been laid out yet reports an estimated
         height, so the browser's own anchoring is the only compensation that runs
         between two wheel events; pinned follow writes `scrollTop` itself, where
-        anchoring would tug against it.
+        anchoring would tug against it. A history page is the same case as follow
+        even when the reader is unpinned: the page is inserted above them and the
+        hold measures that insertion itself.
       */}
       <div
         className="thread-scroll"
         ref={scrollRef}
         data-scroll-owner="transcript"
-        data-follow={showJump ? "false" : "true"}
+        data-follow={showJump && !loadingOlder ? "false" : "true"}
         onContextMenu={onContextMenu}
         onScroll={handleScroll}
         role="log"
