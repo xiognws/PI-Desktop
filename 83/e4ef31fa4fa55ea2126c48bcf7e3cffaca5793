@@ -1,0 +1,60 @@
+apps/desktop/electron/main/index.ts
+  h_201ed4c689ac8b 98,1072-1087,1123-1125
+apps/desktop/electron/main/runtime/host.ts
+  h_201ed4c689ac8b 67-71,104,143-145
+apps/desktop/electron/main/super-agent-bridge.ts
+  h_201ed4c689ac8b 39-42,265-266,406-407,409-415,442,457-468,550-558
+apps/desktop/electron/main/supervisor-task-events.ts
+  h_201ed4c689ac8b 1-135
+apps/desktop/electron/test/super-agent-bridge.test.mjs
+  h_201ed4c689ac8b 804-851
+apps/desktop/electron/test/supervisor-task-events.test.mjs
+  h_201ed4c689ac8b 1-116
+apps/desktop/src/components/WorkItemsDock.tsx
+  h_201ed4c689ac8b 55
+apps/desktop/src/lib/api.ts
+  h_201ed4c689ac8b 244-245
+crates/agent-core/src/super_agent/mod.rs
+  h_201ed4c689ac8b 271-273,314-315,344,426-427,429,435-438,557,566-569,891-895,929
+crates/agent-core/src/super_agent/router.rs
+  h_201ed4c689ac8b 113-117,119,122,125,226-234,242,267,271,275-276,278,281,285,291-299,309-311,316,322,787,831,842-845,857-859,870-892
+crates/agent-core/src/super_agent/work_item.rs
+  h_201ed4c689ac8b 375,401-404
+crates/agent-core/src/super_agent/worker.rs
+  h_201ed4c689ac8b 150-152,177-181,227,436,536-546
+crates/agent-core/tests/superagent_rpc.rs
+  h_201ed4c689ac8b 785-915
+docs/adr/0438-proactive-work-names-the-rule-that-allowed-it.md
+  h_201ed4c689ac8b 1-80
+docs/notes/super-agent-integration-plan.md
+  h_201ed4c689ac8b 200-221
+packages/i18n/src/locales/de/index.ts
+  h_201ed4c689ac8b 1163
+packages/i18n/src/locales/en/index.ts
+  h_201ed4c689ac8b 1175
+packages/i18n/src/locales/es/index.ts
+  h_201ed4c689ac8b 1163
+packages/i18n/src/locales/fr/index.ts
+  h_201ed4c689ac8b 1163
+packages/i18n/src/locales/ko/index.ts
+  h_201ed4c689ac8b 1172
+packages/i18n/src/locales/pt-BR/index.ts
+  h_201ed4c689ac8b 1162
+packages/i18n/src/locales/tr/index.ts
+  h_201ed4c689ac8b 1172
+packages/i18n/src/locales/zh-CN/index.ts
+  h_201ed4c689ac8b 1168
+packages/i18n/src/locales/zh-TW/index.ts
+  h_201ed4c689ac8b 1168
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "83e4ef31fa4fa55ea2126c48bcf7e3cffaca5793",
+  "prompts": {},
+  "humans": {
+    "h_201ed4c689ac8b": {
+      "author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
