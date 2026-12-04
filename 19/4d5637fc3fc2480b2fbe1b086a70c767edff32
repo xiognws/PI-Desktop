@@ -1,0 +1,66 @@
+apps/desktop/electron/main/index.ts
+  h_201ed4c689ac8b 1198
+apps/desktop/electron/main/ipc/register.ts
+  h_201ed4c689ac8b 49,76-77,145,370-373
+apps/desktop/electron/main/ipc/super-agent-ipc.ts
+  h_201ed4c689ac8b 1-55
+apps/desktop/electron/main/runtime/sidecar.ts
+  h_201ed4c689ac8b 143-150,979-999,1024-1025
+apps/desktop/electron/main/super-agent-bridge.ts
+  h_201ed4c689ac8b 50-56,257-260,497-524
+apps/desktop/electron/test/super-agent-bridge.test.mjs
+  h_201ed4c689ac8b 766-803
+apps/desktop/src/components/TaskDock.tsx
+  h_201ed4c689ac8b 3,8-9,78-91,101,214-224
+apps/desktop/src/components/WorkItemsDock.tsx
+  h_201ed4c689ac8b 1-92
+apps/desktop/src/features/chat/work-items/useWorkItems.ts
+  h_201ed4c689ac8b 1-73
+apps/desktop/src/lib/api.ts
+  h_201ed4c689ac8b 210-245,1089-1095
+apps/desktop/src/styles/composer.css
+  h_201ed4c689ac8b 1309-1326
+crates/agent-core/src/sidecar.rs
+  h_201ed4c689ac8b 683-684,3582-3600
+crates/agent-core/src/super_agent/mod.rs
+  h_201ed4c689ac8b 33,64-67,262,299-301,332,405,424,439-449,557-559,696,807-838,869,899
+crates/agent-core/src/super_agent/work_item.rs
+  h_201ed4c689ac8b 1-566
+crates/agent-core/tests/superagent_rpc.rs
+  h_201ed4c689ac8b 510-784
+docs/adr/0437-a-work-item-is-the-unit-and-its-stage-is-derived.md
+  h_201ed4c689ac8b 1-95
+docs/notes/super-agent-integration-plan.md
+  h_201ed4c689ac8b 157-175
+packages/i18n/src/locales/de/index.ts
+  h_201ed4c689ac8b 1155-1169
+packages/i18n/src/locales/en/index.ts
+  h_201ed4c689ac8b 1167-1181
+packages/i18n/src/locales/es/index.ts
+  h_201ed4c689ac8b 1155-1169
+packages/i18n/src/locales/fr/index.ts
+  h_201ed4c689ac8b 1155-1169
+packages/i18n/src/locales/ko/index.ts
+  h_201ed4c689ac8b 1164-1178
+packages/i18n/src/locales/pt-BR/index.ts
+  h_201ed4c689ac8b 1154-1168
+packages/i18n/src/locales/tr/index.ts
+  h_201ed4c689ac8b 1164-1178
+packages/i18n/src/locales/zh-CN/index.ts
+  h_201ed4c689ac8b 1160-1174
+packages/i18n/src/locales/zh-TW/index.ts
+  h_201ed4c689ac8b 1160-1174
+packages/shared/src/protocol.ts
+  h_201ed4c689ac8b 199-200
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "194d5637fc3fc2480b2fbe1b086a70c767edff32",
+  "prompts": {},
+  "humans": {
+    "h_201ed4c689ac8b": {
+      "author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
