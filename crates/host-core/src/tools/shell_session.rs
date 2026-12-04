@@ -514,6 +514,10 @@ pub(crate) async fn attempt(
         CellStop::Ended => {
             *guard = Some(session);
             slot.touch();
+            // The persistent path is never the sandboxed one: it reuses a long-lived
+            // shell over a control pipe, which a contained child cannot be given. It
+            // therefore keeps the pair shape its caller already models, and the two shapes
+            // meet here rather than at every call site.
             PersistentAttempt::Done(bash_success_result(
                 &run.stdout,
                 &run.stderr,
@@ -521,7 +525,8 @@ pub(crate) async fn attempt(
                 scratch,
                 &options.command_shell_id,
                 budgets,
-            ))
+            )
+            .map_err(|error| (error.code, error.message)))
         }
         CellStop::TimedOut => {
             // A wedged shell dies here; the next call starts a fresh one.

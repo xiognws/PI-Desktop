@@ -3542,7 +3542,7 @@ fn bash_success_result(
     scratch: Option<&Path>,
     command_shell_id: &str,
     budgets: ShellBudgets,
-) -> Result<Value, (String, String)> {
+) -> Result<Value, hashline::ToolError> {
     let (stdout, stream_trunc_out) = stdout.result();
     let (stderr, stream_trunc_err) = stderr.result();
     if let Some(error) = stderr
@@ -3550,7 +3550,7 @@ fn bash_success_result(
         .and_then(|(_, value)| value.lines().next())
     {
         if let Some((code, message)) = error.split_once('\t') {
-            return Err((code.to_string(), message.to_string()));
+            return Err(hashline::ToolError::new(code.to_string(), message.to_string()));
         }
     }
     // The streaming capture above bounds what the host holds in memory; these
@@ -3608,10 +3608,14 @@ async fn bash_contained(
     // same is true under an AppContainer and under both MXC backends. Running it
     // uncontained would be the one thing a sandbox must never do: silently not apply.
     if sandbox::is_unsupported_by_sandbox(program) {
-        return Err((
-            "SANDBOX_UNSUPPORTED_SHELL".to_string(),
-            "the sandbox is on and this call uses a POSIX shell (git-bash). MSYS needs to              modify its own token's default DACL and to create a named directory object,              and every Windows containment available here refuses both              (NtSetInformationToken/TokenDefaultDacl and NtCreateDirectoryObject,              0xC0000022). Switch the shell to PowerShell, or turn the sandbox off for this              call."
-                .to_string(),
+        return Err(hashline::ToolError::new(
+            "SANDBOX_UNSUPPORTED_SHELL",
+            "the sandbox is on and this call uses a POSIX shell (git-bash). MSYS needs to \
+             modify its own token's default DACL and to create a named directory object, \
+             and every Windows containment available here refuses both \
+             (NtSetInformationToken/TokenDefaultDacl and NtCreateDirectoryObject, \
+             0xC0000022). Switch the shell to PowerShell, or turn the sandbox off for this \
+             call.",
         ));
     }
 
@@ -4435,14 +4439,14 @@ mod tests {
         .await
         .expect_err("a POSIX shell was contained");
         assert_eq!(
-            refusal.0, "SANDBOX_UNSUPPORTED_SHELL",
+            refusal.code, "SANDBOX_UNSUPPORTED_SHELL",
             "the refusal code is not stable: {}",
-            refusal.1
+            refusal.message
         );
         assert!(
-            refusal.1.contains("TokenDefaultDacl"),
+            refusal.message.contains("TokenDefaultDacl"),
             "the refusal does not carry the measurement: {}",
-            refusal.1
+            refusal.message
         );
     }
 
