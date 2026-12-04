@@ -181,8 +181,13 @@ export function createSmartRouting({ logger, statePath }: SmartRoutingDeps) {
     schedulePersist();
   }
 
-  function closeTurn(sessionId: string): void {
-    const turn = inFlight.get(sessionId) ?? { steps: 0, producedText: false, failed: false };
+  function closeTurn(sessionId: string, trigger: "turn_end" | "agent_end"): void {
+    const open = inFlight.get(sessionId);
+    // One turn, one record. `turn_end` and `agent_end` both end a turn, and a
+    // runtime that sends both must not count the second one as an empty turn that
+    // owes supervision.
+    if (!open && memory.has(sessionId)) return;
+    const turn = open ?? { steps: 0, producedText: false, failed: false };
     inFlight.delete(sessionId);
     const previous = memoryOf(sessionId);
     // Evidence, not a guess: a cheap turn that failed or answered nothing is
@@ -201,7 +206,7 @@ export function createSmartRouting({ logger, statePath }: SmartRoutingDeps) {
     // wrote nothing" look identical — this line separates them.
     logger.app("session", "info", "smart routing turn closed", {
       sessionId,
-      data: { steps: turn.steps, owed, stickyMain, failed: turn.failed },
+      data: { trigger, steps: turn.steps, owed, stickyMain, failed: turn.failed },
     });
   }
 
@@ -240,7 +245,14 @@ export function createSmartRouting({ logger, statePath }: SmartRoutingDeps) {
         if (!delegated) turnOf(sessionId).failed = true;
         return;
       case "turn_end":
-        closeTurn(sessionId);
+        closeTurn(sessionId, "turn_end");
+        return;
+      // The Rust kernel closes a prompt with `agent_end`; it does not always send a
+      // `turn_end` of its own. Waiting for one kept the routing memory empty for a
+      // whole day of turns, and an empty memory routes every short prompt — "继续"
+      // included — to the cheap half, unsupervised.
+      case "agent_end":
+        closeTurn(sessionId, "agent_end");
         return;
       default:
         return;
