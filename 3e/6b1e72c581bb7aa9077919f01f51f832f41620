@@ -1,0 +1,32 @@
+crates/autotest-core/src/exec.rs
+  h_201ed4c689ac8b 213-341,538-589,840,845
+crates/autotest-core/src/workflow/dut_stub.rs
+  h_201ed4c689ac8b 1-740
+crates/autotest-core/src/workflow/dut_stub_tests.rs
+  h_201ed4c689ac8b 1-612
+crates/autotest-core/src/workflow/execution.rs
+  h_201ed4c689ac8b 34-145,160,165,170-174,188-198,208-211
+crates/autotest-core/src/workflow/mod.rs
+  h_201ed4c689ac8b 25-27
+crates/autotest-core/src/workflow/recipe_calls.rs
+  h_201ed4c689ac8b 29-33,853,882,927,1007,1150,1225,1273,1318
+crates/autotest-core/src/workflow/report.rs
+  h_201ed4c689ac8b 187-194
+crates/autotest-core/src/workflow/routes_author.rs
+  h_201ed4c689ac8b 26,30-32,181-245,252,604-623,669-679,690,692-707,718
+crates/autotest-core/src/workflow/routes_runs.rs
+  h_201ed4c689ac8b 152-157,179
+crates/autotest-core/src/workflow/scripts.rs
+  h_201ed4c689ac8b 3-9,82-88,94,184-196,207-213,252-255,280-283,295,306-308,314,321-322,332-335,343-344
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "3e6b1e72c581bb7aa9077919f01f51f832f41620",
+  "prompts": {},
+  "humans": {
+    "h_201ed4c689ac8b": {
+      "author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
