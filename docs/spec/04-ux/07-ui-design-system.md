@@ -771,28 +771,31 @@ CSS custom properties on `:root` (D146):
 
 ### 8.3 Startup splash (boot feedback)
 
-A launch is covered by two surfaces, in order: the **launch window** while the
+A launch is covered by two surfaces, in order: the **launch icon** while the
 process starts, then the **boot splash** inside the shell while the renderer
 waits for state. They are different windows and different code.
 
-**Launch window** (`electron/main/startup-splash.ts`, `startup-splash-html.ts`):
-the first thing the ready handler does, before anything awaits — the boot
-animation preference, the backend boot and window construction all take time, and
-until the shell paints a double-click would otherwise look like nothing happened.
+**Launch icon** (`electron/main/startup-splash.ts`, `startup-splash-html.ts`):
+created from `entry.ts` the moment Electron reports ready — before storage
+preparation and long before the composition root's module graph is imported,
+because that graph, not the window, is the slow part of a launch.
 
-- 420×232 frameless window, `show: false` until its page is painted, then
-  `showInactive()` — it never takes the foreground, never enters the taskbar, and
-  cannot be minimised or resized
-- One self-contained `data:` page: app icon (from `build/icon.png` in dev,
-  `resources/tray-icon.png` packaged, downscaled to 144px and inlined as base64),
-  shell name, tagline, `app.starting`, and a CSS sweep bar. Nothing is fetched —
-  this page paints before any bundle, protocol, or settings read exists
-- Palette follows `nativeTheme.shouldUseDarkColors`; the whole surface is a drag
-  handle; reduced motion freezes the bar
-- Dismissal is driven by the shell, not by a delay: the splash closes on the main
-  window's `show` event (or immediately if that window is already visible), and
-  a 30s safety timer plus `before-quit` guarantee it cannot outlive its launch
-- A launch that lost the single-instance lock never creates one
+- A 136×136 **transparent** frameless window whose page is the mark alone: a
+  96px icon on nothing. No name, no tagline, no progress bar, no card
+- The only motion is a slow opacity pulse on the mark, plus a window-level
+  fade — up on arrival (`setOpacity(0)` → 1 over 180ms after `showInactive()`) and
+  down on dismissal, then destroyed. Reduced motion stops the pulse
+- Icon source: `build/icon.png` in dev, `resources/tray-icon.png` packaged, read
+  through `nativeImage`, downscaled to 192px and inlined as base64. The page
+  fetches nothing, because it paints before any bundle, protocol, or settings read
+  exists; an installation without a readable icon falls back to a gradient tile
+- Never takes focus (`focusable: false`, `showInactive()`), never enters the
+  taskbar, cannot be resized or minimised, and is draggable as a whole
+- One per process (`showStartupSplashOnce`): the boot path attaches the shell to
+  the instance `entry.ts` already created instead of opening a second one
+- Dismissal is the shell's signal, not a delay: it closes on the main window's
+  `show` event (immediately if that window is already visible), with a 30s safety
+  timer and `before-quit` behind it
 
 While Electron bootstrap is not yet ready, the renderer paints a full-window
 **startup splash** (`StartupSplash`, `data-testid="startup-splash"`) instead of

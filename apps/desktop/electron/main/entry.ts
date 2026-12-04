@@ -1,6 +1,8 @@
 import { app } from "electron";
 import { defaultDataDir, explicitDataDir, hasSingleInstanceLock } from "./installation";
 import { prepareStorage } from "./storage/bootstrap";
+import { showStartupSplashOnce } from "./startup-splash";
+import { APP_NAME } from "@pi-workspace/shared";
 import {
   capturePreviousRunMarker,
   recordExitReason,
@@ -8,6 +10,14 @@ import {
   startRunMarkerHeartbeat,
   writeRunMarker,
 } from "./run-marker.js";
+
+// The launch mark goes up the instant Electron is ready: before storage
+// preparation, and long before `./index` is imported, because that module graph —
+// not the window — is the slow part of a launch. Registered here, outside the
+// storage chain, so a slow disk cannot delay the only thing on screen.
+void app.whenReady().then(() => {
+  showStartupSplashOnce({ title: APP_NAME });
+});
 
 // Do not top-level-await Electron readiness: module evaluation gates the ready event.
 // The full composition root is imported only after offline maintenance has finished.

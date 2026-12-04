@@ -38,7 +38,7 @@ const bundledEntry = await build({
     }));
     builder.onResolve({ filter: /^electron$|^\.\/(logger|main-process-errors|index|storage\/bootstrap)$/ }, (args) => ({ path: args.path, namespace: "installation-test-boundary" }));
     builder.onLoad({ filter: /.*/, namespace: "installation-test-boundary" }, (args) => {
-      if (args.path === "electron") return { contents: "export const app = globalThis.__installationHarness.app; export class BrowserWindow { static getAllWindows() { return []; } }" };
+      if (args.path === "electron") return { contents: "export const app = globalThis.__installationHarness.app; export class BrowserWindow { static getAllWindows() { return []; } } export const nativeImage = { createFromPath: () => ({ isEmpty: () => true }) }; export const nativeTheme = { shouldUseDarkColors: false };" };
       if (args.path === "./logger") return { contents: "export function ignoreBrokenStdio() {}" };
       if (args.path === "./main-process-errors") return { contents: "export function installMainProcessErrorHandlers() {}" };
       if (args.path === "./storage/bootstrap") return { contents: "export function prepareStorage(root, override) { return globalThis.__installationHarness.prepareStorage(root, override); }" };
@@ -81,6 +81,10 @@ async function launchInstallation(t, { override, development = false, managed = 
       quit: () => calls.push(["quit"]),
       exit: (code) => calls.push(["exit", code]),
       on: () => {},
+      once: () => {},
+      // A launch that never becomes ready never draws the launch mark, which is
+      // exactly the state these installation tests want to observe.
+      whenReady: () => new Promise(() => {}),
       commandLine: { hasSwitch: () => false, appendSwitch: () => {} },
     },
     prepareStorage: (...args) => { storageCalls.push(args); return storageReady; },

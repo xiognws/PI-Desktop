@@ -1,31 +1,34 @@
 import { app, BrowserWindow, nativeImage, nativeTheme } from "electron";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { startupSplashHtml, type StartupSplashCopy } from "./startup-splash-html";
+import { startupLaunchIconHtml } from "./startup-splash-html";
 
 /**
- * The launch surface: the window a double-click has something to show in while
- * Electron starts, the frozen main process builds its graph, and the first frame
- * of the real shell is still a second away.
+ * The launch icon: the app's mark on screen while Electron starts, the frozen
+ * main process builds its graph, and the first frame of the real shell is still a
+ * second away.
  *
- * It is a separate frameless window, created as the first thing the ready handler
- * does, and destroyed when the shell window is actually shown. It never takes
- * focus, never appears in the taskbar, and is capped by a safety timer so a boot
- * that fails before any window exists cannot leave it in front of the desktop.
+ * A transparent, icon-sized window with nothing but the mark in it — no name, no
+ * progress bar. Created as the first thing the ready handler does and destroyed
+ * when the shell window is actually shown. It never takes focus, never appears in
+ * the taskbar, and is capped by a safety timer so a boot that fails before any
+ * window exists cannot leave it on the desktop.
  */
 
-const WIDTH = 420;
-const HEIGHT = 232;
-/** A launch surface that outlives its launch is just a window blocking the app. */
+const SIZE = 136;
+/** A launch mark that outlives its launch is just a window blocking the app. */
 const SAFETY_CLOSE_MS = 30_000;
-/** Enough pixels for a 72px mark at 2x; keeps the inline page small. */
-const ICON_PIXELS = 144;
+/** Enough pixels for the 96px mark at 2x; keeps the inline page small. */
+const ICON_PIXELS = 192;
+/** Fade up on arrival and down on dismissal: the mark should not blink on or off. */
+const FADE_MS = 180;
+const FADE_STEP_MS = 15;
 
 export type StartupSplash = {
   /** Destroy the window and stop listening. Idempotent. */
   close(): void;
   /**
-   * Close the splash the moment the shell window is on screen. Called after the
+   * Close the mark the moment the shell window is on screen. Called after the
    * main window exists: `ready-to-show` fires before `show`, and the shell is
    * revealed by its own show call, so this listens for the show rather than
    * guessing at a delay.
@@ -55,18 +58,24 @@ function iconDataUrl(path: string | undefined): string | null {
 }
 
 export function showStartupSplash({
-  copy,
+  title,
   log,
 }: {
-  copy: StartupSplashCopy;
+  /** Window title for the OS; the window itself shows only the mark. */
+  title: string;
   log?: (message: string, data?: Record<string, unknown>) => void;
 }): StartupSplash {
   const dark = nativeTheme.shouldUseDarkColors;
   const window = new BrowserWindow({
-    width: WIDTH,
-    height: HEIGHT,
+    width: SIZE,
+    height: SIZE,
     show: false,
     frame: false,
+    // Transparent, because the surface is the icon: a background would be a
+    // second thing on screen that the user did not ask for.
+    transparent: true,
+    backgroundColor: "#00000000",
+    hasShadow: false,
     resizable: false,
     movable: true,
     minimizable: false,
@@ -74,12 +83,10 @@ export function showStartupSplash({
     fullscreenable: false,
     skipTaskbar: true,
     alwaysOnTop: true,
-    // Never take focus: the launch belongs to the app being started, and a splash
+    // Never take focus: the launch belongs to the app being started, and a mark
     // that steals the foreground steals it from whatever the user was doing.
     focusable: false,
-    roundedCorners: true,
-    backgroundColor: dark ? "#141416" : "#f6f6f7",
-    title: copy.name,
+    title,
     webPreferences: {
       sandbox: true,
       contextIsolation: true,
@@ -94,7 +101,7 @@ export function showStartupSplash({
   let shell: BrowserWindow | null = null;
   let onShellGone: (() => void) | null = null;
 
-  const close = () => {
+  const close = (immediate = false) => {
     if (closed) return;
     closed = true;
     if (timer) clearTimeout(timer);
@@ -105,31 +112,74 @@ export function showStartupSplash({
     }
     shell = null;
     onShellGone = null;
-    if (!window.isDestroyed()) window.destroy();
+    if (window.isDestroyed()) return;
+    // Fade out rather than vanish: the mark and the shell window are two surfaces
+    // meeting in the same place, and a hard cut between them reads as a flicker.
+    fade(0, () => {
+      if (!window.isDestroyed()) window.destroy();
+    }, immediate ? 0 : FADE_MS);
   };
+
+  /**
+   * Window-level opacity, not a CSS transition: it animates even while the
+   * renderer is still parsing the page, and it is the same gesture in both
+   * directions. `durationMs === 0` applies the end value at once.
+   */
+  function fade(to: number, done: () => void, durationMs: number) {
+    if (window.isDestroyed()) {
+      done();
+      return;
+    }
+    if (durationMs <= 0) {
+      window.setOpacity(to);
+      done();
+      return;
+    }
+    const steps = Math.max(1, Math.round(durationMs / FADE_STEP_MS));
+    const from = to === 0 ? 1 : 0;
+    let step = 0;
+    const tick = setInterval(() => {
+      step += 1;
+      if (window.isDestroyed()) {
+        clearInterval(tick);
+        return;
+      }
+      window.setOpacity(Math.min(1, Math.max(0, from + ((to - from) * step) / steps)));
+      if (step >= steps) {
+        clearInterval(tick);
+        done();
+      }
+    }, FADE_STEP_MS);
+    tick.unref?.();
+  }
 
   window.once("ready-to-show", () => {
     if (closed || window.isDestroyed()) return;
     // Centre on whichever display the window landed on, then reveal without
-    // taking focus (`showInactive`, not `show`).
+    // taking focus (`showInactive`, not `show`), fading up from nothing so the
+    // mark arrives instead of blinking on.
     window.center();
+    window.setOpacity(0);
     window.showInactive();
-    log?.("startup splash shown");
+    fade(1, () => undefined, FADE_MS);
+    log?.("startup icon shown");
   });
   window.once("closed", () => {
     closed = true;
     if (timer) clearTimeout(timer);
     timer = null;
   });
-  void window.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(startupSplashHtml(copy, iconDataUrl(startupSplashIconPath()), dark))}`);
+  void window.loadURL(
+    `data:text/html;charset=utf-8,${encodeURIComponent(startupLaunchIconHtml(iconDataUrl(startupSplashIconPath()), dark))}`,
+  );
 
   timer = setTimeout(() => {
-    log?.("startup splash closed by safety timer");
+    log?.("startup icon closed by safety timer");
     close();
   }, SAFETY_CLOSE_MS);
   timer.unref?.();
 
-  const quitListener = () => close();
+  const quitListener = () => close(true);
   app.once("before-quit", quitListener);
 
   return {
@@ -150,4 +200,23 @@ export function showStartupSplash({
       next.once("closed", done);
     },
   };
+}
+
+/**
+ * The launch mark is one surface per process, whoever asks for it first.
+ *
+ * It is created from `entry.ts` — the earliest point Electron allows a window,
+ * ahead of storage preparation and long before the composition root module graph
+ * is imported — and the boot path then attaches the shell window to the same
+ * instance instead of opening a second one.
+ */
+let active: StartupSplash | null = null;
+
+export function showStartupSplashOnce(input: {
+  /** Window title for the OS; the window itself shows only the mark. */
+  title: string;
+  log?: (message: string, data?: Record<string, unknown>) => void;
+}): StartupSplash {
+  active ??= showStartupSplash(input);
+  return active;
 }

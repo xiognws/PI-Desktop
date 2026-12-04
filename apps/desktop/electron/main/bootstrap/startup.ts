@@ -13,8 +13,7 @@ import {
   type KeybindingOverrides,
   type NativeMenuAction,
 } from "@pi-workspace/shared";
-import { catalogs, resolveLocale } from "@pi-workspace/i18n";
-import { showStartupSplash } from "../startup-splash";
+import { showStartupSplashOnce } from "../startup-splash";
 import { installApplicationMenu } from "../application-menu";
 import { installGenUiProtocol } from "../gen-ui-protocol";
 import { installPluginAssetProtocol } from "../plugin-asset-protocol";
@@ -243,13 +242,12 @@ export function registerApplicationStartup(deps: StartupDependencies): void {
     // boot and the first window all take time, and until the shell paints this is
     // the only thing on screen. Created here so a double-click is answered with
     // the app's own mark instead of a desktop that looks untouched.
-    const catalog = catalogs[resolveLocale(app.getLocale())];
-    const splash = showStartupSplash({
-      copy: {
-        name: catalog.app.shellName,
-        tagline: catalog.app.tagline,
-        starting: catalog.app.starting,
-      },
+    // Idempotent: `entry.ts` already put the mark up the moment Electron was
+    // ready, before this composition root was even imported. Asking for it again
+    // returns that same surface; if the entry point was skipped (a test harness,
+    // a direct `index` launch) this creates it here.
+    const splash = showStartupSplashOnce({
+      title: APP_NAME,
       log: (message, data) => logger.app("lifecycle", "info", message, { data }),
     });
     // Both the development and the packaged path create the shell window; the
