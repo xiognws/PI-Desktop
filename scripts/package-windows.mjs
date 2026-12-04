@@ -30,7 +30,8 @@
  *   binaries with the unsigned bundled ones unless the wheel cache is complete.
  */
 import { spawnSync } from "node:child_process";
-import { existsSync, readdirSync, statSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { assertLlamaRuntime } from "./check-llama-runtime.mjs";
@@ -58,6 +59,13 @@ const VERIFY = join(REPO, "scripts", "verify-windows-package.ps1");
 const argv = new Set(process.argv.slice(2));
 const verifyOnly = argv.has("--verify-only");
 const skipDeps = argv.has("--skip-deps");
+
+// pnpm 12 installs before running a script whenever `node_modules` and the lockfile
+// disagree. In a shared checkout that turns `pnpm … bundle` — five seconds of bundling
+// — into a full install with a native rebuild: measured at 29m53s in one run. The flag
+// means "the dependency tree is as good as it gets", so it covers this implicit
+// install too; a truly missing dependency fails loudly at the build step instead.
+if (skipDeps) process.env.npm_config_verify_deps_before_run = "false";
 const skipVerify = argv.has("--skip-verify");
 const rebuildRust = argv.has("--rebuild-rust");
 const withPython = argv.has("--with-python");
@@ -101,6 +109,15 @@ function assertPackageIsFresh() {
  */
 const timings = [];
 let openStep = null;
+
+// A silent `exit 2` mid-build costs more to diagnose than the build costs to run:
+// the log ends on whatever the last child printed and says nothing about who quit.
+// Name the step that was open and the code, so the next failure is one line to read.
+process.on("exit", (code) => {
+  if (!code) return;
+  const where = openStep ? ` during "${openStep.title}"` : " before the first step";
+  process.stderr.write(`\npackage-windows: exit code ${code}${where}\n`);
+});
 
 function step(title) {
   closeStep();
@@ -160,6 +177,98 @@ function autotestUiIsStale() {
   return false;
 }
 
+/**
+ * A cheap fingerprint of the files a step reads.
+ *
+ * Path, mtime and size, not contents: a build tool only needs to know whether
+ * anything moved, and hashing every crate on every run costs more than it saves.
+ * A `git checkout` rewrites mtimes, which errs toward rebuilding.
+ */
+function inputsFingerprint(roots, extraFiles) {
+  const rows = [];
+  const walk = (root) => {
+    const stack = [root];
+    while (stack.length > 0) {
+      const dir = stack.pop();
+      let entries;
+      try {
+        entries = readdirSync(dir, { withFileTypes: true });
+      } catch {
+        continue;
+      }
+      for (const entry of entries) {
+        if (entry.name === "node_modules" || entry.name === "target" || entry.name === "dist" || entry.name === "out") continue;
+        const full = join(dir, entry.name);
+        if (entry.isDirectory()) {
+          stack.push(full);
+          continue;
+        }
+        if (!/\.(rs|toml)$/.test(entry.name)) continue;
+        const stat = statSync(full);
+        rows.push(`${full}:${Math.round(stat.mtimeMs)}:${stat.size}`);
+      }
+    }
+  };
+  for (const root of roots) walk(root);
+  for (const file of extraFiles) {
+    if (!existsSync(file)) continue;
+    const stat = statSync(file);
+    rows.push(`${file}:${Math.round(stat.mtimeMs)}:${stat.size}`);
+  }
+  rows.sort();
+  return createHash("sha256").update(rows.join("\n")).digest("hex");
+}
+
+/** Read a stamp written by a previous successful run. */
+function readStamp(file) {
+  try {
+    return JSON.parse(readFileSync(file, "utf8"));
+  } catch {
+    return null;
+  }
+}
+
+/** Record what a step consumed, so the next run can tell whether to repeat it. */
+function writeStamp(file, payload) {
+  try {
+    writeFileSync(file, JSON.stringify(payload));
+  } catch {
+    // A stamp that cannot be written costs one rebuild, never a wrong artifact.
+  }
+}
+
+const RUST_INPUT_ROOTS = [join(REPO, "crates")];
+const RUST_INPUT_FILES = [join(REPO, "Cargo.toml"), join(REPO, "Cargo.lock")];
+
+/**
+ * Whether a release binary already covers every Rust input.
+ *
+ * The binary's own mtime has to match the stamp as well: a binary someone else
+ * rebuilt is not the one this stamp describes.
+ */
+function rustBinaryIsFresh(binary, stampFile, fingerprint) {
+  if (!existsSync(binary)) return false;
+  const stamp = readStamp(stampFile);
+  if (!stamp || stamp.fingerprint !== fingerprint) return false;
+  return Math.round(statSync(binary).mtimeMs) === stamp.binaryMtimeMs;
+}
+
+/** Whether `apps/desktop/out` already covers the current renderer and main sources. */
+function electronViteIsFresh() {
+  const built = join(APP, "out", "main", "index.js");
+  if (!existsSync(built)) return false;
+  const fingerprint = inputsFingerprint(
+    [join(APP, "src"), join(APP, "electron")],
+    [
+      join(APP, "package.json"),
+      join(APP, "electron.vite.config.ts"),
+      join(APP, "tsconfig.json"),
+    ],
+  );
+  const stamp = readStamp(join(APP, "out", ".package-stamp.json"));
+  return Boolean(stamp) && stamp.fingerprint === fingerprint;
+}
+
 /** Whether a release binary already covers every Rust input. */
 function run(command, args, options = {}) {
   const result = spawnSync(command, args, {
@@ -180,14 +289,37 @@ function run(command, args, options = {}) {
   return result.status ?? 1;
 }
 
-/** Running Pi-Workspace.exe holds the tree open, and a delete then half-succeeds. */
+/**
+ * How many running Pi-Workspace.exe processes have *this* tree open.
+ *
+ * Counting them by image name refused packaging whenever the installed copy in
+ * `D:/Apps/Pi-next` was open, which is most of the day and shares nothing with
+ * `release/win-unpacked`. Only a process whose image lives under the tree can hold it
+ * open, so read each one's path. A process whose path cannot be read counts as a
+ * conflict: destroying a tree out from under a running app is worse than one refused
+ * build, and the empty path is indistinguishable from "open from here".
+ */
 function runningAppCount() {
   if (process.platform !== "win32") return 0;
-  const result = spawnSync("tasklist", ["/FI", "IMAGENAME eq Pi-Workspace.exe", "/NH"], {
-    encoding: "utf8",
-  });
+  const result = spawnSync(
+    "powershell.exe",
+    [
+      "-NoProfile",
+      "-Command",
+      "Get-Process Pi-Workspace -ErrorAction SilentlyContinue | " +
+        "ForEach-Object { if ($_.Path) { $_.Path } else { '<unknown>' } }",
+    ],
+    { encoding: "utf8" },
+  );
   if (result.status !== 0 || !result.stdout) return 0;
-  return result.stdout.split(/\r?\n/).filter((line) => /Pi-Workspace\.exe/i.test(line)).length;
+  const tree = UNPACKED.toLowerCase().replace(/\\/g, "/");
+  let count = 0;
+  for (const line of result.stdout.split(/\r?\n/)) {
+    const path = line.trim().toLowerCase().replace(/\\/g, "/");
+    if (!path) continue;
+    if (path === "<unknown>" || path.startsWith(tree + "/")) count += 1;
+  }
+  return count;
 }
 
 function localElectronDist() {
@@ -246,6 +378,16 @@ if (!skipDeps) {
   // aborts with "stdin is not a tty" when the log is redirected.
   const deps = run("pnpm", ["--filter", "@pi-workspace/desktop...", "build"]);
   if (deps !== 0) process.exit(deps);
+  writeStamp(join(APP, "out", ".package-stamp.json"), {
+    fingerprint: inputsFingerprint(
+      [join(APP, "src"), join(APP, "electron")],
+      [
+        join(APP, "package.json"),
+        join(APP, "electron.vite.config.ts"),
+        join(APP, "tsconfig.json"),
+      ],
+    ),
+  });
 }
 
 if (withPython) {
@@ -299,15 +441,34 @@ const hostExe = join(REPO, "target", "release", "pi-desktop-host-core.exe");
 // force a ten-minute host-core rebuild for nothing. A build with nothing to do
 // costs about a second.
 step("build host-core (release)");
-const host = run("cargo", ["build", "--release", "-p", "host-core", "--locked"]);
-if (host !== 0) process.exit(host);
+const hostFingerprint = inputsFingerprint(RUST_INPUT_ROOTS, RUST_INPUT_FILES);
+const hostStamp = join(REPO, "target", "release", ".package-stamp-host-core.json");
+if (!rebuildRust && rustBinaryIsFresh(hostExe, hostStamp, hostFingerprint)) {
+  process.stdout.write("host-core is newer than every Rust input — keeping it\n");
+} else {
+  const host = run("cargo", ["build", "--release", "-p", "host-core", "--locked"]);
+  if (host !== 0) process.exit(host);
+  writeStamp(hostStamp, {
+    fingerprint: hostFingerprint,
+    binaryMtimeMs: Math.round(statSync(hostExe).mtimeMs),
+  });
+}
 
 // The AutoTest platform service is its own binary next to host-core: same
 // release profile, same reuse rule, so a JS-only change does not pay for it.
 const autotestExe = join(REPO, "target", "release", "pi-autotest.exe");
 step("build autotest-core (release)");
-const engine = run("cargo", ["build", "--release", "-p", "autotest-core", "--locked"]);
-if (engine !== 0) process.exit(engine);
+const engineStamp = join(REPO, "target", "release", ".package-stamp-autotest-core.json");
+if (!rebuildRust && rustBinaryIsFresh(autotestExe, engineStamp, hostFingerprint)) {
+  process.stdout.write("autotest-core is newer than every Rust input — keeping it\n");
+} else {
+  const engine = run("cargo", ["build", "--release", "-p", "autotest-core", "--locked"]);
+  if (engine !== 0) process.exit(engine);
+  writeStamp(engineStamp, {
+    fingerprint: hostFingerprint,
+    binaryMtimeMs: Math.round(statSync(autotestExe).mtimeMs),
+  });
+}
 
 // The kernel ships from `target/release` too. This script used to only check that
 // it existed, which is the one half-install the tree cannot show: the UI and
@@ -316,12 +477,20 @@ if (engine !== 0) process.exit(engine);
 // fingerprint rule host-core uses applies here, and `--rebuild-rust` compiles it
 // rather than telling the caller to run a second command.
 const agentExe = join(REPO, "target", "release", "nubo-proto.exe");
-if (rebuildRust) {
+const agentStamp = join(REPO, "target", "release", ".package-stamp-kernel.json");
+if (!rebuildRust && rustBinaryIsFresh(agentExe, agentStamp, hostFingerprint)) {
+  step("build agent kernel (release)");
+  process.stdout.write("kernel is newer than every Rust input — keeping it\n");
+} else if (rebuildRust) {
   step("build agent kernel (release)");
   const kernel = run("cargo", [
     "build", "--release", "-p", "agent-core", "--bin", "nubo-proto", "--locked",
   ]);
   if (kernel !== 0) process.exit(kernel);
+  writeStamp(agentStamp, {
+    fingerprint: hostFingerprint,
+    binaryMtimeMs: Math.round(statSync(agentExe).mtimeMs),
+  });
 } else if (!existsSync(agentExe)) {
   process.stderr.write(
     `missing ${agentExe}\nRun \`pnpm --filter @pi-workspace/desktop run build:agent-release\` first.\n`,
@@ -338,6 +507,10 @@ if (rebuildRust) {
     "build", "--release", "-p", "agent-core", "--bin", "nubo-proto", "--locked",
   ]);
   if (kernel !== 0) process.exit(kernel);
+  writeStamp(agentStamp, {
+    fingerprint: hostFingerprint,
+    binaryMtimeMs: Math.round(statSync(agentExe).mtimeMs),
+  });
 }
 
 // The dependency-closure build above already ran the app's own `build`
@@ -345,8 +518,25 @@ if (rebuildRust) {
 // a minute and a half. Only the `--skip-deps` path still needs it.
 if (skipDeps) {
   step("electron-vite build");
-  const vite = run("pnpm", ["exec", "electron-vite", "build"], { cwd: APP, shell: true });
-  if (vite !== 0) process.exit(vite);
+  // 2.7 minutes for a bundle nobody changed: the packaged `out/` from the last run
+  // already covers these sources. The stamp records what it was built from, so a
+  // touched file — by this session or another one in the shared checkout — rebuilds.
+  if (electronViteIsFresh()) {
+    process.stdout.write("out/ is newer than every renderer and main source — keeping it\n");
+  } else {
+    const vite = run("pnpm", ["exec", "electron-vite", "build"], { cwd: APP, shell: true });
+    if (vite !== 0) process.exit(vite);
+    writeStamp(join(APP, "out", ".package-stamp.json"), {
+      fingerprint: inputsFingerprint(
+        [join(APP, "src"), join(APP, "electron")],
+        [
+          join(APP, "package.json"),
+          join(APP, "electron.vite.config.ts"),
+          join(APP, "tsconfig.json"),
+        ],
+      ),
+    });
+  }
 }
 
 step("electron-builder");
