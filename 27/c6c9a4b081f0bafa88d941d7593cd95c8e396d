@@ -1,0 +1,20 @@
+apps/desktop/src/lib/perf-guard.ts
+  h_201ed4c689ac8b 1-120
+apps/desktop/src/lib/render-diagnostics.ts
+  h_201ed4c689ac8b 92-121,127-134,140,146,150
+apps/desktop/src/main.tsx
+  h_201ed4c689ac8b 13,42-44
+apps/desktop/test/perf-guard.test.mjs
+  h_201ed4c689ac8b 1-118
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "27c6c9a4b081f0bafa88d941d7593cd95c8e396d",
+  "prompts": {},
+  "humans": {
+    "h_201ed4c689ac8b": {
+      "author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
