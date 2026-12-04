@@ -159,6 +159,26 @@ end. What it buys: "the mechanical work runs on the cheap half" stops being a
 hope. The refusal text is the other half of the contract: it says which tool,
 why, and that the fix is `Task` with `model` omitted.
 
+### Amendment 2026-12-04 — the gate needs a resolvable key, not just a decision
+
+The third amendment made the split a kernel rule keyed on `delegationDefaultModel`,
+and that rule is right. What it did not survive was the launch side: the key was
+looked up only inside the delegation catalog built from subagent definitions and
+from provider rows that enumerate their models. A row that discovers its models at
+runtime never lists the worker half, so the key never resolved, the parameter was
+never sent, and the gate stayed shut.
+
+Measured on the morning of 2026-12-04: twelve turns, nine of them routed to the
+pair's worker half, and the three routed to `main` executed 117 `Bash` calls
+between them with seven `Task` calls — the exact shape the third amendment was
+written to end, now hidden behind a correctly routed turn. Nothing logged it,
+because "no delegation key" and "no delegation policy" were the same absence.
+
+So the worker half is resolved from the pair itself when the catalog misses it,
+with each refusal (`no-provider-row`, `key-owned-by-another-row`,
+`provider-disabled`, `no-secret`, `no-binding`) logged with its reason. The
+decision is unchanged; the input it depends on is now guaranteed to arrive.
+
 ## Consequences
 
 - New optional column `sessions.smart_mode_json` (v33→v34, additive, NULL=off) and

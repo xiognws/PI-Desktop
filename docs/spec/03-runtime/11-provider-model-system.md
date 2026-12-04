@@ -1069,6 +1069,23 @@ answers; `sub` takes mechanical turns and delegated work. ADR 0405.
   the model's own `availableForSubagents` opt-in, and `delegationDefaultModel`
   makes `Task` without `model` run on it. An explicit `Task.model` still wins and
   keys outside the catalog are still refused.
+- **The worker half is a delegation key.** Whenever a turn is routed to `main`
+  and `delegateToSub` is on, the pair's `sub` binding is registered in the
+  delegation catalog and named as `delegationDefaultModel`. That parameter is what
+  opens the orchestrating half's delegation gate: with it, the strong half is
+  offered planning and delegation tools only, and a `Task` that names no model runs
+  on the pair's worker. Without it the strong half keeps `Bash`, `Read` and `Edit`,
+  performs every step itself and the pair degrades into "one turn, one model" — the
+  turn still looks supervised because it is routed correctly, it just never
+  delegates. The binding is resolved from the pair the user already chose, not from
+  the subagent catalog alone: a provider row that discovers its models at runtime
+  never enumerates the worker half, and that silent miss is exactly how the gate
+  stayed shut. A binding that cannot be resolved is logged with its reason.
+- **A reply carries the model that produced it.** The turn row records the binding
+  the turn ran on, and an assistant message that names no model of its own inherits
+  it (`meta.modelId` / `meta.providerId`). The transcript then shows which half
+  answered each turn — including after a reload — instead of labelling every row
+  with the session's binding, which made worker-half turns read as strong-half work.
 - **Sub availability.** The cheap half must be enabled, reachable (`baseUrl`),
   listed on its provider and able to sign a request. Otherwise the turn stays on
   `main` and the decision records `downgradedFrom: "sub"`.

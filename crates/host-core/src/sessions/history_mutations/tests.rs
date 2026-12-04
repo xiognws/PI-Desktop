@@ -312,3 +312,48 @@ fn bounded_delete_retains_collaboration_provenance() {
     assert_eq!(kept.len(), 1);
     assert_eq!(kept[0].session_message, collaboration.session_message);
 }
+
+/// The turn knows which model answered; the message it produced must carry it.
+///
+/// Without this the reloaded transcript has no way to say that a smart pair's
+/// cheap half answered a turn: every row is shown against the session's binding,
+/// so `hy4flash-free` turns read as if the strong half did them.
+#[test]
+fn an_assistant_message_inherits_the_turn_model_and_keeps_its_own_when_it_has_one() {
+    let (_dir, db, session) = fixture();
+    let turn = begin_turn(&db, &session, Some("p-workbuddy"), Some("hy4flash-free")).unwrap();
+    append_message(&db, &session, &message("u1", "user", "go"), Some(&turn)).unwrap();
+    append_message(&db, &session, &message("a1", "assistant", "done"), Some(&turn)).unwrap();
+
+    let shown = get_session(&db, &session).unwrap().unwrap().messages;
+    let user = shown.iter().find(|row| row.id == "u1").unwrap();
+    let answer = shown.iter().find(|row| row.id == "a1").unwrap();
+    assert_eq!(answer.model_id.as_deref(), Some("hy4flash-free"));
+    assert_eq!(answer.provider_id.as_deref(), Some("p-workbuddy"));
+    // A prompt was not produced by a model, so it must not borrow the turn's.
+    assert_eq!(user.model_id, None);
+
+    let own: UiMessage = serde_json::from_value(json!({
+        "id": "a2",
+        "role": "assistant",
+        "content": "rerouted",
+        "createdAt": "2026-10-26T00:00:00Z",
+        "modelId": "glm-5.3-flash",
+    }))
+    .unwrap();
+    append_message(&db, &session, &own, Some(&turn)).unwrap();
+    let shown = get_session(&db, &session).unwrap().unwrap().messages;
+    let explicit = shown.iter().find(|row| row.id == "a2").unwrap();
+    assert_eq!(explicit.model_id.as_deref(), Some("glm-5.3-flash"));
+}
+
+/// A turn that ran without a binding leaves the message alone rather than stamping
+/// an empty one.
+#[test]
+fn a_turn_without_a_model_stamps_nothing() {
+    let (_dir, db, session) = fixture();
+    let turn = begin_turn(&db, &session, None, None).unwrap();
+    append_message(&db, &session, &message("a1", "assistant", "hi"), Some(&turn)).unwrap();
+    let shown = get_session(&db, &session).unwrap().unwrap().messages;
+    assert_eq!(shown.iter().find(|row| row.id == "a1").unwrap().model_id, None);
+}

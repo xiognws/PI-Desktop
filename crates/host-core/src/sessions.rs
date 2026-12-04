@@ -2550,6 +2550,46 @@ fn records_and_texts(messages: &[UiMessage]) -> (Vec<MessageRecord>, Vec<Option<
     (records, texts)
 }
 
+/// Copy the turn's model binding onto an assistant message that names none.
+///
+/// The turn row is written with the model the turn actually ran on, which may be
+/// the pair's worker half rather than the session's binding. A message that
+/// carries its own `modelId` keeps it: only a message that says nothing borrows
+/// the turn's answer.
+fn stamp_turn_model(
+    db: &Database,
+    turn_id: Option<&str>,
+    record: &mut MessageRecord,
+) -> Result<()> {
+    let Some(turn_id) = turn_id else {
+        return Ok(());
+    };
+    let binding: Option<(Option<String>, Option<String>)> = db
+        .conn()
+        .prepare_cached("SELECT model_id, provider_id FROM turns WHERE id = ?1")?
+        .query_row(params![turn_id], |row| Ok((row.get(0)?, row.get(1)?)))
+        .optional()?;
+    let Some((model_id, provider_id)) = binding else {
+        return Ok(());
+    };
+    let Some(model_id) = model_id.filter(|value| !value.trim().is_empty()) else {
+        return Ok(());
+    };
+    let meta = record.meta.get_or_insert_with(|| json!({}));
+    let Some(object) = meta.as_object_mut() else {
+        return Ok(());
+    };
+    object
+        .entry("modelId")
+        .or_insert_with(|| json!(model_id));
+    if let Some(provider_id) = provider_id.filter(|value| !value.trim().is_empty()) {
+        object
+            .entry("providerId")
+            .or_insert_with(|| json!(provider_id));
+    }
+    Ok(())
+}
+
 pub fn append_message(
     db: &Database,
     session_id: &str,
@@ -2562,6 +2602,13 @@ pub fn append_message(
     let (mut record, text) = ui_to_record(&message);
     let had_turn_reference = turn_id.is_some();
     let turn_id = valid_turn_reference(db, session_id, turn_id)?;
+    // Which model produced a reply is a fact the turn already recorded. The
+    // runtime does not repeat it on every message, so without this a reloaded
+    // transcript cannot say which half of a smart pair answered — every turn
+    // looks like the session's own model, including the cheap half's turns.
+    if message.role == "assistant" {
+        stamp_turn_model(db, turn_id.as_deref(), &mut record)?;
+    }
     let stale_turn_reference = had_turn_reference && turn_id.is_none();
     // Electron may replay an outbox entry after a host restart. Message ids
     // are globally unique, so an existing row in this session is already the

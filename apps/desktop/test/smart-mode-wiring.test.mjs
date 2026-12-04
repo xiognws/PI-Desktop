@@ -124,3 +124,14 @@ test("smart mode is on by default, and a session that picked one model stays off
   // does not render as if smart mode were on.
   assert.match(composer, /normalizeSmartSnapshot\(activeSession\?\.smartMode/);
 });
+
+test("the worker half becomes a delegation key, so the orchestrator delegates", () => {
+  // `delegationDefaultModel` is the only thing that opens the orchestrating
+  // half's delegation gate; without it the strong half keeps Bash/Read/Edit and
+  // does every step itself, which looks like a working pair that never delegates.
+  assert.match(launch, /import \{ ensureWorkerKey \} from "\.\/smart-worker-key"/);
+  assert.match(launch, /if \(!smartDelegationKey && smartPlan\?\.snapshot\.policy\.delegateToSub\)/);
+  assert.match(launch, /resolved\.entry\) subagentBindings\.providers\[resolved\.key\] = resolved\.entry/);
+  assert.match(launch, /if \(!subagentModelKeys\.includes\(resolved\.key\)\) subagentModelKeys\.push\(resolved\.key\)/);
+  assert.match(launch, /"smart worker delegation key"/);
+});

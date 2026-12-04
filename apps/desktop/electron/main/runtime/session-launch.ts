@@ -14,6 +14,7 @@ import {
   type UserSubagentDocument,
   visionFromModelConfig,
 } from "@pi-workspace/agent-runtime";
+import { ensureWorkerKey } from "./smart-worker-key";
 import {
   type CommandShellCatalog,
   GEN_UI_DIRECTORY_NAME,
@@ -1043,17 +1044,89 @@ export function createSessionLaunchRuntime({
 
     // The key the kernel will accept for the cheap half, when it resolved. It
     // is the same key shape `Task.model` names, so the kernel refuses nothing.
-    const smartDelegationKey = smartPlan
-      ? subagentModelKeys.find((key) => {
-          const binding = subagentBindings.providers[key] as
-            | { id?: string; modelId?: string }
-            | undefined;
-          return (
-            binding?.id === smartPlan.snapshot.sub.providerId &&
-            binding?.modelId === smartPlan.snapshot.sub.modelId
-          );
-        })
-      : undefined;
+    const findSmartDelegationKey = (): string | undefined =>
+      smartPlan
+        ? subagentModelKeys.find((key) => {
+            const binding = subagentBindings.providers[key] as
+              | { id?: string; modelId?: string }
+              | undefined;
+            return (
+              binding?.id === smartPlan.snapshot.sub.providerId &&
+              binding?.modelId === smartPlan.snapshot.sub.modelId
+            );
+          })
+        : undefined;
+
+    let smartDelegationKey = findSmartDelegationKey();
+    // `delegationDefaultModel` is what opens the orchestrating half's delegation
+    // gate: without it the kernel keeps Bash, Read and Edit on the strong half and
+    // the pair degrades into "the whole turn runs on one model". The catalog loop
+    // above resolves the worker half when the provider row enumerates its models;
+    // when it does not, resolve the pair's own binding here rather than let the
+    // smart turn quietly do every step itself.
+    if (!smartDelegationKey && smartPlan?.snapshot.policy.delegateToSub) {
+      const resolved = await ensureWorkerKey(
+        {
+          providerId: smartPlan.snapshot.sub.providerId,
+          modelId: smartPlan.snapshot.sub.modelId,
+        },
+        {
+          rows: providers.providers,
+          known: subagentBindings.providers as Record<
+            string,
+            { id?: string; modelId?: string } | undefined
+          >,
+          getSecret: async (providerId: string) =>
+            (
+              await runtimeState.host!.call<{ value?: string }>("providers.getSecret", {
+                id: providerId,
+              })
+            ).value ?? "",
+          buildBinding: async (row, modelId, apiKey) => {
+            const isVendorAccount = row.authKind === OAUTH_AUTH_KIND;
+            const fromCatalog = catalogModelConfigFor(modelsDevCatalog, {
+              providerId: row.id,
+              vendorKey: row.vendorKey,
+              baseUrl: row.baseUrl,
+              apiStyle: row.apiStyle,
+              modelId,
+            });
+            const catalogModelConfig = isVendorAccount
+              ? ((await vendorOAuth.bindingFor(row.id, modelId))?.modelConfig ?? fromCatalog)
+              : fromCatalog;
+            const effective = effectiveSubagentModelConfig(row, modelId, catalogModelConfig);
+            const caps = effective.capabilities;
+            return {
+              id: row.id,
+              name: row.name,
+              ...(row.vendorKey ? { vendorKey: row.vendorKey } : {}),
+              ...(row.baseUrl ? { baseUrl: row.baseUrl } : {}),
+              modelId,
+              apiKey,
+              ...(row.authKind ? { authKind: row.authKind } : {}),
+              ...(row.apiStyle ? { apiStyle: row.apiStyle } : {}),
+              ...optionalProviderHeaders(row.headers),
+              supportsReasoning: caps.supportsReasoning,
+              supportedThinkingLevels: [...caps.supportedThinkingLevels],
+              ...(effective.modelConfig ? { modelConfig: effective.modelConfig } : {}),
+            };
+          },
+        },
+      );
+      if (resolved.ok) {
+        if (resolved.entry) subagentBindings.providers[resolved.key] = resolved.entry;
+        if (!subagentModelKeys.includes(resolved.key)) subagentModelKeys.push(resolved.key);
+        smartDelegationKey = resolved.key;
+      }
+      logger.app("session", resolved.ok ? "info" : "warn", "smart worker delegation key", {
+        sessionId,
+        data: {
+          resolved: resolved.ok,
+          key: resolved.ok ? resolved.key : null,
+          reason: resolved.reason,
+        },
+      });
+    }
 
     const subagentDiagnostics = [
       ...subagentCatalog.diagnostics,
