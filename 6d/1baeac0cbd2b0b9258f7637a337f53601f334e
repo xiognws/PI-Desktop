@@ -1,0 +1,20 @@
+crates/host-core/src/rpc/scheduled_rpc.rs
+  h_201ed4c689ac8b 206
+crates/host-core/src/session_collaboration/mod.rs
+  h_201ed4c689ac8b 171
+crates/host-core/src/session_worktrees/delegate/tests.rs
+  h_201ed4c689ac8b 44
+crates/host-core/src/session_worktrees/lifecycle/tests.rs
+  h_201ed4c689ac8b 44,264
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "6d1baeac0cbd2b0b9258f7637a337f53601f334e",
+  "prompts": {},
+  "humans": {
+    "h_201ed4c689ac8b": {
+      "author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
