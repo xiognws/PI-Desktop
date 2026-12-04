@@ -13,6 +13,8 @@ import {
   type KeybindingOverrides,
   type NativeMenuAction,
 } from "@pi-workspace/shared";
+import { catalogs, resolveLocale } from "@pi-workspace/i18n";
+import { showStartupSplash } from "../startup-splash";
 import { installApplicationMenu } from "../application-menu";
 import { installGenUiProtocol } from "../gen-ui-protocol";
 import { installPluginAssetProtocol } from "../plugin-asset-protocol";
@@ -237,6 +239,27 @@ export function registerApplicationStartup(deps: StartupDependencies): void {
     // create a window, a tray, or a child process on top of the running app.
     if (!hasSingleInstanceLock) return;
     applyDevelopmentBranding();
+    // Before anything that awaits: the boot animation preference, the backend
+    // boot and the first window all take time, and until the shell paints this is
+    // the only thing on screen. Created here so a double-click is answered with
+    // the app's own mark instead of a desktop that looks untouched.
+    const catalog = catalogs[resolveLocale(app.getLocale())];
+    const splash = showStartupSplash({
+      copy: {
+        name: catalog.app.shellName,
+        tagline: catalog.app.tagline,
+        starting: catalog.app.starting,
+      },
+      log: (message, data) => logger.app("lifecycle", "info", message, { data }),
+    });
+    // Both the development and the packaged path create the shell window; the
+    // splash goes away when that window is actually on screen, not when it is
+    // merely constructed.
+    const attachSplashToShell = () => {
+      const shell = getMainWindow();
+      if (shell) splash.attachShell(shell);
+    };
+    app.once("will-quit", () => splash.close());
 
     // A Chromium-process crash from a previous run left a minidump, and nothing
     // else would ever mention it. Report one durable line per new dump set,
@@ -382,6 +405,7 @@ export function registerApplicationStartup(deps: StartupDependencies): void {
       });
     }
     await ensureWindow();
+    attachSplashToShell();
     let bootError: unknown = null;
     try {
       await bootBackends();
@@ -513,6 +537,7 @@ export function registerApplicationStartup(deps: StartupDependencies): void {
       }
     }
     await ensureWindow();
+    attachSplashToShell();
     // The control server binds one loopback port and advertises itself in one
     // `mcp-control.json`, so it is a machine-wide endpoint like the tray: a
     // follower that started its own would fail to bind and overwrite the

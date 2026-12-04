@@ -771,6 +771,29 @@ CSS custom properties on `:root` (D146):
 
 ### 8.3 Startup splash (boot feedback)
 
+A launch is covered by two surfaces, in order: the **launch window** while the
+process starts, then the **boot splash** inside the shell while the renderer
+waits for state. They are different windows and different code.
+
+**Launch window** (`electron/main/startup-splash.ts`, `startup-splash-html.ts`):
+the first thing the ready handler does, before anything awaits — the boot
+animation preference, the backend boot and window construction all take time, and
+until the shell paints a double-click would otherwise look like nothing happened.
+
+- 420×232 frameless window, `show: false` until its page is painted, then
+  `showInactive()` — it never takes the foreground, never enters the taskbar, and
+  cannot be minimised or resized
+- One self-contained `data:` page: app icon (from `build/icon.png` in dev,
+  `resources/tray-icon.png` packaged, downscaled to 144px and inlined as base64),
+  shell name, tagline, `app.starting`, and a CSS sweep bar. Nothing is fetched —
+  this page paints before any bundle, protocol, or settings read exists
+- Palette follows `nativeTheme.shouldUseDarkColors`; the whole surface is a drag
+  handle; reduced motion freezes the bar
+- Dismissal is driven by the shell, not by a delay: the splash closes on the main
+  window's `show` event (or immediately if that window is already visible), and
+  a 30s safety timer plus `before-quit` guarantee it cannot outlive its launch
+- A launch that lost the single-instance lock never creates one
+
 While Electron bootstrap is not yet ready, the renderer paints a full-window
 **startup splash** (`StartupSplash`, `data-testid="startup-splash"`) instead of
 plain status text:
