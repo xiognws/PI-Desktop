@@ -2,6 +2,13 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const ptBREntries: ChangelogEntry[] = [
   {
+    version: "0.22.10",
+    date: "2026-12-04",
+    highlights: [
+      "Um turno que se divide em vários subagentes não congela mais a janela. As execuções de ferramentas e as leituras de que o desktop precisa — abrir uma sessão, acrescentar uma mensagem, mudar uma configuração — dividiam um orçamento de 32 requisições, então um caminho de ferramentas ocupado podia recusar todas e as mensagens deixavam de chegar ao banco. Agora têm orçamentos separados.",
+    ],
+  },
+  {
     version: "0.22.9",
     date: "2026-12-04",
     highlights: [

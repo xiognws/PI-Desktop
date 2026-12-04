@@ -2,6 +2,13 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const zhCNEntries: ChangelogEntry[] = [
   {
+    version: "0.22.10",
+    date: "2026-12-04",
+    highlights: [
+      "一个回合扇出成多个子代理时，界面不会再卡死。工具执行与桌面维持可用所需的读操作（打开会话、追加消息、改设置）原来共用一份 32 个请求的配额，工具一忙就能把它们全部拒掉，消息因此进不了库；现在两者各自独立配额。",
+    ],
+  },
+  {
     version: "0.22.9",
     date: "2026-12-04",
     highlights: [

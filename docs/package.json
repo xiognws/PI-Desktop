@@ -1,6 +1,6 @@
 {
   "name": "@pi-workspace/docs",
-  "version": "0.22.6",
+  "version": "0.22.10",
   "private": true,
   "type": "module",
   "scripts": {

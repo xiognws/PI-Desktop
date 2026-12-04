@@ -2,6 +2,13 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const deEntries: ChangelogEntry[] = [
   {
+    version: "0.22.10",
+    date: "2026-12-04",
+    highlights: [
+      "Ein Zug, der an mehrere Sub-Agenten ausfällt, friert das Fenster nicht mehr ein. Werkzeugläufe und die Lesezugriffe, die der Desktop zum Arbeiten braucht — Sitzung öffnen, Nachricht anhängen, Einstellung ändern — teilten sich ein Budget von 32 Anfragen, sodass ein beschäftigter Werkzeugpfad sie alle abweisen konnte und Nachrichten die Datenbank nicht mehr erreichten. Beide haben jetzt eigene Budgets.",
+    ],
+  },
+  {
     version: "0.22.9",
     date: "2026-12-04",
     highlights: [

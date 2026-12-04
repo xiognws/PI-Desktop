@@ -2,6 +2,13 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const zhTWEntries: ChangelogEntry[] = [
   {
+    version: "0.22.10",
+    date: "2026-12-04",
+    highlights: [
+      "一個回合扇出成多個子代理時，介面不會再卡死。工具執行與桌面維持可用所需的讀取（開啟會話、追加訊息、改設定）原本共用一份 32 個請求的配額，工具一忙就能把它們全部拒掉，訊息因此進不了庫；現在兩者各自獨立配額。",
+    ],
+  },
+  {
     version: "0.22.9",
     date: "2026-12-04",
     highlights: [

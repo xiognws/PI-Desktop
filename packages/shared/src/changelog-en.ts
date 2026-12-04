@@ -2,6 +2,13 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const enEntries: ChangelogEntry[] = [
   {
+    version: "0.22.10",
+    date: "2026-12-04",
+    highlights: [
+      "A turn that fans out to sub-agents no longer freezes the window. Tool runs and the reads the desktop needs to stay usable — opening a session, appending a message, changing a setting — shared one budget of 32 requests, so a busy tool path could refuse all of them and messages stopped reaching the database. They now have separate budgets.",
+    ],
+  },
+  {
     version: "0.22.9",
     date: "2026-12-04",
     highlights: [

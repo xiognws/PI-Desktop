@@ -2,6 +2,13 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const trEntries: ChangelogEntry[] = [
   {
+    version: "0.22.10",
+    date: "2026-12-04",
+    highlights: [
+      "Alt ajanlara dağılan bir tur artık pencereyi dondurmuyor. Araç çalıştırmaları ile masaüstünün gereksinim duyduğu okumalar — oturum açma, mesaj ekleme, ayar değiştirme — 32 isteklik tek bir bütçeyi paylaşıyordu; yoğun bir araç yolu bunların hepsini reddedebiliyor ve mesajlar veritabanına ulaşmıyordu. Artık ayrı bütçeleri var.",
+    ],
+  },
+  {
     version: "0.22.9",
     date: "2026-12-04",
     highlights: [

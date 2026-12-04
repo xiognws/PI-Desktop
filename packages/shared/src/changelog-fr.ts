@@ -2,6 +2,13 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const frEntries: ChangelogEntry[] = [
   {
+    version: "0.22.10",
+    date: "2026-12-04",
+    highlights: [
+      "Un tour qui se répartit entre plusieurs sous-agents ne fige plus la fenêtre. Les exécutions d'outils et les lectures dont le bureau a besoin — ouvrir une session, ajouter un message, changer un réglage — partageaient un budget de 32 requêtes : un chemin d'outils occupé pouvait toutes les refuser et les messages n'atteignaient plus la base. Ils ont désormais des budgets séparés.",
+    ],
+  },
+  {
     version: "0.22.9",
     date: "2026-12-04",
     highlights: [

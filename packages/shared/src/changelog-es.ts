@@ -2,6 +2,13 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const esEntries: ChangelogEntry[] = [
   {
+    version: "0.22.10",
+    date: "2026-12-04",
+    highlights: [
+      "Un turno que se reparte entre varios subagentes ya no congela la ventana. Las ejecuciones de herramientas y las lecturas que el escritorio necesita — abrir una sesión, añadir un mensaje, cambiar un ajuste — compartían un presupuesto de 32 peticiones, así que un camino de herramientas ocupado podía rechazarlas todas y los mensajes dejaban de llegar a la base de datos. Ahora tienen presupuestos separados.",
+    ],
+  },
+  {
     version: "0.22.9",
     date: "2026-12-04",
     highlights: [

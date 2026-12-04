@@ -1,6 +1,6 @@
 {
   "name": "@pi-workspace/agent-host",
-  "version": "0.22.8",
+  "version": "0.22.10",
   "private": true,
   "type": "module",
   "main": "./dist/index.js",

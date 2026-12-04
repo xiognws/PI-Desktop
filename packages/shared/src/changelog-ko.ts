@@ -2,6 +2,13 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const koEntries: ChangelogEntry[] = [
   {
+    version: "0.22.10",
+    date: "2026-12-04",
+    highlights: [
+      "하위 에이전트로 작업을 나누는 턴에서도 창이 멈추지 않습니다. 도구 실행과 데스크톱이 필요한 읽기(세션 열기, 메시지 추가, 설정 변경)가 32개 요청 예산을 함께 쓰던 탓에, 도구가 바쁘면 이 요청들이 모두 거절되어 메시지가 데이터베이스에 저장되지 않았습니다. 이제 두 종류가 각자의 예산을 씁니다.",
+    ],
+  },
+  {
     version: "0.22.9",
     date: "2026-12-04",
     highlights: [
