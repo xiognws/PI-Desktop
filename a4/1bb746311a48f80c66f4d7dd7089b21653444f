@@ -1,0 +1,14 @@
+crates/host-core/src/tools/mod.rs
+  h_201ed4c689ac8b 1721,3598,3629-3630,3633,3647-3648,3717-3718,3722,3730-3732,3834-3836,3935-3938,3943-3948
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "a41bb746311a48f80c66f4d7dd7089b21653444f",
+  "prompts": {},
+  "humans": {
+    "h_201ed4c689ac8b": {
+      "author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
