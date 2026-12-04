@@ -1,0 +1,24 @@
+crates/agent-core/src/turn.rs
+  h_201ed4c689ac8b 215-236,524-526,1128,1131,1133-1136,1274,2097-2138
+docs/adr/0409-token-budget-defaults.md
+  h_201ed4c689ac8b 99
+docs/spec/03-runtime/11-provider-model-system.md
+  h_201ed4c689ac8b 1118-1120,1124-1142
+docs/zh-CN/spec/03-runtime/11-provider-model-system.md
+  h_201ed4c689ac8b 792-794
+packages/shared/src/smart-mode.test.ts
+  h_201ed4c689ac8b 5,295-299,303-305,307-308,315,318,322,411-491
+packages/shared/src/smart-mode.ts
+  h_201ed4c689ac8b 143-173,199-209,370,511-516
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "5eb57c3bc0fd098f824c05f6e515174cd026a956",
+  "prompts": {},
+  "humans": {
+    "h_201ed4c689ac8b": {
+      "author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
