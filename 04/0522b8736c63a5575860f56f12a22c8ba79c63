@@ -1,0 +1,20 @@
+apps/desktop/electron/autotest/service.ts
+  h_201ed4c689ac8b 9-13,106-112,120-150,157-161,163,169,171-176,180-185,187,196,201,212-216,329-340,352-373
+apps/desktop/electron/main/python-runtime.ts
+  h_201ed4c689ac8b 425-431,433
+apps/desktop/electron/test/autotest-service.test.mjs
+  h_201ed4c689ac8b 10,23,31,34,40-45,49-84,87,228-308
+apps/desktop/electron/test/python-runtime-chain.test.mjs
+  h_201ed4c689ac8b 25,29-40,48,220-274
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "040522b8736c63a5575860f56f12a22c8ba79c63",
+  "prompts": {},
+  "humans": {
+    "h_201ed4c689ac8b": {
+      "author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
