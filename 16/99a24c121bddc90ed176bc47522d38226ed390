@@ -1,0 +1,22 @@
+apps/desktop/electron/main/bootstrap/startup.ts
+  h_201ed4c689ac8b 16-17,242-262,408,540
+apps/desktop/electron/main/startup-splash.ts
+  h_201ed4c689ac8b 1-153
+apps/desktop/electron/main/startup-splash-html.ts
+  h_201ed4c689ac8b 1-107
+docs/spec/04-ux/07-ui-design-system.md
+  h_201ed4c689ac8b 774-796
+apps/desktop/electron/test/startup-splash.test.mjs
+  h_201ed4c689ac8b 1-192
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "1699a24c121bddc90ed176bc47522d38226ed390",
+  "prompts": {},
+  "humans": {
+    "h_201ed4c689ac8b": {
+      "author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
