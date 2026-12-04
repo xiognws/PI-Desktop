@@ -3519,7 +3519,9 @@ fn bash_timeout_error(timeout_ms: u64) -> (String, String) {
         format!(
             "bash timed out after {timeout_ms}ms and was stopped; \
              the command did not finish within the Bash tool's timeoutMs budget. \
-             Raise timeoutMs for a legitimately long command, or split the work \
+             A build, a test suite, an install or a dev server is expected to outlive \
+             that budget: run it again with runInBackground: true and read its output \
+             from the running-tasks bar. Otherwise raise timeoutMs, or split the work \
              into shorter commands that each finish inside the budget"
         ),
     )
@@ -3650,7 +3652,11 @@ async fn bash_contained(
     if exit.timed_out {
         return Err(hashline::ToolError::new(
             "TIMEOUT",
-            format!("command timed out after {timeout_ms} ms inside the sandbox"),
+            format!(
+                "command timed out after {timeout_ms} ms inside the sandbox; \
+                 if it is a build, test run, install or server, run it with \
+                 runInBackground: true instead of waiting on it here"
+            ),
         ));
     }
 
@@ -6235,6 +6241,13 @@ mod tests {
         assert!(
             message.contains("timeoutMs"),
             "timeout message says how to extend the budget: {message:?}"
+        );
+        // Measured over one morning: 129 of 311 failed calls were builds, test runs and
+        // installs killed at this budget, and the model's next move was the same command
+        // again in the foreground. The tool supports a background run; say so.
+        assert!(
+            message.contains("runInBackground"),
+            "timeout message names the background run: {message:?}"
         );
     }
 
