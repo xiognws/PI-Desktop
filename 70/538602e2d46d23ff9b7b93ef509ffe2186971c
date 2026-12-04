@@ -1,0 +1,18 @@
+apps/desktop/resources/in-app-providers/workbuddy/core.cjs
+  h_201ed4c689ac8b 57-60,442-467,569-582,2675
+apps/desktop/resources/in-app-providers/workbuddy/server.cjs
+  h_201ed4c689ac8b 150-178,286-300
+apps/desktop/test/workbuddy-credit-verdict.test.mjs
+  h_201ed4c689ac8b 1-167
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "70538602e2d46d23ff9b7b93ef509ffe2186971c",
+  "prompts": {},
+  "humans": {
+    "h_201ed4c689ac8b": {
+      "author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
