@@ -1,0 +1,16 @@
+docs/notes/super-agent-integration-plan.md
+  h_201ed4c689ac8b 1-304
+docs/notes/super-agent-mapping.md
+  h_201ed4c689ac8b 84-93
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "3b9b2a6e0a0fef518b9b88ebfc61607447621b83",
+  "prompts": {},
+  "humans": {
+    "h_201ed4c689ac8b": {
+      "author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
