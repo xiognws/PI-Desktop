@@ -1,0 +1,21 @@
+apps/desktop/src/features/chat/transcript/AssistantTurn.tsx
+  s_b7b29f2bdd03f8::t_2511aa6d970068 28,304-307,439
+apps/desktop/src/features/chat/transcript/ToolRow.tsx
+  s_b7b29f2bdd03f8::t_4f7889cec60bbb 281-284,549-553
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "80a7374738e094f24adff87146e87be82c58111c",
+  "prompts": {},
+  "sessions": {
+    "s_b7b29f2bdd03f8": {
+      "agent_id": {
+        "tool": "qoder-cn",
+        "id": "e2a14d0b-47ce-431f-9e32-6ca188928d50",
+        "model": "unknown"
+      },
+      "human_author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
