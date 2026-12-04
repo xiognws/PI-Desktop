@@ -1,0 +1,28 @@
+apps/desktop/electron/main/runtime/session-launch.ts
+  h_201ed4c689ac8b 17,1047-1129
+apps/desktop/electron/main/runtime/smart-worker-key.ts
+  h_201ed4c689ac8b 1-120
+apps/desktop/test/smart-mode-wiring.test.mjs
+  h_201ed4c689ac8b 127-137
+apps/desktop/test/smart-worker-key.test.mjs
+  h_201ed4c689ac8b 1-136
+crates/host-core/src/sessions.rs
+  h_201ed4c689ac8b 2553-2592,2605-2611
+crates/host-core/src/sessions/history_mutations/tests.rs
+  h_201ed4c689ac8b 315-359
+docs/adr/0405-smart-mode-model-pair.md
+  h_201ed4c689ac8b 162-181
+docs/spec/03-runtime/11-provider-model-system.md
+  h_201ed4c689ac8b 1072-1088
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "4e561b26e335ca3106c2d52de28bd23c9c44c4dd",
+  "prompts": {},
+  "humans": {
+    "h_201ed4c689ac8b": {
+      "author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
