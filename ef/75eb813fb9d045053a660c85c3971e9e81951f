@@ -1,0 +1,14 @@
+scripts/check-llama-runtime.mjs
+  h_201ed4c689ac8b 3-4,7-13,15,20-31,33-34,50-57
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "ef75eb813fb9d045053a660c85c3971e9e81951f",
+  "prompts": {},
+  "humans": {
+    "h_201ed4c689ac8b": {
+      "author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
