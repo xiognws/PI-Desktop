@@ -1,0 +1,26 @@
+apps/desktop/src/features/chat/transcript/ChatTranscript.tsx
+  h_201ed4c689ac8b 506-508,514
+apps/desktop/src/features/chat/transcript/hooks/useTranscriptHistoryPaging.ts
+  h_201ed4c689ac8b 46,52-57,78-93,125-131,159,161-166,206
+apps/desktop/src/features/chat/transcript/hooks/useTranscriptScroll.ts
+  h_201ed4c689ac8b 213-216
+apps/desktop/src/lib/transcript-reading-position.ts
+  h_201ed4c689ac8b 51-78,89-93
+apps/desktop/test/interaction-performance.test.mjs
+  h_201ed4c689ac8b 48-51
+apps/desktop/test/transcript-scroll.test.mjs
+  h_201ed4c689ac8b 252,267-298
+docs/spec/04-ux/08-component-spec.md
+  h_201ed4c689ac8b 2432-2447
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "b615e9c52b0c1aad71196dc3ff809d55daa22e00",
+  "prompts": {},
+  "humans": {
+    "h_201ed4c689ac8b": {
+      "author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
