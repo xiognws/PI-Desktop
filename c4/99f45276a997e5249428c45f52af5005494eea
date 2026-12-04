@@ -1,0 +1,60 @@
+crates/host-core/src/main.rs
+  h_201ed4c689ac8b 43-45,56,119
+crates/agent-core/src/super_agent/mod.rs
+  h_201ed4c689ac8b 49-50,269-305,802-854,1227-1292
+crates/host-core/src/db/repositories.rs
+  h_201ed4c689ac8b 169,397-400
+crates/agent-core/src/turn.rs
+  h_201ed4c689ac8b 221-222
+apps/desktop/electron/test/super-agent-bridge.test.mjs
+  h_201ed4c689ac8b 554-677
+docs/adr/0436-the-supervisor-state-is-one-document-host-core-stores.md
+  h_201ed4c689ac8b 1-119
+crates/host-core/src/db/migrations.rs
+  h_201ed4c689ac8b 820,826-828
+apps/desktop/electron/main/runtime/sidecar.ts
+  h_201ed4c689ac8b 141-142,957-970,994
+crates/agent-core/tests/superagent_rpc.rs
+  h_201ed4c689ac8b 124-205,873-942
+crates/agent-core/src/super_agent/worker.rs
+  h_201ed4c689ac8b 116,157-163,180-182,190-191,266-281,346-382
+crates/host-core/src/rpc/mod.rs
+  h_201ed4c689ac8b 54,2201-2207,2209-2210,2220-2224,2226-2227,2290-2291,2294,2337-2340,2372-2375,2397-2401,2440-2446,3005-3010,3703-3751,10124-10126,10494-10502,10542-10545,11941-11942,12038-12039
+crates/host-core/src/db.rs
+  h_201ed4c689ac8b 10,34,37,42-43,67-69,73-75
+apps/desktop/electron/main/super-agent-bridge.ts
+  h_201ed4c689ac8b 70-82,184-189,236-238,261-298,311-322,329,331-333,425-427,467-469
+apps/desktop/electron/main/super-agent-state.ts
+  h_201ed4c689ac8b 1-102
+crates/host-core/src/db/superagent_state_test.rs
+  h_201ed4c689ac8b 1-114
+docs/notes/super-agent-integration-plan.md
+  h_201ed4c689ac8b 124-135
+crates/agent-core/src/sidecar.rs
+  h_201ed4c689ac8b 30,674,3266-3291,3296,3537-3550,5983-5985
+crates/agent-core/src/super_agent/trigger.rs
+  h_201ed4c689ac8b 367-391,459-460,515-530
+apps/desktop/electron/test/super-agent-state.test.mjs
+  h_201ed4c689ac8b 1-114
+crates/host-core/src/super_agent_state.rs
+  h_201ed4c689ac8b 1-185
+crates/agent-core/src/super_agent/router.rs
+  h_201ed4c689ac8b 309-328,350-392
+apps/desktop/electron/main/index.ts
+  h_201ed4c689ac8b 95,98-101,990-996,1053-1055,1060-1067
+crates/host-core/src/db/superagent_state_migration.rs
+  h_201ed4c689ac8b 1-49
+crates/agent-core/src/super_agent/recall.rs
+  h_201ed4c689ac8b 153-171
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "c499f45276a997e5249428c45f52af5005494eea",
+  "prompts": {},
+  "humans": {
+    "h_201ed4c689ac8b": {
+      "author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
