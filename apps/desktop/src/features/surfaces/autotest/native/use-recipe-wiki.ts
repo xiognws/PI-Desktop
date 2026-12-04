@@ -19,6 +19,9 @@
  * - `/recipe/context` — assembled on demand: it is the only read that answers
  *   "what will the model actually receive", and it is a question the user asks,
  *   not one the page should ask on every mount.
+ * - `/recipe/citations?entry_id=` — the scripts that name the selected entry, in
+ *   its own effect because the question changes when the selection does, not when
+ *   the entry list reloads.
  *
  * Three states and none of them silent: `loading` until the first answer,
  * `ready` with whatever arrived, `failed` when the entries could not be read at
@@ -31,8 +34,10 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "../../../../lib/api";
 import {
   type AssembledContext,
+  type CitedScript,
   type ContractEntry,
   type Exemplar,
+  parseCitations,
   parseContext,
   parseContractList,
   parseExemplars,
@@ -109,6 +114,14 @@ export type RecipeWikiState = {
   /** The assemble request's own failure, so the preview can retry alone. */
   contextError: string | null;
   assemble: (tag: string, budget: string) => void;
+  /** Scripts the engine records as citing the selected entry, in its order. */
+  citations: CitedScript[];
+  /**
+   * The citation read's failure, kept apart from an empty list: "nothing cites
+   * this" and "the index could not be read" are different facts, and only one of
+   * them may be shown as an empty state.
+   */
+  citationsError: string | null;
   reload: () => void;
 };
 
@@ -128,6 +141,8 @@ export function useRecipeWiki(
   const [context, setContext] = useState<AssembledContext | null>(null);
   const [assembling, setAssembling] = useState(false);
   const [contextError, setContextError] = useState<string | null>(null);
+  const [citations, setCitations] = useState<CitedScript[]>([]);
+  const [citationsError, setCitationsError] = useState<string | null>(null);
   const [token, setToken] = useState(0);
   const [settled, setSettled] = useState(search);
 
@@ -229,6 +244,37 @@ export function useRecipeWiki(
     [port, projectId],
   );
 
+  // The selected entry's citations. Its own read because the question changes when
+  // the selection does: folding it into the list effect would re-fetch the whole
+  // book every time the user clicks another row.
+  //
+  // A failure clears the rows and sets `citationsError` — never an empty list with
+  // no explanation, because the page would then say "no script cites this" about an
+  // index it could not read.
+  useEffect(() => {
+    if (!port || !projectId || !selectedId) {
+      setCitations([]);
+      setCitationsError(null);
+      return;
+    }
+    let cancelled = false;
+    const base = projectBase(port, projectId);
+    void readJson(`${base}/recipe/citations${query({ entry_id: selectedId })}`)
+      .then((payload) => {
+        if (cancelled) return;
+        setCitations(parseCitations(payload).scripts);
+        setCitationsError(null);
+      })
+      .catch((error: unknown) => {
+        if (cancelled) return;
+        setCitations([]);
+        setCitationsError(failureLine("recipe/citations", error));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [port, projectId, selectedId, token]);
+
   return {
     status,
     busy,
@@ -244,6 +290,8 @@ export function useRecipeWiki(
     assembling,
     contextError,
     assemble,
+    citations,
+    citationsError,
     reload,
   };
 }

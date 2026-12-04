@@ -13,6 +13,7 @@ use serde_json::{json, Value};
 use crate::db;
 use crate::error::{ApiError, ApiResult};
 use crate::exec;
+use crate::knowledge::recipe_citations;
 use crate::project;
 use crate::script_state;
 use crate::state::AppState;
@@ -132,10 +133,8 @@ pub async fn create(
     let scripts_dir = paths.project_dir(&project_id)?.join("scripts");
     std::fs::create_dir_all(&scripts_dir)?;
     let script_path = scripts_dir.join(&name);
-    std::fs::write(
-        &script_path,
-        body.get("content").and_then(Value::as_str).unwrap_or(""),
-    )?;
+    let content = body.get("content").and_then(Value::as_str).unwrap_or("");
+    std::fs::write(&script_path, content)?;
     let absolute = script_path.canonicalize().unwrap_or(script_path);
 
     let conn = db::open(&db_path)?;
@@ -153,11 +152,18 @@ pub async fn create(
             absolute.to_string_lossy(),
         ],
     )?;
+    // The wiki's citation column reads `kb_entry_citations`, so the index is
+    // refreshed from the bytes that were just saved — a script that cites an entry
+    // has to appear there the moment it exists, not on the next rebuild.
+    let citations = recipe_citations::refresh_script(&conn, &project_id, &script_id, content)?;
 
     let mut response = body;
     if let Value::Object(ref mut map) = response {
         map.insert("id".to_string(), Value::from(script_id));
         map.insert("message".to_string(), Value::from("创建成功"));
+        // How many citation rows the save produced, so a caller can tell "this
+        // script cites nothing the contract documents" from "the index failed".
+        map.insert("citations".to_string(), Value::from(citations as i64));
     }
     Ok(Json(response))
 }
@@ -220,13 +226,16 @@ pub async fn save_content(
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    std::fs::write(
-        path,
-        body.get("content").and_then(Value::as_str).unwrap_or(""),
-    )?;
+    let content = body.get("content").and_then(Value::as_str).unwrap_or("");
+    std::fs::write(path, content)?;
+    // Saving an edited script is the most common way the text changes, so the
+    // index is refreshed here too: a wrong line number in the wiki is worse than no
+    // line number, because it looks checkable.
+    let citations = recipe_citations::refresh_script(&conn, &project_id, &script_id, content)?;
     Ok(Json(json!({
         "ok": true,
         "path": path.canonicalize().unwrap_or_else(|_| path.to_path_buf()).to_string_lossy(),
+        "citations": citations,
     })))
 }
 

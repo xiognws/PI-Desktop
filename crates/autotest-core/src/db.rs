@@ -141,7 +141,13 @@ fn dedupe_script_names(conn: &Connection) -> ApiResult<usize> {
             .query_map([&name], |row| row.get::<_, String>(0))?
             .collect::<Result<Vec<_>, _>>()?;
         for stale in ids.into_iter().skip(1) {
-            conn.execute("DELETE FROM scripts WHERE id = ?", [&stale])?;
+            // The row and its citations go together: a citation to a script that no
+            // longer exists is a claim nothing can be checked against, and one
+            // transaction keeps that from being half-done.
+            let transaction = conn.unchecked_transaction()?;
+            crate::knowledge::recipe_citations::delete_script_citations(&transaction, &stale)?;
+            transaction.execute("DELETE FROM scripts WHERE id = ?", [&stale])?;
+            transaction.commit()?;
             removed += 1;
         }
     }

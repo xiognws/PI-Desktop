@@ -15,7 +15,7 @@ use serde_json::{json, Map, Value};
 
 use crate::config;
 use crate::error::{ApiError, ApiResult};
-use crate::knowledge::{recipe, script_validate};
+use crate::knowledge::{recipe, recipe_citations, script_validate};
 use crate::script_state;
 use crate::state::AppState;
 
@@ -213,6 +213,9 @@ pub async fn script_author(
     let mut preserved: Vec<String> = Vec::new();
     // What actually ended up on disk, per script — the text the validator reads.
     let mut on_disk: Vec<(String, String)> = Vec::new();
+    // `(script id, text)` for the entry → script index, refreshed once after the
+    // loop instead of once per file.
+    let mut indexed: Vec<(String, String)> = Vec::new();
     for item in &authored_scripts {
         let name = item.get("name").and_then(Value::as_str).unwrap_or("");
         let filepath = scripts_dir.join(name);
@@ -230,7 +233,7 @@ pub async fn script_author(
             // when cases are re-designed and a stale case_id makes a good script an
             // orphan.
             preserved.push(name.to_string());
-            on_disk.push((name.to_string(), existing_text));
+            on_disk.push((name.to_string(), existing_text.clone()));
         } else {
             let content = item.get("content").and_then(Value::as_str).unwrap_or("");
             std::fs::write(&filepath, content)?;
@@ -286,6 +289,17 @@ pub async fn script_author(
                 script_id
             }
         };
+        // Collected, not indexed per script: the batch is refreshed in one
+        // transaction after the loop (see `refresh_scripts`), because a commit on
+        // this host costs ~200 ms and a case set is a dozen files.
+        indexed.push((
+            script_id.clone(),
+            if keep_file {
+                existing_text.clone()
+            } else {
+                item.get("content").and_then(Value::as_str).unwrap_or("").to_string()
+            },
+        ));
         created.push(json!({
             "script_id": script_id,
             "name": name,
@@ -297,6 +311,21 @@ pub async fn script_author(
                 .unwrap_or(Value::Null),
             "preserved": keep_file,
         }));
+    }
+
+    // The scripts are on disk and in `scripts`, so the entry → script index is
+    // refreshed from exactly the bytes that were written, in one transaction for the
+    // whole batch. Fail-soft for the same reason the validator below is: the column
+    // is derived, and a step that stopped authoring because an index write failed
+    // would be turned off the first time it was.
+    if let Err(error) = recipe_citations::refresh_scripts(&conn, &project_id, &indexed) {
+        tracing::warn!(
+            project_id = %project_id,
+            run_id = %run_id,
+            scripts = indexed.len(),
+            detail = %error.detail,
+            "citation index unavailable; the scripts were still written"
+        );
     }
 
     // Unit 4 of the knowledge design: the scripts are on disk, so code — not a

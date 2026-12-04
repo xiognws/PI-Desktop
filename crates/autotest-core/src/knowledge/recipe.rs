@@ -1,4 +1,4 @@
-//! The recipe book's three tables and the only way to read them back.
+//! The recipe book's tables and the only way to read them back.
 //!
 //! The design (`docs/dev/llm-wiki-autotest-knowledge.md` §2) splits the knowledge
 //! the author step needs into three layers:
@@ -7,6 +7,12 @@
 //!   deterministically, **every row carrying a document span**;
 //! * `kb_exemplars` — whole scripts copied from runs that passed;
 //! * `kb_rules` — short, human-written pages.
+//!
+//! A fourth table sits beside them, owned by [`super::recipe_citations`]:
+//! `kb_entry_citations` records which script mentions which entry and on what
+//! line. It is *derived*, not authored — a projection of the scripts already in
+//! the database — so it lives here only for the schema and the migration, and its
+//! read/write API belongs to the index module.
 //!
 //! There is no model in this module and none in the extractor behind it: the
 //! value of a contract entry is that it is a quotation, and a quotation loses its
@@ -110,6 +116,40 @@ CREATE TABLE IF NOT EXISTS kb_rules (
 const RULES_INDEXES: &str = "
 CREATE UNIQUE INDEX IF NOT EXISTS idx_kb_rules_section
     ON kb_rules (project_id, section);
+";
+
+/// Which script mentions which contract entry, and where.
+///
+/// Derived from the script's own bytes ([`super::recipe_citations`]), never
+/// written by hand: the row is a claim that line `line_no` of `script_id` names
+/// this entry, and the only thing that can prove it is the text of that script.
+/// `entry_id` is not a foreign key with `ON DELETE CASCADE` — SQLite enforces one
+/// only when `PRAGMA foreign_keys` is on, which this crate does not rely on
+/// anywhere, so the cascades are the explicit deletes in the index module.
+pub const CITATION_SCHEMA: &str = "
+CREATE TABLE IF NOT EXISTS kb_entry_citations (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    project_id TEXT NOT NULL,
+    entry_id INTEGER NOT NULL,
+    script_id TEXT NOT NULL,
+    line_no INTEGER NOT NULL,
+    created_at TEXT NOT NULL DEFAULT '',
+    CHECK (entry_id > 0),
+    CHECK (line_no >= 1),
+    CHECK (script_id <> '')
+);
+";
+
+/// The uniqueness constraint is the idempotence guarantee: refreshing a script
+/// deletes its rows first, and this index is the second line of defence, exactly
+/// as `idx_kb_contract_entry` is for a re-imported document.
+const CITATION_INDEXES: &str = "
+CREATE UNIQUE INDEX IF NOT EXISTS idx_kb_citation_row
+    ON kb_entry_citations (project_id, entry_id, script_id, line_no);
+CREATE INDEX IF NOT EXISTS idx_kb_citation_entry
+    ON kb_entry_citations (project_id, entry_id);
+CREATE INDEX IF NOT EXISTS idx_kb_citation_script
+    ON kb_entry_citations (project_id, script_id);
 ";
 
 /// What a contract row describes.
@@ -334,7 +374,7 @@ pub(super) fn table_exists(conn: &Connection, name: &str) -> ApiResult<bool> {
     Ok(found.is_some())
 }
 
-/// Create the three tables when they are missing. Additive and idempotent: an
+/// Create the recipe tables when they are missing. Additive and idempotent: an
 /// existing database gains the tables and is otherwise untouched, and a second
 /// call is a read of `sqlite_master`, not a write.
 pub fn ensure(conn: &Connection) -> ApiResult<()> {
@@ -342,6 +382,7 @@ pub fn ensure(conn: &Connection) -> ApiResult<()> {
         ("kb_contract_entries", CONTRACT_SCHEMA, CONTRACT_INDEXES),
         ("kb_exemplars", EXEMPLAR_SCHEMA, EXEMPLAR_INDEXES),
         ("kb_rules", RULES_SCHEMA, RULES_INDEXES),
+        ("kb_entry_citations", CITATION_SCHEMA, CITATION_INDEXES),
     ] {
         if !table_exists(conn, name)? {
             conn.execute_batch(schema)?;
@@ -479,6 +520,26 @@ pub fn list_contract(
     let mut statement = conn.prepare(&sql)?;
     let rows = statement.query_map(rusqlite::params_from_iter(values), entry_from_row)?;
     Ok(rows.collect::<Result<Vec<_>, _>>()?)
+}
+
+/// One entry by id, or `None` when this project has no such row.
+///
+/// The citation view needs it to answer "which entry is this", and an id that no
+/// longer exists is a real state after a rebuild (ids are re-derived), so the
+/// caller has to be able to tell "no such entry" from "no script cites it".
+pub fn get_entry(
+    conn: &Connection,
+    project_id: &str,
+    entry_id: i64,
+) -> ApiResult<Option<ContractEntry>> {
+    let mut statement = conn.prepare(&format!(
+        "SELECT {ENTRY_COLUMNS} FROM kb_contract_entries WHERE project_id = ?1 AND id = ?2"
+    ))?;
+    let mut rows = statement.query_map(rusqlite::params![project_id, entry_id], entry_from_row)?;
+    match rows.next() {
+        Some(row) => Ok(Some(row?)),
+        None => Ok(None),
+    }
 }
 
 /// Verified exemplars only: a script no run has passed is a guess, and the

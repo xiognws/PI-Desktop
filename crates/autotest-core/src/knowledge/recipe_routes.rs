@@ -26,6 +26,7 @@ use serde_json::{json, Value};
 
 use super::author_context::{self, AuthorContext};
 use super::recipe::{self, ContractEntry, ContractFilter, ContractKind};
+use super::recipe_citations;
 use super::recipe_ingest;
 use super::recipe_pack;
 use super::routes::open_project;
@@ -45,6 +46,10 @@ pub fn build() -> Router<Arc<AppState>> {
             get(exemplars_route),
         )
         .route("/api/projects/:project_id/recipe/rules", get(rules_route))
+        .route(
+            "/api/projects/:project_id/recipe/citations",
+            get(citations_route),
+        )
         .route(
             "/api/projects/:project_id/recipe/context",
             get(context_route),
@@ -279,6 +284,93 @@ pub(super) fn context_payload(
     }))
 }
 
+/// One script that cites the entry, as the wiki's right column prints it.
+///
+/// `verified_at` is when a run of that script last passed, and it is empty when
+/// none has — the page shows the date only when there is one, so a skeleton is
+/// never dressed up as verification. `line` is the engine's own line number, from
+/// the same byte counting the validator's span hints use.
+fn cited_script_json(script: &recipe_citations::CitedScript) -> Value {
+    json!({
+        "id": script.script_id,
+        "title": script.title,
+        "line": script.line,
+        "verified_at": script.verified_at,
+    })
+}
+
+/// One entry of the whole-book answer: what it is, and how many scripts name it.
+fn entry_citations_json(entry: &recipe_citations::EntryCitations) -> Value {
+    json!({
+        "entry_id": entry.entry_id,
+        "name": entry.name,
+        "kind": entry.kind,
+        "span": entry.span,
+        "scripts": entry.scripts,
+        "citations": entry.citations,
+    })
+}
+
+/// Everything `GET …/recipe/citations` answers, without the HTTP wrapper.
+///
+/// Two questions, one route, because they are the same table read two ways: with
+/// an `entry_id` it is §2.1 rule 3 (which scripts cite *this* entry), without one
+/// it is the audit (which entries are cited at all, and is the column mostly
+/// empty). The second is not a convenience — it is the only way to tell "no script
+/// cites this entry" from "the index was never built", and a view that could not
+/// tell them apart would have to guess.
+///
+/// An `entry_id` that this project does not have is a client error, not an empty
+/// list: after a rebuild the ids are re-derived, so a stale id means the page is
+/// looking at an entry that no longer exists and should reload. Answering `[]`
+/// would read as "nothing cites it", which is a different, wrong fact.
+pub(super) fn citations_payload(
+    conn: &Connection,
+    project_id: &str,
+    entry_id: Option<i64>,
+) -> ApiResult<Value> {
+    recipe::ensure(conn)?;
+    match entry_id {
+        Some(entry_id) => {
+            let entry = recipe::get_entry(conn, project_id, entry_id)?.ok_or_else(|| {
+                ApiError::not_found(format!("契约条目 {entry_id} 不存在（重建后 id 会变，请刷新）"))
+            })?;
+            let scripts = recipe_citations::scripts_for_entry(conn, project_id, entry_id)?;
+            Ok(json!({
+                "entry": {
+                    "id": entry.id,
+                    "kind": entry.kind.as_str(),
+                    "name": entry.name,
+                    "span": entry.span_label(),
+                },
+                "entry_id": entry.id,
+                "scripts": scripts.iter().map(cited_script_json).collect::<Vec<_>>(),
+                "total": scripts.len(),
+                "scripts_citing": scripts
+                    .iter()
+                    .map(|script| script.script_id.as_str())
+                    .collect::<std::collections::BTreeSet<_>>()
+                    .len(),
+            }))
+        }
+        None => {
+            let panorama = recipe_citations::panorama(conn, project_id)?;
+            Ok(json!({
+                "entries": panorama.entries.iter().map(entry_citations_json).collect::<Vec<_>>(),
+                "totals": {
+                    "entries": panorama.cited + panorama.uncited,
+                    "cited": panorama.cited,
+                    "uncited": panorama.uncited,
+                    "citation_rows": panorama.citation_rows,
+                    "citing_scripts": panorama.citing_scripts,
+                    "average_scripts_per_cited_entry": panorama.average_scripts_per_cited_entry,
+                    "average_scripts_per_entry": panorama.average_scripts_per_entry(),
+                },
+            }))
+        }
+    }
+}
+
 /// Rebuild every document of a project. Idempotent by construction: each
 /// document's entries are deleted by `(project_id, source_doc_id)` and re-derived
 /// from the stored chunks, so a second call yields the same rows and a per-doc
@@ -322,6 +414,11 @@ pub(super) fn rebuild_payload(conn: &Connection, project_id: &str) -> ApiResult<
         }));
     }
     let entries = recipe::list_contract(conn, project_id, &ContractFilter::default())?;
+    // The entries above were re-derived, so their ids are new: every citation row
+    // written before this call now points at an id that is gone. Re-indexing is
+    // therefore part of the repair, not an extra — without it the wiki's citation
+    // column would empty itself on the first rebuild.
+    let (citation_report, citation_orphans) = recipe_citations::rebuild(conn, project_id)?;
     Ok(json!({
         "documents": rows,
         "document_count": rows.len(),
@@ -330,7 +427,53 @@ pub(super) fn rebuild_payload(conn: &Connection, project_id: &str) -> ApiResult<
         "pruned": pruned,
         "total_entries": entries.len(),
         "by_kind": count_by_kind(&entries),
+        "citations": {
+            "scripts": citation_report.scripts,
+            "rows": citation_report.citations,
+            "orphans_pruned": citation_orphans,
+        },
     }))
+}
+
+/// `GET /api/projects/{project_id}/recipe/citations?entry_id=`
+///
+/// `entry_id` is parsed here rather than in the payload so a non-numeric value is
+/// a client error with a message, not a filter that silently disappears and
+/// answers the whole book instead of the one entry that was asked for.
+pub async fn citations_route(
+    State(state): State<Arc<AppState>>,
+    UrlPath(project_id): UrlPath<String>,
+    Query(query): Query<HashMap<String, String>>,
+) -> ApiResult<Json<Value>> {
+    let entry_id = match query
+        .get("entry_id")
+        .map(|value| value.trim())
+        .filter(|value| !value.is_empty())
+    {
+        Some(raw) => Some(
+            raw.parse::<i64>()
+                .map_err(|_| ApiError::bad_request("entry_id 必须是整数".to_string()))?,
+        ),
+        None => None,
+    };
+    let context = open_project(&state, &project_id)?;
+    let data = citations_payload(&context.conn, &project_id, entry_id)?;
+    let summary = match entry_id {
+        Some(_) => format!(
+            "「{}」被 {} 个脚本引用（{} 处）",
+            data["entry"]["name"].as_str().unwrap_or(""),
+            data["scripts_citing"].as_i64().unwrap_or(0),
+            data["total"].as_i64().unwrap_or(0)
+        ),
+        None => format!(
+            "引用索引：{} / {} 条条目被引用，{} 处引用，{} 个脚本",
+            data["totals"]["cited"].as_i64().unwrap_or(0),
+            data["totals"]["entries"].as_i64().unwrap_or(0),
+            data["totals"]["citation_rows"].as_i64().unwrap_or(0),
+            data["totals"]["citing_scripts"].as_i64().unwrap_or(0)
+        ),
+    };
+    Ok(Json(json!({ "ok": true, "summary": summary, "data": data })))
 }
 
 /// `GET /api/projects/{project_id}/recipe/contract?kind=&q=`

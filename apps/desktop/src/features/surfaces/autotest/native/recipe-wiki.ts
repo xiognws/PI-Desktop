@@ -117,6 +117,25 @@ export type Exemplar = {
 /** A human-written rules section. */
 export type Rule = { section: string; bodyMd: string; chars: number };
 
+/**
+ * One script that cites the selected entry.
+ *
+ * `line` is the engine's own line number and `verifiedAt` is when a run of that
+ * script last passed — empty when none has. The page prints each as given and never
+ * recomputes one: a line number derived here from a byte offset would disagree with
+ * the validator's `L<n>:` hints, and that disagreement is the fastest way to make a
+ * citation worthless.
+ */
+export type CitedScript = { id: string; title: string; line: number; verifiedAt: string };
+
+/** What `GET …/recipe/citations?entry_id=` answered. */
+export type EntryCitations = {
+  /** The entry the rows are about, as the engine identified it. */
+  entryName: string;
+  entryId: string;
+  scripts: CitedScript[];
+};
+
 /* ------------------------------------------------------------------ parsing */
 
 function asRecord(value: unknown): Record<string, unknown> {
@@ -330,6 +349,38 @@ export function parseRules(payload: unknown): Rule[] {
       };
     })
     .filter((rule) => rule.section.length > 0);
+}
+
+/**
+ * `{ok, summary, data: {entry, entry_id, scripts: [{id, title, line, verified_at}], total}}`.
+ *
+ * One row per `(script, line)` — the engine's unit, not a script's — because a
+ * script that names an entry on three lines cites it three times and collapsing
+ * them would hide which line to open. `entryName` comes from the engine's own
+ * `entry` object; when it is missing the page shows the rows it did get against an
+ * empty title rather than inventing one from the id.
+ */
+export function parseCitations(payload: unknown): EntryCitations {
+  const data = unwrap(payload);
+  const entry = asRecord(data.entry);
+  const scripts = asArray(data.scripts)
+    .map((item) => {
+      const script = asRecord(item);
+      return {
+        id: asText(script.id),
+        title: asText(script.title),
+        line: asCount(script.line),
+        verifiedAt: asText(script.verified_at),
+      };
+    })
+    // A row with neither an id nor a title cannot be opened; keeping it would put a
+    // blank line under "scripts citing this entry".
+    .filter((script) => script.id.length > 0 || script.title.length > 0);
+  return {
+    entryName: asText(entry.name),
+    entryId: asText(data.entry_id),
+    scripts,
+  };
 }
 
 /**

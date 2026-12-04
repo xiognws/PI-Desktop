@@ -18,6 +18,7 @@ pub mod dbc;
 pub mod extract;
 pub mod inflate;
 pub mod recipe;
+pub mod recipe_citations;
 pub mod recipe_extract;
 pub mod recipe_ingest;
 pub mod recipe_pack;
@@ -34,6 +35,9 @@ pub mod zip;
 
 #[cfg(test)]
 pub mod office_fixtures;
+
+#[cfg(test)]
+mod recipe_citations_tests;
 
 #[cfg(test)]
 mod recipe_extract_tests;

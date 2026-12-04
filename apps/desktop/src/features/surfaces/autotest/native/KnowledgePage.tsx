@@ -37,6 +37,7 @@ import {
 import { Badge, Button, Input, Panel, Select, TooltipButton } from "../../../../components/ui";
 import {
   type AssembledContext,
+  type CitedScript,
   type ContextSection,
   type ContractEntry,
   type ContractParam,
@@ -316,22 +317,50 @@ function EntryList({
 /**
  * The citation side of the page.
  *
- * The design (§2.1, rule 3) asks for the scripts that cite an entry. The engine
- * publishes no entry → script index yet, so the honest answer is "none" — this
- * block states that instead of listing scripts by a guess. The empty state is not
- * a placeholder the client fills in later: when the route exists, its records are
- * parsed in `recipe-wiki.ts` and this block renders those rows.
+ * The design (§2.1, rule 3) asks for the scripts that cite an entry, and the engine
+ * now records them (`kb_entry_citations`): one row per `(script, line)`, produced by
+ * reading each script with the validator's own lexer. So this block prints those
+ * rows and nothing else — the title the engine stored, the line number it counted,
+ * and the time a run passed when one has.
+ *
+ * Three states, and the difference between them is the whole point:
+ *
+ * - rows arrived: each one listed, with its line;
+ * - no rows: the empty state says no script names this entry — a fact the index can
+ *   prove, unlike the guess this block used to have to make;
+ * - the read failed: the failure is shown as a failure. An empty list here would be
+ *   the exact false claim this unit exists to remove.
  */
-function Citations() {
+function Citations({ items, error }: { items: CitedScript[]; error: string | null }) {
   const { t } = useTranslation();
   return (
     <section className="autotest-wiki-side-block" aria-labelledby="autotest-wiki-citations">
       <h3 id="autotest-wiki-citations" className="autotest-wiki-side-title">
         {t("autotest.wiki.citations.title")}
       </h3>
-      <p className="autotest-wiki-missing" data-nav="autotest-wiki-citations-empty">
-        {t("autotest.wiki.citations.empty")}
-      </p>
+      {error ? (
+        <p className="autotest-wiki-missing" role="alert" data-nav="autotest-wiki-citations-failed">
+          {t("autotest.wiki.citations.failed", { detail: error })}
+        </p>
+      ) : items.length ? (
+        <ul className="autotest-wiki-side-list" data-nav="autotest-wiki-citations">
+          {items.map((script) => (
+            <li key={`${script.id}:${script.line}`}>
+              <span className="autotest-wiki-side-name">{script.title || script.id}</span>
+              <span className="autotest-wiki-side-meta">
+                <span>{t("autotest.wiki.citations.line", { line: script.line })}</span>
+                {script.verifiedAt ? (
+                  <span>{t("autotest.wiki.citations.verified", { at: script.verifiedAt })}</span>
+                ) : null}
+              </span>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="autotest-wiki-missing" data-nav="autotest-wiki-citations-empty">
+          {t("autotest.wiki.citations.empty")}
+        </p>
+      )}
     </section>
   );
 }
@@ -706,7 +735,7 @@ export function KnowledgePage({
           )}
 
           <aside className="autotest-wiki-side">
-            <Citations />
+            <Citations items={wiki.citations} error={wiki.citationsError} />
             <Exemplars items={exemplars} tag={tag} />
             <Rules items={wiki.rules} />
           </aside>
