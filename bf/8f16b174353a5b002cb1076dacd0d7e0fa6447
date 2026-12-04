@@ -1,0 +1,20 @@
+Cargo.lock
+  h_201ed4c689ac8b 42,120,785,1173,1327,1874
+Cargo.toml
+  h_201ed4c689ac8b 8
+crates/agent-core/Cargo.toml
+  h_201ed4c689ac8b 3
+docs/releases/v0.22.5.md
+  h_201ed4c689ac8b 4,51-55,57-61
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "bf8f16b174353a5b002cb1076dacd0d7e0fa6447",
+  "prompts": {},
+  "humans": {
+    "h_201ed4c689ac8b": {
+      "author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
