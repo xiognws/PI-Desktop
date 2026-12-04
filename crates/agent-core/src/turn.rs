@@ -218,7 +218,8 @@ pub struct EscalationTarget {
 /// `[timed out, the child was killed]`, and the host bridge answers an unanswered call
 /// with ``host call `x` timed out after N ms``. Neither is a mistake in the call the
 /// model wrote, so neither is evidence that the cheap model cannot do the work.
-const ENVIRONMENT_FAILURE_MARKERS: [&str; 2] = ["[timed out, the child was killed]", "timed out after"];
+const ENVIRONMENT_FAILURE_MARKERS: [&str; 2] =
+    ["[timed out, the child was killed]", "timed out after"];
 
 /// Whether a failed call is evidence the model is struggling, rather than the machine.
 ///
