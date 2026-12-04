@@ -3665,6 +3665,7 @@ async fn bash_contained(
             || stderr_total > stderr_raw.len(),
         "commandShellId": options.command_shell_id,
         "sandbox": "write-restricted",
+        "sandboxGrants": crate::tools::containment::sandbox::grant_summary(&grants),
     }))
 }
 

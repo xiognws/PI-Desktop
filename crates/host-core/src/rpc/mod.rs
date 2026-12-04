@@ -6093,6 +6093,15 @@ async fn handle_request(
                 // exists to prevent.
                 let sandbox_policy = crate::tools::containment::sandbox::effective();
                 execute_audit["sandboxPolicy"] = json!(format!("{sandbox_policy:?}"));
+                // What the boundary actually granted, taken from the tool that applied it
+                // rather than recomputed here: a second derivation is a second answer.
+                let content = &result.content;
+                if let Some(mechanism) = content.get("sandbox") {
+                    execute_audit["sandbox"]["mechanism"] = mechanism.clone();
+                }
+                if let Some(grants) = content.get("sandboxGrants") {
+                    execute_audit["sandbox"]["grants"] = grants.clone();
+                }
                 let _ = audit::append(&st.db, "tool_execute", Some(&p.session_id), execute_audit);
 
                 serde_json::to_value(result).map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))

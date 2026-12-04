@@ -571,6 +571,9 @@ async fn execute_contained(
         "timedOut": exit.timed_out,
         "truncated": stdout_cut || stderr_cut,
         "sandbox": "container",
+        // Which paths this run could reach. The audit row copies it; a tool result that
+        // names only the mechanism answers half the question.
+        "sandboxGrants": super::containment::sandbox::grant_summary(&grants),
     });
     if exit.timed_out {
         if let Some(object) = content.as_object_mut() {

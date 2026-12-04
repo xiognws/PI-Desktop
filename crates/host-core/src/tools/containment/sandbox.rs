@@ -136,6 +136,19 @@ pub struct ContainmentDecision {
 }
 
 impl ContainmentDecision {
+    /// The audit payload for this decision included with the grants the call was given.
+    ///
+    /// A row that says only "contained" answers "which boundary" and not "what could it
+    /// reach", and the second question is the one asked after an incident. The list comes
+    /// from the table the launcher applied, so it cannot drift from what was granted.
+    pub fn audit_payload_with_grants(&self, grants: &GrantTable) -> serde_json::Value {
+        let mut payload = self.audit_payload();
+        if let Some(object) = payload.as_object_mut() {
+            object.insert("grants".into(), grant_summary(grants));
+        }
+        payload
+    }
+
     /// The audit payload for this decision. Contained runs are recorded too — "which
     /// container" is the question asked after an incident, not before one.
     pub fn audit_payload(&self) -> serde_json::Value {
@@ -151,6 +164,30 @@ impl ContainmentDecision {
             "reason": self.reason,
         })
     }
+}
+
+/// The grant table as it appears in an audit row: one object per path.
+///
+/// `access` is written as the product's own name (`read`, `read-execute`, `modify`) rather
+/// than an OS right set, because the row is read by someone asking what a run could touch,
+/// not by someone calling an API.
+pub fn grant_summary(grants: &GrantTable) -> serde_json::Value {
+    let entries: Vec<serde_json::Value> = grants
+        .grants()
+        .iter()
+        .map(|grant| {
+            let access = match grant.access {
+                super::grants::Access::Read => "read",
+                super::grants::Access::ReadExecute => "read-execute",
+                super::grants::Access::Modify => "modify",
+            };
+            serde_json::json!({
+                "path": grant.path.display().to_string(),
+                "access": access,
+            })
+        })
+        .collect();
+    serde_json::Value::Array(entries)
 }
 
 /// Decide how a call runs, or refuse to run it.
@@ -1503,6 +1540,40 @@ mod tests {
             }
         );
         assert_eq!(decision.audit_payload()["kind"], "contained");
+    }
+
+    /// The audit row has to answer "what could this run reach", not only "which
+    /// mechanism". The list comes from the same table the launcher applied.
+    #[test]
+    fn the_audit_record_names_the_paths_a_call_could_reach() {
+        use crate::tools::containment::grants::{Access, Grant, GrantTable};
+        let mut table = GrantTable::default();
+        table.grant(Grant {
+            path: std::path::PathBuf::from(r"C:\work"),
+            access: Access::Modify,
+        });
+        table.grant(Grant {
+            path: std::path::PathBuf::from(r"C:	ool"),
+            access: Access::ReadExecute,
+        });
+        let decision = decide(
+            SandboxPolicy::Container,
+            Ok("S-1-15-2-1".to_string()),
+            "a contained call",
+        )
+        .expect("a decision");
+        let payload = decision.audit_payload_with_grants(&table);
+        assert_eq!(payload["kind"], "contained");
+        let grants = payload["grants"].as_array().expect("a grant list");
+        assert_eq!(grants.len(), 2, "{payload}");
+        assert!(
+            grants.iter().any(|grant| grant["access"] == "modify"),
+            "the writable path is not recorded: {payload}"
+        );
+        assert!(
+            grants.iter().any(|grant| grant["access"] == "read-execute"),
+            "the toolchain path is not recorded: {payload}"
+        );
     }
 
     /// The `restricted` setting resolves to the container for code tools, and says so in

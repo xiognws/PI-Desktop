@@ -389,6 +389,15 @@ because `icacls` reports success on a path it processed nothing in.
 
 What is **not** contained yet, stated so the ledger's "delivered" is not read as "everything":
 
+- **the audit row says what a call could reach, not only which mechanism carried it.** A
+  row that reads "contained" answers the question asked before an incident. The question
+  asked after one is which paths the run could read and write, and that list exists only
+  while the call is being prepared - so the tool reports it (`sandbox` for the mechanism,
+  `sandboxGrants` for the paths, each with `read` / `read-execute` / `modify`) and the
+  caller's audit row copies it rather than deriving it a second time. A second derivation
+  is a second answer, and the two drift. A refusal carries the other half: the grant that
+  did not apply names its path, its access, and the error, so "the sandbox did not work"
+  becomes "`C:\Program Files\Git` could not be granted read+execute";
 - **the shell runs behind a write-restricted token, and MSYS is excluded by name.** A
   restricted version of the caller's token with a synthetic SID in its restricted list -
   `CreateRestrictedToken(DISABLE_MAX_PRIVILEGE | WRITE_RESTRICTED)` - starts `cmd.exe` and
