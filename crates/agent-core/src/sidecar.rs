@@ -400,6 +400,10 @@ struct SessionToolInputs<'a> {
 pub struct Sidecar {
     out: Arc<dyn LineSink>,
     provider: Mutex<Option<Arc<dyn Provider>>>,
+    /// Cached local (superagent) providers, keyed by the canonical resolved
+    /// [`crate::provider::local_inference::LocalInferenceConfig`]. Without this,
+    /// every pump would spawn a worker and reload the GGUF from scratch.
+    local_provider: Mutex<HashMap<String, Arc<dyn Provider>>>,
     tools: Mutex<Arc<ToolRegistry>>,
     /// What the host declared, apart from what this kernel installed.
     ///
@@ -490,6 +494,7 @@ impl Sidecar {
             asks: Arc::new(crate::ask::AskBroker::new(sink)),
             out,
             provider: Mutex::new(None),
+            local_provider: Mutex::new(HashMap::new()),
             // Every tool call in this process passes this registry, so the execution
             // boundary is installed once, here, and cannot be forgotten per call site.
             tools: Mutex::new(Arc::new(
@@ -3573,7 +3578,7 @@ impl Sidecar {
         // before the provider is called, so a failed local-model call degrades
         // to rules — it never blocks the pipeline.
         if let Some(spec) = request.params.get("localModel") {
-            if let Some(provider) = crate::provider::local_inference::from_spec(spec) {
+            if let Some(provider) = self.local_provider_for_spec(spec) {
                 return Ok(provider);
             }
         }
@@ -3596,6 +3601,36 @@ impl Sidecar {
                     )
                 }),
         }
+    }
+
+    /// Local inference backend for a `localModel` spec, cached by its resolved
+    /// configuration.
+    ///
+    /// Parsing the spec once and keying on the resolved config means two specs
+    /// with different field order or omitted defaults still share one backend.
+    /// The mutex is held only for the lookup and the insert: `from_spec` spawns
+    /// a worker and may take seconds, so it runs outside the lock. Two concurrent
+    /// misses can therefore both build; the last writer wins, and both values
+    /// are `Arc`-clonable so every caller gets a valid provider. Failed backends
+    /// are cached too, so a missing model/DLL does not reload on every pump.
+    fn local_provider_for_spec(&self, spec: &Value) -> Option<Arc<dyn Provider>> {
+        use crate::provider::local_inference as local;
+
+        let config = local::LocalInferenceBackend::config_from_spec(spec);
+        let key = local::config_cache_key(&config);
+
+        if let Ok(cache) = self.local_provider.lock() {
+            if let Some(cached) = cache.get(&key) {
+                return Some(cached.clone());
+            }
+        }
+
+        let provider = local::from_spec(spec)?;
+
+        if let Ok(mut cache) = self.local_provider.lock() {
+            cache.insert(key, provider.clone());
+        }
+        Some(provider)
     }
 
     /// Read or replace the execution policy.
@@ -6075,6 +6110,89 @@ mod provider_wire_tests {
             build_provider(&spec).is_err(),
             "a key-using provider without a key is a configuration error"
         );
+    }
+}
+
+#[cfg(test)]
+mod local_provider_cache_tests {
+    use super::*;
+
+    fn local_sidecar() -> Sidecar {
+        Sidecar::with_default_gate(Arc::new(RecordingLines::new()))
+    }
+
+    fn local_request(spec: Value) -> Request {
+        serde_json::from_value(json!({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "superagent.pump",
+            "params": { "localModel": spec }
+        }))
+        .expect("a pump request")
+    }
+
+    #[test]
+    fn repeated_pumps_reuse_the_same_local_backend() {
+        // Both calls resolve to the same LocalInferenceConfig even though the
+        // JSON field order differs. Without the cache, `from_spec` builds a new
+        // backend (and worker) each time, so the Arc pointers differ.
+        let sidecar = local_sidecar();
+        let first = serde_json::json!({
+            "kind": "local",
+            "modelPath": "Z:\\no-such-model\\m.gguf",
+            "runtimeDir": "Z:\\no-such-runtime",
+            "maxTokens": 32,
+        });
+        let second = serde_json::json!({
+            "maxTokens": 32,
+            "runtimeDir": "Z:\\no-such-runtime",
+            "modelPath": "Z:\\no-such-model\\m.gguf",
+            "kind": "local",
+        });
+        let a = sidecar
+            .superagent_provider(&local_request(first))
+            .expect("first provider");
+        let b = sidecar
+            .superagent_provider(&local_request(second))
+            .expect("second provider");
+        assert!(
+            Arc::ptr_eq(&a, &b),
+            "a repeated pump must reuse the cached Arc, not rebuild the backend"
+        );
+    }
+
+    #[test]
+    fn a_different_spec_gets_a_different_cached_backend() {
+        let sidecar = local_sidecar();
+        let base = serde_json::json!({
+            "kind": "local",
+            "modelPath": "Z:\\no-such-model\\m.gguf",
+            "runtimeDir": "Z:\\no-such-runtime",
+            "maxTokens": 32,
+        });
+        let mut changed = base.clone();
+        changed["maxTokens"] = json!(64);
+
+        let a = sidecar
+            .superagent_provider(&local_request(base))
+            .expect("first provider");
+        let b = sidecar
+            .superagent_provider(&local_request(changed))
+            .expect("changed provider");
+        assert!(
+            !Arc::ptr_eq(&a, &b),
+            "a changed maxTokens must produce a distinct cached entry"
+        );
+        // The original entry survives unchanged.
+        let again = sidecar
+            .superagent_provider(&local_request(json!({
+                "kind": "local",
+                "modelPath": "Z:\\no-such-model\\m.gguf",
+                "runtimeDir": "Z:\\no-such-runtime",
+                "maxTokens": 32,
+            })))
+            .expect("first provider again");
+        assert!(Arc::ptr_eq(&a, &again));
     }
 }
 

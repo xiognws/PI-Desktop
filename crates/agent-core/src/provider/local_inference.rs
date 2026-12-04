@@ -136,6 +136,28 @@ pub fn from_spec(spec: &Value) -> Option<Arc<dyn Provider>> {
     Some(Arc::new(LocalInferenceBackend::new(config)))
 }
 
+/// Canonical identity of a local backend's resolved configuration.
+///
+/// Built from [`LocalInferenceConfig`] (never from raw JSON) so two specs that
+/// resolve to the same settings — regardless of field order or omitted defaults
+/// — share one backend. Every field that changes engine behaviour is included;
+/// `temperature` uses `f32::to_bits` so distinct floats cannot collide.
+pub(crate) fn config_cache_key(config: &LocalInferenceConfig) -> String {
+    format!(
+        "model={}|model_path={}|runtime_dir={}|max_tokens={}|temperature={}|threads={}|max_context_tokens={}",
+        config.model,
+        config.model_path.display(),
+        config.runtime_dir.display(),
+        config.max_tokens,
+        config.temperature.to_bits(),
+        match config.threads {
+            Some(threads) => threads.to_string(),
+            None => "none".to_string(),
+        },
+        config.max_context_tokens,
+    )
+}
+
 impl LocalInferenceConfig {
     /// Request timeout, kept because callers expect one. In-process generation
     /// has no socket to time out; a stuck decode is bounded by `max_tokens`.
@@ -177,7 +199,7 @@ impl std::fmt::Debug for LocalInferenceBackend {
 impl LocalInferenceBackend {
 
     /// Resolve paths and limits from the spec, falling back to bundle defaults.
-    fn config_from_spec(spec: &Value) -> LocalInferenceConfig {
+    pub(crate) fn config_from_spec(spec: &Value) -> LocalInferenceConfig {
         let resources_root = spec
             .get("resourcesRoot")
             .and_then(Value::as_str)
