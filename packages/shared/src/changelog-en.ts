@@ -2,6 +2,13 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const enEntries: ChangelogEntry[] = [
   {
+    version: "0.22.7",
+    date: "2026-12-04",
+    highlights: [
+      "Smart mode's strong half now delegates instead of doing the work itself: the pair's worker model is registered as a delegation target even when it is not in your subagent list, so an orchestrating turn hands its mechanical steps to the cheap half and reads the report. Each reply also shows the model that actually produced it, so a turn served by the worker half no longer reads as if the strong half wrote it.",
+    ],
+  },
+  {
     version: "0.22.6",
     date: "2026-12-03",
     highlights: [

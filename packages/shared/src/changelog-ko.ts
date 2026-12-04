@@ -2,6 +2,13 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const koEntries: ChangelogEntry[] = [
   {
+    version: "0.22.7",
+    date: "2026-12-04",
+    highlights: [
+      "스마트 모드의 상위 모델이 이제 직접 작업하지 않고 위임합니다. 하위 모델이 서브에이전트 목록에 없어도 위임 대상으로 등록되어, 오케스트레이션 턴이 기계적인 단계를 저렴한 쪽에 넘기고 보고를 읽습니다. 각 응답에는 실제로 그 응답을 만든 모델도 표시됩니다.",
+    ],
+  },
+  {
     version: "0.22.6",
     date: "2026-12-03",
     highlights: [

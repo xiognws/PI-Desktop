@@ -2,6 +2,13 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const frEntries: ChangelogEntry[] = [
   {
+    version: "0.22.7",
+    date: "2026-12-04",
+    highlights: [
+      "La moitié forte du mode intelligent délègue désormais au lieu de faire le travail : le modèle ouvrier de la paire est enregistré comme cible de délégation même s'il n'est pas dans ta liste de sous-agents, donc un tour d'orchestration confie les étapes mécaniques à la moitié économique et lit le rapport. Chaque réponse indique aussi le modèle qui l'a réellement produite.",
+    ],
+  },
+  {
     version: "0.22.6",
     date: "2026-12-03",
     highlights: [

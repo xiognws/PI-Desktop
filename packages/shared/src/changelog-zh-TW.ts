@@ -2,6 +2,13 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const zhTWEntries: ChangelogEntry[] = [
   {
+    version: "0.22.7",
+    date: "2026-12-04",
+    highlights: [
+      "智慧模式的主模型現在真的會把工作派出去：副模型即使沒有列在你的子代理清單裡，也會被註冊為委派目標，主檔回合把機械步驟交給副檔執行並讀取報告，而不是自己一路跑工具。每則回覆同時標出實際產出它的模型，副檔回答的回合不會再看起來像主檔寫的。",
+    ],
+  },
+  {
     version: "0.22.6",
     date: "2026-12-03",
     highlights: [

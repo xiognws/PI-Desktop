@@ -2,6 +2,13 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const deEntries: ChangelogEntry[] = [
   {
+    version: "0.22.7",
+    date: "2026-12-04",
+    highlights: [
+      "Der starke Teil des Smart-Modus delegiert jetzt, statt die Arbeit selbst zu machen: das Worker-Modell des Paars wird als Delegationsziel eingetragen, auch wenn es nicht in deiner Subagenten-Liste steht, sodass ein orchestrierender Zug seine mechanischen Schritte an die günstige Hälfte übergibt und den Bericht liest. Jede Antwort zeigt außerdem das Modell, das sie tatsächlich erzeugt hat.",
+    ],
+  },
+  {
     version: "0.22.6",
     date: "2026-12-03",
     highlights: [

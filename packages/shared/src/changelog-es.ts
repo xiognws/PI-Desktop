@@ -2,6 +2,13 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const esEntries: ChangelogEntry[] = [
   {
+    version: "0.22.7",
+    date: "2026-12-04",
+    highlights: [
+      "La mitad fuerte del modo inteligente ahora delega en lugar de hacer el trabajo: el modelo trabajador del par se registra como destino de delegación aunque no esté en tu lista de subagentes, así que un turno orquestador entrega los pasos mecánicos a la mitad barata y lee el informe. Cada respuesta muestra además el modelo que la produjo.",
+    ],
+  },
+  {
     version: "0.22.6",
     date: "2026-12-03",
     highlights: [

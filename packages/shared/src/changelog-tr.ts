@@ -2,6 +2,13 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const trEntries: ChangelogEntry[] = [
   {
+    version: "0.22.7",
+    date: "2026-12-04",
+    highlights: [
+      "Akıllı modun güçlü yarısı artık işi kendisi yapmak yerine devrediyor: çiftin işçi modeli, alt ajan listenizde olmasa bile devir hedefi olarak kaydediliyor; böylece düzenleyici tur mekanik adımları ucuz yarıya devredip raporu okuyor. Her yanıt ayrıca onu gerçekten üreten modeli gösteriyor.",
+    ],
+  },
+  {
     version: "0.22.6",
     date: "2026-12-03",
     highlights: [

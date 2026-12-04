@@ -2,6 +2,13 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const zhCNEntries: ChangelogEntry[] = [
   {
+    version: "0.22.7",
+    date: "2026-12-04",
+    highlights: [
+      "智能模式的主模型现在真的会把活派出去：副模型即使没有列在你的子代理清单里，也会被注册为委派目标，主档回合把机械步骤交给副档执行并读取报告，而不是自己一路跑工具。每条回复同时标出实际产出它的模型，副档答的回合不会再看起来像主档写的。",
+    ],
+  },
+  {
     version: "0.22.6",
     date: "2026-12-03",
     highlights: [
