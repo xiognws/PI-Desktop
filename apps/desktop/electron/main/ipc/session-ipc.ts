@@ -279,7 +279,7 @@ export function registerSessionIpc({
     const { providers, defaults } = await sessionCapabilityContext();
     const res = await currentHost.call<{ session?: (RuntimeSession & { id?: string }) | null }>(
       "session.create",
-      { ...input, mode, modeSnapshot },
+      { ...input, mode, modeSnapshot, smartMode: (input as { smartMode?: unknown }).smartMode },
     );
     logger.app("session", "info", "session created", { sessionId: res.session?.id });
     if (!res.session) return res;

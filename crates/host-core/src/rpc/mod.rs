@@ -3373,6 +3373,17 @@ async fn handle_request(
             } else {
                 None
             };
+            let smart_mode = match params.get("smartMode") {
+                None | Some(Value::Null) => None,
+                Some(value @ Value::Object(_)) => Some(value.clone()),
+                Some(_) => {
+                    return Err(rpc_err(
+                        1002,
+                        "smartMode must be an object or null",
+                        "INVALID_PARAMS",
+                    ))
+                }
+            };
             let st = state.lock().await;
             if let Some(project) = isolated_project.as_deref() {
                 worktree_rpc::ensure_local_project(&st.db, project)?;
@@ -3411,6 +3422,7 @@ async fn handle_request(
                         .map(str::to_string),
                     thinking_level,
                     permission_mode,
+                    smart_mode,
                     fast_mode,
                 },
                 params.get("modeSnapshot"),

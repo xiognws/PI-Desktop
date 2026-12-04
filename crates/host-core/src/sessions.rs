@@ -1509,6 +1509,9 @@ pub struct SessionCreateOptions {
     pub project_path: Option<String>,
     pub thinking_level: Option<String>,
     pub permission_mode: Option<String>,
+    /// Full Smart-mode snapshot supplied at creation time. Persisted verbatim
+    /// so a freshly created session survives a host restart with its pair.
+    pub smart_mode: Option<Value>,
     /// The `/fast` switch (ADR 0334); false keeps the default service tier.
     pub fast_mode: bool,
 }
@@ -1532,6 +1535,7 @@ pub fn create_session_with_thinking(
             project_path,
             thinking_level,
             permission_mode: None,
+            smart_mode: None,
             fast_mode: false,
         },
     )
@@ -1564,6 +1568,7 @@ pub fn create_session_with_mode_snapshot(
         project_path,
         thinking_level,
         permission_mode,
+        smart_mode,
         fast_mode,
     } = options;
     let now = now_ms();
@@ -1601,12 +1606,15 @@ pub fn create_session_with_mode_snapshot(
         Some(id) => db.project_path(id)?,
         None => None,
     };
+    let smart_mode_json: Option<String> =
+        smart_mode.as_ref().map(serde_json::to_string).transpose()?;
     db.conn()
         .prepare_cached(
             "INSERT INTO sessions (
                 id, title, project_id, provider_id, model_id, mode, thinking_level,
-                permission_mode, title_source, fast_mode, created_at, updated_at, mode_snapshot_hash
-             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?11, ?12)",
+                permission_mode, title_source, fast_mode, created_at, updated_at, mode_snapshot_hash,
+                smart_mode_json
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
         )?
         .execute(params![
             id,
@@ -1620,7 +1628,9 @@ pub fn create_session_with_mode_snapshot(
             title_source,
             fast_mode,
             now,
-            prepared.as_ref().and_then(|value| value.snapshot_hash())
+            now,
+            prepared.as_ref().and_then(|value| value.snapshot_hash()),
+            smart_mode_json,
         ])?;
     if let Some(transaction) = transaction {
         transaction.commit()?;
@@ -1635,10 +1645,8 @@ pub fn create_session_with_mode_snapshot(
         mode,
         thinking_level,
         permission_mode,
+        smart_mode,
         fast_mode,
-        // A new session starts without smart mode; selecting a template writes
-        // the snapshot through `configure_session_smart_mode`.
-        smart_mode: None,
         updated_at: ms_to_ts(now),
         created_at: ms_to_ts(now),
         // The run row that owns this transcript is written after creation.
@@ -4838,6 +4846,33 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("pi-desktop-test-{}", Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         Database::open(&dir.join("test.sqlite")).unwrap()
+    }
+
+    #[test]
+    fn create_session_persists_smart_mode_snapshot() {
+        let db = test_db();
+        let snapshot = serde_json::json!({
+            "main": {"providerId": "p-main", "modelId": "strong"},
+            "sub": {"providerId": "p-sub", "modelId": "cheap"},
+            "policy": {"turnRouting": true, "stickyMainTurns": 1},
+            "templateId": "default",
+        });
+        let created = create_session_with_options(
+            &db,
+            SessionCreateOptions {
+                smart_mode: Some(snapshot.clone()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(created.smart_mode, Some(snapshot.clone()));
+
+        // Read through the same SUMMARY_SELECT path as `session get`, not from
+        // the value returned by the create function.
+        let reread = get_session(&db, &created.id)
+            .expect("read session back from database")
+            .expect("session exists");
+        assert_eq!(reread.summary.smart_mode, Some(snapshot));
     }
 
     #[test]
