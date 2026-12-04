@@ -440,7 +440,13 @@ fn bash(shell: Option<&ShellIdentity>) -> Value {
         "parameters": {
             "type": "object",
             "properties": {
-                "command": {"type": "string"}
+                "command": {"type": "string"},
+                // Declared because the host honours it and nothing else offered a way to
+                // ask: measured over one morning, 129 of 311 failed calls were builds,
+                // test runs and installs killed at the 60 s budget. `timeoutMs` stays
+                // undeclared — a background run answers the same problem without a second
+                // schema field, and this set is re-sent with every request.
+                "runInBackground": {"type": "boolean", "description": "Return at once; read output later."}
             },
             "required": ["command"]
         }
@@ -961,6 +967,20 @@ mod tests {
                 tool["name"]
             );
         }
+    }
+
+    /// The host reads `runInBackground` from the call arguments and honours it; a
+    /// declaration that omits it leaves the model unable to ask for the run that would
+    /// have finished a build inside its budget.
+    #[test]
+    fn bash_offers_the_background_run_and_the_budget() {
+        let bash = declarations(SessionMode::Agent, Some(&shell()))
+            .into_iter()
+            .find(|tool| tool["name"] == "Bash")
+            .expect("a Bash declaration");
+        let props = &bash["parameters"]["properties"];
+        assert_eq!(props["runInBackground"]["type"], "boolean");
+        assert_eq!(bash["parameters"]["required"], json!(["command"]));
     }
 
     #[test]

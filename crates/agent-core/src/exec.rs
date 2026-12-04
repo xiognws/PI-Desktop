@@ -267,6 +267,14 @@ impl ExecOutcome {
         }
         if self.timed_out {
             out.push_str("[timed out, the child was killed]");
+            // What to do next. The marker above is matched by the escalation classifier, so
+            // it stays verbatim; the advice is what turns the next step into a background
+            // run instead of the same command in the foreground again.
+            out.push_str(
+                "\nThe command outlived its budget. A build, test run, install or server is \
+                 expected to: run it again with runInBackground: true and read its output \
+                 from the task bar.",
+            );
         }
         out
     }
