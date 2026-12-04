@@ -1,0 +1,14 @@
+crates/agent-core/src/turn.rs
+  h_201ed4c689ac8b 221-222
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "c2df7bb4a3dd577bf4bf44bef1ba2c36c3cb7707",
+  "prompts": {},
+  "humans": {
+    "h_201ed4c689ac8b": {
+      "author": "xiognws <xiognws@users.noreply.github.com>"
+    }
+  }
+}
