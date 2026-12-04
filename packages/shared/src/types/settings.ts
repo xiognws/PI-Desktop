@@ -103,6 +103,11 @@ export type AppSettings = {
   supervisorActors?: string[];
   /** How many workers may run at once (1–64). Absent means the default. */
   supervisorMaxWorkers?: number;
+  /**
+   * Whether the supervisor's watchdog runs on the app's clock (ADR 0440). Absent
+   * means on; off means the app behaves as if the watchdog did not exist.
+   */
+  supervisorWatchdog?: boolean;
   /** Allow Agent mode to call TypeSafe Jev for explicit structured classifications. */
   jevEnabled?: boolean;
   /**
@@ -346,6 +351,12 @@ export type AppSettings = {
    * disabled when the system prefers reduced motion.
    */
   smoothStreaming?: boolean;
+  /**
+   * Resume the turns a quit or a crash left running, once the window is up.
+   * Absent resumes them after a ten-second countdown, one turn at a time; false
+   * leaves those turns as interrupted history for the user to reopen by hand.
+   */
+  resumeInterruptedTurnsOnStart?: boolean;
   /**
    * Show the background skill review in the transcript after a turn (ADR 0377).
    * Absent turns it on: the review runs either way, so its result is the only

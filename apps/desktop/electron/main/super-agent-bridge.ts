@@ -70,6 +70,8 @@ export interface SuperAgentBridgeCalls {
     /** The ceiling travels with the policy: both change in one settings save. */
     maxWorkers?: number;
   }) => Promise<unknown>;
+  /** Run the watchdog once; the app's clock decides when. */
+  runSupervisorWatchdog?: (params: { sessionId: string }) => Promise<unknown>;
 }
 
 export interface CreateSuperAgentBridgeOptions {
@@ -289,6 +291,11 @@ export function createSuperAgentBridge({
   reportTaskFinished: (task: BackgroundTaskFact) => void;
   /** A scheduled automation settled. Only a failure becomes an event. */
   reportScheduledRun: (fact: ScheduledRunFact) => void;
+  /**
+   * One watchdog pass, on the app's clock. Returns whether it found anything, so the
+   * caller can decide whether the pass was worth a log line.
+   */
+  watchdogTick: () => Promise<boolean>;
 } {
   let mode: SupervisorMode = resolveSupervisorMode(initialMode);
   /** The resolved policy inputs; a change reaches the kernel in place (ADR 0439). */
@@ -538,6 +545,48 @@ export function createSuperAgentBridge({
     );
   }
 
+  /** Whether a watchdog pass is already running, so a slow one cannot overlap. */
+  let watchdogRunning = false;
+
+  /**
+   * Run the watchdog once.
+   *
+   * It reports: a nudge goes to the worker, a stop stops that worker, a recovery is
+   * reported to the router — and every verdict also lands in the router's inbox, so
+   * nothing it does is silent (ADR 0440). The switch is here rather than in the
+   * kernel: a watchdog nobody scheduled cannot run, which is what "off" means.
+   */
+  async function watchdogTick(): Promise<boolean> {
+    if (!policySettings.watchdog) return false;
+    if (mode === "off" || configured === null) return false;
+    if (watchdogRunning) return false;
+    if (!calls.runSupervisorWatchdog) return false;
+    watchdogRunning = true;
+    try {
+      const answer = (await calls.runSupervisorWatchdog({ sessionId })) as
+        | { interventions?: Array<{ kind?: string; applied?: string; workerId?: string }>; notices?: number }
+        | undefined;
+      const found = answer?.interventions ?? [];
+      const notices = answer?.notices ?? 0;
+      if (found.length > 0) {
+        log("info", "super-agent watchdog pass", {
+          interventions: found.length,
+          notices,
+          kinds: found.map((entry) => `${entry.kind}:${entry.applied}`),
+        });
+      }
+      if (notices > 0) void persist();
+      return found.length > 0;
+    } catch (error) {
+      log("warn", "super-agent watchdog pass failed", {
+        error: error instanceof Error ? error.message : String(error),
+      });
+      return false;
+    } finally {
+      watchdogRunning = false;
+    }
+  }
+
   /**
    * A scheduled automation settled. A failure is an environment event nobody
    * addressed, so the policy decides whether it may start work — that is the point
@@ -644,6 +693,7 @@ export function createSuperAgentBridge({
     stopItem,
     reportTaskFinished,
     reportScheduledRun,
+    watchdogTick,
   };
 }
 

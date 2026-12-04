@@ -142,6 +142,8 @@ export function createSidecarRuntime({
   snapshotSuperAgent: (params: { sessionId: string }) => Promise<unknown>;
   /** The work items one router session holds, with their derived stage. */
   listSuperAgentItems: (params: { sessionId: string }) => Promise<unknown>;
+  /** Run the watchdog's program side once (the app's clock drives it). */
+  runSupervisorWatchdog: (params: { sessionId: string }) => Promise<unknown>;
   /** Change the routing policy in place, without replacing the supervisor. */
   setSuperAgentPolicy: (params: { sessionId: string; policy: Record<string, unknown> }) => Promise<unknown>;
   /** Stop one work item: its record stays, its authority goes. */
@@ -989,6 +991,12 @@ export function createSidecarRuntime({
     return sidecar.call("superagent.items", params);
   };
 
+  const runSupervisorWatchdog = async (params: { sessionId: string }): Promise<unknown> => {
+    const sidecar = runtimeState.sidecar;
+    if (!sidecar) return { interventions: [], notices: 0 };
+    return sidecar.call("superagent.watchdog", params);
+  };
+
   const setSuperAgentPolicy = async (params: {
     sessionId: string;
     policy: Record<string, unknown>;
@@ -1034,6 +1042,7 @@ export function createSidecarRuntime({
     snapshotSuperAgent,
     listSuperAgentItems,
     setSuperAgentPolicy,
+    runSupervisorWatchdog,
     stopSuperAgentItem,
     configureSuperAgent,
     submitSuperAgentTrigger,

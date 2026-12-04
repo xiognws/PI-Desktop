@@ -1340,6 +1340,8 @@ export const fr = {
     "supervisorDesc": "Un routeur en arrière-plan qui observe les tours terminés et décide si le travail nécessite un worker. Désactivé par défaut : rien ne s'exécute avant que vous choisissiez un mode.",
     "supervisorMode": "Mode",
     "supervisorModeDesc": "Désactivé : rien ne s'exécute. Observer : ce qu'il aurait fait est enregistré et rien n'est distribué. Actif : une décision peut démarrer un worker dans cet espace de travail.",
+    "supervisorWatchdog": "Chien de garde",
+    "supervisorWatchdogDesc": "Repère un worker qui n’avance plus sur l’horloge de 30 secondes de l’application. Chaque verdict arrive dans la boîte du superviseur ; rien n’est annulé en silence.",
     "supervisorRules": "Règles",
     "supervisorRulesDesc": "Clés de fil sur lesquelles un travail non sollicité peut agir, une par ligne. Un * final est une règle de préfixe.",
     "supervisorRulesPlaceholder": "desktop:*",

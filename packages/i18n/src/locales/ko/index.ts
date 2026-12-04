@@ -1349,6 +1349,8 @@ export const ko = {
     supervisorDesc: "완료된 턴을 지켜보고 작업에 워커가 필요한지 판단하는 백그라운드 라우터입니다. 기본값은 끄기이며, 모드를 고르기 전에는 아무것도 실행되지 않습니다.",
     supervisorMode: "모드",
     supervisorModeDesc: "끄기: 아무것도 실행하지 않습니다. 관찰: 했을 일만 기록하고 아무것도 배정하지 않습니다. 켜기: 결정이 이 작업 공간에서 워커를 시작할 수 있습니다.",
+    supervisorWatchdog: "감시자",
+    supervisorWatchdogDesc: "앱의 30초 주기로 멈춘 작업자를 찾습니다. 모든 판정은 감독자 받은편지함으로 보고되며 조용히 취소되는 작업은 없습니다.",
     supervisorRules: "규칙",
     supervisorRulesDesc: "요청되지 않은 작업이 실행될 수 있는 스레드 키를 한 줄에 하나씩. 끝의 *는 접두사 규칙입니다.",
     supervisorRulesPlaceholder: "desktop:*",

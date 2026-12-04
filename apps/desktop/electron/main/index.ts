@@ -129,6 +129,7 @@ import { createLauncher } from "./bootstrap/launcher";
 import { createWorkPanelRuntime } from "./bootstrap/work-panel";
 import { createCloseBehaviorRuntime } from "./bootstrap/close-behavior";
 import { registerShutdownHandlers } from "./bootstrap/shutdown";
+import { createStartupResumeTracker } from "./runtime/startup-resume";
 import { disposeLspServers, shutdownLspSessions } from "./lsp/tools";
 import { stripWinLongPrefix } from "./path-utils";
 import { getModuleDirectory } from "./module-path";
@@ -778,6 +779,17 @@ const {
 
 /** sessionId → open host turn id, for turn bookkeeping across agent events. */
 const activeTurns = new Map<string, string>();
+/**
+ * Remembers the live turns on disk, so the next start can resume what a quit —
+ * or a crash — left unfinished. Reads the previous run's snapshot on
+ * construction, before anything overwrites it.
+ */
+const startupResume = createStartupResumeTracker({
+  dataDir,
+  liveSessions: () =>
+    [...activeTurns.entries()].map(([sessionId, turnId]) => ({ sessionId, turnId })),
+  log: (message, data) => logger.app("lifecycle", "info", message, data ? { data } : undefined),
+});
 /** Host-verified completion turns whose first settled reply may be silent. */
 const completionNoticeTurns = new Set<string>();
 /** Plan submission turns end without a task-complete notification. */
@@ -1062,6 +1074,8 @@ const superAgentBridge = createSuperAgentBridge({
     stopSuperAgentItem: sidecarRuntime.stopSuperAgentItem,
     // P4: a policy change reaches the running supervisor without replacing it.
     setSuperAgentPolicy: sidecarRuntime.setSuperAgentPolicy,
+    // P5: the watchdog's one call, driven by the scheduled runner's clock.
+    runSupervisorWatchdog: sidecarRuntime.runSupervisorWatchdog,
   },
   // The router session is named here, once, so the snapshot the bridge restores and
   // the row host-core stores can never address different sessions (ADR 0436).
@@ -1228,6 +1242,7 @@ function registerIpc() {
     traySessions: applicationLifecycle!.traySessions,
     taskbarUnreadBadge: applicationLifecycle!.taskbarUnreadBadge,
     ipcMain,
+    startupResume,
     getMainWindow,
     getHost,
     inAppProviders,
@@ -1570,6 +1585,7 @@ registerApplicationStartup({
   plugins,
   isSessionBusy,
   isAnySessionBusy,
+  runSupervisorWatchdog: () => superAgentBridge.watchdogTick(),
   getHost,
   getMainWindow,
   sendToRenderer,
@@ -1600,6 +1616,9 @@ registerApplicationStartup({
   },
 });
 
+// Sampling starts with the process: a crash an hour in must still leave the
+// turns that were live a moment before it.
+startupResume.start();
 registerShutdownHandlers({
   hasSingleInstanceLock,
   state: shutdownState,
@@ -1607,6 +1626,7 @@ registerShutdownHandlers({
   getSidecar,
   getMcpControl: () => mainState.mcpControl,
   activeTurns,
+  startupResume,
   persistenceOutbox,
   inflightCheckpointer,
   flushEventPersistence: eventPersistence.flush,

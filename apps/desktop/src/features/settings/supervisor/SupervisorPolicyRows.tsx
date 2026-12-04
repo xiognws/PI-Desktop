@@ -13,12 +13,13 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   resolveSupervisorActors,
+  resolveSupervisorWatchdog,
   resolveSupervisorMaxWorkers,
   resolveSupervisorRules,
   SUPERVISOR_MAX_WORKERS,
   type AppSettings,
 } from "@pi-workspace/shared";
-import { Input, Textarea } from "../../../components/ui";
+import { Input, SettingsToggle, Textarea } from "../../../components/ui";
 import { SettingsRow } from "../primitives";
 
 /** One rule or actor per line: a textarea of text, edited as text. */
@@ -44,6 +45,7 @@ export function SupervisorPolicyRows({
   const rules = resolveSupervisorRules(settings.supervisorRules);
   const actors = resolveSupervisorActors(settings.supervisorActors);
   const maxWorkers = resolveSupervisorMaxWorkers(settings.supervisorMaxWorkers);
+  const watchdog = resolveSupervisorWatchdog(settings.supervisorWatchdog);
 
   const [rulesDraft, setRulesDraft] = useState(() => linesOf(rules));
   const [actorsDraft, setActorsDraft] = useState(() => linesOf(actors));
@@ -104,6 +106,16 @@ export function SupervisorPolicyRows({
           aria-label={t("settings.supervisorActors")}
           onChange={(event) => setActorsDraft(event.target.value)}
           onBlur={() => void commitActors()}
+        />
+      </SettingsRow>
+      <SettingsRow
+        title={t("settings.supervisorWatchdog")}
+        description={t("settings.supervisorWatchdogDesc")}
+      >
+        <SettingsToggle
+          checked={watchdog}
+          label={t("settings.supervisorWatchdog")}
+          onChange={() => void saveSettings({ supervisorWatchdog: !watchdog })}
         />
       </SettingsRow>
       <SettingsRow

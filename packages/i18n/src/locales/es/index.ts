@@ -1340,6 +1340,8 @@ export const es = {
     "supervisorDesc": "Un enrutador en segundo plano que observa los turnos terminados y decide si el trabajo necesita un worker. Desactivado por defecto: nada se ejecuta hasta que elija un modo.",
     "supervisorMode": "Modo",
     "supervisorModeDesc": "Desactivado: no se ejecuta nada. Observar: se registra lo que habría hecho y no se despacha nada. Activo: una decisión puede iniciar un worker en este espacio de trabajo.",
+    "supervisorWatchdog": "Vigilante",
+    "supervisorWatchdogDesc": "Detecta un worker que dejó de avanzar en el reloj de 30 segundos de la app. Cada veredicto va a la bandeja del supervisor; nada se cancela en silencio.",
     "supervisorRules": "Reglas",
     "supervisorRulesDesc": "Claves de hilo sobre las que puede actuar el trabajo no solicitado, una por línea. Un * final es una regla de prefijo.",
     "supervisorRulesPlaceholder": "desktop:*",

@@ -1345,6 +1345,8 @@ export const zhTW = {
     supervisorDesc: "背景路由：讀取已完成的回合，判斷是否需要派工。預設關閉，選擇模式前不會執行任何東西。",
     supervisorMode: "模式",
     supervisorModeDesc: "關閉：完全不執行。觀察：只記錄它原本會做什麼，不派工。啟用：決策可以在目前工作區啟動執行者。",
+    supervisorWatchdog: "看門狗",
+    supervisorWatchdogDesc: "在應用每 30 秒的節拍上發現停滯的 worker。每個判決都會進監督器收件匣，不會靜默取消任何工作。",
     supervisorRules: "規則",
     supervisorRulesDesc: "允許主動執行工作的執行緒鍵，每行一條；結尾的 * 代表前綴比對。",
     supervisorRulesPlaceholder: "desktop:*",

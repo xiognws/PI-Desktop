@@ -1061,7 +1061,59 @@ impl SuperAgent {
                 Self::sync_thread_node(&mut state, &thread_key);
             }
         }
+        // A verdict nobody can read is a silent kill (ADR 0440). Every intervention
+        // that did something says so in the router's inbox, which is the only path
+        // this module has to a person.
+        if !matches!(applied, Applied::Skipped(_)) {
+            Self::publish_watchdog_notice(&mut state, intervention, &applied);
+        }
         applied
+    }
+
+    /// The watchdog's verdict, as a notice the router reads.
+    ///
+    /// Deliberately not a worker report: a report moves the thread's status, and the
+    /// watchdog's verdict is about supervision, not about the thread's work. So this
+    /// touches the inbox and the recall chain only — the two places a person's next
+    /// answer is built from.
+    fn publish_watchdog_notice(state: &mut State, intervention: &Intervention, applied: &Applied) {
+        let thread_key = match state
+            .workers
+            .get(&intervention.worker_id)
+            .map(|record| record.thread_key.clone())
+        {
+            Some(thread_key) => thread_key,
+            // A worker that is already gone leaves no thread to attach the notice to;
+            // the intervention itself is in the RPC answer.
+            None => return,
+        };
+        let text = format!(
+            "watchdog {} on {} ({}) : {}",
+            applied.as_str(),
+            intervention.worker_name,
+            intervention.worker_id,
+            intervention.reason
+        );
+        state.inbox.push(WorkerReport {
+            worker_id: format!("watchdog:{}", intervention.worker_id),
+            name: "watchdog".to_string(),
+            thread_key: thread_key.clone(),
+            status: WorkerStatus::Failed,
+            text: text.clone(),
+            at_ms: now_ms(),
+        });
+        state.recall.insert(
+            RecallNode::new(
+                NodeKind::Report,
+                format!("watchdog:{}", intervention.worker_id),
+                format!("watchdog verdict on {}", intervention.worker_name),
+                text,
+            )
+            .with_refs([
+                RecallStore::worker_id(&intervention.worker_id),
+                RecallStore::thread_id(thread_key.as_str()),
+            ]),
+        );
     }
 
     /// Start background work that returns its result as a trigger on `thread_key`.

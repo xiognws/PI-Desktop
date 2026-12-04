@@ -107,6 +107,11 @@ export type StartupDependencies = {
    * session id to hand `isSessionBusy`.
    */
   isAnySessionBusy: () => boolean;
+  /**
+   * One watchdog pass over the supervisor's workers (ADR 0440). It rides the same
+   * 30-second poll as the curator, so the app has one clock rather than two.
+   */
+  runSupervisorWatchdog: () => Promise<boolean>;
   getHost: () => HostProcess | null;
   getMainWindow: () => BrowserWindow | null;
   sendToRenderer: (channel: string, payload: unknown) => void;
@@ -210,6 +215,7 @@ export function registerApplicationStartup(deps: StartupDependencies): void {
       plugins,
       isSessionBusy,
       isAnySessionBusy,
+      runSupervisorWatchdog,
       getHost,
       getMainWindow,
       sendToRenderer,
@@ -452,6 +458,10 @@ export function registerApplicationStartup(deps: StartupDependencies): void {
       // a slow pass cannot overlap the next poll.
       maintenance: async () => {
         await curatorMaintenance.run();
+        // The supervisor's watchdog shares this clock: a worker that stopped moving
+        // is noticed on the same 30-second beat as everything else, and the pass
+        // costs nothing when the supervisor is off.
+        await runSupervisorWatchdog();
       },
     });
     // The due-task poll dispatches work into host-core. Two instances polling

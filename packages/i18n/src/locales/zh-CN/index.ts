@@ -1345,6 +1345,8 @@ export const zhCN = {
     supervisorDesc: "后台路由：读取已完成的回合，判断是否需要派工。默认关闭，选择模式前不会运行任何东西。",
     supervisorMode: "模式",
     supervisorModeDesc: "关闭：完全不运行。观察：只记录它本来会做什么，不派工。启用：决策可以在当前工作区启动执行者。",
+    supervisorWatchdog: "看门狗",
+    supervisorWatchdogDesc: "在应用每 30 秒的节拍上发现停滞的 worker。每个判决都会进监督器收件箱，不会静默取消任何工作。",
     supervisorRules: "规则",
     supervisorRulesDesc: "允许主动执行工作的线程键，每行一条；结尾的 * 表示前缀匹配。",
     supervisorRulesPlaceholder: "desktop:*",

@@ -100,22 +100,37 @@ export function resolveSupervisorMaxWorkers(value: unknown): number {
   return Math.min(max, Math.max(min, Math.round(value)));
 }
 
+/**
+ * Whether the supervisor's watchdog runs on the app's clock (ADR 0440).
+ *
+ * It only exists inside an enabled supervisor, so the default is on: a person who
+ * turned the supervisor on asked for it to notice a worker that stopped moving.
+ * Turning it off is the "behave exactly as if this did not exist" switch.
+ */
+export function resolveSupervisorWatchdog(value: unknown): boolean {
+  return value !== false;
+}
+
 /** Everything a policy needs from settings, resolved once. */
 export type SupervisorPolicySettings = {
   rules: string[];
   actors: string[];
   maxWorkers: number;
+  /** Run the watchdog on the app's clock. */
+  watchdog: boolean;
 };
 
 export function supervisorPolicySettings(settings?: {
   supervisorRules?: unknown;
   supervisorActors?: unknown;
   supervisorMaxWorkers?: unknown;
+  supervisorWatchdog?: unknown;
 } | null): SupervisorPolicySettings {
   return {
     rules: resolveSupervisorRules(settings?.supervisorRules),
     actors: resolveSupervisorActors(settings?.supervisorActors),
     maxWorkers: resolveSupervisorMaxWorkers(settings?.supervisorMaxWorkers),
+    watchdog: resolveSupervisorWatchdog(settings?.supervisorWatchdog),
   };
 }
 

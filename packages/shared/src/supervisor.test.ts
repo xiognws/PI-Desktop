@@ -9,6 +9,7 @@ import {
   resolveSupervisorMaxWorkers,
   resolveSupervisorMode,
   resolveSupervisorRules,
+  resolveSupervisorWatchdog,
   supervisorPolicy,
   supervisorPolicySettings,
 } from "./supervisor.js";
@@ -96,6 +97,7 @@ describe("supervisor policy settings", () => {
       rules: ["internal:ci-*"],
       actors: ["xiongws"],
       maxWorkers: 8,
+      watchdog: true,
     });
 
     expect(supervisorPolicy("off", settings)).toEqual({});
@@ -107,5 +109,21 @@ describe("supervisor policy settings", () => {
       policy: { autonomy: "rule_allowlist", rules: ["internal:ci-*"], actors: ["xiongws"] },
       maxWorkers: 8,
     });
+  });
+});
+
+describe("supervisor watchdog switch", () => {
+  it("is on unless it was turned off", () => {
+    // It only exists inside an enabled supervisor, so a person who turned the
+    // supervisor on asked for a worker that stopped moving to be noticed.
+    expect(resolveSupervisorWatchdog(undefined)).toBe(true);
+    expect(resolveSupervisorWatchdog(null)).toBe(true);
+    expect(resolveSupervisorWatchdog("no")).toBe(true);
+    expect(resolveSupervisorWatchdog(false)).toBe(false);
+  });
+
+  it("travels with the settings a policy push carries", () => {
+    expect(supervisorPolicySettings({ supervisorWatchdog: false }).watchdog).toBe(false);
+    expect(supervisorPolicySettings({}).watchdog).toBe(true);
   });
 });

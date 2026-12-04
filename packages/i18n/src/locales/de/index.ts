@@ -1340,6 +1340,8 @@ export const de = {
     "supervisorDesc": "Ein Hintergrund-Router, der abgeschlossene Turns beobachtet und entscheidet, ob Arbeit einen Worker braucht. Standardmäßig aus: bis Sie einen Modus wählen, läuft nichts.",
     "supervisorMode": "Modus",
     "supervisorModeDesc": "Aus: nichts läuft. Beobachten: was er getan hätte, wird aufgezeichnet, nichts wird verteilt. Aktiv: eine Entscheidung darf einen Worker in diesem Arbeitsbereich starten.",
+    "supervisorWatchdog": "Watchdog",
+    "supervisorWatchdogDesc": "Erkennt einen Worker, der sich nicht mehr bewegt, im 30-Sekunden-Takt der App. Jedes Urteil landet im Posteingang des Supervisors; nichts wird stillschweigend abgebrochen.",
     "supervisorRules": "Regeln",
     "supervisorRulesDesc": "Thread-Schlüssel, auf denen unaufgeforderte Arbeit handeln darf, eine pro Zeile. Ein * am Ende ist eine Präfixregel.",
     "supervisorRulesPlaceholder": "desktop:*",

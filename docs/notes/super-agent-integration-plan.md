@@ -265,6 +265,21 @@ longer covers it.
 
 Effort: ~1 session.
 
+**Shipped 2026-12-04** (ADR 0440). The scan rides the app's existing 30-second poll (the
+one that dispatches due schedules and runs the curator), so there is one clock and it
+survives a kernel restart. `supervisorWatchdog` (default on, resolved in shared) is a
+scheduler decision in main: with it off no scan happens at all, which is exactly the
+behaviour the app had before this phase. Every applied verdict now lands in the
+router's inbox as a notice (`workerId` = `watchdog:<worker>`, one sentence naming the
+worker, the kind and the reason) and in the recall chain — a supervision verdict no
+longer exists only as a return value. Notices deliberately do not move the thread's
+status: the thread's work did not change, the supervision did. The bridge also refuses
+to overlap passes. Verified: an RPC test where a failed worker produces one `recover`
+intervention, `notices: 1`, and a readable notice in the supervisor state; three bridge
+tests (no tick when the supervisor is off, none when the setting is off, no stacking of
+overlapping passes); the stall window itself was already covered by the watchdog's unit
+test.
+
 - Schedule `superagent.watchdog` from the existing host-side clock (scheduled
   automations) rather than a timer inside the kernel, so it survives a kernel
   restart and is visible in the same place as other scheduled work.

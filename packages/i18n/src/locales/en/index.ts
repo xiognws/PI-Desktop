@@ -1352,6 +1352,8 @@ export const en = {
     supervisorDesc: "A background router that watches finished turns and decides whether work needs a worker. Off by default: nothing runs until you choose a mode.",
     supervisorMode: "Mode",
     supervisorModeDesc: "Off: nothing runs. Observe: what it would have done is recorded and nothing is dispatched. Active: a decision may start a worker in this workspace.",
+    supervisorWatchdog: "Watchdog",
+    supervisorWatchdogDesc: "Notice a worker that stopped moving, on the app's 30-second clock. Every verdict is reported to the supervisor's inbox; nothing is cancelled silently.",
     supervisorRules: "Rules",
     supervisorRulesDesc: "Thread keys unsolicited work may act on, one per line. A trailing * is a prefix rule.",
     supervisorRulesPlaceholder: "desktop:*",

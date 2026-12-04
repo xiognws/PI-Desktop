@@ -950,3 +950,69 @@ test("a policy pushed on a build without the call is not an error", async () => 
   // the new one, and nothing throws in the meantime.
   await bridge.applyPolicy("active", { rules: [], actors: [], maxWorkers: 2 });
 });
+
+test("the watchdog runs on the clock only when the supervisor is on", async () => {
+  const passes = [];
+  const bridge = createSuperAgentBridge({
+    calls: makeCalls({
+      runSupervisorWatchdog: async (params) => {
+        passes.push(params);
+        return { interventions: [{ kind: "recover", applied: "reported_to_router", workerId: "worker-1" }], notices: 1 };
+      },
+    }),
+    log: logs().log,
+  });
+
+  // Off: the app behaves exactly as it did before the watchdog existed.
+  assert.equal(await bridge.watchdogTick(), false);
+  assert.equal(passes.length, 0);
+
+  await bridge.applyMode("active");
+  assert.equal(await bridge.watchdogTick(), true, "a pass that found something says so");
+  assert.equal(passes.length, 1);
+  assert.equal(passes[0].sessionId, passes[0].sessionId);
+});
+
+test("a watchdog pass is skipped when the setting is off", async () => {
+  const passes = [];
+  const bridge = createSuperAgentBridge({
+    calls: makeCalls({
+      runSupervisorWatchdog: async () => {
+        passes.push(1);
+        return { interventions: [], notices: 0 };
+      },
+    }),
+    log: logs().log,
+  });
+  await bridge.applyPolicy("active", {
+    rules: ["desktop:*"],
+    actors: [],
+    maxWorkers: 4,
+    watchdog: false,
+  });
+  assert.equal(await bridge.watchdogTick(), false);
+  assert.equal(passes.length, 0);
+});
+
+test("two overlapping passes do not stack", async () => {
+  let running = 0;
+  let peak = 0;
+  const bridge = createSuperAgentBridge({
+    calls: makeCalls({
+      runSupervisorWatchdog: async () => {
+        running += 1;
+        peak = Math.max(peak, running);
+        await flush(20);
+        running -= 1;
+        return { interventions: [], notices: 0 };
+      },
+    }),
+    log: logs().log,
+  });
+  await bridge.applyMode("active");
+  const first = bridge.watchdogTick();
+  const second = bridge.watchdogTick();
+  assert.equal(await second, false, "the second tick declines rather than overlapping");
+  await first;
+  assert.equal(peak, 1);
+});

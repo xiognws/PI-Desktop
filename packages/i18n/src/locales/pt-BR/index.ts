@@ -1339,6 +1339,8 @@ export const ptBR = {
     supervisorDesc: "Um roteador em segundo plano que observa turnos concluídos e decide se o trabalho precisa de um worker. Desligado por padrão: nada roda até você escolher um modo.",
     supervisorMode: "Modo",
     supervisorModeDesc: "Desligado: nada roda. Observar: o que ele teria feito é registrado e nada é despachado. Ativo: uma decisão pode iniciar um worker neste workspace.",
+    supervisorWatchdog: "Watchdog",
+    supervisorWatchdogDesc: "Detecta um worker que parou de avançar no relógio de 30 segundos do app. Todo veredito vai para a caixa de entrada do supervisor; nada é cancelado em silêncio.",
     supervisorRules: "Regras",
     supervisorRulesDesc: "Chaves de thread em que trabalho não solicitado pode agir, uma por linha. Um * no fim é uma regra de prefixo.",
     supervisorRulesPlaceholder: "desktop:*",

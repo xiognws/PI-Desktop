@@ -3590,10 +3590,16 @@ impl Sidecar {
         let session_id = request.require_str("sessionId")?;
         let agent = self.super_agent(session_id)?;
         let interventions = agent.watchdog_scan();
+        let mut notices = 0;
         let applied: Vec<Value> = interventions
             .iter()
             .map(|intervention| {
                 let outcome = agent.apply_intervention(intervention);
+                // Every applied verdict also lands in the router's inbox (ADR 0440),
+                // so a caller can say "the watchdog spoke" rather than only "it ran".
+                if !matches!(outcome, crate::super_agent::Applied::Skipped(_)) {
+                    notices += 1;
+                }
                 json!({
                     "workerId": intervention.worker_id,
                     "kind": intervention.kind.as_str(),
@@ -3604,6 +3610,8 @@ impl Sidecar {
             .collect();
         Ok(json!({
             "interventions": applied,
+            "notices": notices,
+            "reportsPending": agent.pending_reports(),
             "status": agent.status(),
         }))
     }

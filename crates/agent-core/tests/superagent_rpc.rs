@@ -1065,6 +1065,87 @@ async fn the_policy_in_force_is_readable_and_a_bad_autonomy_falls_back() {
 }
 
 #[tokio::test]
+async fn a_watchdog_verdict_reaches_the_inbox_instead_of_dying_in_a_log() {
+    let (sidecar, _) = sidecar();
+    call(
+        &sidecar,
+        1,
+        "superagent.configure",
+        json!({"sessionId": "r", "maxWorkers": 2}),
+    )
+    .await;
+    call(
+        &sidecar,
+        2,
+        "superagent.trigger",
+        json!({"sessionId": "r", "trigger": trigger("m-1", "t-9", "start work")}),
+    )
+    .await;
+    call(
+        &sidecar,
+        3,
+        "superagent.pump",
+        json!({
+            "sessionId": "r",
+            "driveWorkers": false,
+            "provider": decision_provider(json!({
+                "triggerIds": ["feishu:dev#m-1"],
+                "action": "dispatch",
+                "worker": {"name": "slow-one", "mission": "work"},
+            })),
+        }),
+    )
+    .await;
+    // A worker that ends in an error is what the program side can decide without a
+    // model: it asks the router for a replacement.
+    call(
+        &sidecar,
+        4,
+        "superagent.report",
+        json!({
+            "sessionId": "r",
+            "workerId": "worker-1",
+            "status": "failed",
+            "text": "the dependency would not resolve",
+        }),
+    )
+    .await;
+
+    let pass = call(
+        &sidecar,
+        5,
+        "superagent.watchdog",
+        json!({"sessionId": "r"}),
+    )
+    .await;
+    let interventions = pass["result"]["interventions"].as_array().unwrap();
+    assert_eq!(interventions.len(), 1);
+    assert_eq!(interventions[0]["kind"], "recover");
+    assert_eq!(interventions[0]["workerId"], "worker-1");
+    assert_eq!(
+        pass["result"]["notices"], 1,
+        "an applied verdict is a notice, not a silent entry in a log"
+    );
+
+    // The notice is in the router's inbox, which is the only path this module has to
+    // a person: the next answer is built from it.
+    let state = call(&sidecar, 6, "superagent.state", json!({"sessionId": "r"})).await;
+    let reports = state["result"]["state"]["reports"].as_array().unwrap();
+    let notice = reports
+        .iter()
+        .find(|report| {
+            report["workerId"]
+                .as_str()
+                .map(|id| id.starts_with("watchdog:"))
+                .unwrap_or(false)
+        })
+        .expect("the watchdog left a notice in the inbox");
+    let text = notice["text"].as_str().unwrap();
+    assert!(text.contains("slow-one"), "{text}");
+    assert!(text.contains("the dependency would not resolve"), "{text}");
+}
+
+#[tokio::test]
 async fn a_background_run_starts_at_once_and_its_result_becomes_an_event() {
     let (sidecar, _) = sidecar();
     call(

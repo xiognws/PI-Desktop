@@ -1349,6 +1349,8 @@ export const tr = {
     supervisorDesc: "Tamamlanan turları izleyip işin bir worker gerektirip gerektirmediğine karar veren arka plan yönlendiricisi. Varsayılan olarak kapalı: bir kip seçene kadar hiçbir şey çalışmaz.",
     supervisorMode: "Kip",
     supervisorModeDesc: "Kapalı: hiçbir şey çalışmaz. İzle: ne yapacağı kaydedilir, hiçbir şey dağıtılmaz. Etkin: bir karar bu çalışma alanında worker başlatabilir.",
+    supervisorWatchdog: "Gözcü",
+    supervisorWatchdogDesc: "Uygulamanın 30 saniyelik saatinde ilerlemeyen çalışanı fark eder. Her karar denetçinin gelen kutusuna bildirilir; hiçbir şey sessizce iptal edilmez.",
     supervisorRules: "Kurallar",
     supervisorRulesDesc: "İstenmeyen işin üzerinde çalışabileceği iş parçacığı anahtarları, satır başına bir tane. Sondaki * önek kuralıdır.",
     supervisorRulesPlaceholder: "desktop:*",
