@@ -390,6 +390,9 @@ impl Database {
             super::session_smart_mode_migration::ensure_smart_mode_column(&tx)?;
             tx.commit()?;
         }
+        if conn.query_row("PRAGMA user_version", [], |row| row.get::<_, i64>(0))? == 46 {
+            super::memory_store_migration::migrate(&conn, path)?;
+        }
         let db = Self { conn, data_dir };
         db.boot_maintenance()?;
         crate::session_collaboration::recover(&db)?;

@@ -12,11 +12,13 @@ mod file_batches;
 mod file_resources;
 mod keyboard;
 mod mcp_servers;
+mod memory;
 mod mode_runs;
 mod network_policy;
 mod network_proxy;
 mod notifications;
 mod permissions;
+mod pi_home;
 mod plans;
 mod plugin_sessions;
 mod plugin_usage;
@@ -39,6 +41,8 @@ mod sessions;
 mod ssh_askpass;
 mod state;
 mod task_slot;
+#[cfg(test)]
+mod test_temp;
 mod todos;
 mod tool_budget;
 mod tools;
@@ -94,13 +98,7 @@ async fn main() -> anyhow::Result<()> {
         .with_writer(std::io::stderr)
         .init();
 
-    let data_dir = std::env::var("PI_DESKTOP_DATA_DIR")
-        .map(std::path::PathBuf::from)
-        .unwrap_or_else(|_| {
-            dirs::home_dir()
-                .unwrap_or_else(|| std::path::PathBuf::from("."))
-                .join(".pi-desktop")
-        });
+    let data_dir = crate::pi_home::data_dir().unwrap_or_else(|| std::path::PathBuf::from("."));
 
     std::fs::create_dir_all(&data_dir)?;
     std::fs::create_dir_all(data_dir.join("logs"))?;

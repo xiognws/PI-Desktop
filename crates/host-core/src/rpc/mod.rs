@@ -12,6 +12,8 @@ mod git_rpc;
 mod goals_rpc;
 mod market_browse_rpc;
 mod market_install_rpc;
+mod memory_rpc;
+mod memory_tool;
 mod modes_rpc;
 mod plugin_reviews_rpc;
 mod project_group_rpc;
@@ -2012,6 +2014,10 @@ pub(crate) async fn handle_request(
 
     if method.starts_with("computer.") {
         return computer_rpc::handle(state, method, params).await;
+    }
+
+    if method.starts_with("memory.") {
+        return memory_rpc::handle(state, method, params).await;
     }
 
     if method.starts_with("goals.") {
