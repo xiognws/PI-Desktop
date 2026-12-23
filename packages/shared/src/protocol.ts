@@ -477,8 +477,6 @@ export const IPC = {
     commandPaletteSearch: "pi-desktop/commandPalette/search",
     commandPaletteExecute: "pi-desktop/commandPalette/execute",
     logOpenFolder: "pi-desktop/log/openFolder",
-    startupAnimationStatus: "pi-desktop/startupAnimation/status",
-    startupAnimationOpenFolder: "pi-desktop/startupAnimation/openFolder",
     devtoolsToggle: "pi-desktop/devtools/toggle",
     composerDropPluginFile: "pi-desktop/composer/dropPluginFile",
     composerPickFiles: "pi-desktop/composer/pickFiles",

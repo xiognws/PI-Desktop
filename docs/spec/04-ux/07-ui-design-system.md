@@ -146,8 +146,7 @@ Codex as a visual reference. The identity contract is deliberately small:
   selection, JavaScript timer, or hover-driven speed change. Only a visible,
   focused window with motion enabled plays the GIF. Otherwise the matching
   first-frame PNG occupies the same 100px slot.
-  `BrandLogo` remains 20px/18px in the expanded/collapsed sidebar and 64px in
-  the startup splash. Composer prompt rows do not render a leading brand icon
+  `BrandLogo` remains 20px/18px in the expanded/collapsed sidebar. Composer prompt rows do not render a leading brand icon
   in either home or thread-docked mode.
 - The empty-home hero keeps three session identities: project sessions retain
   the underlined project action, temporary sessions use dedicated temporary
@@ -771,22 +770,11 @@ CSS custom properties on `:root` (D146):
 |---|---|---|---|
 | `duration-fast` | `--motion-duration-fast` | 150ms | Hover transitions, color changes |
 | `duration-normal` | `--motion-duration-normal` | 200ms | Expand/collapse, slide-in, toast/dialog enter |
-| `duration-slow` | `--motion-duration-slow` | 300ms | Panel transitions, boot splash enter |
+| `duration-slow` | `--motion-duration-slow` | 300ms | Panel transitions, overlay enter |
 
 Interactive surfaces should reference these variables instead of hard-coded
 millisecond literals when practical.
 
-One duration sits outside this scale, and only one:
-
-| Token | CSS variable | Duration | Usage |
-|---|---|---|---|
-| `startup-reveal` | `--motion-startup-reveal` | 1000ms | Boot-animation reveal only (§8.3.1, D679) |
-
-The scale above is sized for in-flow UI feedback — a control answering a
-click. The reveal is the end of a cinematic the user supplied, so it is sized
-in that register instead. It is used by `.startup-animation` and nothing else,
-and it must stay matched to `STARTUP_ANIMATION_REVEAL_MS` in
-`@pi-desktop/shared`. New surfaces do not reference it.
 
 ### 8.2 Easing
 
@@ -802,56 +790,25 @@ CSS custom properties on `:root` (D146):
 - Exit animations: `ease-in`
 - Spring-like for drag/releases: **not in MVP** (use `ease-out`)
 
-### 8.3 Startup splash (boot feedback)
+### 8.3 Launch mark (boot feedback)
 
-While Electron bootstrap is not yet ready, the renderer paints a full-window
-**startup splash** (`StartupSplash`, `data-testid="startup-splash"`) instead of
-plain status text:
+The Electron main process owns the pre-session screen. Before the renderer has
+anything to show, a small frameless window shows the brand icon centred on the
+window background and breathing its opacity (1 → 0.55 → 1 over 1.8s; animation
+disabled under reduced motion). It is fixed, not focusable, absent from the
+Alt-Tab list and absent from the taskbar, and has one instance per process
+(`showStartupSplashOnce`).
 
-- Brand mark (`BrandLogo` 64px), shell name, and tagline from the active catalog
-- Accessible status copy via `app.starting` (screen-reader only) with
-  `role="status"` / `aria-live="polite"`
-- Soft indeterminate progress bar as loading feedback (≤1.1s loop)
-- Minimum visible time ~420ms on normal motion to avoid a flash on fast boots
-- Exit: 280ms opacity fade (`startup-splash-out`) once `ready` is true, revealing
-  the already-mounted shell underneath
-- Reduced motion: near-zero enter/exit and a static full-width bar
-- macOS: the splash uses the same sidebar treatment as the app shell (D304 /
-  D348) — the `--ds-sidebar-glass-tint` fill plus top/bottom sheen over the
-  native `sidebar` vibrancy material, so the boot surface never flashes a
-  mismatched panel ahead of the sidebar. Turning off the macOS `Translucent
-  window` switch paints an opaque native surface (ADR 0332) under the same tint
-  and sheen, and the splash keeps following whichever surface the window has. The
-  mounted shell stays hidden under the splash until the exit fade, then
-  cross-fades in. Other platforms keep the opaque `--ds-bg-primary` fill
-
-This is boot-state feedback, not decorative chrome.
-
-#### 8.3.1 User-supplied startup animation (D679 / ADR 0338)
-
-A video in `<dataDir>/startup/` replaces the splash above for that launch
-(`StartupAnimation`, `data-testid="startup-animation"`). Without such a file
-the splash is unchanged, which is what every existing installation gets.
-
-- One layer, opaque `#000` for its whole life: the video sits on it, and once
-  the video is gone the same black is the mask the shell fades in from, so there
-  is no seam between the last frame and the mask. Literal black rather than
-  `--ds-bg-primary` so a video's own letterboxing and fades meet the same colour
-  under either theme.
-- `object-fit: cover`; the frame is filled and the edges are cropped, so the
-  settings copy tells the user to keep the subject centred.
-- The element is inert and silent: `muted`, `playsInline`, no controls, no
-  picture-in-picture, not focusable, `aria-hidden`. Accessible status copy comes
-  from `app.starting`, as the splash's does.
-- Sequence: play → opaque black hold until `ready` → `--motion-startup-reveal`
-  (1000ms) opacity fade with `pointer-events: none`, so the shell takes input
-  for the whole fade rather than after it.
-- A hold longer than 3s adds the splash's indeterminate bar, so an opaque mask
-  is not mistaken for a hang.
-- Reduced motion does not play it at all — a shorter cinematic is still a
-  cinematic, and the OS request is the opt-out.
-- Unlike the glass splash, this surface is opaque, so it needs no macOS rule
-  hiding the mounted shell beneath it.
+- The main window stays hidden until the renderer reports the interface is up,
+  after presenting a frame or by showing the startup recovery surface.
+- The launch mark closes when the main window fires `show`; a 30s safety timer
+  and the quit path also close it.
+- There is no renderer splash, no user-supplied boot video, and no
+  `pi-startup:` scheme; the old Startup settings card, status mirror and
+  `StartupAnimationRows` were removed (ADR 0455).
+- **Startup recovery** (`data-testid="startup-recovery"`) is still the renderer
+  fallback when initial state never arrives: the boot surface gains logs and
+  diagnostics at 30s and becomes the recovery surface at 180s with retry/quit.
 
 ### 8.4 Overlay / floating surface enter
 
@@ -879,7 +836,7 @@ All motion tokens must respect `prefers-reduced-motion: reduce`:
 }
 ```
 
-Boot splash, overlay/dialog enters, running-status pulses, and continuous bars
+Overlay/dialog enters, running-status pulses, and continuous bars
 are also explicitly suppressed or collapsed to a static state.
 
 > See also [09-interaction-patterns.md](09-interaction-patterns.md) §10.
@@ -1609,7 +1566,7 @@ with its adapter in `session-dot-adapter.ts`; the row renders the single
 5. Base font size is 14px; no component defaults to 16px body text
 6. All interactive elements have visible `focus-visible` rings using accent color
 7. All motion respects `prefers-reduced-motion: reduce`
-7b. Boot shows the branded startup splash until ready, then exits smoothly
+7b. Boot shows the launch mark until the main window is ready, then hands over on show
 8. No raw hex color values in React component source (only token references)
 9. Z-index usage confined to defined layers (no arbitrary values)
 10. Layout shell metrics (topbar, sidebar, composer) match spec values in CSS

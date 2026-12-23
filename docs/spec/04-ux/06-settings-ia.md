@@ -152,7 +152,7 @@ the page underneath keeps its state.
 ### Appearance
 
 How the product looks and the chrome around a conversation, in four cards:
-**Interface**, **Sidebar**, **Sidebar modules**, **Startup**. Nothing here
+**Interface**, **Sidebar**, **Sidebar modules**. Nothing here
 changes what the agent does, and the machine-level cards this page used to
 carry — network, storage, power, close behavior — belong to **System** since
 D684.
@@ -246,17 +246,6 @@ D684.
   the sidebar entry and the page result in global search, not execution. **Settings** has no switch: it is the
   visible way back. Both Electron Main and the renderer reject a non-object
   value or a non-boolean entry; unknown keys are dropped on read.
-- **Startup** card — **Startup animation** (D679 / ADR 0338): one switch, plus
-  an **End early when ready** sub-switch gated by it. The animation itself is a
-  file, not a value, so the row's other job is making the folder findable: its
-  detail line names the video the next launch would play — or says none was
-  found — and carries the action that opens `<dataDir>/startup/`, creating it on
-  the way. Both preferences persist under `AppSettings.startupAnimation`
-  (`enabled` absent means on, so dropping a file in is sufficient;
-  `skipWhenReady` absent plays the video out) and are read before the main
-  window is created, so like the translucency switch they apply on the next
-  launch. The status is re-scanned per open, because a user who just dropped a
-  file in has not restarted yet.
 
 ### System
 

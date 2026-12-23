@@ -507,8 +507,8 @@ async function main() {
       "app shell",
     );
     await waitFor(
-      () => cdp.evaluate(`!document.querySelector(".startup-splash")`),
-      "startup splash cleared",
+      () => cdp.evaluate(`!!document.querySelector(".main-pane")`),
+      "shell ready",
     );
     await cdp.evaluate(`localStorage.setItem("pi.desktop.startupGuide", JSON.stringify({ completedVersion: 1 }))`);
     await rig(`window.__PI_DESKTOP__.ensureVisualFixtures()`);
@@ -545,7 +545,7 @@ async function main() {
         () => cdp.evaluate(`(() => {
           const keys = [...document.querySelectorAll("[data-sidebar-project-group]")]
             .map((element) => element.getAttribute("data-sidebar-project-group"));
-          return performance.timeOrigin !== ${previousDocument} && !document.querySelector(".startup-splash") &&
+          return performance.timeOrigin !== ${previousDocument} &&
             ${projectKeys}.every((key) => keys.includes(key));
         })()`),
         "all seeded project groups load for menu placement",
@@ -1482,10 +1482,10 @@ async function main() {
         .evaluate(`({
           sentinel: window.__PI_E2E_RENDERER_CRASH_SENTINEL,
           chatSurface: Boolean(document.querySelector('.chat-surface')),
-          splash: Boolean(document.querySelector('.startup-splash')),
+          booting: Boolean(document.querySelector('.app-shell.app-shell-boot')),
         })`)
         .catch(() => null);
-      return state?.chatSurface && !state.splash && state.sentinel !== crashSentinel
+      return state?.chatSurface && !state.booting && state.sentinel !== crashSentinel
         ? state
         : false;
     }, "the renderer automatically reloads after a crash", 90_000);
@@ -1547,7 +1547,7 @@ async function main() {
         const dump = await activeCdp.evaluate(`({
           body: (document.body?.innerText || "").slice(0, 300),
           shell: !!document.querySelector(".app-shell"),
-          splash: !!document.querySelector(".startup-splash"),
+          booting: !!document.querySelector(".app-shell.app-shell-boot"),
           main: !!document.querySelector(".main-pane"),
           panel: !!document.querySelector('[data-testid="work-panel"]'),
         })`);

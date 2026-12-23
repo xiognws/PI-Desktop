@@ -113,10 +113,10 @@ export function StartupRecovery({
           {stalled ? t("startup.stalledBody") : t("startup.slowBody")}
         </p>
         {stalled ? null : (
-          /* The splash's own track: while the wait is still legitimately in
-             flight, it has to keep reading as progress, not as a dead screen. */
-          <div className="startup-splash-track" aria-hidden>
-            <span className="startup-splash-bar" />
+          /* While the wait is still legitimately in flight, the surface has to
+             keep reading as progress, not as a dead screen. */
+          <div className="startup-recovery-track" aria-hidden>
+            <span className="startup-recovery-bar" />
           </div>
         )}
         <div className="startup-recovery-actions no-drag">

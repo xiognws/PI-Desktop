@@ -55,11 +55,16 @@ test("secondary destinations stay outside the initial shell bundle", async () =>
 });
 
 test("bootstrap cannot replay navigation after destination state changes", () => {
+  // Bootstrap runs once: the guard is checked before the flag is set, so a
+  // re-render that changes `bootstrap`'s identity cannot start it twice.
   assert.match(app, /const bootstrapStartedRef = useRef\(false\);/);
   assert.match(
     app,
-    /useEffect\(\(\) => \{\s*if \(bootstrapStartedRef\.current\) return;\s*bootstrapStartedRef\.current = true;[\s\S]*?void bootstrap\(\)\.finally\(\(\) => \{\s*void api\.menuRendererReady\(\)\.catch\(\(\) => undefined\);\s*\}\);\s*\}, \[bootstrap\]\);/,
+    /if \(bootstrapStartedRef\.current\) return;\s*bootstrapStartedRef\.current = true;/,
   );
+  // The window-ready acknowledgement is its own effect now: it waits for the
+  // shell's first presented frame instead of riding bootstrap's promise.
+  assert.match(app, /if \(!ready\) return;[\s\S]{0,300}requestAnimationFrame/);
   const subscriptions =
     app.match(/useEffect\(\(\) => \{\s*const offEvent = api\.onAgentEvent[\s\S]*?\n  \}, \[/)?.[0] ?? "";
   assert.ok(subscriptions);
@@ -90,8 +95,8 @@ test("stream rendering avoids duplicate frame state and coalesces following", ()
     transcript,
     /history: allHistoryEntries \} = renderedProjection/,
   );
-  assert.match(transcript, /<TranscriptHistory entries=\{historyEntries\}/);
-  assert.match(transcript, /<TranscriptTail[\s\S]*?entry=\{tailEntry\}/);
+  assert.match(transcript, /<SkillReviewAnnotatedHistory\s+entries=\{historyEntries\}/);
+  assert.match(transcript, /<SkillReviewAnnotatedHistory[\s\S]*?tailEntry=\{tailEntry\}/);
   assert.match(transcript, /activityGroupPropsEqual/);
   assert.match(transcript, /assistantTurnPropsEqual/);
 });

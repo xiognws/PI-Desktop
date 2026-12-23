@@ -1,5 +1,5 @@
 /*
-  App chrome — startup splash and boot animation, sidebar frame
+  App chrome — the startup recovery surface, sidebar frame
   (header/body/brand), titlebar and native window controls, the conversation
   top bar, and the notification center.
 */
@@ -16,107 +16,7 @@
   background: transparent;
 }
 
-/* Boot splash — feedback for host/settings bootstrap (not decorative chrome). */
-.startup-splash {
-  position: fixed;
-  inset: 0;
-  z-index: 100;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 24px;
-  background: var(--ds-bg-primary);
-  -webkit-app-region: drag;
-  animation: startup-splash-in var(--motion-duration-slow) var(--motion-ease-out) both;
-}
-
-/*
- * On macOS the splash is glass, so the shell that mounts under it as soon as
- * `ready` flips would bleed through the tint. Hide it until the exit fade,
- * then cross-fade without replaying the dock's explicit toggle animation.
- */
-:root[data-platform="darwin"] .app-shell.is-booting:has(.startup-splash:not(.is-exiting))
-  > :not(.startup-splash) {
-  visibility: hidden;
-  opacity: 0;
-}
-
-:root[data-platform="darwin"] .app-shell.is-booting:has(.startup-splash.is-exiting)
-  > :not(.startup-splash) {
-  opacity: 1;
-  transition: opacity var(--motion-duration-normal) var(--motion-ease-out);
-}
-
-.startup-splash.is-exiting {
-  animation: startup-splash-out var(--motion-duration-normal) var(--motion-ease-in) both;
-  pointer-events: none;
-}
-
-.startup-splash-card {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 18px;
-  width: min(100%, 280px);
-  -webkit-app-region: no-drag;
-}
-
-.startup-splash-mark {
-  display: flex;
-  width: 72px;
-  height: 72px;
-  align-items: center;
-  justify-content: center;
-  border-radius: var(--ds-composer-radius);
-  background: var(--ds-tile-deep);
-  animation: startup-mark-in var(--motion-duration-slow) var(--motion-ease-out) both;
-}
-
-.startup-splash-copy {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 6px;
-  text-align: center;
-  animation: startup-copy-in var(--motion-duration-slow) var(--motion-ease-out) both;
-  animation-delay: 40ms;
-}
-
-.startup-splash-name {
-  color: var(--ds-text-primary);
-  font-size: var(--text-lg);
-  font-weight: var(--font-weight-semibold);
-  letter-spacing: var(--tracking-tight);
-  line-height: var(--leading-tighter);
-}
-
-.startup-splash-tagline {
-  color: var(--ds-text-muted);
-  font-size: var(--text-md);
-  line-height: var(--leading-compact-plus);
-}
-
-.startup-splash-track {
-  width: 120px;
-  height: 3px;
-  margin-top: 4px;
-  overflow: hidden;
-  border-radius: var(--radius-full);
-  background: color-mix(in oklab, var(--ds-text-primary) 8%, transparent);
-  animation: startup-copy-in var(--motion-duration-slow) var(--motion-ease-out) both;
-  animation-delay: 80ms;
-}
-
-.startup-splash-bar {
-  display: block;
-  width: 40%;
-  height: 100%;
-  border-radius: inherit;
-  background: color-mix(in oklab, var(--ds-text-primary) 55%, transparent);
-  animation: startup-bar 1.1s var(--motion-ease-standard) infinite;
-}
-
-@keyframes startup-splash-in {
+@keyframes startup-recovery-in {
   from {
     opacity: 0;
   }
@@ -125,38 +25,7 @@
   }
 }
 
-@keyframes startup-splash-out {
-  from {
-    opacity: 1;
-  }
-  to {
-    opacity: 0;
-  }
-}
-
-@keyframes startup-mark-in {
-  from {
-    opacity: 0;
-    transform: scale(0.92) translateY(6px);
-  }
-  to {
-    opacity: 1;
-    transform: scale(1) translateY(0);
-  }
-}
-
-@keyframes startup-copy-in {
-  from {
-    opacity: 0;
-    transform: translateY(6px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-@keyframes startup-bar {
+@keyframes startup-recovery-bar {
   0% {
     transform: translateX(-120%);
   }
@@ -166,139 +35,24 @@
 }
 
 /*
- * Boot animation (D679) — the user's own video as the boot surface.
- *
- * Opaque black for its whole life, including the fade: the video sits on this
- * layer, and once the video is gone the same black is the mask the shell fades
- * in from. One layer rather than two means no seam between the last frame and
- * the mask. The fill is literal black, not `--ds-bg-primary`, so a video's own
- * letterboxing and fades meet the same colour under either theme.
- *
- * No macOS counterpart to the splash's child-hiding rule is needed: that rule
- * exists because the splash is glass and the mounted shell bleeds through its
- * tint. This layer is opaque, so there is nothing to bleed.
- */
-.startup-animation {
-  position: fixed;
-  inset: 0;
-  z-index: 100;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  overflow: hidden;
-  background: #000;
-  opacity: 1;
-  /* The window has no chrome yet, so the surface itself has to be draggable. */
-  -webkit-app-region: drag;
-  transition: opacity var(--motion-startup-reveal) var(--motion-ease-out);
-}
-
-.startup-animation.is-revealing {
-  opacity: 0;
-  /* The shell underneath takes input for the whole fade, not after it. */
-  pointer-events: none;
-}
-
-/*
- * `cover` (D679): a user's export almost never matches the window aspect, and
- * a filled frame is what reads as a launch sequence. The trade is that the
- * edges are cropped, which is why the setting copy says to keep the subject
- * centred.
- */
-.startup-animation-video {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  /* Safari/Chromium paint a 1px seam at the edges of a scaled video. */
-  transform: scale(1.002);
-  pointer-events: none;
-}
-
-/*
- * Progress affordance for a boot that outlasted the video. Absent for the
- * first `STARTUP_ANIMATION_HOLD_HINT_MS` of black so a normal launch stays a
- * clean cut, and borrowed from the splash so a slow boot looks the same
- * whichever surface covered it.
- */
-.startup-animation-track {
-  position: absolute;
-  bottom: 48px;
-  width: 120px;
-  height: 3px;
-  overflow: hidden;
-  border-radius: var(--radius-full);
-  background: color-mix(in oklab, #fff 8%, transparent);
-  animation: startup-splash-in var(--motion-duration-slow) var(--motion-ease-out) both;
-}
-
-.startup-animation-bar {
-  display: block;
-  width: 40%;
-  height: 100%;
-  border-radius: inherit;
-  background: color-mix(in oklab, #fff 55%, transparent);
-  animation: startup-bar 1.1s var(--motion-ease-standard) infinite;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  /*
-   * The animation is not played at all under reduced motion (the renderer
-   * never mounts this surface), so these rules only cover a preference that
-   * changes mid-boot: the reveal becomes instant and the bar stops.
-   */
-  .startup-animation {
-    transition-duration: 0.01ms;
-  }
-  .startup-animation-track {
-    animation: none;
-  }
-  .startup-animation-bar {
-    animation: none;
-    width: 100%;
-    transform: none;
-    opacity: 0.55;
-  }
-  .startup-splash,
-  .startup-splash.is-exiting,
-  .startup-splash-mark,
-  .startup-splash-copy,
-  .startup-splash-track {
-    animation-duration: 0.01ms !important;
-    animation-delay: 0ms !important;
-  }
-  .startup-splash-bar {
-    animation: none;
-    width: 100%;
-    transform: none;
-    opacity: 0.55;
-  }
-  :root[data-platform="darwin"]
-    .app-shell.is-booting:has(.startup-splash.is-exiting)
-    > :not(.startup-splash) {
-    transition-duration: 0.01ms;
-  }
-}
-
-/*
  * Startup recovery — the surface the startup watchdog falls back to when the
  * renderer never receives its initial state (issue #831).
  *
- * It sits above the splash and is opaque by design: the window has no data to
- * show, so there is nothing behind it worth seeing. Unlike the splash it must be
- * operable — every control on it works without any backend — so it is draggable
- * like the splash while its action row opts back out.
+ * It is opaque by design: the window has no data to show, so there is nothing
+ * behind it worth seeing. It must also be operable — every control on it works
+ * without any backend — so it is draggable while its action row opts back out.
  */
 .startup-recovery {
   position: fixed;
   inset: 0;
-  z-index: 1400; /* above the splash (1300) it replaces */
+  z-index: 1400;
   display: flex;
   align-items: center;
   justify-content: center;
   padding: 24px;
   background: var(--ds-bg-primary);
   -webkit-app-region: drag;
-  animation: startup-splash-in var(--motion-duration-slow) var(--motion-ease-out) both;
+  animation: startup-recovery-in var(--motion-duration-slow) var(--motion-ease-out) both;
 }
 
 /*
@@ -348,6 +102,28 @@
   overflow-wrap: anywhere;
 }
 
+/*
+ * While the wait is still legitimately in flight the surface has to keep
+ * reading as progress, not as a dead screen.
+ */
+.startup-recovery-track {
+  width: 120px;
+  height: 3px;
+  margin-top: 4px;
+  overflow: hidden;
+  border-radius: var(--radius-full);
+  background: color-mix(in oklab, var(--ds-text-primary) 8%, transparent);
+}
+
+.startup-recovery-bar {
+  display: block;
+  width: 40%;
+  height: 100%;
+  border-radius: inherit;
+  background: color-mix(in oklab, var(--ds-text-primary) 55%, transparent);
+  animation: startup-recovery-bar 1.1s var(--motion-ease-standard) infinite;
+}
+
 .startup-recovery-actions {
   display: flex;
   flex-wrap: wrap;
@@ -360,6 +136,12 @@
   .startup-recovery {
     animation-duration: 0.01ms !important;
     animation-delay: 0ms !important;
+  }
+  .startup-recovery-bar {
+    animation: none;
+    width: 100%;
+    transform: none;
+    opacity: 0.55;
   }
 }
 
@@ -517,12 +299,10 @@
 
 /*
  * macOS supplies the blur through native sidebar vibrancy. The renderer
- * only adds a thin tint plus sheen on the sidebar, rail, and boot splash —
- * an opaque splash would flash a painted panel before the glass sidebar.
+ * only adds a thin tint plus sheen on the sidebar and the rail.
  * The sheen keeps the material reading as glass; a flat tint looks painted.
  * The main pane and titlebars remain opaque `bg-primary`.
  */
-:root[data-platform="darwin"] .startup-splash,
 :root[data-platform="darwin"] .sidebar-surface,
 :root[data-platform="darwin"] .sidebar-rail {
   background-color: var(--ds-sidebar-glass-tint);
@@ -1359,7 +1139,7 @@
 
 /* Electron resolves app-region hit testing across siblings. The controls must
  * be a later compositor layer than Settings, plugin content, or a work-panel
- * drag header. Direct-child overlays (search, splash) must still win; the toast
+ * drag header. The direct-child search overlay must still win; the toast
  * stack is not one of them — it lives on the body so a dialog cannot cover it. */
 .app-shell > .window-controls {
   z-index: 1100;
@@ -1367,10 +1147,6 @@
 
 .app-shell > .search-overlay {
   z-index: 1200;
-}
-
-.app-shell > .startup-splash {
-  z-index: 1300;
 }
 
 /* Follow the adjacent titlebar surface when the dock occupies the right edge. */

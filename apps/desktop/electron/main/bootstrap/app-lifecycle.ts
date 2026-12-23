@@ -399,6 +399,7 @@ export function createApplicationLifecycle({
       observedWorkPanelBaseBounds,
       classifyDisplayTransition,
       resetMenuRendererReady,
+      waitForMenuRenderer,
       safeOpenExternal,
       showPluginLauncher,
       askCloseBehavior,

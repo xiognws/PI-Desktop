@@ -818,7 +818,7 @@ visually distinct from list content.
   `src/assets/brand/logo-dark.png` for dark mode (192x192, covering the 64 px
   splash at 3x; ADR 0125). The component subscribes to
   `document.documentElement[data-theme]` via a `MutationObserver` and swaps the
-  source at runtime for the sidebar and startup splash without a reload. The
+  source at runtime for the sidebar without a reload. The
   empty-home hero uses `HomeMascotLogo` as a 100px eight-frame GIF. Light and
   dark themes each have a dedicated GIF plus still PNG. CSS follows
   `document.documentElement[data-theme]` without a reload; anything other than
@@ -828,7 +828,7 @@ visually distinct from list content.
   motion selects the matching first-frame PNG. Playback resumes when the
   window is visible and focused with motion enabled.
   The expanded/collapsed sidebar remains 20px/18px and the
-  startup splash 64px.
+  sidebar without a reload.
   Home and thread-docked composer prompt rows do not render a leading brand
   icon.
 - Project and Temporary session creation controls render the dedicated

@@ -92,7 +92,7 @@ test("the shell mounts one overlay host and Settings no longer replaces the shel
     read("../src/features/startup/AppOverlayHost.tsx"),
     read("../src/features/app/useAppShellRuntime.tsx"),
   ]);
-  assert.match(shell, /<AppOverlayHost active=\{!showSplash\} \/>/);
+  assert.match(shell, /<AppOverlayHost active=\{ready\} \/>/);
   assert.doesNotMatch(shell, /page === "settings"/);
   assert.doesNotMatch(runtime, /"settings"/);
   assert.match(host, /resolveAppOverlay\(/);

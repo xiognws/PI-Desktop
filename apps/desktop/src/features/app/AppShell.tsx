@@ -93,8 +93,6 @@ export function AppShell() {
     backendDown,
     archMismatch,
     setArchMismatch,
-    showSplash,
-    splash,
     startupPhase,
     startupWaitedMs,
     retryStartup,
@@ -130,7 +128,8 @@ export function AppShell() {
 
   // A boot that never reaches the shell gets a surface it can act on instead of
   // a window that only knows how to wait (issue #831). Rendered as a direct child
-  // of the shell so it can layer above the splash and below the window controls.
+  // of the shell so it can layer above everything else and below the window
+  // controls.
   const startupRecovery =
     startupPhase === "starting" ? null : (
       <StartupRecovery
@@ -347,8 +346,8 @@ export function AppShell() {
             </span>
           </TooltipButton>
         </div>
-        <AppOverlayHost active={!showSplash} />
-        <UpdateCardsHost active={!showSplash} />
+        <AppOverlayHost active={ready} />
+        <UpdateCardsHost active={ready} />
         <SearchDialog open={searchOpen} onClose={() => setSearchOpen(false)} />
         <ToastHost anchorElement={toastAnchor} />
         <LiveVoiceStatusHost />
@@ -366,23 +365,17 @@ export function AppShell() {
         !ready && "app-shell-boot",
         sidebarCollapsed && "sidebar-collapsed",
         workPanelMaximized && "work-panel-maximized",
-        showSplash && "is-booting",
       )}
       style={{ "--ds-sidebar-width": `${sidebarWidth}px` } as CSSProperties}
     >
       <div className="app-scenic-backdrop" aria-hidden />
       {shell}
-      {/* Outside pane stacking; skip splash so the band cannot cover boot chrome. */}
-      {/* `showSplash` stays true for as long as the shell is not ready, so a
-          bare `!showSplash` test would leave the recovery surface without any
-          window controls — the only ones a frameless Windows/Linux window has.
-          The controls therefore follow the boot surface that is actually up. */}
-      {(ready && !showSplash) || startupPhase !== "starting" ? (
-        <WindowControls />
-      ) : null}
+      {/* Outside pane stacking. The controls follow whatever surface is up: a
+          recovery surface must keep the only close control a frameless
+          Windows/Linux window has. */}
+      {ready || startupPhase !== "starting" ? <WindowControls /> : null}
       <ProjectCreateDialog />
       <LifecycleConfirmationDialog />
-      {splash}
       {startupRecovery}
     </div>
   );

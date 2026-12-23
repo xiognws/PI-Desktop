@@ -332,7 +332,7 @@ try {
     if (message.error) entry.reject(new Error(JSON.stringify(message.error)));
     else entry.resolve(message.result);
   };
-  await waitFor(() => evaluate(`!!document.querySelector('.main-pane') && !document.querySelector('.startup-splash')`), "ready shell");
+  await waitFor(() => evaluate(`!!document.querySelector('.main-pane')`), "ready shell");
   await evaluate("window.__PI_DESKTOP__.skipStartupOverlays()");
   const restored = await evaluate(`window.piDesktop.invoke('pi-desktop/menu/nativeAction', {action:'restoreMainWindow'})`);
   assert.equal(restored.ok, true, "restore the fixture window");
@@ -464,7 +464,7 @@ try {
       await send("Page.reload");
       await waitFor(async () => {
         try {
-          return await evaluate(`!!document.querySelector('.main-pane') && !document.querySelector('.startup-splash') &&
+          return await evaluate(`!!document.querySelector('.main-pane') &&
             document.documentElement.dataset.pluginTheme === ${JSON.stringify(themeId.startsWith("plugin:") ? themeId : undefined)}`);
         } catch { return false; }
       }, label);

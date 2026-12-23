@@ -1,8 +1,15 @@
 # ADR 0338: a user-supplied video owns the boot surface, served over a host-owned scheme
 
-- Status: Accepted
+- Status: Superseded by ADR 0455
 - Date: 2026-11-03
 - Related: D679, D348, D665, ADR 0248 (theme assets and window background), ADR 0332 (macOS window surface), issue #831 (startup watchdog), [E2E-076](../spec/06-delivery/04-e2e-test-plan.md)
+
+## Superseded by ADR 0455
+
+The boot surface is now the fixed launch mark (icon breathing over the window
+background) in the Electron main process. The renderer splash, the
+`pi-startup:` scheme, and every user-supplied startup-animation setting and
+file mirror were removed; see [ADR 0455](0455-the-launch-mark-is-the-only-boot-surface.md).
 
 ## Context
 

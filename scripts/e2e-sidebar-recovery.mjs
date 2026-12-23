@@ -13,7 +13,6 @@ const { build } = createRequire(join(root, "packages/agent-runtime/package.json"
 const scratch = await mkdtemp(join(tmpdir(), "sidebar-recovery-e2e-"));
 const alias = {
   "@pi-desktop/shared/protocol": join(root, "packages/shared/src/protocol.ts"),
-  "@pi-desktop/shared/startup-animation": join(root, "packages/shared/src/startup-animation.ts"),
   "@pi-desktop/shared": join(root, "packages/shared/src/index.ts"),
 };
 try {

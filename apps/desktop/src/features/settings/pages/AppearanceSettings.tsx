@@ -13,7 +13,6 @@ import { FontSizeRow } from "../../../components/settings/FontSizeRow";
 import { LanguageRow } from "../../../components/settings/LanguageRow";
 import { MacosWindowTranslucencyRow } from "../../../components/settings/MacosWindowTranslucencyRow";
 import { SidebarModulesSettings } from "../../../components/settings/SidebarModulesSettings";
-import { StartupAnimationRows } from "../../../components/settings/StartupAnimationRows";
 import { ThemeRow } from "../../../components/settings/ThemeRow";
 import { SettingsToggle } from "../../../components/ui";
 import { SettingsCard, SettingsRow } from "../primitives";
@@ -97,10 +96,6 @@ export function AppearanceSettings({
       </SettingsCard>
 
       <SidebarModulesSettings settings={settings} saveSettings={saveSettings} />
-
-      <SettingsCard title={t("settings.startup")}>
-        <StartupAnimationRows settings={settings} saveSettings={saveSettings} />
-      </SettingsCard>
     </div>
   );
 }

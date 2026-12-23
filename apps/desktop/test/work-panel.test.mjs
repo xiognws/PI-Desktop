@@ -712,11 +712,11 @@ test("preview mode keeps shell actions and restores routes before navigation", (
   assert.match(appSource, /className=\{cx\([\s\S]*?"window-chrome-row"/);
   assert.match(appSource, /data-nav="new-task"/);
   assert.match(appSource, /<CollapsedTitlebarActions[\s\S]*?onNewTask=/);
-  // `showSplash` stays true until the shell is ready, so the controls have to
-  // follow the boot surface that is actually up (splash or startup recovery).
+  // A recovery surface (startupPhase !== "starting") must keep the only close
+  // control a frameless window has, so the controls follow what is actually up.
   assert.match(
     appSource,
-    /\{\(ready && !showSplash\) \|\| startupPhase !== "starting" \? \(\s*<WindowControls \/>/,
+    /\{ready \|\| startupPhase !== "starting" \? \(\s*<WindowControls \/>|\{ready \|\| startupPhase !== "starting" \? <WindowControls \/>/,
   );
   assert.match(appSource, /const workPanelMaximizedRef = useRef\(false\)/);
   assert.match(

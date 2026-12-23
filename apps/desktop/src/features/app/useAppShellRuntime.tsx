@@ -14,8 +14,6 @@ import {
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { installRendererApi } from "../../capture/renderer-api";
-import { StartupAnimation } from "../../components/StartupAnimation";
-import { StartupSplash } from "../../components/StartupSplash";
 import { api } from "../../lib/api";
 import { applyRendererPalette } from "../../lib/renderer-palette";
 import { scheduledWorkspaceCache } from "../scheduled/scheduled-workspace-cache";
@@ -51,7 +49,6 @@ import { requestToggleSessionContext, setContextWorkPanelMaximized } from "../ch
 import { useAppStore } from "../../stores/app-store";
 import { subscribeLanCatalogSync } from "../lan-webui/lan-catalog-sync";
 import { useSidebarTransition } from "./useSidebarTransition";
-import { useStartupAnimation } from "./useStartupAnimation";
 import { useStartupWatchdog } from "./useStartupWatchdog";
 import { useTraySessions } from "./useTraySessions";
 import { usePluginPageGuard } from "../plugin-pages/use-plugin-page-guard";
@@ -280,12 +277,6 @@ export function useAppShellRuntime() {
     processArch: string;
     machineArch: string;
   } | null>(null);
-  const [splashPhase, setSplashPhase] = useState<"loading" | "exiting" | "done">(
-    "loading",
-  );
-  const splashStartedAt = useRef(
-    typeof performance !== "undefined" ? performance.now() : 0,
-  );
   const bootstrapStartedRef = useRef(false);
 
   useEffect(() => {
@@ -680,19 +671,35 @@ export function useAppShellRuntime() {
     if (bootstrapStartedRef.current) return;
     bootstrapStartedRef.current = true;
     // A tray activation must win over bootstrap's initial draft/plan navigation.
-    void bootstrap().finally(() => {
-      void api.menuRendererReady().catch(() => undefined);
-    });
+    void bootstrap();
   }, [bootstrap]);
 
-  // The menu/tray acknowledgement also follows `ready`, not only the first
-  // attempt's `finally`. A startup the watchdog retried is exactly one whose
-  // first attempt never settled, so that `finally` would never run and main
-  // would keep gating menu commands and tray activation on a shell that is
-  // already on screen. Repeating the call is harmless.
+  // Main keeps the window hidden behind the launch mark until the renderer says
+  // the window has something to show, so the acknowledgement waits for a frame
+  // the shell actually presented — not for the state that precedes it. Nothing
+  // covers an empty first frame any more, so it must never be one. A retried
+  // startup flips `ready` again, and repeating the call is harmless.
   useEffect(() => {
     if (!ready) return;
-    void api.menuRendererReady().catch(() => undefined);
+    let first = 0;
+    let second = 0;
+    let acknowledged = false;
+    const acknowledge = () => {
+      if (acknowledged) return;
+      acknowledged = true;
+      void api.menuRendererReady().catch(() => undefined);
+    };
+    first = window.requestAnimationFrame(() => {
+      second = window.requestAnimationFrame(acknowledge);
+    });
+    // A hidden window can throttle animation frames; the launch mark must not
+    // outlive one that never arrives.
+    const fallback = window.setTimeout(acknowledge, 1_000);
+    return () => {
+      window.cancelAnimationFrame(first);
+      window.cancelAnimationFrame(second);
+      window.clearTimeout(fallback);
+    };
   }, [ready]);
 
   useEffect(() => startModesSync(), []);
@@ -1047,76 +1054,21 @@ export function useAppShellRuntime() {
 
   useEffect(() => installRendererApi(), []);
 
-  useEffect(() => {
-    if (!ready) return;
-
-    const reduceMotion =
-      typeof window !== "undefined" &&
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const minMs = reduceMotion ? 0 : 420;
-    const exitMs = reduceMotion ? 0 : 280;
-    const wait = Math.max(
-      0,
-      minMs - (performance.now() - splashStartedAt.current),
-    );
-
-    let cancelled = false;
-    let endTimer: number | undefined;
-    const startTimer = window.setTimeout(() => {
-      if (cancelled) return;
-      if (exitMs === 0) {
-        setSplashPhase("done");
-        return;
-      }
-      setSplashPhase("exiting");
-      endTimer = window.setTimeout(() => {
-        if (!cancelled) setSplashPhase("done");
-      }, exitMs);
-    }, wait);
-
-    return () => {
-      cancelled = true;
-      window.clearTimeout(startTimer);
-      if (endTimer !== undefined) window.clearTimeout(endTimer);
-    };
-  }, [ready]);
-
   const {
     phase: startupPhase,
     waitedMs: startupWaitedMs,
     retry: retryStartup,
     retrying: startupRetrying,
   } = useStartupWatchdog(ready);
-  const startupAnimation = useStartupAnimation(ready);
-  // Whether a boot surface still stands between the user and the shell. The
-  // reveal is deliberately outside it: the mask is already transparent to input
-  // by then, so the window controls and the shell chrome come back for the
-  // whole fade rather than snapping in at the end of it.
-  const showSplash = startupAnimation.active
-    ? startupAnimation.phase !== "reveal"
-    : splashPhase !== "done";
-  // Three surfaces answer the same question ("nothing to show yet") and exactly
-  // one is ever mounted, so none has to fight the others' layering. The
-  // recovery surface outranks both boot surfaces — a stalled launch must not be
-  // left behind an opaque animation — and a user's animation outranks the brand
-  // splash, which is what it was dropped in to replace.
-  const splash =
-    startupPhase !== "starting"
-      ? null
-      : startupAnimation.active
-        ? (
-            <StartupAnimation
-              playing={startupAnimation.playing}
-      videoRef={startupAnimation.videoRef}
-              revealing={startupAnimation.phase === "reveal"}
-              holdingLong={startupAnimation.holdingLong}
-              onFirstFrame={startupAnimation.onFirstFrame}
-              onAnimationEnd={startupAnimation.onAnimationEnd}
-            />
-          )
-        : splashPhase !== "done"
-          ? <StartupSplash exiting={splashPhase === "exiting"} />
-          : null;
+
+  // A launch that outgrew the startup's own bounds has something to show too:
+  // the recovery surface. Without this the window would stay behind the launch
+  // mark until main's own ceiling, and the surface the user has to act on would
+  // be the last thing to appear.
+  useEffect(() => {
+    if (startupPhase === "starting") return;
+    void api.menuRendererReady().catch(() => undefined);
+  }, [startupPhase]);
 
   const shortcutPlatform = platform as ShortcutPlatform;
   const toggleSidebarShortcut = KEYBOARD_SHORTCUTS.find(
@@ -1202,8 +1154,6 @@ export function useAppShellRuntime() {
     backendDown,
     archMismatch,
     setArchMismatch,
-    showSplash,
-    splash,
     startupPhase,
     startupWaitedMs,
     retryStartup,

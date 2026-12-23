@@ -8,7 +8,7 @@ const surfaces = {
 };
 
 const routes = {
-  appearance: /^(?:features\/settings\/pages\/AppearanceSettings|components\/settings\/(?:ThemeRow|LanguageRow|FontFamilyRow|FontSizeRow|SidebarModulesSettings|StartupAnimationRows|RadialMenuSettings))\.tsx$/,
+  appearance: /^(?:features\/settings\/pages\/AppearanceSettings|components\/settings\/(?:ThemeRow|LanguageRow|FontFamilyRow|FontSizeRow|SidebarModulesSettings|RadialMenuSettings))\.tsx$/,
   chat: /^(?:features\/settings\/pages\/ConversationSettings|components\/settings\/(?:ShowThinkingRow|TranscriptDisplayModeRow|TranscriptFoldingRows))\.tsx$/,
   behavior: /^features\/settings\/pages\/AgentBehaviorSettings\.tsx$/,
   system: /^(?:features\/settings\/(?:pages\/SystemSettings|StorageSettingsSection|BrowserCookiesSection|developer-sections)|components\/settings\/NetworkProxySection)\.tsx$/,

@@ -217,35 +217,33 @@ test("the shell watches the wait and renders the recovery surface", () => {
   assert.match(shell, /<StartupRecovery[\s\S]*onRetry=\{retryStartup\}/);
   assert.match(shell, /<StartupRecovery[\s\S]*retrying=\{startupRetrying\}/);
   assert.match(shell, /startupPhase !== "starting"/);
-  // Exactly one boot surface is mounted, and the recovery outranks both of the
-  // others: the phase is the first thing the splash expression tests, so a
-  // stalled launch can never be left behind the brand splash or behind an
-  // opaque startup animation (D679).
-  assert.match(
-    shell,
-    /const splash =\s*startupPhase !== "starting"\s*\? null/,
-  );
+  // The launch mark owns the pre-session screen, so the shell mounts the
+  // recovery surface directly instead of a boot splash.
+  assert.match(shell, /const startupRecovery =\s*startupPhase === "starting"\s*\? null\s*: \(/);
+  assert.match(shell, /\{startupRecovery\}/);
 });
 
 test("the boot surfaces keep the window controls, so a stuck launch is closable", () => {
-  // `showSplash` stays true while the shell is not ready, so a bare
-  // `!showSplash` test would leave the recovery surface with no controls at all
-  // on the frameless Windows/Linux builds. This is the regression that shipped
-  // once already: the assertion pins the phase-aware condition.
-  assert.match(
-    shell,
-    /\{\(ready && !showSplash\) \|\| startupPhase !== "starting" \? \(\s*<WindowControls \/>/,
-  );
+  // The recovery surface must keep the only close control a frameless
+  // Windows/Linux window has. This is the regression that shipped once already:
+  // the assertion pins the phase-aware condition.
+  assert.match(shell, /\{ready \|\| startupPhase !== "starting" \? \(\s*<WindowControls \/>|\{ready \|\| startupPhase !== "starting" \? <WindowControls \/>/);
   assert.equal((shell.match(/<WindowControls\s*\/>/g) ?? []).length, 1);
   assert.match(css, /\.app-shell:has\(> \.startup-recovery\) > \.window-controls \{\n\s+z-index: 1500;/);
 });
 
 test("the menu acknowledgement follows a retried startup too", () => {
   // The first attempt's `finally` is exactly what never runs when the watchdog
-  // had to take over, so the shell must acknowledge readiness on `ready`.
+  // had to take over, so the shell must acknowledge readiness on `ready` — and
+  // only once the shell has actually painted a frame.
   assert.match(
     shell,
-    /useEffect\(\(\) => \{\s*if \(!ready\) return;\s*void api\.menuRendererReady\(\)\.catch\(\(\) => undefined\);\s*\}, \[ready\]\);/,
+    /if \(!ready\) return;[\s\S]*void api\.menuRendererReady\(\)[\s\S]*window\.requestAnimationFrame\([\s\S]*window\.requestAnimationFrame\(acknowledge\);[\s\S]*window\.setTimeout\(acknowledge, 1_000\);[\s\S]*\}, \[ready\]\);/,
+  );
+  // A launch that outgrew its bounds has the recovery surface to show instead.
+  assert.match(
+    shell,
+    /if \(startupPhase === "starting"\) return;\s*void api\.menuRendererReady\(\)\.catch\(\(\) => undefined\);\s*\}, \[startupPhase\]\);/,
   );
 });
 
@@ -277,17 +275,16 @@ test("a superseded startup attempt cannot publish over the retry", () => {
 
 test("quitting from the recovery surface is main-process owned", () => {
   assert.match(protocol, /appQuit: "pi-desktop\/app\/quit"/);
-  assert.match(mainIpc, /handle\(IPC\.invoke\.appQuit, async \(\) => \{\n\s+app\.quit\(\);/);
+  assert.match(mainIpc, /handle\(IPC\.invoke\.appQuit, async \(\) => \{\r?\n\s+app\.quit\(\);/);
   assert.match(mainIpc, /^import \{ app, BrowserWindow \} from "electron";/m);
   assert.match(apiSource, /quitApp: \(\) => invoke<\{ ok: boolean \}>\(IPC\.invoke\.appQuit\)/);
 });
 
-test("the recovery surface layers above the splash and below the window controls", () => {
+test("the recovery surface layers above the shell and below the window controls", () => {
   assert.match(css, /\.startup-recovery \{[\s\S]*position: fixed;[\s\S]*inset: 0;/);
-  assert.match(css, /\.app-shell > \.startup-splash \{\n\s+z-index: 1300;/);
   assert.match(css, /\.startup-recovery \{[\s\S]*z-index: 1400;/);
   assert.match(css, /\.startup-recovery-actions \{[\s\S]*flex-wrap: wrap;/);
-  // The surface is draggable like the splash, but its controls are not.
+  // The surface is draggable, but its controls are not.
   assert.match(css, /\.startup-recovery \{[\s\S]*-webkit-app-region: drag;/);
   assert.match(css, /\.startup-recovery-card \{[\s\S]*-webkit-app-region: no-drag;/);
   assert.match(css, /prefers-reduced-motion: reduce\)[\s\S]*\.startup-recovery \{/);

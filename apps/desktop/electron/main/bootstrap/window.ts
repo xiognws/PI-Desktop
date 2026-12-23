@@ -7,12 +7,10 @@ import { createWindowRendererCrashLoopFallback } from "./renderer-crash-loop-win
 import {
   APP_NAME,
   builtinWindowBackground,
-  encodeStartupAnimationArgument,
   IPC,
   MAC_TRAFFIC_LIGHT_POSITION,
   type CloseBehavior,
 } from "@pi-desktop/shared";
-import type { ResolvedStartupAnimation } from "../startup-animation";
 import type { BrowserHost } from "../browser-host";
 import type { HostProcess } from "../host-process";
 import type { Logger } from "../logger";
@@ -99,20 +97,6 @@ export type WindowLifecycleState = {
    * `settings.macosWindowTranslucency` is.
    */
   macosWindowTranslucency: boolean;
-  /**
-   * Boot animation this launch resolved from the data directory, or null to
-   * keep the brand splash. Held for the whole process because the
-   * `pi-startup:` handler reads it per request, not once.
-   */
-  startupAnimation: ResolvedStartupAnimation | null;
-  /**
-   * Whether a window has already been created with the animation.
-   *
-   * The animation is a launch moment, so it plays for the first window of the
-   * process only: reopening from the tray or the Dock after the window was
-   * closed replays nothing.
-   */
-  startupAnimationPlayed: boolean;
   pluginLauncherWindow: BrowserWindow | null;
   host: HostProcess | null;
 };
@@ -138,6 +122,7 @@ export type WindowLifecycleDependencies = {
   observedWorkPanelBaseBounds: (windowBounds: WindowBounds, transition: DisplayTransition) => WindowBounds;
   classifyDisplayTransition: (displayKey: string) => DisplayTransition;
   resetMenuRendererReady: (window: BrowserWindow) => void;
+  waitForMenuRenderer: (window: BrowserWindow) => Promise<boolean>;
   safeOpenExternal: (rawUrl: unknown) => Promise<void>;
   showPluginLauncher: () => Promise<void>;
   askCloseBehavior: (window: BrowserWindow) => Promise<CloseBehavior | null>;
@@ -163,6 +148,7 @@ export async function createWindow({
   observedWorkPanelBaseBounds,
   classifyDisplayTransition,
   resetMenuRendererReady,
+  waitForMenuRenderer,
   safeOpenExternal,
   showPluginLauncher,
   askCloseBehavior,
@@ -216,10 +202,6 @@ export async function createWindow({
   // Only the first window of the process plays the animation (D679). Claiming
   // it here, before `new BrowserWindow`, is what keeps a reopened window — and
   // a second window racing this one — on the brand splash instead.
-  const startupAnimation = windowState.startupAnimationPlayed
-    ? null
-    : windowState.startupAnimation;
-  if (startupAnimation) windowState.startupAnimationPlayed = true;
   const windows11NativeCorners = usesWindows11NativeCorners(
     process.platform,
     process.getSystemVersion(),
@@ -278,12 +260,6 @@ export async function createWindow({
       // available synchronously before the renderer's first paint.
       additionalArguments: [
         `--pi-desktop-locale=${app.getLocale()}`,
-        // The boot animation has to be on screen in the renderer's first
-        // frame, so the descriptor travels as a creation argument like the
-        // locale does; an IPC round-trip would land after the first paint.
-        ...(startupAnimation
-          ? [encodeStartupAnimationArgument(startupAnimation.descriptor)]
-          : []),
       ],
     },
   });
@@ -1216,8 +1192,26 @@ export async function createWindow({
     if (boundsWatchdog) clearInterval(boundsWatchdog);
   });
 
-  window.once("ready-to-show", () => {
+  window.once("ready-to-show", async () => {
     if (!isLiveWindow()) return;
+    // The window stays hidden until the renderer reports the interface is up.
+    // Nothing covers an empty first frame any more — the launch mark hands the
+    // screen over to the shell — so the mark must outlast a slow renderer, not
+    // a fast one: the ceiling sits above the renderer's own slow-start bound
+    // (STARTUP_SLOW_HINT_MS, 30 s), by which point it reports the recovery
+    // surface instead. A renderer that never reports still gets a window — fail
+    // open rather than hang.
+    const ready = await Promise.race([
+      waitForMenuRenderer(window),
+      new Promise<boolean>((resolve) => {
+        const timer = setTimeout(() => resolve(false), 45_000);
+        timer.unref?.();
+      }),
+    ]);
+    if (!isLiveWindow()) return;
+    if (!ready) {
+      logger.app("lifecycle", "warn", "window shown without the renderer reporting ready");
+    }
     // Capture runs need the deterministic Codex footprint; normal launches
     // must respect restored user bounds and only fix real shelf states.
     ensureStableBounds(process.env.PI_DESKTOP_CAPTURE === "1");

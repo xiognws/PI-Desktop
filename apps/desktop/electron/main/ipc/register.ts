@@ -12,7 +12,6 @@ import type { SessionSkillScopes } from "../runtime/session-skill-scopes";
 import { registerAgentIpc } from "./agent-ipc";
 import { registerAppIpc } from "./app-ipc";
 import { registerDiagnosticsIpc } from "./diagnostics-ipc";
-import { registerStartupAnimationIpc } from "./startup-animation-ipc";
 import { registerMarketIpc } from "./market-ipc";
 import { registerMcpIpc } from "./mcp-ipc";
 import type { McpOAuthManager } from "../mcp-oauth";
@@ -40,6 +39,7 @@ import { registerBrowserCookiesIpc } from "../browser-cookies/ipc";
 import { registerConfigSyncIpc } from "./config-sync-ipc";
 import { registerBackgroundTasksIpc } from "./background-tasks-ipc";
 import { registerGoalsIpc } from "./goals-ipc";
+import { registerGitIpc } from "./git-ipc";
 import { registerSkillsIpc } from "./skills-ipc";
 import { registerAgentImportIpc } from "./agent-import-ipc";
 import { registerRemoteHostIpc } from "./remote-host-ipc";
@@ -379,6 +379,7 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     getHost,
     continueRun: (sessionId) => dependencies.modeServices.runs.continueResumedGoal(sessionId),
   });
+  registerGitIpc({ registrar, getHost });
   const invalidateCacheWarming = async () => {
     await getSidecar()?.call("agent.invalidateCacheWarming", { all: true }).catch(() => undefined);
   };
@@ -660,7 +661,6 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     getMainWindow,
   });
 
-  registerStartupAnimationIpc({ registrar, dataDir, stripWinLongPrefix });
   const invokeInternal = async (channel: string, args: readonly unknown[] = []) => {
     const handler = ipcHandlers.get(channel);
     if (!handler) {

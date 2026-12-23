@@ -345,7 +345,7 @@ test("the shell mounts the cards and the announcement dialog is gone", async () 
     read("../src/features/updates/UpdateCardsHost.tsx"),
     read("../src/features/updates/UpdateCardsStack.tsx"),
   ]);
-  assert.match(shell, /<UpdateCardsHost active=\{!showSplash\} \/>/);
+  assert.match(shell, /<UpdateCardsHost active=\{ready\} \/>/);
   assert.doesNotMatch(overlay, /[Aa]nnouncement/, "the modal announcement surface is replaced");
   await assert.rejects(
     stat(new URL("../src/features/startup/AnnouncementDialog.tsx", import.meta.url)),

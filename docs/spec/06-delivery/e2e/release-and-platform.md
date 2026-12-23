@@ -468,7 +468,7 @@
   2) Observe main window appears. In the macOS development lane, confirm the
   menu-bar tray icon appears.
 - **Expected**: Development launch rebuilds all workspace dependencies before
-  host-core and Electron startup. Window first shows the branded startup splash
+  host-core and Electron startup. Window first shows the branded launch mark
   while bootstrap runs, then reveals the main shell in English with the current
   locale catalog; no compile error, missing-menu runtime error, or crash;
   version info visible. The macOS development bundle contains both tray icon
@@ -945,7 +945,7 @@
   6. Confirm typography and branding survive the stripped font fallbacks: KaTeX
      math renders with its own faces, Chinese text in both the UI chrome and
      assistant output stays readable through the system CJK fallback tier, and
-     the sidebar plus startup-splash logos render crisply on a HiDPI display.
+     the sidebar plus launch-mark logos render crisply on a HiDPI display.
 - **Expected**: Each macOS package contains exactly one bundled agent sidecar,
   one Rust host matching its declared architecture, and only configured
   Chromium locale packs. The release output contains both native macOS
@@ -1321,7 +1321,7 @@
   separately installed Visual C++ Redistributable, Node.js, or another local
   agent runtime; the x64 NSIS installer is available.
 - **Steps**: 1) Install PI-Desktop. 2) Launch it for the first time. 3) Wait
-  for the startup splash to yield to the main shell. 4) Inspect the runtime
+  for the launch mark to yield to the main shell. 4) Inspect the runtime
   logs, then open Settings → Info.
 - **Expected**: The bundled x64 `pi-desktop-host-core.exe` starts and completes
   `app.handshake` without `0xC0000135` (`STATUS_DLL_NOT_FOUND`), the shell does

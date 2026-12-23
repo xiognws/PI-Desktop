@@ -6,41 +6,37 @@ import { loadStyles } from "./helpers/styles.mjs";
 
 const read = (path) => readFile(new URL(path, import.meta.url), "utf8");
 
-const [app, main, splash, css, english, chinese] = await Promise.all([
+const [app, main, css, english, chinese] = await Promise.all([
   readAppSource(),
   read("../src/main.tsx"),
-  read("../src/components/StartupSplash.tsx"),
   loadStyles(),
   read("../../../packages/i18n/src/locales/en/index.ts"),
   read("../../../packages/i18n/src/locales/zh-CN/index.ts"),
 ]);
 
-test("boot path renders a branded startup splash instead of plain status text", () => {
-  assert.match(splash, /export function StartupSplash/);
-  assert.match(splash, /data-testid="startup-splash"/);
-  assert.match(splash, /<BrandLogo size=\{64\}/);
-  assert.match(splash, /t\("app\.shellName"\)/);
-  assert.match(splash, /t\("app\.tagline"\)/);
-  assert.match(splash, /t\("app\.starting"\)/);
-  assert.match(app, /import \{ StartupSplash \}/);
+test("boot keeps the shell in its boot layout and paints no startup surface", () => {
+  // The launch mark window owns the pre-session screen; the renderer must not
+  // draw a second boot surface behind it, and must acknowledge the frame the
+  // shell actually presented instead.
   assert.match(app, /app-shell-boot/);
-  assert.match(app, /splashPhase/);
-  assert.doesNotMatch(
-    app,
-    /flex h-full items-center justify-center bg-bg-primary text-sm text-text-muted[\s\S]*app\.starting/,
-  );
+  assert.doesNotMatch(app, /StartupSplash/);
+  assert.doesNotMatch(app, /startup-splash/);
+  assert.doesNotMatch(app, /splashPhase/);
+  assert.doesNotMatch(app, /useStartupAnimation/);
+  assert.match(app, /api\.menuRendererReady\(\)/);
 });
 
-test("startup splash motion respects reduced-motion and uses design tokens", () => {
+test("the recovery surface uses design tokens and respects reduced motion", () => {
   assert.match(css, /--motion-duration-fast:\s*150ms/);
   assert.match(css, /--motion-duration-normal:\s*200ms/);
   assert.match(css, /--motion-duration-slow:\s*300ms/);
   assert.match(css, /--motion-ease-out:\s*cubic-bezier/);
-  assert.match(css, /\.startup-splash\s*\{/);
-  assert.match(css, /@keyframes startup-splash-out/);
+  assert.match(css, /\.startup-recovery\s*\{/);
+  assert.match(css, /@keyframes startup-recovery-in/);
+  assert.match(css, /@keyframes startup-recovery-bar/);
   assert.match(
     css,
-    /prefers-reduced-motion:\s*reduce[\s\S]*\.startup-splash-bar[\s\S]*animation:\s*none/,
+    /prefers-reduced-motion:\s*reduce[\s\S]*\.startup-recovery-bar[\s\S]*animation:\s*none/,
   );
   assert.match(css, /@keyframes overlay-in/);
   assert.match(css, /@keyframes surface-in/);
@@ -55,7 +51,7 @@ test("crash and empty-home title copy is catalog-backed in English and Chinese",
   assert.match(chinese, /uiCrashed:\s*"界面出现了问题"/);
   assert.match(app, /i18n\.t\("app\.uiCrashed"\)/);
   assert.match(main, /i18n\.t\("app\.uiCrashed"/);
-  assert.doesNotMatch(main, /PI-Desktop failed to start UI/);
+  assert.doesNotMatch(main, /Pi-Workspace failed to start UI/);
   assert.match(chinese, /emptyTitle:\s*"今天想做点什么？"/);
   assert.match(english, /emptyTitleTemporary:\s*"What would you like to explore temporarily\?"/);
   assert.match(chinese, /emptyTitleTemporary:\s*"临时聊点什么？"/);

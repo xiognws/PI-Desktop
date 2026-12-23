@@ -30,7 +30,7 @@ export async function verifyScheduledModule({ task, invoke, evaluate, click, fil
   await waitFor(async () => (await recentExpanded()) === "false", 5000, "fold recent sessions");
   assert.equal(await evaluate(`!!document.querySelector('.sidebar-standalone-sessions .sidebar-session-group-body')`), false);
   await send("Page.reload");
-  await waitFor(() => evaluate(`!!document.querySelector('[data-nav="settings"]') && !document.querySelector('.startup-splash')`), 30_000, "renderer reload with saved settings");
+  await waitFor(() => evaluate(`!!document.querySelector('[data-nav="settings"]')`), 30_000, "renderer reload with saved settings");
   await evaluate("window.__PI_DESKTOP__.skipStartupOverlays()");
   assert.equal(await recentExpanded(), "true", "recent sessions reopen after a reload");
   assert.equal(await evaluate(`!!document.querySelector('[data-nav="scheduled"]')`), false);

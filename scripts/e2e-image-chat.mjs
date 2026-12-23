@@ -230,7 +230,7 @@ try {
       viewportBounds.innerHeight <= viewportBounds.outerHeight,
     `desktop E2E viewport exceeds native window: ${JSON.stringify(viewportBounds)}`,
   );
-  await waitFor(() => evaluate(`!!document.querySelector('[data-nav="settings"]') && !document.querySelector('.startup-splash')`),30000,"desktop ready");
+  await waitFor(() => evaluate(`!!document.querySelector('[data-nav="settings"]')`),30000,"desktop ready");
   await waitFor(() => evaluate(`(() => {
     if (document.querySelector('.settings-nav')) return true;
     const welcomeClose = document.querySelector('[data-surface="startup-guide"] header button, [data-surface="announcement"] header button');

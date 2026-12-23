@@ -21,13 +21,27 @@ const bundledEntry = await build({
   // A CJS build also rejects an accidentally reintroduced top-level await.
   bundle: true, platform: "node", format: "cjs", write: false,
   plugins: [{ name: "installation-external-boundaries", setup(builder) {
-    builder.onResolve({ filter: /^@pi-desktop\/shared$/ }, () => ({ path: fileURLToPath(new URL("../../../packages/shared/src/protocol.ts", import.meta.url)) }));
-    builder.onResolve({ filter: /^electron$|^\.\/(logger|main-process-errors|index|storage\/bootstrap)$/ }, (args) => ({ path: args.path, namespace: "installation-test-boundary" }));
+    // The boot path only needs shared constants, so the test stubs the barrel
+    // instead of linking the whole package but still resolves the modules it reads.
+    builder.onResolve({ filter: /^@pi-desktop\/shared$/ }, () => ({ path: "shared-boot-stub", namespace: "installation-test-boundary" }));
+    builder.onLoad({ filter: /^shared-boot-stub$/, namespace: "installation-test-boundary" }, () => ({
+      contents: [
+        'export * from "./protocol.ts";',
+        'export * from "./gen-ui.ts";',
+      ].join("\n"),
+      loader: "js",
+      resolveDir: fileURLToPath(new URL("../../../packages/shared/src/", import.meta.url)),
+    }));
+    builder.onResolve({ filter: /^electron$|^\.\/(logger|main-process-errors|index|storage\/bootstrap|startup-splash|plugin-schemes)$/ }, (args) => ({ path: args.path, namespace: "installation-test-boundary" }));
     builder.onLoad({ filter: /.*/, namespace: "installation-test-boundary" }, (args) => {
-      if (args.path === "electron") return { contents: "export const app = globalThis.__installationHarness.app; export class BrowserWindow { static getAllWindows() { return []; } }" };
+      if (args.path === "electron") return { contents: "export const app = globalThis.__installationHarness.app; export class BrowserWindow { static getAllWindows() { return []; } } export const protocol = { handle() {}, registerSchemesAsPrivileged() {} };" };
       if (args.path === "./logger") return { contents: "export function ignoreBrokenStdio() {}" };
       if (args.path === "./main-process-errors") return { contents: "export function installMainProcessErrorHandlers() {}" };
       if (args.path === "./storage/bootstrap") return { contents: "export function prepareStorage(root, override) { return globalThis.__installationHarness.prepareStorage(root, override); }" };
+      if (args.path === "./plugin-schemes") return { contents: "export function registerPluginSchemes() {}" };
+      // The boot path waits for the launch mark to paint before importing the
+      // composition root; the mark has its own suite, so this one reports it painted.
+      if (args.path === "./startup-splash") return { contents: "export function showStartupSplashOnce() { return { whenPainted: async () => {} }; }" };
       return { contents: "globalThis.__installationHarness.bootCount++;" };
     });
   } }],
@@ -64,6 +78,10 @@ async function launchInstallation(t, { override, development = false, managed = 
       quit: () => calls.push(["quit"]),
       exit: (code) => calls.push(["exit", code]),
       on: () => {},
+      once: () => {},
+      // `entry` awaits the launch mark before importing the composition root, so
+      // readiness has to resolve for the boot these tests watch to happen.
+      whenReady: () => Promise.resolve(),
       commandLine: { hasSwitch: () => false, appendSwitch: () => {} },
     },
     prepareStorage: (...args) => { storageCalls.push(args); return storageReady; },

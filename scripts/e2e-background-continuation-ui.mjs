@@ -338,7 +338,7 @@ async function openSettings() {
       "settings navigation",
     );
     await waitFor(
-      () => session.evaluate(`!document.querySelector('.startup-splash')`),
+      () => session.evaluate(`!!document.querySelector('.main-pane')`),
       20_000,
       "startup splash exit",
     );

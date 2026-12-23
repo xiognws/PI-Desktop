@@ -213,7 +213,7 @@ try {
       "scheduled sidebar entry",
     );
     await waitFor(
-      () => evaluate(`!document.querySelector('.startup-splash')`),
+      () => evaluate(`!!document.querySelector('.main-pane')`),
       20_000,
       "startup splash exit",
     );

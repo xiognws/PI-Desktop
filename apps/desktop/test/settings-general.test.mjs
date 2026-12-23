@@ -145,7 +145,7 @@ test("settings destinations own one subject each", () => {
   assert.match(appearanceSource, /field="codeFontFamily"/);
   assert.match(appearanceSource, /<FontSizeRow /);
   assert.doesNotMatch(appearanceSource, /<RadialMenuSettings\b/);
-  assert.match(appearanceSource, /<StartupAnimationRows\b/);
+  assert.doesNotMatch(appearanceSource, /<StartupAnimationRows\b/);
   assert.doesNotMatch(appearanceSource, /<NetworkProxySection /);
   assert.doesNotMatch(appearanceSource, /<StorageSettingsSection\b/);
   assert.doesNotMatch(appearanceSource, /keepAwakeWhileRunning:/);

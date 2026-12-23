@@ -146,7 +146,7 @@ async function click(selector) {
 async function openSettings() {
   try {
     await waitFor(() => session.evaluate(`!!document.querySelector('[data-nav="settings"]')`), 15_000, "settings navigation");
-    await waitFor(() => session.evaluate(`!document.querySelector('.startup-splash')`), 20_000, "startup splash exit");
+    await waitFor(() => session.evaluate(`!!document.querySelector('.main-pane')`), 20_000, "shell ready");
   } catch (error) {
     await screenshot("keep-awake-navigation-failure.png").catch((captureError) => {
       console.error("navigation failure screenshot unavailable", captureError);

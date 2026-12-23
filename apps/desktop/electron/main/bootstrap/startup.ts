@@ -16,11 +16,7 @@ import { installGenUiProtocol } from "../gen-ui-protocol";
 import { installPluginAssetProtocol } from "../plugin-asset-protocol";
 import { installPluginRendererProtocol } from "../plugin-renderer-protocol";
 import { registerPluginSchemes } from "../plugin-schemes";
-import {
-  resolveStartupAnimation,
-  type ResolvedStartupAnimation,
-} from "../startup-animation";
-import { installStartupAnimationProtocol } from "../startup-animation-protocol";
+import { showStartupSplashOnce } from "../startup-splash";
 import { applyNetworkProxyFromAppSettings } from "../network-proxy";
 import { readCloseBehavior } from "../window-preferences";
 import { createAgentHostBridge, type AgentHostBridge } from "../agent-host-bridge";
@@ -70,11 +66,6 @@ function formatRemoteLogData(data: unknown): string | undefined {
 export type StartupState = {
   applicationBooted: boolean;
   closeBehavior: CloseBehavior;
-  /**
-   * Boot animation this launch resolved, which the `pi-startup:` handler reads
-   * per request. Null — the default and every failure — keeps the brand splash.
-   */
-  startupAnimation: ResolvedStartupAnimation | null;
   agentHostBridge: AgentHostBridge | null;
   backendRouter: BackendRouter | null;
   desktopControl: McpControlController | null;
@@ -202,6 +193,26 @@ export function registerApplicationStartup(deps: StartupDependencies): void {
     // create a window, a tray, or a child process on top of the running app.
     if (!hasSingleInstanceLock) return;
     applyDevelopmentBranding();
+    // Before anything that awaits: host boot and the first window both take
+    // time, and until the shell paints this is the only thing on screen.
+    // Created here so a double-click is answered with the app's own mark
+    // instead of a desktop that looks untouched. Idempotent: `entry.ts` already
+    // put the mark up the moment Electron was ready, before this composition
+    // root was even imported. Asking for it again returns that same surface; if
+    // the entry point was skipped (a test harness, a direct `index` launch)
+    // this creates it here.
+    const splash = showStartupSplashOnce({
+      title: APP_NAME,
+      log: (message, data) => logger.app("lifecycle", "info", message, { data }),
+    });
+    // Both the development and the packaged path create the shell window; the
+    // mark goes away when that window is actually on screen, not when it is
+    // merely constructed.
+    const attachSplashToShell = () => {
+      const shell = getMainWindow();
+      if (shell) splash?.attachShell(shell);
+    };
+    app.once("will-quit", () => splash?.close());
 
     // A Chromium-process crash from a previous run left a minidump, and nothing
     // else would ever mention it. Report one durable line per new dump set,
@@ -225,10 +236,6 @@ export function registerApplicationStartup(deps: StartupDependencies): void {
       plugins.resolveRendererSource(pluginId, generation, requestPath),
     );
     installGenUiProtocol({ getHost });
-    // The animation itself is resolved later, once settings are readable; the
-    // handler is installed here so it is already in place when the first
-    // window's `<video>` asks for the bytes.
-    installStartupAnimationProtocol(() => state.startupAnimation);
     // Load the close-behavior preference before the first window exists: the
     // close handler reads `closeBehavior` synchronously, and a window created
     // while it still held the "ask" default would prompt a user who already
@@ -362,10 +369,6 @@ export function registerApplicationStartup(deps: StartupDependencies): void {
       });
     }
     const host = getHost();
-    // Preferences for the boot animation, when settings were readable. An
-    // unreadable backend leaves this null and discovery falls back to the
-    // defaults, so a launch with no host still plays what the user dropped in.
-    let storedStartupAnimationSettings: { startupAnimation?: unknown } | null = null;
     if (host) {
       try {
         const stored = (await host.call("settings.get")) as {
@@ -375,7 +378,6 @@ export function registerApplicationStartup(deps: StartupDependencies): void {
           developerMode?: unknown;
           fontScale?: unknown;
           macosWindowTranslucency?: unknown;
-          startupAnimation?: unknown;
           preventScreenSleep?: unknown;
           keepAwakeWhileRunning?: unknown;
           foregroundCacheWarmingEnabled?: unknown;
@@ -386,7 +388,6 @@ export function registerApplicationStartup(deps: StartupDependencies): void {
         applyPreventScreenSleep(stored);
         applyKeepAwakeWhileRunning(stored);
         applyForegroundCacheWarming(stored);
-        storedStartupAnimationSettings = stored;
         await applyNetworkProxyFromAppSettings(stored);
       } catch {
         // Keep the OS-locale menu until settings can be read again, while
@@ -400,27 +401,8 @@ export function registerApplicationStartup(deps: StartupDependencies): void {
       applyPluginLauncherShortcut();
       applyToggleWindowShortcut();
     }
-    // Resolve the boot animation before the window exists: the descriptor is a
-    // renderer creation argument, so it has to be known by `new BrowserWindow`.
-    // The capture rig compares deterministic frames, so a user's animation in
-    // front of them would break every scene; it is skipped outright. The E2E
-    // harnesses need no guard — each runs against a throwaway
-    // `PI_DESKTOP_DATA_DIR`, which has no `startup/` directory to find.
-    if (process.env.PI_DESKTOP_CAPTURE !== "1") {
-      state.startupAnimation = await resolveStartupAnimation({
-        dataDir,
-        settings: storedStartupAnimationSettings,
-      });
-      if (state.startupAnimation) {
-        logger.app("lifecycle", "info", "startup animation resolved", {
-          data: JSON.stringify({
-            fileName: state.startupAnimation.descriptor.fileName,
-            byteLength: state.startupAnimation.descriptor.byteLength,
-          }),
-        });
-      }
-    }
     await ensureWindow();
+    attachSplashToShell();
     if (!bootError && getMainWindow()) {
       try { deps.prewarmBuiltinViews(); }
       catch { logger.app("plugin", "warn", "bundled view prewarm unavailable"); }

@@ -115,10 +115,6 @@ export const SETTINGS_NAV: SettingsNavEntry[] = [
       "settings.sidebarModule.newProject",
       "settings.sidebarModule.projectNewTask",
       "settings.sidebarModule.buildVersion",
-      "settings.startupAnimation",
-      "settings.startupAnimationDesc",
-      "settings.startupAnimationSkipWhenReady",
-      "settings.startupAnimationSkipWhenReadyDesc",
     ],
   },
   {

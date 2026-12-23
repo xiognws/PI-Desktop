@@ -196,7 +196,7 @@ try {
     await send("Input.dispatchKeyEvent", { type: "keyUp", key: name, code: name, windowsVirtualKeyCode: code });
   };
 
-  await waitFor(() => evaluate(`!!document.querySelector('[data-nav="settings"]') && !document.querySelector('.startup-splash')`),
+  await waitFor(() => evaluate(`!!document.querySelector('[data-nav="settings"]')`),
     30_000, "desktop ready");
   await waitFor(() => evaluate(`!!document.querySelector('.composer-input[contenteditable="true"]')`), 15_000, "composer ready");
   await evaluate(`document.querySelector('.composer-input').focus()`);

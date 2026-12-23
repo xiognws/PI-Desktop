@@ -1,6 +1,22 @@
 import { app, BrowserWindow } from "electron";
+import { APP_NAME } from "@pi-desktop/shared";
 import { defaultDataDir, hasSingleInstanceLock, singleInstanceRequired } from "./installation";
+import { registerPluginSchemes } from "./plugin-schemes";
 import { prepareStorage } from "./storage/bootstrap";
+import { showStartupSplashOnce } from "./startup-splash";
+
+// Electron accepts protocol privileges only before `ready`. The composition
+// root registers them as well, but it is imported after storage preparation and
+// after the launch mark has painted, so the reservation has to happen here, at
+// module evaluation, where it is guaranteed to precede ready.
+registerPluginSchemes();
+
+// The launch mark goes up the instant Electron is ready: before storage
+// preparation, and long before `./index` is imported, because that module graph —
+// not the window — is the slow part of a launch.
+const launchMark = app.whenReady().then(() =>
+  showStartupSplashOnce({ title: APP_NAME }),
+);
 
 // Do not top-level-await Electron readiness: module evaluation gates the ready event.
 // The full composition root is imported only after offline maintenance has finished.
@@ -13,7 +29,11 @@ if (hasSingleInstanceLock) {
     window?.focus();
   });
   void prepareStorage(defaultDataDir, !singleInstanceRequired)
-    .then(() => {
+    .then(async () => {
+      // The composition root blocks this thread for longer than the mark needs
+      // to paint, so it is imported only once the mark is actually on screen.
+      const splash = await launchMark;
+      await splash?.whenPainted();
       booted = true;
       return import("./index");
     })

@@ -161,7 +161,7 @@ export async function checkSidebarFold({ cdp, check, waitFor, sidebarSeed, click
     reloadState = await cdp
       .evaluate(`(() => ({
         reloaded: performance.timeOrigin !== ${previousDocument},
-        splash: !!document.querySelector(".startup-splash"),
+        booting: !!document.querySelector(".app-shell.app-shell-boot"),
         sidebar: !!document.querySelector(".sidebar"),
         keys: [...document.querySelectorAll("[data-sidebar-project-group]")].map((el) => el.getAttribute("data-sidebar-project-group")),
       }))()`)
@@ -169,7 +169,7 @@ export async function checkSidebarFold({ cdp, check, waitFor, sidebarSeed, click
     const keys = reloadState.keys ?? [];
     if (
       reloadState.reloaded && sidebarSeed.keys.every((key) => keys.includes(key)) &&
-      reloadState.splash === false
+      reloadState.booting === false
     ) {
       break;
     }
@@ -180,7 +180,7 @@ export async function checkSidebarFold({ cdp, check, waitFor, sidebarSeed, click
   // own, and the fold checks address the seeded groups by key.
   const reloadedKeys = reloadState?.keys ?? [];
   check(
-    reloadState?.reloaded && reloadState.splash === false &&
+    reloadState?.reloaded && reloadState.booting === false &&
       sidebarSeed.keys.every((key) => reloadedKeys.includes(key)),
     "the seeded project groups are back after a renderer reload",
     JSON.stringify(reloadState),

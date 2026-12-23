@@ -224,7 +224,7 @@ try {
   await send("Page.enable");
   await waitFor(
     () =>
-      evaluate(`!!document.querySelector('[data-composer-dock]') && !document.querySelector('.startup-splash')`),
+      evaluate(`!!document.querySelector('[data-composer-dock]')`),
     45_000,
     "app shell",
   );

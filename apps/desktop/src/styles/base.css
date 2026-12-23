@@ -187,7 +187,3 @@ html {
   align-items: center;
   justify-content: center;
 }
-
-.app-shell.is-booting {
-  /* Keep shell painted under the splash so exit reveals a ready surface. */
-}

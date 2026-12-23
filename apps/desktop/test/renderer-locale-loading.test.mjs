@@ -1,4 +1,4 @@
-import assert from "node:assert/strict";
+﻿import assert from "node:assert/strict";
 import { register } from "node:module";
 import i18n from "i18next";
 import test from "node:test";
@@ -13,12 +13,12 @@ test("renderer locale resources load English fallback and the selected catalog",
   const resources = await loadRendererResources("zh-CN");
 
   assert.equal(
-    resources.en.translation["app.starting"],
-    catalogs.en.app.starting,
+    resources.en.translation["app.shellName"],
+    catalogs.en.app.shellName,
   );
   assert.equal(
-    resources["zh-CN"].translation["app.starting"],
-    catalogs["zh-CN"].app.starting,
+    resources["zh-CN"].translation["app.shellName"],
+    catalogs["zh-CN"].app.shellName,
   );
   assert.deepEqual(await loadRendererCatalog("zh-CN"), catalogs["zh-CN"]);
 });
@@ -43,6 +43,6 @@ test("changing the renderer language loads its catalog before switching", async 
   await applyAppLanguage("zh-CN");
 
   assert.equal(i18n.language, "zh-CN");
-  assert.equal(i18n.t("app.starting"), catalogs["zh-CN"].app.starting);
+  assert.equal(i18n.t("app.shellName"), catalogs["zh-CN"].app.shellName);
   assert.equal(globalThis.document.documentElement.lang, "zh-CN");
 });
