@@ -1,5 +1,3 @@
-import { useLayoutEffect, useRef } from "react";
-import { installComposerDeletionGuard } from "./native-deletion";
 import type {
   ClipboardEvent,
   Dispatch,
@@ -8,17 +6,21 @@ import type {
   RefObject,
   SetStateAction,
 } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
+import { useTranslation } from "react-i18next";
 import { IconChevronDown, IconChevronUp } from "../../../components/icons";
 import { TooltipButton } from "../../../components/ui";
-import { editorSelectionRange, readEditorValue } from "./editor";
-import { ComposerImagePreview } from "./ComposerImagePreview";
-import { ComposerImageHover } from "./ComposerImageHoverPreview";
 import { DirectoryReferenceCard } from "../DirectoryReferenceCard";
-import type { ComposerFileReference } from "./model";
-import { composerSuggestionKeyAction } from "./plugins/suggestion-keys";
-import type { ComposerSuggestionView } from "./hooks/useComposerSuggestion";
+import { ComposerImageHover } from "./ComposerImageHoverPreview";
+import { ComposerImagePreview } from "./ComposerImagePreview";
+import { editorSelectionRange, readEditorValue } from "./editor";
 import type { CompletionController } from "./hooks/useComposerCompletions";
 import type { ComposerImagePreviewController } from "./hooks/useComposerImagePreview";
+import type { ComposerSuggestionView } from "./hooks/useComposerSuggestion";
+import { applyImageOcrBadges } from "./image-ocr-badge";
+import type { ComposerFileReference } from "./model";
+import { installComposerDeletionGuard } from "./native-deletion";
+import { composerSuggestionKeyAction } from "./plugins/suggestion-keys";
 
 export type ComposerInputProps = {
   imagePreview?: ComposerImagePreviewController;
@@ -95,6 +97,7 @@ export function ComposerInput({
   onFocus,
   onBlur,
 }: ComposerInputProps) {
+  const { t } = useTranslation();
   // The guard installs native listeners once; the break callback stays current
   // through a ref so a re-render does not reset its redo bookkeeping.
   const insertNewlineRef = useRef(onInsertNewline);
@@ -106,6 +109,19 @@ export function ComposerInput({
     // Chromium's break-plus-placeholder insertion with one newline.
     return installComposerDeletionGuard(editor, () => insertNewlineRef.current());
   }, [inputRef]);
+  // Chips are painted imperatively by editor.ts; the OCR status is pushed by
+  // main, so it is applied after the editor has synced the current draft.
+  useEffect(() => {
+    const editor = inputRef.current;
+    const states = imagePreview?.ocrStates;
+    if (!editor || !states) return;
+    const labels = {
+      working: t("chat.imageOcr.working"),
+      ready: t("chat.imageOcr.ready"),
+      failed: t("chat.imageOcr.failed"),
+    };
+    applyImageOcrBadges(editor, imagePreview?.images ?? [], states, labels);
+  }, [inputRef, value, imagePreview?.ocrStates, t]);
   const navigation = suggestion?.navigation;
   return (
     <div className="composer-input-wrap">

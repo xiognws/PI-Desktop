@@ -420,6 +420,11 @@ deleteRunningSessionBlocked: "請先停止執行中的會話，再刪除它。",
     tableCopied: "已複製表格",
     tableCopyFailed: "無法複製表格",
     tableExportFailed: "無法下載表格",
+    imageOcr: {
+      working: "OCR 辨識中",
+      ready: "OCR 已辨識",
+      failed: "OCR 辨識失敗",
+    },
     imagePreview: {
       title: "圖片預覽",
       download: "下載圖片",

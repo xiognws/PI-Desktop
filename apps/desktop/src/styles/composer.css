@@ -531,6 +531,21 @@
   margin-right: 6px;
 }
 
+/* Local OCR state, pushed by main while the image sits in the draft. */
+.composer-chip[data-ocr-status]::after {
+  content: attr(data-ocr-label);
+  flex: 0 0 auto;
+  border-radius: var(--radius-full);
+  padding: 0 var(--space-1);
+  background: var(--ds-bg-hover);
+  color: var(--ds-text-muted);
+  font-size: var(--text-xs);
+}
+
+.composer-chip[data-ocr-status="working"]::after { color: var(--ds-accent); }
+.composer-chip[data-ocr-status="ready"]::after { color: var(--ds-success); }
+.composer-chip[data-ocr-status="failed"]::after { color: var(--ds-error); }
+
 .composer-expert-chip {
   display: inline-flex;
   align-items: center;

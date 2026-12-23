@@ -429,6 +429,11 @@ export const tr = {
     tableCopied: "Tablo kopyalandı",
     tableCopyFailed: "Tablo kopyalanamadı",
     tableExportFailed: "Tablo indirilemedi",
+    imageOcr: {
+      working: "OCR çalışıyor",
+      ready: "OCR hazır",
+      failed: "OCR başarısız",
+    },
     imagePreview: {
       title: "Görsel önizlemesi",
       download: "Görseli indir",

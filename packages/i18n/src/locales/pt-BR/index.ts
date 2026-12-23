@@ -420,6 +420,11 @@ export const ptBR = {
     tableCopied: "Tabela copiada",
     tableCopyFailed: "Não foi possível copiar a tabela",
     tableExportFailed: "Não foi possível baixar a tabela",
+    imageOcr: {
+      working: "OCR em andamento",
+      ready: "OCR pronto",
+      failed: "OCR falhou",
+    },
     imagePreview: {
       title: "Visualização de imagem",
       download: "Baixar imagem",

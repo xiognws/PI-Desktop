@@ -424,6 +424,11 @@ export const es = {
     "tableCopied": "Tabla copiada",
     "tableCopyFailed": "No se pudo copiar la tabla",
     "tableExportFailed": "No se pudo descargar la tabla",
+    imageOcr: {
+      working: "OCR en curso",
+      ready: "OCR listo",
+      failed: "OCR fallido",
+    },
     imagePreview: {
       title: "Vista previa de imagen",
       download: "Descargar imagen",
