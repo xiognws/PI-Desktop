@@ -29,6 +29,7 @@ import { isAutomationRequest } from "../runtime/user-message-provenance";
 import { bindScheduledRun, soleLegacyRunIdForSession, type ScheduledRunsBySession } from "../runtime/scheduled-runner";
 import type { PluginSessionUserMessagePersisted } from "@pi-desktop/plugin-sdk";
 import type { ExpertServices } from "../experts";
+import { awaitInAppGateways } from "../providers/gateway-readiness.ts";
 
 export type AgentIpcDependencies = {
   registrar: IpcRegistrar;
@@ -51,6 +52,14 @@ export type AgentIpcDependencies = {
   approvedExecutionIdsBySession: Map<string, string>;
   claimedExecutionSessions: Map<string, string>;
   resolveAgentRuntimeLaunch: (...args: any[]) => Promise<any>;
+  /**
+   * Bring every enabled in-app gateway up, or answer immediately when they serve.
+   *
+   * The prompt path calls this before it resolves the provider row: the row names
+   * a loopback port, a boot may still be rewriting it, and a turn that reads it
+   * first dials the port a previous run used.
+   */
+  ensureInAppProviders?: () => Promise<void>;
   acquireSessionOperation: (sessionId: string) => Promise<() => void>;
   finishTurn: FinishTurn;
   /**
@@ -123,6 +132,7 @@ export function registerAgentIpc({
   approvedExecutionIdsBySession,
   claimedExecutionSessions,
   resolveAgentRuntimeLaunch,
+  ensureInAppProviders,
   acquireSessionOperation,
   finishTurn,
   lockAbortReason,
@@ -463,6 +473,18 @@ export function registerAgentIpc({
       req.truncateBefore >= 0
         ? Math.floor(req.truncateBefore)
         : undefined;
+    // A turn freezes the provider row's endpoint when it launches, so the row
+    // has to be current *before* it is read. A boot that is still bringing the
+    // in-app gateway up leaves the row naming the previous run's port, and a
+    // turn resolved against that fails as `provider error (transport)` while
+    // the gateway it wants is starting. Bounded: a gateway that will not start
+    // must fail the turn with the provider's own error, not hold the composer.
+    if (ensureInAppProviders) {
+      await awaitInAppGateways({
+        ensure: ensureInAppProviders,
+        log: (level, message, data) => logger.app("provider", level, message, { data }),
+      });
+    }
     const launch = await resolveAgentRuntimeLaunch(req.sessionId, session, settings);
     if (truncateFromMessageId || truncateBefore !== undefined) {
       cancelSessionTools(req.sessionId, "Session turn was replaced");
@@ -974,6 +996,12 @@ export function registerAgentIpc({
       if (!detail.session) {
         throw Object.assign(new Error("Session not found"), {
           errorCode: ErrorCodes.NOT_FOUND,
+        });
+      }
+      if (ensureInAppProviders) {
+        await awaitInAppGateways({
+          ensure: ensureInAppProviders,
+          log: (level, message, data) => logger.app("provider", level, message, { data }),
         });
       }
       launch = await resolveAgentRuntimeLaunch(

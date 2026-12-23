@@ -117,6 +117,8 @@ export type SessionIpcDependencies = {
   stripWinLongPrefix: (path: string) => string;
   /** Resolves the definition snapshot attached to a mode selection. */
   modeCatalog: Pick<ModeCatalogService, "snapshotFor">;
+  /** Bring the in-app provider gateways up the first time a session is used. */
+  ensureInAppProviders?: () => Promise<void>;
   getExpertServices?: () => ExpertServices | null;
   /** Release what other surfaces keep for a deleted session (plugin view pages). */
   onSessionDeleted?: (sessionId: string) => void;
@@ -141,11 +143,22 @@ export function registerSessionIpc({
   forgetTranscriptRewriteHistory,
   stripWinLongPrefix,
   modeCatalog,
+  ensureInAppProviders,
   getExpertServices,
   onSessionDeleted,
   cancelSubagentDeliveries,
   onSessionMoved,
 }: SessionIpcDependencies): void {
+  // Opening a session is the first moment the app knows which provider the user
+  // is about to talk to. The gateways behind the in-app providers are forked
+  // processes with loopback ports, so they are created here rather than at boot.
+  const startProviderGatewaysForUse = (): void => {
+    void ensureInAppProviders?.().catch((error: unknown) => {
+      logger.app("provider", "warn", "in-app provider startup failed", {
+        data: String(error),
+      });
+    });
+  };
   let host: HostProcess | null = null;
   let sidecar: AgentSidecar | null = null;
   const handle = (channel: string, fn: (...args: any[]) => Promise<any>) => {
@@ -268,6 +281,7 @@ export function registerSessionIpc({
     };
   });
   handle(IPC.invoke.sessionCreate, async (input = {}) => {
+    startProviderGatewaysForUse();
     if (!host) throw new Error("host unavailable");
     if (!input || typeof input !== "object" || Array.isArray(input) ||
       (input.mode !== undefined && (typeof input.mode !== "string" || !isModeId(input.mode)))) {
@@ -416,6 +430,7 @@ export function registerSessionIpc({
     return host.call("session.usageCost", { sessionId });
   });
   handle(IPC.invoke.sessionOpen, async (rawSessionId: string) => {
+    startProviderGatewaysForUse();
     if (!host) throw new Error("host unavailable");
     const sessionId = String(rawSessionId ?? "").trim();
     if (!sessionId) throw new Error("session id required");

@@ -59,6 +59,7 @@ import { hasSingleInstanceLock, isDevelopmentBuild } from "./installation";
 import { getStorageBootstrap } from "./storage/bootstrap";
 import { createPlanUiProbe } from "./plan-ui-probe";
 import { registerIpcHandlers } from "./ipc/register";
+import { createInAppProviderSupervisor } from "./providers/ipc";
 import { createVoiceService } from "./voice-service";
 import { MicrophoneLeaseRegistry } from "./live-voice/microphone-lease";
 import { createLiveCallService } from "./live-voice/runtime";
@@ -223,6 +224,14 @@ installMainProcessErrorHandlers({
     });
   },
 });
+
+/**
+ * In-app model providers (WorkBuddy and any future one): the app owns their
+ * loopback gateway, the provider row pointing at it and its loopback key. Built
+ * once here — after `logger`, which it logs through — so the IPC surface and the
+ * boot sequence share one supervisor.
+ */
+const inAppProviders = createInAppProviderSupervisor({ getHost, logger });
 
 const persistenceOutbox = new PersistenceOutbox(dataDir, (level, message, data) => {
   logger.app("persistence", level, message, { data });
@@ -1063,6 +1072,7 @@ function registerIpc() {
     ipcMain,
     getMainWindow,
     getHost,
+    inAppProviders,
     publishComputerGrant,
     getSidecar,
     getAgentHostBridge: () => mainState.agentHostBridge,
@@ -1225,6 +1235,9 @@ void app.whenReady().then(() => {
 
 // The widget is chrome for a call this window owns; it must never outlive the app.
 app.once("will-quit", () => {
+  // The in-app gateways hold loopback ports; a quit that leaves them listening
+  // would make the next launch look like a port conflict.
+  void inAppProviders.stop();
   liveVoiceWidget.close();
   void expertServices?.dispose();
 });
@@ -1263,6 +1276,7 @@ registerApplicationStartup({
   prewarmBuiltinViews: () => prewarmBuiltinViews(plugins, pluginViews, id => pluginActiveInProject(id, currentWorkspacePath()), mainState),
   registerIpc,
   bootBackends,
+  startInAppProviders: () => inAppProviders.start(),
   planUiProbe,
   resumeDueGoals: goalResumptions.tick,
   applyApplicationMenuSettings,

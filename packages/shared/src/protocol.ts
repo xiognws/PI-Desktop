@@ -357,6 +357,13 @@ export const IPC = {
     providersLookupModel: "pi-desktop/providers/lookupModel",
     providersRefreshModelCatalog: "pi-desktop/providers/refreshModelCatalog",
     providersModelCatalogStatus: "pi-desktop/providers/modelCatalogStatus",
+    /**
+     * In-app providers: the gateways the app itself starts. `list` reports the
+     * provider surfaces, `credits` the metered balance of one of them.
+     */
+    inAppProvidersList: "pi-desktop/in-app-providers/list",
+    inAppProvidersCredits: "pi-desktop/in-app-providers/credits",
+    inAppProvidersSetEnabled: "pi-desktop/in-app-providers/set-enabled",
     providersOauthVendors: "pi-desktop/providers/oauth/vendors",
     providersOauthStart: "pi-desktop/providers/oauth/start",
     providersOauthRespond: "pi-desktop/providers/oauth/respond",

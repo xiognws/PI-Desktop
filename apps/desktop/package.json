@@ -132,6 +132,10 @@
         "to": "tray-icon.png"
       },
       {
+        "from": "resources/in-app-providers",
+        "to": "in-app-providers"
+      },
+      {
         "from": "../../packages/agent-runtime/dist-bundle",
         "to": "agent-runtime"
       },

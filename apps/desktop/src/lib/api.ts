@@ -1120,6 +1120,24 @@ export const api = {
     invoke<{ ok: boolean }>(IPC.invoke.providersReorder, input),
   listProviders: () =>
     invoke<{ providers: ProviderPublic[] }>(IPC.invoke.providersList),
+  /**
+   * In-app providers (`electron/main/providers`). Both channels answer with a
+   * state, never with an exception: a failed credit read is a UI state.
+   */
+  inAppProviders: () =>
+    invoke<{ providers: import("./in-app-credits").InAppProviderSurface[] }>(
+      IPC.invoke.inAppProvidersList,
+    ),
+  inAppProviderCredits: (input: { providerId: string; refresh?: boolean }) =>
+    invoke<import("./in-app-credits").CreditsResult>(
+      IPC.invoke.inAppProvidersCredits,
+      input,
+    ),
+  setInAppProviderEnabled: (input: { providerId: string; enabled: boolean }) =>
+    invoke<{ providers: import("./in-app-credits").InAppProviderSurface[] }>(
+      IPC.invoke.inAppProvidersSetEnabled,
+      input,
+    ),
   createProvider: (input: ProviderCreateInput) =>
     invoke<{ provider: ProviderPublic }>(IPC.invoke.providersCreate, input),
   updateProvider: (input: ProviderUpdateInput) =>

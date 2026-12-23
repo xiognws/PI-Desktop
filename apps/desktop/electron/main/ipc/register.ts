@@ -23,6 +23,8 @@ import { registerPluginLauncherIpc } from "./plugin-launcher-ipc";
 import { registerComputerIpc } from "./computer-ipc";
 import { registerJevIpc } from "./jev-ipc";
 import { registerModesIpc } from "./modes-ipc";
+import { registerInAppProviderIpc } from "../providers/ipc";
+import type { InAppProviders } from "../providers/in-app-providers";
 import { registerExpertsIpc } from "./experts-ipc";
 import type { ExpertServices } from "../experts";
 import type { ModeServices } from "../runtime/mode-services";
@@ -70,6 +72,8 @@ export type RegisterIpcDependencies = {
   traySessions: ReturnType<typeof createTraySessions>;
   getSidecar: () => AgentSidecar | null;
   getAgentHostBridge: () => AgentHostBridge | null;
+  /** Supervisor that owns the in-app provider gateways (WorkBuddy). */
+  inAppProviders?: InAppProviders;
   /**
    * Resolves the remote backend router once it exists. Renderer IPC calls whose
    * session is owned by a paired remote host are forwarded through it; every
@@ -128,6 +132,7 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     publishComputerGrant,
     getSidecar,
     getAgentHostBridge,
+    inAppProviders,
     getBackendRouter,
     getNotificationViewingSessionId,
     setNotificationViewingSessionId,
@@ -319,6 +324,10 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     getHost,
     getSidecar,
     dataDir,
+    // Forked gateways with loopback ports: boot starts them once the host answers,
+    // and this tops up anything that is not serving (a gateway the user switched
+    // off, a boot that raced the network). A healthy one is left running.
+    ensureInAppProviders: inAppProviders ? () => inAppProviders.ensure() : undefined,
     activeTurns,
     sessionProjects,
     persistenceOutbox,
@@ -409,6 +418,7 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     // the OS, and the path is the one the catalog derived for that mode id.
     openPath: (path) => shell.openPath(stripWinLongPrefix(path)),
   });
+  if (inAppProviders) registerInAppProviderIpc({ registrar, supervisor: inAppProviders });
   if (dependencies.expertServices) {
     registerExpertsIpc({
       registrar,
@@ -533,6 +543,9 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     approvedExecutionIdsBySession,
     claimedExecutionSessions,
     resolveAgentRuntimeLaunch,
+    // A turn freezes the provider row's endpoint when it launches, so the
+    // gateways have to be serving — and their rows rewritten — before that read.
+    ensureInAppProviders: inAppProviders ? () => inAppProviders.ensure() : undefined,
     acquireSessionOperation,
     finishTurn,
     lockAbortReason,
