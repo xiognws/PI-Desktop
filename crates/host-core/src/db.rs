@@ -8,9 +8,10 @@ pub(crate) use std::path::{Path, PathBuf};
 
 // v43 shipped as a stable release while Epoch 2 entered at v41 on the
 // development branch, so v44 upgrades existing v43 databases to Epoch 2 and
-// v45 records that shared project roots may exist (ADR 0249).
+// v45 records that shared project roots may exist (ADR 0249). v46 adds the
+// optional per-session Smart-mode snapshot column.
 /// Current SQLite schema version.
-pub const SCHEMA_VERSION: i64 = 45;
+pub const SCHEMA_VERSION: i64 = 46;
 
 /// Absolute approval deadline for a newly submitted Plan or Goal proposal.
 pub const PLAN_APPROVAL_TIMEOUT_MS: i64 = 30 * 60 * 1000;
@@ -41,6 +42,7 @@ mod session_collaboration_migration;
 mod session_fast_mode_migration;
 mod session_goal_migration;
 mod session_mode_migration;
+mod session_smart_mode_migration;
 mod session_title_source_migration;
 mod shared_root_migration;
 mod tool_image_storage_migration;
@@ -72,6 +74,7 @@ pub(crate) use repositories::{
 pub(crate) use schema::{PLAN_APPROVALS_SCHEMA, SCHEMA_LATEST, SESSION_TODO_DDL};
 pub(crate) use session_fast_mode_migration::migrate_v26_to_v27;
 pub(crate) use session_goal_migration::SESSION_GOAL_SCHEMA;
+pub(crate) use session_smart_mode_migration::migrate_v45_to_v46;
 pub(crate) use session_title_source_migration::migrate_v22_to_v23;
 pub(crate) use worktree_migration::{migrate_v23_to_v24, WORKTREE_DDL};
 

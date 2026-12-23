@@ -24,6 +24,20 @@ export type ComposerModelPickerProps = {
   rootActions?: ReactNode;
   /** Opens the Models settings destination; omitted where Settings is the host. */
   onOpenModelSettings?: () => void;
+  /**
+   * The app-wide model pair, when both halves are configured. Absent hides the
+   * entry.
+   */
+  smartMode?: {
+    active: boolean;
+    main: string;
+    sub: string;
+    /** Provider labels, so a pair that crosses providers reads unambiguously. */
+    mainProvider?: string;
+    subProvider?: string;
+  } | null;
+  /** Switch this chat onto the pair. */
+  onSelectSmartMode?: () => void;
 };
 
 /** Model/reasoning picker with its keyboard and focus contract intact. */
@@ -40,6 +54,8 @@ export function ComposerModelPicker({
   onCloseOtherMenus,
   rootActions,
   onOpenModelSettings,
+  smartMode,
+  onSelectSmartMode,
 }: ComposerModelPickerProps) {
   const {
     open,
@@ -123,6 +139,15 @@ export function ComposerModelPicker({
           activeSection={activeSection} sectionStep={sectionStep} selectSection={selectSection}
           showSectionRail={showSectionRail} searching={searching} paneRows={paneRows}
           setModelHighlight={setModelHighlight} selectModel={selectModel}
+          smartMode={smartMode}
+          onSelectSmartMode={
+            smartMode
+              ? () => {
+                  setOpen(false);
+                  onSelectSmartMode?.();
+                }
+              : undefined
+          }
           selectedProviderId={selectedProviderId} selectedModelId={selectedModelId}
           onOpenModelSettings={onOpenModelSettings ? () => {
             setOpen(false);

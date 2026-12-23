@@ -82,6 +82,7 @@ import {
   createProviderCatalogRuntime,
 } from "./runtime/provider-catalog";
 import { createSessionLaunchRuntime } from "./runtime/session-launch";
+import { createSmartRouting } from "./runtime/smart-routing";
 import { createModeSkillRuntime } from "./runtime/mode-skills";
 import { createSessionCoordination } from "./runtime/session-coordination";
 import { createScheduledRuntime } from "./runtime/scheduled";
@@ -409,6 +410,11 @@ const {
   listRuntimeProviders,
 } = providerCatalogRuntime;
 
+const smartRouting = createSmartRouting({
+  logger,
+  statePath: join(dataDir, "smart-routing.json"),
+});
+
 const createdSessionLaunchRuntime = createSessionLaunchRuntime({
   getModeCatalog: () => modeServices.catalog,
   getExpertServices: () => expertServices,
@@ -425,6 +431,7 @@ const createdSessionLaunchRuntime = createSessionLaunchRuntime({
   bindingForModel,
   effectiveSubagentModelConfig,
   normalizeThinkingLevel,
+  smartRouting,
   onLiveContextWindow: (providerId, modelId, contextWindow, metadata) =>
     sendToRenderer(IPC.event.providerContextChanged, {
       providerId,
@@ -937,6 +944,9 @@ const forwardAgentEvent = sidecarRuntime.emitAgentEvent;
 emitAgentEvent = (envelope) => {
   announceSkillReview(envelope);
   forwardAgentEvent(envelope);
+  // The router only reads what is already on the wire: a tool call, a reply, a
+  // failure, a closed turn. Observing here means no separate subscription.
+  smartRouting.observeEvent(envelope);
 };
 expertServices = createExpertServices({
   plugins, getHost, pluginActiveInProject, emitAgentEvent, logger, dataDir,
@@ -1309,6 +1319,7 @@ registerShutdownHandlers({
   persistenceOutbox,
   inflightCheckpointer,
   flushEventPersistence: eventPersistence.flush,
+  flushSmartRouting: smartRouting.flush,
   pluginPanels,
   plugins, userMcp,
   mcpOAuth,

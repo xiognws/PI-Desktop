@@ -485,7 +485,20 @@ export function registerAgentIpc({
         log: (level, message, data) => logger.app("provider", level, message, { data }),
       });
     }
-    const launch = await resolveAgentRuntimeLaunch(req.sessionId, session, settings);
+    const launch = await resolveAgentRuntimeLaunch(req.sessionId, session, settings, {
+      // Smart mode's routing inputs. The router reads the prompt, never sends
+      // it anywhere: this is the same text the turn is about to carry.
+      smart: {
+        prompt: req.content ?? "",
+        attachments: req.attachments?.length ?? 0,
+        imageAttachments:
+          req.attachments?.filter((attachment) => attachment.kind === "image").length ?? 0,
+        stagedMode:
+          typeof session.mode === "string" &&
+          session.mode !== "agent" &&
+          session.mode !== "ptc",
+      },
+    });
     if (truncateFromMessageId || truncateBefore !== undefined) {
       cancelSessionTools(req.sessionId, "Session turn was replaced");
       subagentContinuations?.cancel(req.sessionId);

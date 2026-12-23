@@ -80,6 +80,29 @@ pub(super) async fn configure(
         .and_then(Value::as_str)
         .ok_or_else(|| rpc_err(1002, "mode required", "INVALID_PARAMS"))?;
     let thinking_level = thinking_level_param(&params)?;
+    // Three states: absent preserves the stored pair, `null` turns smart mode
+    // off (explicit opt-out), an object turns it on.
+    let smart_mode_raw = match params.get("smartMode") {
+        None => None,
+        Some(Value::Null) => Some(None),
+        Some(value @ Value::Object(_)) => {
+            Some(Some(serde_json::to_string(value).map_err(|e| {
+                rpc_err(1002, e.to_string(), "INVALID_PARAMS")
+            })?))
+        }
+        Some(_) => {
+            return Err(rpc_err(
+                1002,
+                "smartMode must be an object or null",
+                "INVALID_PARAMS",
+            ))
+        }
+    };
+    let smart_mode = match smart_mode_raw.as_ref() {
+        None => sessions::SmartModeWrite::Keep,
+        Some(None) => sessions::SmartModeWrite::Clear,
+        Some(Some(raw)) => sessions::SmartModeWrite::Set(raw.as_str()),
+    };
     let fast_mode = fast_mode_param(&params)?;
     let st = state.lock().await;
     check_model_precondition(&st, id, mode, &params)?;
@@ -94,6 +117,7 @@ pub(super) async fn configure(
         params.get("permissionMode").and_then(Value::as_str),
         fast_mode,
         prepared.snapshot_hash(),
+        smart_mode,
     )
     .map_err(|e| {
         let message = e.to_string();

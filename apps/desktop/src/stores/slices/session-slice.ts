@@ -847,6 +847,12 @@ export function createSessionSlice({
             thinkingLevel: config.thinkingLevel,
             providerId: config.providerId ?? state.draftConfiguration?.providerId,
             modelId: config.modelId ?? state.draftConfiguration?.modelId,
+            // A smart-mode pick (including `smartMode: null`) resets the pair,
+            // otherwise the previous draft's pair survives a model switch.
+            smartMode:
+              config.smartMode !== undefined
+                ? config.smartMode
+                : state.draftConfiguration?.smartMode,
             permissionMode: config.permissionMode ?? state.draftConfiguration?.permissionMode,
             fastMode: config.fastMode ?? state.draftConfiguration?.fastMode,
           },
@@ -867,6 +873,7 @@ export function createSessionSlice({
         !changingMode && !isRemoteSession(session) &&
         session.source !== "pi-native" && !sessionId.startsWith("native-pi:") &&
         config.permissionMode === undefined && config.fastMode === undefined &&
+        config.smartMode === undefined &&
         config.providerId && config.modelId
       ) {
         await configureSessionModel({ get, set, runtime, flushPendingSessionConfiguration }, sessionId, {

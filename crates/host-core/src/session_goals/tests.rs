@@ -730,6 +730,7 @@ fn pausing_and_resuming_the_goal_pauses_and_resumes_its_open_run() {
         None,
         None,
         prepared.snapshot_hash(),
+        sessions::SmartModeWrite::Keep,
     )
     .unwrap();
     mode_runs::configure_session_mode(&db, prepared).unwrap();

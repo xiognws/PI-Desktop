@@ -34,7 +34,7 @@ import {
   normalizeThinkingLevel,
 } from "./sidecar-config.js";
 import { matchesExpectedTurnId } from "./turn-target.js";
-import { applyNodeNetworkProxy } from "./node-proxy.js";
+import { applyNodeNetworkProxy, applyProviderTlsHostOverrides } from "./node-proxy.js";
 import { applyAdditiveDefaultCaCertificates } from "./system-ca.js";
 import { NATIVE_PI_SESSION_PREFIX } from "./native-pi-session-id.js";
 import {
@@ -170,6 +170,20 @@ type RuntimeParams = {
   subagentModelKeys?: string[];
   /** Background skill review policy, resolved by Electron main. */
   skillReview?: SkillReviewPolicy;
+  /** Smart mode: default delegation model for `Task` without `model`. */
+  delegationDefaultModel?: string;
+  /** Smart mode: which tier this turn was routed to, and why. */
+  smartTurn?: { tier: "main" | "sub"; reason: string };
+  /** Smart mode: the strong half a stuck cheap turn continues on. */
+  escalation?: {
+    provider: RuntimeProviderConfig;
+    policy: {
+      afterToolErrors: number;
+      afterTotalToolErrors: number;
+      afterSteps: number;
+      afterBudgetUsed: number;
+    };
+  };
   scratchDir?: string;
   /** Per-session visualization directory; omitted for remote sessions. */
   visualizationsDir?: string;
@@ -379,6 +393,11 @@ async function runtimeFor(
     subagents,
     subagentProviders,
     subagentModelKeys,
+    ...(params.delegationDefaultModel
+      ? { delegationDefaultModel: params.delegationDefaultModel }
+      : {}),
+    ...(params.smartTurn ? { smartTurn: params.smartTurn } : {}),
+    ...(params.escalation ? { escalation: params.escalation } : {}),
     projectPath: params.projectPath,
     remoteWorkspace: params.remoteWorkspace,
     workspaceRoot: params.workspaceRoot,
@@ -807,4 +826,8 @@ if (bootProxy) {
 // The default TLS context is configured before any provider request can be
 // issued, so the merged CA set covers every transport this sidecar builds.
 applyAdditiveDefaultCaCertificates();
+// Provider TLS defaults: trust-store leaf certificate support for self-signed
+// endpoints Electron's Node TLS stack cannot verify, plus the optional explicit
+// host-scoped override.
+applyProviderTlsHostOverrides();
 process.stderr.write("[agent-sidecar] ready (host-proxy mode)\n");

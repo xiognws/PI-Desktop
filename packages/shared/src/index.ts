@@ -86,6 +86,7 @@ export * from "./session-dot-adapter.js";
 export * from "./tray-sessions.js";
 export * from "./window-chrome.js";
 export * from "./fast-mode.js";
+export * from "./smart-mode.js";
 export * from "./native-web-search.js";
 export * from "./responses-message-phase.js";
 export * from "./native-web-search-transport.js";

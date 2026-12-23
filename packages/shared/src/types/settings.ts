@@ -113,6 +113,24 @@ export type AppSettings = {
   /** Prevent idle system sleep while this desktop app runs; off when absent. */
   keepAwakeWhileRunning?: boolean;
   foregroundCacheWarmingEnabled?: boolean;
+  /**
+   * Smart mode (ADR smart-mode): the model pair the "smart" composer entry turns
+   * a chat into. One pair is app-wide; a session stores a snapshot of it, so
+   * editing these later never rewrites a conversation that already ran.
+   *
+   * All four are read together: a pair with a missing half is no pair, and the
+   * composer entry stays hidden rather than billing a model nobody chose.
+   */
+  smartModeMainProviderId?: string | null;
+  smartModeMainModelId?: string | null;
+  smartModeSubProviderId?: string | null;
+  smartModeSubModelId?: string | null;
+  /**
+   * Route whole mechanical turns to the cheap half. Absent uses the policy default.
+   */
+  smartModeTurnRouting?: boolean;
+  /** Let a `Task` that names no model run on the cheap half. Absent uses the policy default. */
+  smartModeDelegateToSub?: boolean;
   /** Configured command shell for the agent Bash protocol tool. */
   defaultCommandShell?: CommandShellId;
   /** @deprecated Retained for one-time migration into pi.prompt-enhancement. */

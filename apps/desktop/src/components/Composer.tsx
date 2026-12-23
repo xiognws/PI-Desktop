@@ -21,9 +21,13 @@ import {
   isLocalEngineBaseUrl,
   keybindingDisplayParts,
   normalizeLargePasteThreshold,
+  normalizeSmartSnapshot,
   resolveKeybinding,
+  smartTemplateFromSettings,
+  snapshotFromTemplate,
   type ShortcutPlatform,
 } from "@pi-desktop/shared";
+import { providerDisplayName } from "../lib/provider-display";
 import { useAppStore } from "../stores/app-store";
 import { latestTurnContextInspector } from "../lib/latest-turn-context";
 import { api } from "../lib/api";
@@ -506,9 +510,30 @@ export function Composer({
     configuredThinkingLevel,
   );
   const thinkingLabel = thinkingLevel;
-  const modelLabel = modelId
-    ? composerModelDisplayName(provider, modelId)
-    : t("chat.model");
+  // Smart mode's pair, from settings. `null` unless both halves are configured,
+  // so a half-set template never becomes a selectable mode.
+  const smartTemplate = smartTemplateFromSettings(settings);
+  // A snapshot the user opted out of is stored as `{ enabled: false }`, so "not
+  // null" is not the test: only a real pair counts as an active smart session.
+  const smartPairActive = normalizeSmartSnapshot(activeSession?.smartMode ?? null) !== null;
+  const providerLabelOf = (id: string) => {
+    const candidate = providers.find((entry) => entry.id === id);
+    return candidate ? providerDisplayName(candidate) : "";
+  };
+  const smartEntry = smartTemplate
+    ? {
+        active: smartPairActive,
+        main: smartTemplate.main.modelId,
+        sub: smartTemplate.sub.modelId,
+        mainProvider: providerLabelOf(smartTemplate.main.providerId),
+        subProvider: providerLabelOf(smartTemplate.sub.providerId),
+      }
+    : null;
+  const modelLabel = smartPairActive
+    ? t("chat.smartModeEntry")
+    : modelId
+      ? composerModelDisplayName(provider, modelId)
+      : t("chat.model");
   const modelMenu = useComposerModelMenu({
     configureActiveSession,
     mode,
@@ -791,6 +816,23 @@ export function Composer({
             modelLabel={modelLabel}
             thinkingLabel={thinkingLabel}
             modelFastMode={sessionFastModeActive(provider, modelId, activeSession ?? draftConfiguration)}
+            smartMode={smartEntry}
+            onSelectSmartMode={() => {
+              if (!smartTemplate) return;
+              void configureActiveSession({
+                mode,
+                // The pair's strong half is the chat's own binding: every other
+                // surface keeps reading one model, and the router picks the tier.
+                providerId: smartTemplate.main.providerId,
+                modelId: smartTemplate.main.modelId,
+                thinkingLevel,
+                smartMode: snapshotFromTemplate(smartTemplate),
+              }).catch((error: unknown) => {
+                showToast(error instanceof Error ? error.message : String(error), {
+                  variant: "error",
+                });
+              });
+            }}
             contextUsage={composerContextUsage ?? null}
             value={value}
             modelReady={modelReady}

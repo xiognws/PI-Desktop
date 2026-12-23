@@ -18,6 +18,8 @@ pub(crate) mod rounds;
 pub use model_configuration::configure_model;
 mod truncate;
 pub use truncate::truncate_from;
+mod smart_mode;
+pub use smart_mode::{sync_smart_pair, SmartModeWrite, SMART_MODE_OPTED_OUT_JSON};
 mod usage;
 pub use usage::{record_usage, session_usage_cost};
 
@@ -147,6 +149,12 @@ pub struct SessionSummary {
     pub permission_mode: String,
     #[serde(default)]
     pub fast_mode: bool,
+    /// Smart mode (ADR smart-mode): the model pair this conversation runs on and
+    /// the policy that routed its turns. A snapshot of the template, not a
+    /// reference to it — editing a template later must not rewrite a conversation.
+    /// Older hosts, remote sessions and single-model chats omit it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub smart_mode: Option<Value>,
     pub updated_at: String,
     pub created_at: String,
     #[serde(default)]
@@ -1320,12 +1328,31 @@ const SUMMARY_SELECT: &str =
     "SELECT s.id, s.title, s.last_seq, p.path, s.model_id, s.provider_id, s.mode,
             s.thinking_level, s.permission_mode, s.updated_at, s.created_at,
             EXISTS (SELECT 1 FROM task_runs r WHERE r.session_id = s.id AND COALESCE(r.owns_session, 1) = 1) AND NOT EXISTS (SELECT 1 FROM task_runs r WHERE r.session_id = s.id AND COALESCE(r.owns_session, 1) = 0) AS scheduled_run,
-            s.fast_mode, s.epoch, s.base_mode, s.expert_plugin_id, s.expert_id,
+            s.fast_mode, s.smart_mode_json, s.epoch, s.base_mode, s.expert_plugin_id, s.expert_id,
             s.expert_bound_version, s.task_kind, s.task_phase, s.plan_file_path,
             pa.request_id AS pending_plan_id
      FROM sessions s LEFT JOIN projects p ON p.id = s.project_id
      LEFT JOIN plan_approvals pa ON pa.session_id = s.id AND pa.status = 'pending'
      WHERE s.deleted_at IS NULL";
+
+/// Parse the stored snapshot, or `None` when the session has no smart mode.
+///
+/// A row whose JSON cannot be parsed is reported and read as "off": losing the
+/// routing policy must not make the conversation unreadable, and silently
+/// pretending it parsed would run turns on the wrong tier.
+pub(crate) fn smart_mode_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Option<Value>> {
+    let Some(raw) = row.get::<_, Option<String>>("smart_mode_json")? else {
+        return Ok(None);
+    };
+    match serde_json::from_str::<Value>(&raw) {
+        Ok(value) if value.is_object() => Ok(Some(value)),
+        Ok(_) => Ok(None),
+        Err(error) => {
+            tracing::warn!(%error, "session smart-mode snapshot is unreadable; treating it as off");
+            Ok(None)
+        }
+    }
+}
 
 pub(crate) fn summary_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<SessionSummary> {
     let id: String = row.get(0)?;
@@ -1345,6 +1372,7 @@ pub(crate) fn summary_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Sess
         created_at: ms_to_ts(row.get(10)?),
         scheduled_run: row.get("scheduled_run")?,
         fast_mode: row.get("fast_mode")?,
+        smart_mode: smart_mode_from_row(row)?,
         worktree: None,
         epoch,
         base_mode,
@@ -1404,6 +1432,8 @@ pub struct SessionCreateOptions {
     pub permission_mode: Option<String>,
     /// The `/fast` switch (ADR 0334); false keeps the default service tier.
     pub fast_mode: bool,
+    /// Frozen Smart-mode template snapshot for a new session (ADR smart-mode).
+    pub smart_mode: Option<Value>,
 }
 
 pub fn create_session_with_thinking(
@@ -1426,6 +1456,7 @@ pub fn create_session_with_thinking(
             thinking_level,
             permission_mode: None,
             fast_mode: false,
+            smart_mode: None,
         },
     )
 }
@@ -1458,6 +1489,7 @@ pub fn create_session_with_mode_snapshot(
         thinking_level,
         permission_mode,
         fast_mode,
+        smart_mode,
     } = options;
     let now = now_ms();
     let id = Uuid::new_v4().to_string();
@@ -1494,14 +1526,16 @@ pub fn create_session_with_mode_snapshot(
         Some(id) => db.project_path(id)?,
         None => None,
     };
+    let smart_mode_json: Option<String> =
+        smart_mode.as_ref().map(serde_json::to_string).transpose()?;
     let base_mode = crate::session_experts::normalize_base_mode(Some(&mode)).to_string();
     db.conn()
         .prepare_cached(
             "INSERT INTO sessions (
                 id, title, project_id, provider_id, model_id, mode, thinking_level,
-                permission_mode, title_source, fast_mode, created_at, updated_at,
+                permission_mode, title_source, fast_mode, smart_mode_json, created_at, updated_at,
                 mode_snapshot_hash, epoch, base_mode, task_kind
-             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?11, ?12, 2, ?13, 'none')",
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?12, ?13, 2, ?14, 'none')",
         )?
         .execute(params![
             id,
@@ -1514,6 +1548,7 @@ pub fn create_session_with_mode_snapshot(
             permission_mode,
             title_source,
             fast_mode,
+            smart_mode_json,
             now,
             prepared.as_ref().and_then(|value| value.snapshot_hash()),
             base_mode,
@@ -1532,6 +1567,7 @@ pub fn create_session_with_mode_snapshot(
         thinking_level,
         permission_mode,
         fast_mode,
+        smart_mode,
         updated_at: ms_to_ts(now),
         created_at: ms_to_ts(now),
         scheduled_run: false,
@@ -1916,12 +1952,12 @@ pub fn fork_session_through(
             .prepare_cached(
                 "INSERT INTO sessions (
                     id, title, project_id, provider_id, model_id, mode, thinking_level,
-                    permission_mode, fast_mode, mode_snapshot_hash, source, pinned, last_seq,
+                    permission_mode, fast_mode, smart_mode_json, mode_snapshot_hash, source, pinned, last_seq,
                     created_at, updated_at, epoch, base_mode,
                     expert_plugin_id, expert_id, expert_bound_version, task_kind
                  )
                  SELECT ?1, ?2, project_id, provider_id, model_id, base_mode, thinking_level,
-                        permission_mode, fast_mode, mode_snapshot_hash, NULL, 0, ?3, ?4, ?4,
+                        permission_mode, fast_mode, smart_mode_json, mode_snapshot_hash, NULL, 0, ?3, ?4, ?4,
                         2, base_mode, expert_plugin_id, expert_id, expert_bound_version, 'none'
                  FROM sessions WHERE id = ?5",
             )?
@@ -1959,6 +1995,7 @@ pub fn fork_session_through(
         thinking_level: source.summary.thinking_level,
         permission_mode: source.summary.permission_mode,
         fast_mode: source.summary.fast_mode,
+        smart_mode: source.summary.smart_mode.clone(),
         updated_at: created_at.clone(),
         created_at,
         scheduled_run: false,
@@ -2042,6 +2079,7 @@ pub fn configure_session_with_fast_mode(
         permission_mode,
         fast_mode,
         None,
+        SmartModeWrite::Keep,
     )
 }
 
@@ -2058,7 +2096,25 @@ pub fn configure_session_with_mode_snapshot(
     permission_mode: Option<&str>,
     fast_mode: Option<bool>,
     mode_snapshot_hash: Option<&str>,
+    smart_mode: SmartModeWrite<'_>,
 ) -> Result<Option<SessionSummary>> {
+    if let SmartModeWrite::Set(raw) = smart_mode {
+        let snapshot: Value = serde_json::from_str(raw)
+            .map_err(|error| anyhow!("smartMode must be a JSON object: {error}"))?;
+        let main = snapshot.get("main").cloned().unwrap_or(Value::Null);
+        let main_provider = main.get("providerId").and_then(Value::as_str);
+        let main_model = main.get("modelId").and_then(Value::as_str);
+        match (main_provider, main_model) {
+            (Some(expected_provider), Some(expected_model)) => {
+                if provider_id != Some(expected_provider) || model_id != Some(expected_model) {
+                    return Err(anyhow!(
+                        "smartMode.main must match the configured providerId/modelId"
+                    ));
+                }
+            }
+            _ => return Err(anyhow!("smartMode.main requires providerId and modelId")),
+        }
+    }
     if !(is_valid_mode(mode) || mode == "chat") {
         return Err(anyhow!("mode must be a valid mode id"));
     }
@@ -2087,6 +2143,10 @@ pub fn configure_session_with_mode_snapshot(
                  thinking_level = COALESCE(?5, thinking_level),
                  permission_mode = COALESCE(?6, permission_mode),
                  fast_mode = COALESCE(?8, fast_mode), mode_snapshot_hash = ?9,
+                 smart_mode_json = CASE ?10
+                     WHEN 0 THEN smart_mode_json
+                     ELSE ?11
+                 END,
                  updated_at = ?7
              WHERE id = ?1",
         )?
@@ -2099,7 +2159,17 @@ pub fn configure_session_with_mode_snapshot(
             permission_mode,
             now_ms(),
             fast_mode,
-            mode_snapshot_hash
+            mode_snapshot_hash,
+            match smart_mode {
+                SmartModeWrite::Keep => 0,
+                SmartModeWrite::Clear => 1,
+                SmartModeWrite::Set(_) => 2,
+            },
+            match smart_mode {
+                SmartModeWrite::Clear => Some(SMART_MODE_OPTED_OUT_JSON),
+                SmartModeWrite::Set(raw) => Some(raw),
+                SmartModeWrite::Keep => None,
+            }
         ])?;
     if changed == 0 {
         return Ok(None);
@@ -4647,6 +4717,7 @@ mod tests {
             &db,
             SessionCreateOptions {
                 fast_mode: true,
+                smart_mode: None,
                 ..Default::default()
             },
         )
@@ -5318,6 +5389,7 @@ mod tests {
             permission_mode: "inherit".into(),
             scheduled_run: false,
             fast_mode: false,
+            smart_mode: None,
             worktree: None,
             epoch: None,
             base_mode: None,
@@ -5375,6 +5447,7 @@ mod tests {
             permission_mode: "inherit".into(),
             scheduled_run: false,
             fast_mode: false,
+            smart_mode: None,
             worktree: None,
             epoch: None,
             base_mode: None,
@@ -6642,6 +6715,7 @@ mod tests {
             permission_mode: "inherit".into(),
             scheduled_run: false,
             fast_mode: false,
+            smart_mode: None,
             worktree: None,
             epoch: None,
             base_mode: None,
