@@ -15,9 +15,6 @@ const {
   DEVELOPMENT_INSTALLATION_NAME,
   INSTALLATION_DATA_DIR_NAME,
   resolveDataDir,
-  usesWindowsSharedLayout,
-  WINDOWS_SHARED_DATA_DIR,
-  WINDOWS_SHARED_USER_DATA_DIR,
 } = await import("../electron/main/data-paths.ts");
 
 const indexSource = await readMainModule("index.ts");
@@ -91,49 +88,13 @@ test("applyDevelopmentUserData sets userData unless --user-data-dir is set", () 
     ["userData", join("/tmp/appData", DEVELOPMENT_INSTALLATION_NAME)],
   ]);
   calls.length = 0;
-  applyDevelopmentUserData(app, false, { platform: "linux", windowsRootAvailable: false });
+  applyDevelopmentUserData(app, false);
   assert.equal(calls.length, 0);
-  applyDevelopmentUserData(app, false, { platform: "win32", windowsRootAvailable: true });
-  assert.deepEqual(calls, [["userData", WINDOWS_SHARED_USER_DATA_DIR]]);
-  calls.length = 0;
   applyDevelopmentUserData(
     { ...app, commandLine: { hasSwitch: (name) => name === "user-data-dir" } },
     true,
   );
   assert.equal(calls.length, 0);
-});
-
-test("packaged Windows builds read D:\\PiWorkspace data by default", () => {
-  assert.equal(
-    usesWindowsSharedLayout(false, { platform: "win32", windowsRootAvailable: true }),
-    true,
-  );
-  assert.equal(
-    usesWindowsSharedLayout(true, { platform: "win32", windowsRootAvailable: true }),
-    false,
-  );
-  assert.equal(
-    usesWindowsSharedLayout(false, { platform: "linux", windowsRootAvailable: true }),
-    false,
-  );
-  assert.equal(
-    resolveDataDir({
-      override: undefined,
-      development: false,
-      home: join(tmpdir(), "pi-desktop-profile-home"),
-      windowsShared: true,
-    }),
-    WINDOWS_SHARED_DATA_DIR,
-  );
-  assert.equal(
-    resolveDataDir({
-      override: "D:\\CustomData",
-      development: false,
-      home: join(tmpdir(), "pi-desktop-profile-home"),
-      windowsShared: true,
-    }),
-    resolve("D:\\CustomData"),
-  );
 });
 
 test("a development build takes its own userData before the single-instance lock", async () => {
@@ -187,7 +148,7 @@ test("main resolves one data directory and publishes it to everything below", ()
   // moving the write above `singleInstanceRequired` would make every launch
   // look like it had been given an explicit data directory and skip the lock.
   const lockVerdict = installationSource.indexOf(
-    "const singleInstanceRequired = !process.env.PI_DESKTOP_DATA_DIR;",
+    "const singleInstanceRequired = !dataDirWasExplicit;",
   );
   assert.ok(lockVerdict > 0);
   assert.doesNotMatch(installationSource, /process\.env\.PI_DESKTOP_DATA_DIR = dataDir;/);

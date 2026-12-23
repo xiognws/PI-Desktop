@@ -28,6 +28,7 @@ const bundledEntry = await build({
       contents: [
         'export * from "./protocol.ts";',
         'export * from "./gen-ui.ts";',
+        'export * from "./pi-home.ts";',
       ].join("\n"),
       loader: "js",
       resolveDir: fileURLToPath(new URL("../../../packages/shared/src/", import.meta.url)),
@@ -50,10 +51,20 @@ const bundledEntry = await build({
 async function launchInstallation(t, { override, development = false, managed = false, ownsLock = true } = {}) {
   const root = await mkdtemp(join(tmpdir(), "pi-installation-test-"));
   const originalArgv = process.argv;
-  const originalEnvironment = { data: process.env.PI_DESKTOP_DATA_DIR, development: process.env.PI_DESKTOP_DEV };
+  const originalEnvironment = {
+    data: process.env.PI_DESKTOP_DATA_DIR,
+    development: process.env.PI_DESKTOP_DEV,
+    piHome: process.env.PI_HOME,
+    dataRoot: process.env.PI_DESKTOP_DATA_ROOT,
+  };
   t.after(async () => {
     process.argv = originalArgv;
-    for (const [key, value] of [["PI_DESKTOP_DATA_DIR", originalEnvironment.data], ["PI_DESKTOP_DEV", originalEnvironment.development]]) {
+    for (const [key, value] of [
+      ["PI_DESKTOP_DATA_DIR", originalEnvironment.data],
+      ["PI_DESKTOP_DEV", originalEnvironment.development],
+      ["PI_HOME", originalEnvironment.piHome],
+      ["PI_DESKTOP_DATA_ROOT", originalEnvironment.dataRoot],
+    ]) {
       if (value === undefined) delete process.env[key]; else process.env[key] = value;
     }
     delete globalThis.__installationHarness;
@@ -62,6 +73,8 @@ async function launchInstallation(t, { override, development = false, managed = 
   if (override === undefined) delete process.env.PI_DESKTOP_DATA_DIR;
   else process.env.PI_DESKTOP_DATA_DIR = override;
   delete process.env.PI_DESKTOP_DEV;
+  delete process.env.PI_HOME;
+  delete process.env.PI_DESKTOP_DATA_ROOT;
   process.argv = [originalArgv[0], "installation-test", ...(managed ? ["--pi-managed-storage"] : [])];
   const calls = []; const storageCalls = [];
   let finishStorage;
@@ -147,7 +160,7 @@ test("a run with its own data directory keeps the current start behavior", () =>
   // installation, and have to stay launchable while one is running.
   assert.match(
     installationSource,
-    /const singleInstanceRequired = !process\.env\.PI_DESKTOP_DATA_DIR;/,
+    /const singleInstanceRequired = !dataDirWasExplicit;/,
   );
   assert.match(
     installationSource,
@@ -157,7 +170,11 @@ test("a run with its own data directory keeps the current start behavior", () =>
 
 test("managed relaunch clears the published root before locking and scheduling storage", { timeout: 60_000 }, async (t) => {
   const value = await launchInstallation(t, { override: join(tmpdir(), "previous-published-root"), managed: true });
-  assert.equal(process.env.PI_DESKTOP_DATA_DIR, undefined);
+  const releaseRoot = process.env.PI_HOME;
+  assert.equal(
+    process.env.PI_DESKTOP_DATA_DIR,
+    releaseRoot ? join(releaseRoot, "data") : undefined,
+  );
   assert.equal(value.installation.singleInstanceRequired, true);
   assert.equal(value.installation.hasSingleInstanceLock, true);
   assert.equal(value.calls.filter(([kind]) => kind === "lock").length, 1);
@@ -193,6 +210,13 @@ test("development installation applies its separate profile before requesting th
   const pathIndex = value.calls.findIndex(([kind, path]) => kind === "path" && path === "userData");
   const lockIndex = value.calls.findIndex(([kind]) => kind === "lock");
   assert.ok(pathIndex > 0 && pathIndex < lockIndex);
-  assert.equal(value.calls[pathIndex][2].endsWith("PI-Desktop Dev"), true);
-  assert.equal(value.installation.defaultDataDir.endsWith(".pi-desktop-dev"), true);
+  const releaseRoot = process.env.PI_HOME;
+  if (releaseRoot) {
+    // A non-system drive exists: the release root carries the development profile.
+    assert.equal(value.calls[pathIndex][2], join(releaseRoot, "userdata-dev"));
+    assert.equal(value.installation.defaultDataDir, join(releaseRoot, "data"));
+  } else {
+    assert.equal(value.calls[pathIndex][2].endsWith("PiWorkspace Dev"), true);
+    assert.equal(value.installation.defaultDataDir.endsWith(".piworkspace-dev"), true);
+  }
 });

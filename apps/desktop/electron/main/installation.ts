@@ -51,7 +51,7 @@ if (!dataRoot) {
   }
   applyDevelopmentUserData(app, isDevelopmentBuild);
 }
-export const singleInstanceRequired = !process.env.PI_DESKTOP_DATA_DIR;
+export const singleInstanceRequired = !dataDirWasExplicit;
 export const hasSingleInstanceLock = singleInstanceRequired ? app.requestSingleInstanceLock() : true;
 export const defaultDataDir = desktopDataDir(isDevelopmentBuild);
 /** True when the caller named the data directory, before the build published its own root. */
