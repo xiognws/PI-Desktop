@@ -9,6 +9,7 @@
  */
 
 import { lstat, readFile, readdir, realpath } from "node:fs/promises";
+import { agentDataHome } from "./pi-home.js";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { parse } from "yaml";
@@ -69,7 +70,7 @@ export function composerTemplateDirs(
 ): ComposerTemplateDirs {
   return {
     ...(workspaceRoot ? { project: join(workspaceRoot, ".pi", "prompts") } : {}),
-    user: join(homedir(), ".pi", "agent", "prompts"),
+    user: join(agentDataHome(), "agent", "prompts"),
   };
 }
 

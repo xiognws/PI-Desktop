@@ -233,6 +233,11 @@ function claudeUserDir(home: string): string {
 function piUserDir(home: string, env: NodeJS.ProcessEnv): string {
   const override = env.PI_DESKTOP_AGENTS_DIR;
   if (override && override.trim()) return path.join(override, "skills");
+  // A shipped build publishes PI_HOME at startup, so skills live under the
+  // data root (`<root>/agents`); a bare checkout keeps the historical
+  // `~/.agents` layout. Same rule as `resolveAgentsHome` in shared/pi-home.
+  const published = env.PI_HOME?.trim();
+  if (published) return path.join(published, "agents", "skills");
   return path.join(home, ".agents", "skills");
 }
 

@@ -1,9 +1,17 @@
 import { app } from "electron";
+import { join } from "node:path";
+import { homedir } from "node:os";
 import { APP_ID, APP_NAME } from "@pi-desktop/shared";
-import { applyDevelopmentUserData, desktopDataDir } from "./data-paths";
+import {
+  adoptLegacyHomeProfile,
+  applyDevelopmentUserData,
+  desktopDataDir,
+} from "./data-paths";
+import { applyReleaseDataRoot } from "./data-root";
+import { INSTALLATION_PROFILE_FILE, loadInstallationProfile } from "./installation-profile";
 import { ignoreBrokenStdio } from "./logger";
-import { hasGpuFallbackMarker } from "./renderer-crash-loop";
 import { installMainProcessErrorHandlers } from "./main-process-errors";
+import { hasGpuFallbackMarker } from "./renderer-crash-loop";
 import { applyPlatformChromiumSwitches } from "./chromium-switches";
 
 // Complete identity and locking synchronously, before the ready promise or any writer.
@@ -11,14 +19,42 @@ ignoreBrokenStdio();
 installMainProcessErrorHandlers();
 export const isDevelopmentBuild = process.env.PI_DESKTOP_DEV === "1" || !app.isPackaged;
 app.setName(APP_NAME);
-applyDevelopmentUserData(app, isDevelopmentBuild);
-if (process.platform === "win32") app.setAppUserModelId(APP_ID);
-
-// A managed restart inherits the root published for children, not an explicit profile override.
+// A managed restart inherits the root published for children, not an explicit
+// profile override. Dropped before anything reads the override below.
 if (process.argv.includes("--pi-managed-storage")) delete process.env.PI_DESKTOP_DATA_DIR;
+// Only an explicit override switches storage preference lookup off, and it has
+// to be read before the data root below is published into the environment —
+// that root belongs to the build, not to the caller.
+const dataDirWasExplicit = Boolean(process.env.PI_DESKTOP_DATA_DIR?.trim());
+// A packaged artifact may carry an identity of its own — `resources/installation.json`,
+// written by `scripts/package-windows.mjs --installation-suffix=<name>` — so a
+// second installation on this machine gets its own data root, its own `userData`
+// and therefore its own single-instance lock. Read before the root below, and
+// long before the lock is requested. An artifact without the file keeps the
+// shipped names, which is every installation built before this existed. An
+// unpackaged tree has no `resources` of its own, so it is not asked.
+const installationProfile =
+  app.isPackaged && process.resourcesPath
+    ? loadInstallationProfile(join(process.resourcesPath, INSTALLATION_PROFILE_FILE))
+    : null;
+// A shipped build keeps everything it writes on a non-system drive; a checkout
+// keeps its own development profile. Must run before any writer resolves a path.
+const dataRoot = applyReleaseDataRoot(isDevelopmentBuild, installationProfile);
+// Only when this machine has no data drive does a development build fall back
+// to the app-data profile it has always used — and there the profile name is
+// the only thing that ever moved, so a profile from before the rename is
+// adopted instead of being silently recreated empty.
+if (!dataRoot) {
+  if (!installationProfile && !process.env.PI_DESKTOP_DATA_DIR?.trim()) {
+    adoptLegacyHomeProfile(homedir(), isDevelopmentBuild);
+  }
+  applyDevelopmentUserData(app, isDevelopmentBuild);
+}
 export const singleInstanceRequired = !process.env.PI_DESKTOP_DATA_DIR;
 export const hasSingleInstanceLock = singleInstanceRequired ? app.requestSingleInstanceLock() : true;
 export const defaultDataDir = desktopDataDir(isDevelopmentBuild);
+/** True when the caller named the data directory, before the build published its own root. */
+export const explicitDataDir = dataDirWasExplicit;
 if (!hasSingleInstanceLock) app.quit();
 
 // Preserve the existing Chromium accessibility crash workaround before ready.

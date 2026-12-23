@@ -2,6 +2,15 @@ export const PROTOCOL_VERSION = 11 as const;
 export const SCHEMA_VERSION = 45 as const;
 export const APP_ID = "net.aiuo.pi-desktop";
 export const APP_NAME = "PI-Desktop";
+
+/**
+ * Storage identifier, not branding. Names the data root folder
+ * (`D:\PiWorkspace` on Windows) and the derived directory names, so a
+ * rebrand never relocates user data. Inherited from the PiWorkspace
+ * generation so existing customers keep their database, skills and
+ * browsers in place (see `pi-home.ts`).
+ */
+export const DATA_IDENTIFIER = "PiWorkspace";
 export const APP_VERSION = "0.25.2-beta.3";
 
 export const APP_MENU_COMMANDS = [

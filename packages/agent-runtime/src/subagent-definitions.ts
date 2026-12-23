@@ -14,7 +14,7 @@
  */
 
 import { readdir, readFile } from "node:fs/promises";
-import { homedir } from "node:os";
+import { agentsHome } from "./pi-home.js";
 import { join } from "node:path";
 import {
   mergeSubagentDefinitions,
@@ -46,7 +46,7 @@ export type VendorModelBinding = ThinkingCapabilitySet & {
 
 /** Global directory for user-owned definitions; project roots are not consulted. */
 export function subagentDefinitionDir(_workspaceRoot: string): string {
-  return join(homedir(), ".agents", "subagents");
+  return join(agentsHome(), "subagents");
 }
 
 /**

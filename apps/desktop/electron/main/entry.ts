@@ -1,5 +1,5 @@
 import { app, BrowserWindow } from "electron";
-import { defaultDataDir, hasSingleInstanceLock, singleInstanceRequired } from "./installation";
+import { defaultDataDir, explicitDataDir, hasSingleInstanceLock } from "./installation";
 import { prepareStorage } from "./storage/bootstrap";
 
 // Do not top-level-await Electron readiness: module evaluation gates the ready event.
@@ -12,7 +12,10 @@ if (hasSingleInstanceLock) {
     window?.show();
     window?.focus();
   });
-  void prepareStorage(defaultDataDir, !singleInstanceRequired)
+  // `explicitDataDir` — never "we skipped the lock" — decides whether storage
+  // preferences are honoured. A build that published its own release root still
+  // reads the user's saved storage choice; only a caller-named directory skips it.
+  void prepareStorage(defaultDataDir, explicitDataDir)
     .then(() => {
       booted = true;
       return import("./index");
