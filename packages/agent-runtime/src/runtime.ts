@@ -199,6 +199,7 @@ import {
   hostContentBlockText,
   restoredToolResultContent,
 } from "./tool-result-content.js";
+import { ocrToolResultImages } from "./tool-result-ocr.js";
 import { withExplicitRequired } from "./tool-schema.js";
 import { buildSessionContext, reprojectCheckpointContext } from "./session-context.js";
 import {
@@ -4530,13 +4531,11 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
               typeof block.data === "string" &&
               typeof block.mimeType === "string"
             ) {
-              if (vision) {
-                imageBlocks.push({
-                  type: "image",
-                  data: block.data,
-                  mimeType: block.mimeType,
-                });
-              }
+              imageBlocks.push({
+                type: "image",
+                data: block.data,
+                mimeType: block.mimeType,
+              });
             }
           }
         };
@@ -4586,13 +4585,11 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
             ) {
               continue;
             }
-            if (vision) {
-              imageBlocks.push({
-                type: "image",
-                data: image.data,
-                mimeType: image.mimeType,
-              });
-            }
+            imageBlocks.push({
+              type: "image",
+              data: image.data,
+              mimeType: image.mimeType,
+            });
           }
           const { images: _images, ...rest } = rawContent;
           details = {
@@ -4620,8 +4617,15 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
           details = { errorKind: "aborted", result: details };
         } else if ((scripted || this.directTools) && result.denied) details = { denied: true, result: details };
         else if ((scripted || this.directTools) && result.errorCode === "TOOL_ABORTED") details = { errorKind: "aborted", result: details };
+        // Tool result images are read by local OCR first; the image block is
+        // dropped and kept only when OCR fails and the model can see images.
+        const modelImages = imageBlocks.length
+          ? await ocrToolResultImages(imageBlocks, vision, ({ data, mimeType }) =>
+              this.host.call<{ text?: string }>("image.ocr", { data, mimeType }),
+            )
+          : [];
         return {
-          content: [{ type: "text", text }, ...imageBlocks],
+          content: [{ type: "text", text }, ...modelImages],
           details,
           ...(terminateAfterMutationFailure ? { terminate: true } : {}),
           isError: result.isError === true || result.ok === false,

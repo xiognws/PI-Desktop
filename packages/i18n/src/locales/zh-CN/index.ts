@@ -420,6 +420,11 @@ deleteRunningSessionBlocked: "请先停止运行中的会话，再删除它。",
     tableCopied: "表格已复制",
     tableCopyFailed: "无法复制表格",
     tableExportFailed: "无法下载表格",
+    imageOcr: {
+      working: "OCR 识别中",
+      ready: "OCR 已识别",
+      failed: "OCR 识别失败",
+    },
     imagePreview: {
       title: "图片预览",
       download: "下载图片",

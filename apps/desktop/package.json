@@ -133,6 +133,10 @@
       {
         "from": "resources/models.dev",
         "to": "models.dev"
+      },
+      {
+        "from": "resources/ocr",
+        "to": "ocr"
       }
     ],
     "mac": {

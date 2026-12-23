@@ -427,6 +427,11 @@ deleteRunningSessionBlocked: "Stop the running session before deleting it.",
     tableCopied: "Table copied",
     tableCopyFailed: "Could not copy the table",
     tableExportFailed: "Could not download the table",
+    imageOcr: {
+      working: "OCR running",
+      ready: "OCR ready",
+      failed: "OCR failed",
+    },
     imagePreview: {
       title: "Image preview",
       download: "Download image",

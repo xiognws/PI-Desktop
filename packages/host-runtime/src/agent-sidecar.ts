@@ -42,6 +42,12 @@ export type VendorAuthResolver = (input: {
   providerId: string;
 }) => Promise<unknown>;
 
+/** Local OCR of one image payload, answered by the embedding host. */
+export type ImageOcrResolver = (input: {
+  data: string;
+  mimeType?: string;
+}) => Promise<{ text: string }>;
+
 // The sidecar runs model-directed code paths; it must not be able to pull
 // secrets or mutate configuration through the parent proxy. Tight allowlist
 // of host methods the agent loop legitimately needs.
@@ -73,6 +79,9 @@ const HOST_PROXY_ALLOWED = new Set([
   "skills.removeFile",
   "skills.absorb",
   "session.get",
+  // Local OCR is called by the runtime when a tool returns image bytes.
+  // Implemented by the embedding host; host-core owns no OCR engine.
+  "image.ocr",
   "session.restoreContext",
   "contextStrategy.read",
   "contextStrategy.validate",
@@ -193,6 +202,7 @@ export class AgentSidecar {
   private localTools = new Map<string, LocalToolHandler>();
   private localToolTimers = new Set<ReturnType<typeof setTimeout>>();
   private projectInstructionResolver: ProjectInstructionResolver | null = null;
+  private imageOcrResolver: ImageOcrResolver | null = null;
   // The sidecar may request a path, but it never chooses the project root.
   // The embedding host registers this binding from the host-owned session
   // record immediately before starting a runtime turn.
@@ -378,6 +388,10 @@ export class AgentSidecar {
 
   setProjectInstructionResolver(resolver: ProjectInstructionResolver): void {
     this.projectInstructionResolver = resolver;
+  }
+
+  setImageOcrResolver(resolver: ImageOcrResolver): void {
+    this.imageOcrResolver = resolver;
   }
 
   setProjectInstructionRoot(sessionId: string, projectPath?: string): void {
@@ -616,6 +630,19 @@ export class AgentSidecar {
             sessionId,
             path: String(params.path ?? ""),
             projectPath: this.projectInstructionRoots.get(sessionId),
+          });
+          this.writeToChild(
+            JSON.stringify({ jsonrpc: "2.0", id: msg.id, result }) + "\n",
+          );
+          return;
+        }
+        if (method === "image.ocr") {
+          if (!this.imageOcrResolver) {
+            throw new Error("local OCR resolver unavailable");
+          }
+          const result = await this.imageOcrResolver({
+            data: String(params.data ?? ""),
+            ...(typeof params.mimeType === "string" ? { mimeType: params.mimeType } : {}),
           });
           this.writeToChild(
             JSON.stringify({ jsonrpc: "2.0", id: msg.id, result }) + "\n",

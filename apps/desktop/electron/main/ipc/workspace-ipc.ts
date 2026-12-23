@@ -1,32 +1,39 @@
-import { clipboard } from "electron";
-import { registerSidebarPreferencesIpc } from "./sidebar-preferences-ipc";
-import { readComposerClipboardDirectories } from "../composer-clipboard-directories";
-import { pasteComposerClipboardFiles } from "../composer-file-references";
-import { composerDraftFiles } from "../composer-draft-files";
-import { BrowserWindow, dialog, shell, type OpenDialogOptions } from "electron";
-import { dirname } from "node:path";
-import { homedir } from "node:os";
 import { existsSync, statSync } from "node:fs";
 import { realpath, stat } from "node:fs/promises";
-import { isAbsolute, join, resolve } from "node:path";
+import { homedir } from "node:os";
+import { dirname, isAbsolute, join, resolve } from "node:path";
 import {
-  ErrorCodes,
-  IPC,
-  isBrowserAction,
+  type ComposerTemplate,
+  loadComposerTemplates,
+} from "@pi-desktop/agent-runtime";
+import { collectWorkspaceDiff, 
+  isAttachmentBlobRef,
+  listDir,
+  readOpenableFile,
+  readOpenableImage,
+  readUserOpenableFile,
+  resolveRealOpenablePath,
+  resolveUserOpenablePath,} from "@pi-desktop/host-runtime";
+import {
   type ComposerPasteFile,
+  ErrorCodes,
   type FsChatRefProjectRoot,
   type FsChatRefResolveResult,
+  IPC,
+  isBrowserAction,
   type ProjectGroupRecord,
   type RemoteWorkspace,
   type WorkspaceFilesRequest,
 } from "@pi-desktop/shared";
-import {
-  loadComposerTemplates,
-  type ComposerTemplate,
-} from "@pi-desktop/agent-runtime";
-import { remoteWorkspaceForFiles, sessionForFiles } from "../remote/workspace-file-scope";
+import { BrowserWindow, clipboard, dialog, type OpenDialogOptions, shell } from "electron";
+import type { AgentSidecar } from "../agent-sidecar";
 import { getActiveRemoteHostsBoot } from "../bootstrap/remote-hosts";
-import { cloneGitRepository } from "../git-clone";
+import { BROWSER_PLUGIN_ID, type BrowserHost } from "../browser-host";
+import { isChatRefOutsideRoots, resolveChatFileRef, resolveExternalChatRef } from "../chat-ref-resolve";
+import type { ClipboardHistory } from "../clipboard-history";
+import { readComposerClipboardDirectories } from "../composer-clipboard-directories";
+import { composerDraftFiles } from "../composer-draft-files";
+import { pasteComposerClipboardFiles } from "../composer-file-references";
 import {
   importComposerFiles,
   saveComposerPasteFiles,
@@ -35,35 +42,25 @@ import {
   consumeComposerPickerSelection,
   rememberComposerPickerSelection,
 } from "../composer-picker";
-import { collectWorkspaceDiff } from "@pi-desktop/host-runtime";
-import { parseAllowedExternalUrl } from "../safe-open-external";
-import {
-  isAttachmentBlobRef,
-  listDir,
-  readOpenableFile,
-  readOpenableImage,
-  readUserOpenableFile,
-  resolveRealOpenablePath,
-  resolveUserOpenablePath,
-} from "@pi-desktop/host-runtime";
-import { openReviewedFile } from "../reviewed-file-open";
-import { openableMp4Path } from "../open-attachment-video";
-import { isChatRefOutsideRoots, resolveChatFileRef, resolveExternalChatRef } from "../chat-ref-resolve";
-import { rebaseWorktreeRef, type WorktreeRefContext } from "../worktree-ref";
 import { getWorkspaceFileIndex, searchWorkspaceFiles } from "../fs-index";
+import { cloneGitRepository } from "../git-clone";
+import type { HostProcess } from "../host-process";
+import { prewarmImageOcrFiles, setImageOcrStatusSink } from "../image-ocr-cache.ts";
+import type { Logger } from "../logger";
+import { getModuleDirectory } from "../module-path";
+import { openableMp4Path } from "../open-attachment-video";
+import type { PluginRuntime } from "../plugin-runtime";
+import { remoteWorkspaceForFiles, sessionForFiles } from "../remote/workspace-file-scope";
+import { openReviewedFile } from "../reviewed-file-open";
+import { parseAllowedExternalUrl } from "../safe-open-external";
 import {
   projectFolderPaths,
   refreshProjectGroups,
   rememberProjectGroups,
   workspaceRootsFor,
 } from "../workspace-roots";
-import { BROWSER_PLUGIN_ID, type BrowserHost } from "../browser-host";
-import type { AgentSidecar } from "../agent-sidecar";
-import type { HostProcess } from "../host-process";
-import type { Logger } from "../logger";
-import type { ClipboardHistory } from "../clipboard-history";
-import { getModuleDirectory } from "../module-path";
-import type { PluginRuntime } from "../plugin-runtime";
+import { rebaseWorktreeRef, type WorktreeRefContext } from "../worktree-ref";
+import { registerSidebarPreferencesIpc } from "./sidebar-preferences-ipc";
 import type { IpcRegistrar } from "./types";
 
 type WorkspaceRecord = { path: string; name: string };
@@ -124,6 +121,12 @@ export function registerWorkspaceIpc({
   onProjectRemoved,
 }: WorkspaceIpcDependencies): void {
   let host: HostProcess | null = null;
+  // Image chips need progress before the user sends anything; no polling loop.
+  setImageOcrStatusSink((status) => {
+    const window = getMainWindow();
+    if (!window || window.isDestroyed()) return;
+    window.webContents.send(IPC.event.imageOcrStatus, status);
+  });
   const handle = (channel: string, fn: (...args: any[]) => Promise<any>) => {
     registrar.handle(channel, async (...args) => {
       host = getHost();
@@ -641,13 +644,19 @@ export function registerWorkspaceIpc({
       }
       const localProject = await attachmentOwner(sessionId);
       if (input.adopt !== undefined) {
-        return { files: await composerDraftFiles(event.sender).adopt(dataDir, sessionId, localProject, input.adopt) };
+        const files = await composerDraftFiles(event.sender).adopt(dataDir, sessionId, localProject, input.adopt);
+        prewarmImageOcrFiles(files, undefined, sessionId);
+        return { files };
       }
       const paths = consumeComposerPickerSelection(input.token, event.sender.id);
       if (input.reference === true) {
-        return { files: await pasteComposerClipboardFiles(dataDir, sessionId, localProject, paths) };
+        const files = await pasteComposerClipboardFiles(dataDir, sessionId, localProject, paths);
+        prewarmImageOcrFiles(files, undefined, sessionId);
+        return { files };
       }
-      return { files: await importComposerFiles(dataDir, sessionId, paths) };
+      const files = await importComposerFiles(dataDir, sessionId, paths);
+      prewarmImageOcrFiles(files, undefined, sessionId);
+      return { files };
     },
   );
 
@@ -691,6 +700,7 @@ handleWithEvent(
       await attachmentOwner(sessionId);
       const saved = await saveComposerPasteFiles(dataDir, sessionId, files);
       recordPastedClipboardFiles(files);
+      prewarmImageOcrFiles(saved, undefined, sessionId);
       return { files: saved };
     },
   );

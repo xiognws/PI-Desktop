@@ -71,6 +71,18 @@ export type LifecycleDialogRequest = {
   kind: LifecycleDialogKind;
 };
 export type LifecycleDialogDismiss = { requestId: string };
+
+/**
+ * Local OCR state for one image that entered the composer. `path` is the same
+ * composer reference path the renderer holds, so a badge can find its chip
+ * without moving file bytes across the boundary.
+ */
+export type ImageOcrStatusEvent = {
+  sessionId: string;
+  path: string;
+  state: "working" | "ready" | "failed";
+};
+
 export const IPC = {
   invoke: {
     storageGet: "pi-desktop/storage/get",
@@ -588,6 +600,8 @@ export const IPC = {
      */
     pluginComposerSuggestion: "pi-desktop/plugin/composer/event/suggestion",
     composerFileLines: "pi-desktop/composer/event/fileLines",
+    /** Local OCR progress for one image chip that is still in the draft. */
+    imageOcrStatus: "pi-desktop/event/imageOcrStatus",
     /** A picked Browser element sent to the Composer (`BrowserElementAttachment`, #2393). */
     composerBrowserElement: "pi-desktop/composer/event/browserElement",
     windowMaximized: "pi-desktop/window/event/maximized",

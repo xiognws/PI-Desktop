@@ -14,6 +14,8 @@ import { toSidecarModeDefinition } from "../runtime/mode-sidecar-definition";
 import { goalPromptMode, goalStartRequested } from "../runtime/goal-start";
 import { expandSlashInvocation, visionFromModelConfig, type ComposerTemplate } from "@pi-desktop/agent-runtime";
 import { appendPromptFallbackPaths, durableUserMessageId, preparePromptAttachments, type PreparedPromptAttachment } from "../prompt-attachments";
+import { prepareImagePrompt } from "../image-prompt";
+import { ocrImageBytesCached } from "../image-ocr-cache.ts";
 import { resolveSessionReferences } from "../session-references";
 import { resolvePromptAgentMentions } from "../agent-mentions";
 import { PERMISSION_CEILING_UNAVAILABLE, assertTurnCeilingRecorded, executionFromResponse, isPermissionCeiling, resolveSessionMessageInput, sessionMessageIdForPrompt, turnCeilingParams, type TurnClaim } from "@pi-desktop/host-runtime";
@@ -727,6 +729,47 @@ export function registerAgentIpc({
     });
     const modelContent = sessionMessage?.content ?? appendPromptFallbackPaths(promptContent, preparedAttachments);
 
+    // One preparation for both consumers: the durable user message and the
+    // model prompt must say the same thing. Without this, the transcript keeps
+    // the raw `@path` while the provider receives OCR text.
+    const inlineAttachments = preparedAttachments
+      .filter(
+        (attachment): attachment is PreparedPromptAttachment & { inlineData: string } =>
+          typeof attachment.inlineData === "string",
+      )
+      .map((attachment) => ({
+        path: attachment.message.ref,
+        name: attachment.message.name,
+        kind: attachment.message.kind,
+        mimeType: attachment.message.mimeType,
+        size: attachment.message.size,
+        data: attachment.inlineData,
+        ...(attachment.message.inlinePath
+          ? { inlinePath: attachment.message.inlinePath }
+          : {}),
+      }));
+    const preparedImagePrompt = await prepareImagePrompt(
+      { content: modelContent, attachments: inlineAttachments, supportsVision },
+      (data, mimeType) => ocrImageBytesCached(data, mimeType),
+    );
+    const ocredContent =
+      typeof preparedImagePrompt.params.content === "string"
+        ? preparedImagePrompt.params.content
+        : modelContent;
+    const ocredInlineAttachments = Array.isArray(preparedImagePrompt.params.attachments)
+      ? preparedImagePrompt.params.attachments as typeof inlineAttachments
+      : inlineAttachments;
+    const keptInlineRefs = new Set(
+      ocredInlineAttachments
+        .map((item) => (item && typeof item === "object" && "path" in item ? String(item.path) : ""))
+        .filter(Boolean),
+    );
+    // An image whose bytes were read locally no longer travels as an attachment:
+    // neither in the durable transcript chip nor in the provider request.
+    const visibleAttachments = preparedAttachments.filter(
+      (attachment) => !attachment.inlineData || keptInlineRefs.has(attachment.message.ref),
+    );
+
     let userMessageId = durableUserMessageId(
       req.messageId,
       Array.isArray(session.messages) ? session.messages : [],
@@ -782,14 +825,14 @@ export function registerAgentIpc({
 
       role: "user" as const,
       turnId: durableTurnId,
-      content: promptContent,
+      content: ocredContent,
       ...(sessionMessage ? { sessionMessage: sessionMessage.origin } : {}),
       createdAt: new Date().toISOString(),
       status: "complete" as const,
-      ...(preparedAttachments.length || sessionReferences.length
+      ...(visibleAttachments.length || sessionReferences.length
         ? {
             attachments: [
-              ...preparedAttachments.map((attachment) => attachment.message),
+              ...visibleAttachments.map((attachment) => attachment.message),
               ...sessionReferences,
             ],
           }
@@ -915,12 +958,15 @@ export function registerAgentIpc({
           turnId: durableTurnId,
           cacheWarmingEligible: !background && !voiceOrigin && !launch.sidecarParams.remoteWorkspace &&
             !scheduledRunsBySession?.has(req.sessionId) && !isAutomationRequest(req),
-          content: background ? "" : modelContent,
+          content: background ? "" : ocredContent,
           ...(completion ? { backgroundCompletion: completion } : {}),
           ...(mcpExpansion ? { mcpServerIds: mcpExpansion.mcpServerIds, mcpToolNames: mcpExpansion.mcpToolNames } : {}),
           ...(sessionMessage ? { sessionMessage: sessionMessage.origin } : {}),
+          // AgentSidecar.call applies the image policy only when Main has not
+          // already prepared this turn (here it has).
+          __imagePromptPrepared: true,
           attachments: [
-            ...preparedAttachments
+            ...visibleAttachments
               .filter((attachment) => attachment.inlineData || attachment.message.lineRange)
               .map((attachment) => ({
                 path: attachment.message.ref,

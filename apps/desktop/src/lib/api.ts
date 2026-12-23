@@ -36,6 +36,7 @@ import type {
   AgentQueuePushRequest,
   QueuedTurnSummary,
   AgentStatus,
+  ImageOcrStatusEvent,
   AskToolResolution,
   PendingInteractiveRequests,
   AgentInstructionFile,
@@ -2037,6 +2038,13 @@ export const api = {
     if (!window.piDesktop?.on) return () => undefined;
     return window.piDesktop.on(IPC.event.menuCommand, (payload) =>
       listener((payload as { command: AppMenuCommand }).command),
+    );
+  },
+  /** Local OCR progress for the image chips still sitting in the draft. */
+  onImageOcrStatus: (listener: (event: ImageOcrStatusEvent) => void) => {
+    if (!window.piDesktop?.on) return () => undefined;
+    return window.piDesktop.on(IPC.event.imageOcrStatus, (payload) =>
+      listener((payload ?? {}) as ImageOcrStatusEvent),
     );
   },
   onBrowserState: (listener: (state: BrowserState) => void) => {
