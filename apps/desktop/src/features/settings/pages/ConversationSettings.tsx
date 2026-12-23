@@ -72,6 +72,16 @@ export function ConversationSettings({
             onChange={() => void saveSettings({ enterToSend: !settings.enterToSend })}
           />
         </SettingsRow>
+        <SettingsRow
+          title={t("settings.waitingHints")}
+          description={t("settings.waitingHintsDesc")}
+        >
+          <SettingsToggle
+            checked={settings.waitingHints !== false}
+            label={t("settings.waitingHints")}
+            onChange={() => void saveSettings({ waitingHints: settings.waitingHints === false })}
+          />
+        </SettingsRow>
         <LargePasteThresholdRow settings={settings} saveSettings={saveSettings} />
         <LinkOpenTargetRow settings={settings} saveSettings={saveSettings} />
       </SettingsCard>

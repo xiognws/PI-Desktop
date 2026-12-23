@@ -2,7 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createInstance } from "i18next";
 import { I18nextProvider } from "react-i18next";
-import { catalogs } from "@pi-desktop/i18n";
+import { catalogs, flattenCatalog } from "@pi-desktop/i18n";
 import { createServer } from "vite";
 import { fileURLToPath } from "node:url";
 
@@ -39,13 +39,13 @@ export async function slotSsr(t, { translationOverrides = {}, plugins = [] } = {
 
   const i18n = createInstance();
   const englishTranslation = {
-    ...catalogs.en,
+    ...flattenCatalog(catalogs.en),
     ...translationOverrides,
     ...(translationOverrides.askTool
       ? { askTool: { ...catalogs.en.askTool, ...translationOverrides.askTool } }
       : {}),
   };
-  await i18n.init({ lng: "en", resources: { en: { translation: englishTranslation } } });
+  await i18n.init({ lng: "en", keySeparator: false, nsSeparator: false, resources: { en: { translation: englishTranslation } } });
   const load = (path) => server.ssrLoadModule(path);
   const { slotRegistry } = await load("/src/plugins/renderer-slots/registry.ts");
   const { SlotSessionProvider } = await load("/src/plugins/renderer-slots/use-slots.tsx");

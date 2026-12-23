@@ -2375,3 +2375,185 @@
     transition: none;
   }
 }
+
+/* Where this conversation runs — machine, project, branch — in a quiet row
+   under the shell. It is orientation, not a control surface, so it keeps the
+   muted text colour and never competes with the toolbar above it. */
+.composer-environment {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  overflow: hidden;
+  padding: 6px 8px 0;
+  color: var(--ds-text-muted);
+  font-size: var(--text-xs);
+  line-height: var(--leading-normal);
+  user-select: none;
+}
+
+.composer-environment-group {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 14px;
+}
+
+.composer-environment-right {
+  flex: 0 1 auto;
+  min-width: 0;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+/* The hint owns the left slot while the setting is on; it takes the slack so
+   the location and the git half keep their room and the tip ellipsizes. */
+.composer-environment-hints {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.composer-environment-item {
+  display: inline-flex;
+  min-width: 0;
+  align-items: center;
+  gap: 4px;
+}
+
+/*
+ * The two items that open a menu (project, branch) inherit the row's quiet
+ * typography and only gain a surface when pointed at; the environment row must
+ * keep reading as metadata, not as a toolbar.
+ */
+.composer-environment-button {
+  max-width: 220px;
+  margin: -1px -4px;
+  padding: 1px 4px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.composer-environment-button:hover,
+.composer-environment-button[aria-expanded="true"] {
+  background: var(--ds-bg-hover);
+  color: var(--ds-text-primary);
+}
+
+.composer-environment-button:focus-visible {
+  outline: 2px solid var(--ds-accent);
+  outline-offset: 1px;
+}
+
+.composer-environment-project,
+.composer-environment-branch {
+  display: inline-flex;
+  min-width: 0;
+}
+
+.composer-branch-menu {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  width: min(260px, calc(100vw - 24px));
+  max-height: min(320px, calc(100vh - 24px));
+  padding: 6px;
+  border: 1px solid var(--ds-border-subtle);
+  border-radius: var(--radius-lg);
+  background: var(--ds-bg-elevated-opaque);
+  box-shadow: var(--ds-shadow-dialog);
+  color: var(--ds-text-primary);
+  opacity: 0;
+  pointer-events: none;
+  visibility: hidden;
+}
+
+.composer-branch-menu.is-open {
+  opacity: 1;
+  pointer-events: auto;
+  visibility: visible;
+}
+
+.composer-branch-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.composer-branch-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: inherit;
+  font-size: var(--text-sm);
+  text-align: left;
+  cursor: pointer;
+}
+
+.composer-branch-item:hover:not(:disabled),
+.composer-branch-item:focus-visible {
+  background: var(--ds-bg-hover);
+}
+
+.composer-branch-item:disabled {
+  opacity: 0.7;
+  cursor: default;
+}
+
+.composer-branch-item-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.composer-branch-hint,
+.composer-branch-refusal {
+  margin: 0;
+  padding: 6px 8px;
+  color: var(--ds-text-muted);
+  font-size: var(--text-xs);
+  line-height: var(--leading-normal);
+}
+
+.composer-branch-refusal {
+  color: var(--ds-error);
+}
+
+.composer-environment-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.composer-environment-counts {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--font-mono);
+}
+
+.composer-environment-add {
+  color: var(--ds-success);
+}
+
+.composer-environment-del {
+  color: var(--ds-error);
+}

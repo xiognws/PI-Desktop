@@ -92,6 +92,28 @@ export type ImageOcrStatusEvent = {
   state: "working" | "ready" | "failed";
 };
 
+/** The local branches a checkout has, for the composer's branch picker. */
+export type GitBranchList = {
+  /** False when the session's workspace is not a git working tree. */
+  isRepo: boolean;
+  /** The branch HEAD points at; empty on a detached HEAD. */
+  current: string;
+  /** Local branch names, sorted, capped at a fixed count. */
+  branches: string[];
+  /** More branches exist than the cap allowed. */
+  truncated?: boolean;
+};
+
+export type GitCheckoutRequest = {
+  sessionId: string;
+  /** A local branch name the host just listed; anything else is refused. */
+  branch: string;
+};
+
+export type GitCheckoutResult =
+  | { status: "switched"; branch: string }
+  | { status: "refused"; reason?: string };
+
 export const IPC = {
   invoke: {
     storageGet: "pi-desktop/storage/get",
@@ -524,6 +546,10 @@ export const IPC = {
     composerReadClipboardDirectories: "pi-desktop/composer/readClipboardDirectories",
     clipboardRecordPaste: "pi-desktop/clipboard/recordPaste",
     composerCommands: "pi-desktop/composer/commands",
+    gitStatus: "pi-desktop/git/status",
+    gitCommit: "pi-desktop/git/commit",
+    gitBranches: "pi-desktop/git/branches",
+    gitCheckout: "pi-desktop/git/checkout",
     workspaceDiff: "pi-desktop/workspace/diff",
     workspaceReviewRollback: "pi-desktop/workspace/review/rollback",
     workspaceReviewTurns: "pi-desktop/workspace/review/turns",

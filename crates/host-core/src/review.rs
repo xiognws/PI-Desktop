@@ -16,6 +16,7 @@ use uuid::Uuid;
 
 use crate::workspace::{self, ContainedRoots, ToolRoot};
 
+pub(crate) mod commit_guard;
 mod context;
 #[cfg(test)]
 mod context_tests;
