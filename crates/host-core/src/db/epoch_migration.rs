@@ -451,6 +451,7 @@ mod tests {
         db.conn()
             .execute_batch(
                 "DROP INDEX IF EXISTS idx_sessions_active_task;
+                 ALTER TABLE mode_runs DROP COLUMN active_since_ms;
                  DROP TABLE expert_confirmations;
                  DROP TABLE session_expert_kv;
                  ALTER TABLE sessions DROP COLUMN epoch;

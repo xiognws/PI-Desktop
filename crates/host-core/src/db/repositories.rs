@@ -259,6 +259,15 @@ impl Database {
                 ));
             }
         }
+        // Older intranet databases can report a newer schema version while
+        // missing the additive mode-run clock columns. Repair them before later
+        // migrations rewrite mode_runs or startup queries read those columns.
+        let schema_version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+        if schema_version >= 30 {
+            let tx = conn.unchecked_transaction()?;
+            super::mode_run_elapsed_migration::initialize(&tx)?;
+            tx.commit()?;
+        }
         // Each post-match step stamps the version it produces rather than the
         // latest constant, so a second step can follow it in the same launch.
         let mut migrated_version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
