@@ -6,8 +6,12 @@ const markdownSource = await readFile(
   new URL("../src/components/Markdown.tsx", import.meta.url),
   "utf8",
 );
-const koreanCatalog = await readFile(
-  new URL("../../../packages/i18n/src/locales/ko/index.ts", import.meta.url),
+const englishCatalog = await readFile(
+  new URL("../../../packages/i18n/src/locales/en/index.ts", import.meta.url),
+  "utf8",
+);
+const chineseCatalog = await readFile(
+  new URL("../../../packages/i18n/src/locales/zh-CN/index.ts", import.meta.url),
   "utf8",
 );
 
@@ -30,17 +34,22 @@ test("copy link feedback follows the clipboard result", () => {
   );
 });
 
-test("Korean ships every chat link setting and menu label", () => {
-  for (const key of [
-    "linkOpenTarget",
-    "linkOpenTargetWorkpanel",
-    "linkOpenTargetExternal",
-    "linkContextMenuOpenExternal",
-    "linkContextMenuOpenWorkpanel",
-    "linkContextMenuCopy",
-    "linkCopied",
-    "linkCopyFailed",
+test("shipped locales carry every chat link setting and menu label", () => {
+  for (const [locale, catalog] of [
+    ["en", englishCatalog],
+    ["zh-CN", chineseCatalog],
   ]) {
-    assert.match(koreanCatalog, new RegExp(`\\b${key}:`), key);
+    for (const key of [
+      "linkOpenTarget",
+      "linkOpenTargetWorkpanel",
+      "linkOpenTargetExternal",
+      "linkContextMenuOpenExternal",
+      "linkContextMenuOpenWorkpanel",
+      "linkContextMenuCopy",
+      "linkCopied",
+      "linkCopyFailed",
+    ]) {
+      assert.match(catalog, new RegExp(`\\b${key}:`), `${locale} ${key}`);
+    }
   }
 });

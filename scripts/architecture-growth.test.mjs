@@ -94,6 +94,6 @@ test("path classification", () => {
   assert.equal(sizeBudgetFor("a/b.d.ts"), null);
   assert.equal(sizeBudgetFor("a/b.mjs"), null);
   assert.equal(isDeclarativeDataPath("packages/shared/src/changelog-zh-CN.ts"), true);
-  assert.equal(isDeclarativeDataPath("packages/i18n/src/locales/ko/index.ts"), true);
+  assert.equal(isDeclarativeDataPath("packages/i18n/src/locales/zh-CN/index.ts"), true);
   assert.equal(isDeclarativeDataPath("apps/desktop/electron/main/models-dev-catalog.ts"), false);
 });

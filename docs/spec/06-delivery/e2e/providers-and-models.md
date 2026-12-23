@@ -2662,7 +2662,7 @@ conversation content or credentials. A skipped test remains NOT RUN, not PASS.
 
 - **Setup:** A custom Chat Completions provider with a DeepSeek-family model;
   start with a legacy binding that omits `supportsReasoningEffort`.
-- **Steps:** In English, Chinese and German at 850/1000/1400px widths, open model settings, confirm Auto, select
+- **Steps:** In English and Chinese at 850/1000/1400px widths, open model settings, confirm Auto, select
   Send, save and reopen; repeat for Do not send and Auto. Switch to Responses
   and Anthropic and confirm the Completions-only control is hidden.
 - **Expected:** Each saved binding retains true, false, or null respectively.

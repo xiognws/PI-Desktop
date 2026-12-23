@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
 export const PASSWORD = "portable-backup-password";
@@ -86,7 +86,7 @@ export async function runSyncJourney({ a, b, connection, store, step }) {
 
   step("concurrent-disjoint-edits");
   await rpc(a, "settings.set", { theme: "dark", defaultMode: "ptc" });
-  await rpc(b, "settings.set", { language: "de" });
+  await rpc(b, "settings.set", { language: "zh-CN" });
   await Promise.all([sync(a), sync(b)]);
   await sync(a);
   await sync(b);
@@ -94,7 +94,7 @@ export async function runSyncJourney({ a, b, connection, store, step }) {
     const value = await settings(host);
     assert.equal(value.theme, "dark");
     assert.equal(value.defaultMode, "ptc");
-    assert.equal(value.language, "de");
+    assert.equal(value.language, "zh-CN");
     assert.equal((await rpc(host, "configSync.getState")).pendingApprovals.length, 0);
   }
 
