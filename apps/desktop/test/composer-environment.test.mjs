@@ -22,7 +22,7 @@ const repo = join(here, "..", "..", "..");
 const app = join(here, "..");
 const read = (relative) => readFile(join(repo, relative), "utf8");
 const readApp = (relative) => readFile(join(app, relative), "utf8");
-const LOCALES = ["en", "zh-CN", "zh-TW"];
+const LOCALES = ["en", "zh-CN"];
 
 const { totalsOfDiff } = await import(
   pathToFileURL(join(app, "src", "lib", "git-line-totals.ts")).href

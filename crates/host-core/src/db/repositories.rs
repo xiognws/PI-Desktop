@@ -112,24 +112,42 @@ fn repair_legacy_schema(conn: &Connection, schema_version: i64) -> Result<()> {
     let result = (|| -> Result<()> {
         let tx = conn.unchecked_transaction()?;
         super::mode_run_elapsed_migration::initialize(&tx)?;
-        super::completion_report_migration::initialize(&tx)?;
-        super::session_goal_migration::initialize(&tx)?;
-        tx.execute_batch(super::context_strategy_migration::SCHEMA)?;
-        super::session_artifacts_migration::initialize(&tx)?;
-        super::turn_permission_ceiling_migration::initialize(&tx)?;
-        super::turn_steering_migration::apply(&tx)?;
-        super::session_collaboration_migration::initialize_batches(&tx)?;
-        tx.execute_batch(
-            "INSERT OR IGNORE INTO completion_batch_members(receipt_id,batch_id)
-             SELECT id,id FROM session_collaboration_messages WHERE kind='completion' ORDER BY rowid;",
-        )?;
-        let has_reported: bool = tx.query_row(
-            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('models') WHERE name='reported_context_window')",
-            [],
-            |row| row.get(0),
-        )?;
-        if !has_reported {
-            tx.execute_batch("ALTER TABLE models ADD COLUMN reported_context_window INTEGER;")?;
+        if schema_version >= 31 {
+            super::completion_report_migration::initialize(&tx)?;
+        }
+        if schema_version >= 34 {
+            let has_reported: bool = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM pragma_table_info('models') WHERE name='reported_context_window')",
+                [],
+                |row| row.get(0),
+            )?;
+            if !has_reported {
+                tx.execute_batch(
+                    "ALTER TABLE models ADD COLUMN reported_context_window INTEGER;",
+                )?;
+            }
+        }
+        if schema_version >= 35 {
+            super::turn_permission_ceiling_migration::initialize(&tx)?;
+        }
+        if schema_version >= 36 {
+            super::session_collaboration_migration::initialize_batches(&tx)?;
+            tx.execute_batch(
+                "INSERT OR IGNORE INTO completion_batch_members(receipt_id,batch_id)
+                 SELECT id,id FROM session_collaboration_messages WHERE kind='completion' ORDER BY rowid;",
+            )?;
+        }
+        if schema_version >= 38 {
+            super::session_goal_migration::initialize(&tx)?;
+        }
+        if schema_version >= 39 {
+            tx.execute_batch(super::context_strategy_migration::SCHEMA)?;
+        }
+        if schema_version >= 41 {
+            super::turn_steering_migration::apply(&tx)?;
+        }
+        if schema_version >= 42 {
+            super::session_artifacts_migration::initialize(&tx)?;
         }
         if schema_version >= 44 {
             super::epoch_migration::initialize(&tx)?;
