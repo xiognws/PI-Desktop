@@ -748,10 +748,17 @@ pub(crate) mod test_support {
             .lock()
             .unwrap_or_else(|error| error.into_inner());
         // Safety: test-only process env mutation, serialized by the lock above.
+        let previous = std::env::var_os(super::AGENTS_DIR_ENV);
         unsafe { std::env::set_var(super::AGENTS_DIR_ENV, dir) };
-        let outcome = f();
-        unsafe { std::env::remove_var(super::AGENTS_DIR_ENV) };
-        outcome
+        let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(f));
+        match previous {
+            Some(value) => unsafe { std::env::set_var(super::AGENTS_DIR_ENV, value) },
+            None => unsafe { std::env::remove_var(super::AGENTS_DIR_ENV) },
+        }
+        match outcome {
+            Ok(value) => value,
+            Err(panic) => std::panic::resume_unwind(panic),
+        }
     }
 }
 

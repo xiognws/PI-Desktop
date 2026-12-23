@@ -6244,8 +6244,12 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(
-            workspace["workspace"]["path"],
-            json!(crate::db::canonical_project_path(&new.to_string_lossy()).unwrap())
+            crate::db::normalize_project_path(workspace["workspace"]["path"].as_str().unwrap())
+                .unwrap(),
+            crate::db::normalize_project_path(
+                &std::fs::canonicalize(&new).unwrap().to_string_lossy()
+            )
+            .unwrap()
         );
     }
 
@@ -6303,7 +6307,11 @@ mod tests {
         )
         .await;
         let workspace = send("workspace.get", json!({})).await;
-        assert_eq!(workspace["workspace"]["path"], json!(old_path));
+        assert_eq!(
+            crate::db::normalize_project_path(workspace["workspace"]["path"].as_str().unwrap())
+                .unwrap(),
+            crate::db::normalize_project_path(&old_path).unwrap()
+        );
 
         send(
             "project.group.update",
@@ -6316,7 +6324,11 @@ mod tests {
         )
         .await;
         let workspace = send("workspace.get", json!({})).await;
-        assert_eq!(workspace["workspace"]["path"], json!(new_path));
+        assert_eq!(
+            crate::db::normalize_project_path(workspace["workspace"]["path"].as_str().unwrap())
+                .unwrap(),
+            crate::db::normalize_project_path(&new_path).unwrap()
+        );
     }
 
     #[tokio::test]
@@ -6359,7 +6371,11 @@ mod tests {
         )
         .await
         .unwrap();
-        assert_eq!(workspace["workspace"]["path"], json!(before));
+        assert_eq!(
+            crate::db::normalize_project_path(workspace["workspace"]["path"].as_str().unwrap())
+                .unwrap(),
+            crate::db::normalize_project_path(&before).unwrap()
+        );
     }
 
     #[tokio::test]
