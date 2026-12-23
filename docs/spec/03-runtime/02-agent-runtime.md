@@ -2293,6 +2293,24 @@ and never triggers a provider transport rebuild. Protocol errors such as
 `EPROTO` keep their existing retry behavior. See
 [certificate trust ADR](../../adr/provider-system-certificates.md).
 
+The sidecar accepts a provider endpoint whose leaf certificate is also a
+self-signed non-CA certificate (`CA:FALSE`) installed in the runtime trust
+store (OS, `NODE_EXTRA_CA_CERTS`, or bundled) even when Electron's Node TLS
+stack rejects it during the first verification attempt: the connector retries
+once without built-in verification, then accepts the connection only when the
+leaf fingerprint is present in the trust store, the validity period covers now,
+and the hostname matches the certificate. Missing, untrusted, expired, or
+hostname-mismatched certificates still fail. This applies to direct provider
+connections and SOCKS/authenticated-relay tunnels; the explicit host override
+below covers every proxy route.
+
+An explicit opt-in `PI_DESKTOP_TLS_INSECURE_HOSTS` (comma-separated
+`host[:port]` entries) remains available for endpoints whose certificate is
+not installed in any trust store: those HTTPS origins skip verification
+outright. Unlisted hosts, non-HTTPS requests, and the default unset
+configuration keep verification. See
+[host-scoped TLS override ADR](../../adr/provider-host-tls-override.md).
+
 ## Pi 1.1.0 execution boundary
 
 Published model metadata and account entitlement come from one account-scoped

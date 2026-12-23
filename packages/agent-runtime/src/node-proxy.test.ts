@@ -1,10 +1,14 @@
+import { readFileSync } from "node:fs";
 import { createServer as createHttpServer, type Server as HttpServer } from "node:http";
+import { createServer as createHttpsServer } from "node:https";
 import { connect, createServer, type Server } from "node:net";
+import { fileURLToPath } from "node:url";
 import { getGlobalDispatcher } from "undici";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   activeNodeTransportRoute,
   applyNodeNetworkProxy,
+  applyProviderTlsHostOverrides,
   PROVIDER_TRANSPORT_REBUILD_MIN_INTERVAL_MS,
   proxyBypassMatcher,
   rebuildNodeNetworkTransport,
@@ -299,5 +303,54 @@ describe("provider transport rebuild", () => {
     expect(activeNodeTransportRoute()).toBe("socks5-proxy");
     applyNodeNetworkProxy({ mode: "direct" });
     expect(["direct", "environment-proxy"]).toContain(activeNodeTransportRoute());
+  });
+});
+
+describe("host-scoped provider TLS override", () => {
+  afterEach(() => {
+    delete process.env.PI_DESKTOP_TLS_INSECURE_HOSTS;
+    applyNodeNetworkProxy({ mode: "direct" });
+  });
+
+  it("bypasses verification for one listed origin through the global provider fetch", async () => {
+    const fixture = (name: string): string =>
+      fileURLToPath(
+        new URL(`../../../scripts/e2e/fixtures/certificates/${name}`, import.meta.url),
+      );
+    const server = createHttpsServer(
+      {
+        key: readFileSync(fixture("localhost-key.pem")),
+        cert: readFileSync(fixture("localhost-cert.pem")),
+      },
+      (_request, response) => {
+        response.writeHead(200, { "content-type": "text/plain" });
+        response.end("tls override ok");
+      },
+    );
+    const port = await listen(server);
+    const url = `https://127.0.0.1:${port}/v1/models`;
+    try {
+      applyNodeNetworkProxy({ mode: "direct" });
+      await expect(fetch(url, { signal: AbortSignal.timeout(3_000) })).rejects.toThrow();
+
+      process.env.PI_DESKTOP_TLS_INSECURE_HOSTS = `127.0.0.1:${port}`;
+      expect(applyProviderTlsHostOverrides()).toBe(true);
+      const response = await fetch(url, { signal: AbortSignal.timeout(3_000) });
+      expect(response.status).toBe(200);
+      await expect(response.text()).resolves.toBe("tls override ok");
+
+      delete process.env.PI_DESKTOP_TLS_INSECURE_HOSTS;
+      applyNodeNetworkProxy({ mode: "direct" });
+      await expect(fetch(url, { signal: AbortSignal.timeout(3_000) })).rejects.toThrow();
+    } finally {
+      delete process.env.PI_DESKTOP_TLS_INSECURE_HOSTS;
+      await close(server);
+    }
+  });
+
+  it("leaves the default dispatcher untouched when the variable is unset", () => {
+    delete process.env.PI_DESKTOP_TLS_INSECURE_HOSTS;
+    applyNodeNetworkProxy({ mode: "direct" });
+    expect(applyProviderTlsHostOverrides()).toBe(false);
   });
 });
