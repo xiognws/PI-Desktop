@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
 import process from "node:process";
+import { deployWindowsOutput } from "./deploy-desktop-output.mjs";
 
 const forwardedArgs = process.argv.slice(2);
 
@@ -71,6 +72,9 @@ if (target === "win") {
     ...forwardedArgs,
     "-c.extraMetadata.piDistribution=portable",
   ]);
+  if (process.platform === "win32") {
+    await deployWindowsOutput();
+  }
 } else {
   await runBuilder([
     `--${target}`,
