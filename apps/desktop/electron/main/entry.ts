@@ -1,5 +1,5 @@
 import { app, BrowserWindow } from "electron";
-import { APP_NAME } from "@pi-desktop/shared";
+import { APP_DISPLAY_NAME } from "@pi-desktop/shared";
 import { defaultDataDir, hasSingleInstanceLock, singleInstanceRequired } from "./installation";
 import { registerPluginSchemes } from "./plugin-schemes";
 import { prepareStorage } from "./storage/bootstrap";
@@ -15,7 +15,7 @@ registerPluginSchemes();
 // preparation, and long before `./index` is imported, because that module graph —
 // not the window — is the slow part of a launch.
 const launchMark = app.whenReady().then(() =>
-  showStartupSplashOnce({ title: APP_NAME }),
+  showStartupSplashOnce({ title: APP_DISPLAY_NAME }),
 );
 
 // Do not top-level-await Electron readiness: module evaluation gates the ready event.

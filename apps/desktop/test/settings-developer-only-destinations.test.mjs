@@ -1,8 +1,8 @@
 /**
  * Developer-only settings destinations are retained in development builds
- * but omitted from packaged builds. Cloud sync and Remote Hosts are
- * Experimental destinations available in every build. Navigation, search,
- * and stale-page handling must honor the same visibility rules.
+ * but omitted from packaged builds. Cloud sync and Remote Hosts are hidden
+ * in every build. Navigation, search, and stale-page handling must honor the
+ * same visibility rules.
  */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -78,43 +78,44 @@ test("Live Voice is reachable in every build without developer mode", () => {
   );
 });
 
-test("Cloud sync is Experimental and available in every build", () => {
+test("Cloud sync is hidden from settings in every build", () => {
   for (const developerMode of [false, true]) {
     for (const includeDevelopmentOnly of [false, true]) {
-      assert.ok(visibleSettingsNav(developerMode, includeDevelopmentOnly)
-        .some((entry) => entry.id === "sync"));
-      assert.equal(isSettingsDestinationHidden("sync", developerMode, includeDevelopmentOnly), false);
+      assert.equal(visibleSettingsNav(developerMode, includeDevelopmentOnly)
+        .some((entry) => entry.id === "sync"), false);
+      assert.equal(isSettingsDestinationHidden("sync", developerMode, includeDevelopmentOnly), true);
       for (const query of [
         "configSync.experimental",
         "configSync.connectionTitle",
         "configSync.endpoint",
         "configSync.syncNow",
       ]) {
-        assert.ok(searchSettings(query, identity, {
+        assert.equal(searchSettings(query, identity, {
           developerMode,
           includeDevelopmentOnly,
-        }).some((hit) => hit.tab === "sync"));
+        }).some((hit) => hit.tab === "sync"), false);
       }
     }
   }
   const sync = SETTINGS_NAV.find((entry) => entry.id === "sync");
-  assert.equal(sync?.developerOnly, undefined);
-  assert.equal(sync?.developmentOnly, undefined);
-  assert.equal(sync?.experimentalBadgeKey, "settings.configSync.experimental");
+  assert.equal(sync?.hidden, true);
+  assert.equal(resolveSettingsTab("sync"), "system");
 });
 
-test("Remote Hosts is Experimental and available in every build", () => {
+test("Remote Hosts is hidden from settings in every build", () => {
   for (const developerMode of [false, true]) {
     for (const includeDevelopmentOnly of [false, true]) {
-      assert.ok(visibleSettingsNav(developerMode, includeDevelopmentOnly)
-        .some((entry) => entry.id === "remoteHosts"));
-      assert.equal(isSettingsDestinationHidden("remoteHosts", developerMode, includeDevelopmentOnly), false);
+      assert.equal(visibleSettingsNav(developerMode, includeDevelopmentOnly)
+        .some((entry) => entry.id === "remoteHosts"), false);
+      assert.equal(isSettingsDestinationHidden("remoteHosts", developerMode, includeDevelopmentOnly), true);
+      assert.equal(searchSettings("remotehosts", identity, {
+        developerMode,
+        includeDevelopmentOnly,
+      }).some((hit) => hit.tab === "remoteHosts"), false);
     }
   }
-  assert.equal(
-    SETTINGS_NAV.find((entry) => entry.id === "remoteHosts")?.experimentalBadgeKey,
-    "settings.remoteHosts.experimental",
-  );
+  assert.equal(SETTINGS_NAV.find((entry) => entry.id === "remoteHosts")?.hidden, true);
+  assert.equal(resolveSettingsTab("remoteHosts"), "system");
 });
 
 test("developer mode retains the developer-only destinations in development", () => {
@@ -134,20 +135,22 @@ test("developer mode retains the developer-only destinations in development", ()
     SETTINGS_NAV.filter((entry) => entry.developerOnly === true)
       .every((entry) => entry.experimentalBadgeKey),
   );
-  // Cloud sync remains available in development builds.
-  assert.equal(off.includes("sync"), true);
+  // Cloud sync and Remote Hosts stay hidden in development builds too.
+  assert.equal(off.includes("sync"), false);
+  assert.equal(off.includes("remoteHosts"), false);
 });
 
-test("packaged builds hide developer-only destinations and retain Experimental surfaces", () => {
+test("packaged builds hide developer-only and retired destinations", () => {
   const packaged = visibleSettingsNav(true, false).map((entry) => entry.id);
   for (const id of developerOnlyIds) {
     assert.equal(packaged.includes(id), false);
     assert.equal(isSettingsDestinationHidden(id, true, false), true);
   }
   for (const id of ["sync", "remoteHosts"]) {
-    assert.equal(packaged.includes(id), true);
-    assert.equal(isSettingsDestinationHidden(id, true, false), false);
-    assert.equal(isSettingsDestinationHidden(id, false, false), false);
+    assert.equal(packaged.includes(id), false);
+    assert.equal(isSettingsDestinationHidden(id, true, false), true);
+    assert.equal(isSettingsDestinationHidden(id, false, false), true);
+    assert.equal(isSettingsDestinationHidden(id, true, true), true);
   }
   assert.equal(isSettingsDestinationHidden("appearance", true, false), false);
 });
@@ -159,36 +162,30 @@ test("a destination id retired by the D684 split still opens a page", () => {
   assert.equal(resolveSettingsTab("ai"), "behavior");
   assert.equal(resolveSettingsTab("nonsense"), DEFAULT_SETTINGS_TAB);
   assert.equal(DEFAULT_SETTINGS_TAB, SETTINGS_NAV[0].id);
-  // An id the index still owns is returned unchanged, including a
-  // developer-gated one: visibility is decided separately.
+  // Visible ids and developer-gated ids resolve unchanged; retired hidden
+  // destinations fall back to System so no stale tab lands on a dead page.
   for (const entry of SETTINGS_NAV) {
-    assert.equal(resolveSettingsTab(entry.id), entry.id);
+    assert.equal(resolveSettingsTab(entry.id), entry.hidden ? "system" : entry.id);
   }
 });
 
 test("settings search mirrors developer and packaged visibility", () => {
-  for (const options of [{ developerMode: false }, { developerMode: true }]) {
-    assert.ok(
-      searchSettings("configSync.connectionTitle", identity, options)
-        .some((hit) => hit.tab === "sync"),
-    );
-  }
-
   for (const options of [
+    { developerMode: false },
+    { developerMode: true },
     { developerMode: false, includeDevelopmentOnly: false },
     { developerMode: true, includeDevelopmentOnly: false },
   ]) {
-    assert.ok(
+    assert.equal(
       searchSettings("configSync.connectionTitle", identity, options)
         .some((hit) => hit.tab === "sync"),
+      false,
     );
-  }
-
-  for (const developerMode of [false, true]) {
-    for (const includeDevelopmentOnly of [false, true]) {
-      assert.ok(searchSettings("remotehosts", identity, { developerMode, includeDevelopmentOnly })
-        .some(hit => hit.tab === "remoteHosts"));
-    }
+    assert.equal(
+      searchSettings("remotehosts", identity, options)
+        .some((hit) => hit.tab === "remoteHosts"),
+      false,
+    );
   }
   assert.equal(searchSettings("settings", identity, { limit: 2 }).length, 2);
 });

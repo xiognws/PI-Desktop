@@ -23,7 +23,7 @@ the plugin row, so it never occupies the sidebar the conversation is read in.
 Each capability has one on/off button, and its controls appear only while it is
 on.
 
-The plugin declares **no `contributes.settings`**, so PI-Desktop's generated
+The plugin declares **no `contributes.settings`**, so Pi Workspace's generated
 plugin settings sheet shows nothing for it: there is exactly one surface, and
 it cannot drift out of step with a second copy of the same values. The defaults
 therefore live in `main.js`, not in the manifest.
@@ -126,7 +126,7 @@ it while off explains how to enable it again.
 
 ## Session titles
 
-Modelled on `vastsa/pi-session-title-plugin`, and using the host's dedicated
+Modelled on an upstream session-title plugin, and using the host's dedicated
 contract (ADR 0323) rather than a general transcript read:
 
 - The plugin listens for `session:turnEnded`. Only `reason: "completed"` turns
@@ -184,7 +184,7 @@ a second copy only adds staleness.
 A project's identity is its normalized folder path — the same key the sidebar
 uses to group sessions: backslashes become `/`, the Windows extended-length
 prefix is stripped, and trailing slashes go except after a drive letter. So
-`F:\PI-Desktop`, `F:/PI-Desktop/` and `//?/F:/PI-Desktop` are one project with
+`F:\Pi Workspace`, `F:/Pi Workspace/` and `//?/F:/Pi Workspace` are one project with
 one set of memories. Project groups are deliberately not used as the key: the
 sidebar treats each folder as its own project, and two folders of one group keep
 separate memories.
@@ -396,7 +396,7 @@ guidance.
 
 ## Development
 
-Use the existing PI-Desktop development environment for React, esbuild and
+Use the existing Pi Workspace development environment for React, esbuild and
 Electron. `PI_DESKTOP_ROOT` below denotes that checkout's path; the plugin does
 not include a second dependency installation.
 
@@ -409,7 +409,7 @@ node --test --test-timeout=60000 scripts/enhancement-controls.test.mjs scripts/m
 node "$PI_DESKTOP_ROOT/packages/plugin-devkit/dist/cli.js" check .
 ```
 
-PI-Desktop installs plugins without compiling anything, so `views/index.html` is
+Pi Workspace installs plugins without compiling anything, so `views/index.html` is
 committed build output and the plugin ships no renderer module at all: its only
 renderer surface (the changed-files card) moved into the host. React is bundled
 into the settings page because that page is standalone.

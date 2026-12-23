@@ -3,13 +3,11 @@ import { dirname, join, resolve } from "node:path";
 import { existsSync, statSync } from "node:fs";
 import { listInstalledFonts } from "../system-fonts";
 import {
-  APP_NAME,
+  APP_DISPLAY_NAME,
   APP_VERSION,
   ErrorCodes,
   IPC,
   PROTOCOL_VERSION,
-  assertFeedbackIssueUrl,
-  buildBugReportUrl,
 } from "@pi-desktop/shared";
 import { globalInstructionPath } from "@pi-desktop/agent-runtime";
 import type { HostProcess } from "../host-process";
@@ -50,26 +48,6 @@ export function registerAppIpc({
     return { visible: false };
   });
 
-  handle(IPC.invoke.appOpenFeedback, async () => {
-    const host = getHost();
-    const hostVersion = host
-      ? await host
-          .call<{ version: string }>("app.getVersion")
-          .then((info) => info.version)
-          .catch(() => undefined)
-      : undefined;
-    const url = buildBugReportUrl({
-      version: APP_VERSION,
-      platform: process.platform,
-      arch: process.arch,
-      protocolVersion: PROTOCOL_VERSION,
-      hostVersion,
-    });
-    assertFeedbackIssueUrl(url);
-    await safeOpenExternal(url);
-    return { ok: true };
-  });
-
   handle(IPC.invoke.appGetVersion, async () => {
     const host = getHost();
     const hostVersion = host
@@ -78,7 +56,7 @@ export function registerAppIpc({
         )
       : undefined;
     return {
-      name: APP_NAME,
+      name: APP_DISPLAY_NAME,
       version: APP_VERSION,
       protocolVersion: PROTOCOL_VERSION,
       hostProtocolVersion: hostVersion?.protocolVersion,

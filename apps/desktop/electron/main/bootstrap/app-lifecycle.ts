@@ -6,7 +6,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import {
   APP_MENU_COMMANDS,
-  APP_NAME,
+  APP_DISPLAY_NAME,
   IPC,
   isThemeColorScheme,
   traySessionTitle,
@@ -306,7 +306,7 @@ export function createApplicationLifecycle({
 
     state.tray = new Tray(icon);
     trayIconSizePx = size.width;
-    state.tray.setToolTip(APP_NAME);
+    state.tray.setToolTip(APP_DISPLAY_NAME);
     // macOS single-click opens its attached menu without focusing/reading a conversation.
     // mouse-enter/move/leave replace the native NSStatusItem with a custom view,
     // which hides the menu-bar extra. Keep hover retry on Windows/Linux only.

@@ -5,7 +5,7 @@ import {
   readSharedTypesSource,
 } from "./helpers/source-contracts.mjs";
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import test from "node:test";
 import { loadStyles } from "./helpers/styles.mjs";
 
@@ -76,7 +76,7 @@ test("update IPC channels are declared and whitelisted for the preload bridge", 
   );
 });
 
-test("main process registers update handlers and the auto-check lifecycle", () => {
+test("main process keeps update IPC registered but never starts online checks", () => {
   for (const channel of [
     "IPC.invoke.updatesGetState",
     "IPC.invoke.updatesCheck",
@@ -89,12 +89,9 @@ test("main process registers update handlers and the auto-check lifecycle", () =
   }
   assert.match(mainSource, /new AppUpdaterController\(/);
   assert.match(mainSource, /isPackaged:\s*!isDevelopmentBuild/);
-  assert.match(mainSource, /updater\.startAutoCheck\(\)/);
-  assert.match(
-    mainSource,
-    /await ensureWindow\(\);[\s\S]*updater\.startAutoCheck\(\)/,
-    "auto-check starts after the first window exists, never on the boot await path",
-  );
+  assert.doesNotMatch(mainSource, /updater\.startAutoCheck\(\)/);
+  assert.doesNotMatch(mainSource, /updater\.reclaimRelocatedUpdateCache\(\)/);
+  assert.match(mainSource, /Online updates are intentionally disabled/);
   assert.match(mainSource, /updater\.dispose\(\)/);
 });
 
@@ -148,11 +145,7 @@ test("updater gates delivery mode by platform and delivery policy", () => {
     /state\.status === "downloaded"[\s\S]*return this\.state/,
   );
   assert.match(updaterSource, /autoUpdater\.on\("error"/);
-  assert.match(
-    updaterSource,
-    /github\.com\/vastsa\/PI-Desktop\/releases/,
-    "releases fallback URL",
-  );
+  assert.doesNotMatch(updaterSource, /vastsa/);
   assert.match(
     updaterSource,
     /formatChangelogNotes/,
@@ -182,60 +175,26 @@ test("updater gates delivery mode by platform and delivery policy", () => {
   );
 });
 
-test("renderer exposes the updates API, banner and settings row", () => {
+test("renderer keeps the updates API internal and exposes no update entry points", () => {
   assert.match(apiSource, /updatesGetState:/);
   assert.match(apiSource, /updatesCheck:/);
   assert.match(apiSource, /updatesInstall:/);
-  assert.match(bannerSource, /update\.dismissed === true/);
-  assert.match(bannerSource, /api\.updatesDismiss\(\)/);
   assert.match(apiSource, /onUpdateState:/);
-  assert.match(bannerSource, /updates\.restart/);
-  assert.match(bannerSource, /updates\.viewRelease/);
-  assert.match(bannerSource, /updates\.whatsNew/);
-  assert.match(bannerSource, /releaseNotes/);
-  assert.match(bannerSource, /availableVersion}:\$\{update\.status/);
-  assert.match(bannerSource, /className="update-notice"/);
-  assert.match(bannerSource, /manualReminder === true/);
-  assert.match(bannerSource, /role="progressbar"/);
-  assert.match(settingsSource, /<UpdatesRow[\s\S]*currentVersion=\{version\?\.version\}/);
-  assert.match(settingsSource, /settings=\{settings\}/);
-  assert.match(settingsSource, /saveSettings=\{saveSettings\}/);
-  assert.match(settingsSource, /update-settings-notes/);
-  assert.match(settingsSource, /updates\.whatsNew/);
-  assert.match(settingsSource, /updates\.releaseNotes/);
-  assert.match(settingsSource, /const ReleaseNotesDialog = lazy\(\(\) =>/);
-  assert.match(settingsSource, /<Suspense[\s\S]*?<ReleaseNotesDialog/);
-  assert.match(settingsSource, /role="status"[\s\S]*?app\.loadingView/);
-  assert.match(settingsSource, /<ReleaseNotesDialog/);
   assert.match(releaseNotesDialogSource, /loadChangelogCatalog\(locale\)/);
   assert.match(releaseNotesDialogSource, /setLoadedCatalog\(\{ locale, entries: catalog \}\)/);
   assert.match(changelogLoaderSource, /import\("\.\/changelog-en\.js"\)/);
   assert.match(changelogLoaderSource, /import\("\.\/changelog-zh-CN\.js"\)/);
-  assert.match(releaseNotesDialogSource, /new Intl\.DateTimeFormat\(locale,/);
-  assert.match(releaseNotesDialogSource, /role="dialog"/);
-  assert.match(releaseNotesDialogSource, /aria-modal="true"/);
-  assert.match(releaseNotesDialogSource, /data-release-version/);
-  assert.match(releaseNotesDialogSource, /event\.key === "Escape"/);
-  assert.match(
-    appSource,
-    /<section[^>]*className="main-pane"[\s\S]*?<UpdateBanner \/>/,
-    "chat update notice is anchored inside the main pane",
-  );
-  assert.match(
-    stylesSource,
-    /\.update-notice \{[\s\S]*?position: absolute;[\s\S]*?top: 54px;/,
-  );
-  assert.doesNotMatch(
-    bannerSource,
-    /fixed bottom-4 right-4/,
-    "update notice must not occupy the composer edge",
-  );
-  assert.match(appSource, /case "checkForUpdates"/);
+  assert.doesNotMatch(settingsSource, /<UpdatesRow/);
+  assert.doesNotMatch(settingsSource, /update-settings-notes|updates\.whatsNew|updates\.releaseNotes/);
+  assert.doesNotMatch(settingsSource, /RELEASE_UPDATE_CARDS|updateCardReleaseList|useUpdateCardsRequest/);
+  assert.doesNotMatch(appSource, /<UpdateBanner/);
+  assert.doesNotMatch(appSource, /<UpdateCardsHost/);
+  assert.doesNotMatch(appSource, /api\.updatesCheck\(\)/);
 });
 
-test("check-for-updates is reachable from the application menu", () => {
+test("check-for-updates is not reachable from the application menu", () => {
   assert.match(protocolSource, /"checkForUpdates",/);
-  assert.match(menuSource, /checkForUpdates/);
+  assert.doesNotMatch(menuSource, /checkForUpdates/);
   for (const source of [enSource, zhSource]) {
     assert.match(source, /checkForUpdates:/);
     assert.match(source, /updates: \{/);
@@ -262,37 +221,21 @@ test("check-for-updates is reachable from the application menu", () => {
   }
 });
 
-test("packaging publishes an electron-updater feed for GitHub Releases", async () => {
+test("packaging ships no online update feed or authorship metadata", async () => {
   const pkg = JSON.parse(pkgSource);
   assert.ok(pkg.dependencies["electron-updater"], "electron-updater dependency");
-  assert.equal(pkg.build.publish[0].provider, "github");
-  assert.equal(pkg.build.publish[0].owner, "vastsa");
-  assert.equal(pkg.build.publish[0].repo, "PI-Desktop");
-  const windowsUpdateConfigResource = pkg.build.win.extraResources.find(
-    ({ from }) => from === "resources/app-update.yml",
+  assert.equal(pkg.build.productName, "Pi Workspace");
+  assert.equal(pkg.build.publish, undefined);
+  assert.equal(pkg.homepage, undefined);
+  assert.equal(pkg.author, undefined);
+  assert.equal(
+    pkg.build.win.extraResources.find(({ from }) => from === "resources/app-update.yml"),
+    undefined,
   );
-  assert.deepEqual(windowsUpdateConfigResource, {
-    from: "resources/app-update.yml",
-    to: "app-update.yml",
-  }, "Windows packages carry the updater config needed by manual ZIP checks");
-  const updateConfig = Object.fromEntries(
-    (await read("../resources/app-update.yml"))
-      .trim()
-      .split(/\r?\n/)
-      .map((line) => {
-        const separator = line.indexOf(":");
-        return [
-          line.slice(0, separator),
-          line.slice(separator + 1).trim().replace(/^['"]|['"]$/g, ""),
-        ];
-      }),
+  await assert.rejects(
+    stat(new URL("../resources/app-update.yml", import.meta.url)),
+    "no update feed config is shipped",
   );
-  assert.deepEqual(updateConfig, {
-    provider: pkg.build.publish[0].provider,
-    owner: pkg.build.publish[0].owner,
-    repo: pkg.build.publish[0].repo,
-    updaterCacheDirName: `${pkg.name.replaceAll("/", "")}-updater`,
-  });
   const macTargets = pkg.build.mac.target.map((entry) => entry.target);
   assert.ok(macTargets.includes("zip"), "mac zip target (Squirrel.Mac feed)");
   // electron-builder must never self-publish (implicit tag publishing would
@@ -327,13 +270,13 @@ test("packaging publishes an electron-updater feed for GitHub Releases", async (
     "rpm build-id configuration",
   );
   // GitHub asset URLs mangle spaces; keep Windows artifact names space-free.
-  assert.equal(pkg.build.nsis.artifactName, "PI-Desktop-Setup-${version}.${ext}");
+  assert.equal(pkg.build.nsis.artifactName, "Pi-Workspace-Setup-${version}.${ext}");
   const winTargets = pkg.build.win.target.map((entry) => entry.target);
   assert.deepEqual(winTargets, ["nsis", "zip", "portable"], "Windows release targets");
-  assert.equal(pkg.build.portable.artifactName, "PI-Desktop-Portable-${version}.${ext}", "portable artifact name");
+  assert.equal(pkg.build.portable.artifactName, "Pi-Workspace-Portable-${version}.${ext}", "portable artifact name");
   assert.equal(
     pkg.build.win.artifactName,
-    "PI-Desktop-Portable-${version}.${ext}",
+    "Pi-Workspace-Portable-${version}.${ext}",
   );
   assert.equal(pkg.build.extraMetadata.piDistribution, "installed");
   assert.match(pkg.scripts["dist:win"], /build-desktop-release\.mjs win/);

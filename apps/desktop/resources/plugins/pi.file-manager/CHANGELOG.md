@@ -63,7 +63,7 @@
   its tab is inactive, and deduplicate cold-URL and live-event deliveries by
   their optional request ID while keeping consecutive-path deduplication for
   older hosts and preserving unsaved drafts.
-- Keep PI-Desktop's directory locations, trailing-dot filename rejection and
+- Keep Pi Workspace's directory locations, trailing-dot filename rejection and
   immediate Git timeout handling.
 
 ## 0.13.0
@@ -95,7 +95,7 @@
   now list, read, write, watch and show up in Git surfaces like any other file.
   Credential material — private keys, `.ssh` / `.aws` / `.gnupg`, `.npmrc` /
   `.netrc` / `.git-credentials`, `.git` internals — stays denied. Fixes #14.
-- Show the branch's recent commits in PI-Desktop's session context card. All
+- Show the branch's recent commits in Pi Workspace's session context card. All
   opens Source Control → History, and a commit row opens that commit.
 - Drag a regular local file from the tree into a supporting Host's Composer
   to add a draft reference. Dragging within the tree still moves the entry.
@@ -483,4 +483,4 @@
 - **按文件名搜索**：项目级分页搜索，结果可直接跳转并展开定位。
 - **忽略规则**：按 `.gitignore` / `.ignore` 隐藏条目，可一键切回显示；没有规则文件时展示全部条目。
 - **安全护栏**：路径包含校验（拒绝 `..` 与符号链接/junction 逃逸）、敏感路径黑名单、原子写（临时文件 + fsync + rename）、`mtimeMs` + size 乐观锁的冲突检测、写入审计日志、预览与写入体积上限。
-- **跟随宿主外观**：亮/暗与中英文跟随 PI-Desktop 主体。
+- **跟随宿主外观**：亮/暗与中英文跟随 Pi Workspace 主体。

@@ -116,7 +116,7 @@ test("main, plugins, preview, and updater share the allowlist before openExterna
     /window\.webContents\.setWindowOpenHandler\(\(\{ url \}\) => \{\s*void safeOpenExternal\(url\)\.catch/,
   );
   assert.match(mainIndexSource, /openExternal: async \(url\) => \{\s*await safeOpenExternal\(url\);/);
-  assert.match(appIpcSource, /assertFeedbackIssueUrl\(url\);\s*await safeOpenExternal\(url\);/);
+  assert.doesNotMatch(appIpcSource, /appOpenFeedback|assertFeedbackIssueUrl/);
   assert.doesNotMatch(
     windowSource,
     /setWindowOpenHandler\(\(\{ url \}\) => \{\s*void shell\.openExternal\(url\)/,

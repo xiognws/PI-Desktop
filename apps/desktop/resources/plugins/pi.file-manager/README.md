@@ -62,7 +62,7 @@ button instead of remaining on Loading.
 
 This requires Desktop remote workspace metadata and the paired Host's
 `workspacePluginFiles` capability from the companion fix for
-[PI-Desktop #1711](https://github.com/vastsa/PI-Desktop/issues/1711). Older Hosts
+Pi Workspace #1711. Older Hosts
 report an upgrade error; remote requests never substitute local files. Local
 projects remain compatible with the existing minimum Desktop version.
 
@@ -75,7 +75,7 @@ companion Desktop branch. It does not connect to user SSH servers or profiles.
 ### Paired release for #1711
 
 Version 0.9.1 keeps this repair distinct from the existing v0.9.0 tag. The
-companion [Desktop PR #1824](https://github.com/vastsa/PI-Desktop/pull/1824)
+companion Desktop PR #1824
 merged on 2026-10-27 as `467bc517` and adopted this source as the bundled
 hotfix `0.9.1-pi.1`, so the Desktop repair no longer depends on this repository
 being released. Merging and publishing this branch is a source-synchronisation
@@ -97,7 +97,7 @@ and per-file checksums. Run the cross-repository Electron journey against
 integration candidate. A separate development-plugin run does not validate
 the shipped bundle.
 
-在 PI-Desktop 的**右侧工作面板**里浏览、查看并编辑当前项目的文件：完整目录树（图标随文件类型变化）、左右分栏（侧栏可停靠在左或右并可整块收起）、代码高亮编辑与保存、PDF 预览、图片与音视频查看、CSV/JSON 结构化查看、在项目组注册了多个本地文件夹时切换当前浏览的那个 folder（按项目记住），以及新建、重命名/移动、右键复制路径、**通过…打开**（二级子菜单列出这台机器上真的装了的程序，按文件类型过滤，选中即用那个程序打开）、按文件名搜索、**git 联动**（文件列表里直接标出哪些文件被修改、哪些是新增，并能逐行查看它相对上次提交的具体变更）、**文件监听**（文件在编辑器之外被改动会自动重新读取并刷新列表）；宿主还可以让视图直接打开某个文件——包括它自己选定的项目外路径（会话临时目录 / 附件）。
+在 Pi Workspace 的**右侧工作面板**里浏览、查看并编辑当前项目的文件：完整目录树（图标随文件类型变化）、左右分栏（侧栏可停靠在左或右并可整块收起）、代码高亮编辑与保存、PDF 预览、图片与音视频查看、CSV/JSON 结构化查看、在项目组注册了多个本地文件夹时切换当前浏览的那个 folder（按项目记住），以及新建、重命名/移动、右键复制路径、**通过…打开**（二级子菜单列出这台机器上真的装了的程序，按文件类型过滤，选中即用那个程序打开）、按文件名搜索、**git 联动**（文件列表里直接标出哪些文件被修改、哪些是新增，并能逐行查看它相对上次提交的具体变更）、**文件监听**（文件在编辑器之外被改动会自动重新读取并刷新列表）；宿主还可以让视图直接打开某个文件——包括它自己选定的项目外路径（会话临时目录 / 附件）。
 
 ## 功能
 
@@ -136,7 +136,7 @@ the shipped bundle.
   打开的文件如有未保存改动，只提示外部更改，不覆盖编辑器。工具栏显示自动刷新的开关状态，也可随时手动刷新。
 - **编辑 / 预览 / 变更 是一组互斥页签**：打开有 git 变化的文件时，工具栏是同一个 tablist——「变更」与「编辑 / 预览」同组，因此从任何一侧都能点进去、再点回来，内容区**一次只会有一种视图**（0.8.0 时「变更」是 tablist 之外的独立开关，于是「预览 + 变更」能同时成立，两个整块高的视图会压在一起；0.8.1 把判定收进 `lib/pane.ts` 的单值 `contentKind()` 后不可能再发生）。变更页签只对文本文件给出。
 - **忽略规则**：项目里有 `.gitignore` / `.ignore` 就按规则隐藏条目（可用工具栏的眼睛按钮切回显示）；**一个规则文件都没有时，目录树展示全部条目**。
-- **显示偏好**：亮/暗配色与界面语言（中文 / English）默认跟随 PI-Desktop。顶栏可切换当前视图的亮/暗配色，也可为源码开启或关闭软换行（持久化，不重置撤销历史）。
+- **显示偏好**：亮/暗配色与界面语言（中文 / English）默认跟随 Pi Workspace。顶栏可切换当前视图的亮/暗配色，也可为源码开启或关闭软换行（持久化，不重置撤销历史）。
 
 ## 源码选区加入对话
 
@@ -146,7 +146,7 @@ the shipped bundle.
 
 宿主通过 `window.pluginBridge.capabilities.composerFileLines` 声明支持右键入口。插件将 `{ workspace, path, start, end }` 传给 `composer.addFileLines`，也将同样的 JSON 写入剪贴板格式 `application/x-pi-desktop-file-lines`。`workspace` 是当前项目路径，`path` 是文件绝对路径。宿主负责验证来源、渲染标签，以及发送后按行读取已保存的文件。
 
-Line references require the host bridge in [PI-Desktop #2129](https://github.com/vastsa/PI-Desktop/pull/2129).
+Line references require the host bridge in Pi Workspace #2129.
 An eligible view advertises support; each action still checks the active session,
 project, permissions and installed plugin registration. Host rejection reasons
 are shown in the failure toast. `path` may belong to another registered folder
@@ -187,7 +187,7 @@ or declines the drag, the tree still supports its ordinary internal move.
 Remote files, directories and symbolic links do not start Composer drags.
 The view can still reference a visible file while tree moves are unavailable,
 for example under `node_modules` or while saving an editor tab.
-See [PI-Desktop #2579](https://github.com/vastsa/PI-Desktop/issues/2579).
+See Pi Workspace #2579.
 
 ## Large workspaces and Git history
 
@@ -215,7 +215,7 @@ large-repository fixture.
 
 ## Session context card
 
-On PI-Desktop hosts with session context cards (`ui.contextCards`, 0.24.0-beta.7
+On Pi Workspace hosts with session context cards (`ui.contextCards`, 0.24.0-beta.7
 or later), the card lists the latest commits of the selected session's branch.
 The card uses the current-branch mode of `fm.git.history`, not the all-local
 graph. The same root and layout checks apply: a folder without Git, a
@@ -229,10 +229,10 @@ file path. Hosts without context cards ignore the contribution.
 
 ## 安装
 
-在 PI-Desktop 的 Plugins 页面：
+在 Pi Workspace 的 Plugins 页面：
 
 1. **Load development plugin** → 选择本目录；或
-2. 用 `.piplug` 安装包走 **Install plugin package**。安装更新后关闭并重新打开整个「文件管理器」页签，或重启 PI-Desktop，让视图载入新代码；PDF 文件的刷新按钮只重读文档。
+2. 用 `.piplug` 安装包走 **Install plugin package**。安装更新后关闭并重新打开整个「文件管理器」页签，或重启 Pi Workspace，让视图载入新代码；PDF 文件的刷新按钮只重读文档。
 
 装好后打开一个项目，在**右侧工作面板头部的切换菜单 → “Plugin views / 插件视图”** 分组里点击「文件管理器」。
 
@@ -286,7 +286,7 @@ PDF 使用 `pdfjs-dist` 的兼容构建与 `PDFViewer` 多页组件，并由 `pd
 
 完成构建与桌面检查后，在仓库根目录运行 `node scripts/prepare-package.mjs`。脚本生成 `dist/runtime`，只复制 `manifest.json`、`main.js`、生产 `views/`（含第三方许可）、README 与 CHANGELOG；源码、测试夹具、QA 脚本和依赖均不进入运行包。
 
-再对 **`dist/runtime`** 使用 PI-Desktop 官方 `PluginCheck` 和 `PluginPack`。开发加载仍可选择仓库根目录；正式安装包使用准备好的运行目录，避免将整个测试目录打进包内。
+再对 **`dist/runtime`** 使用 Pi Workspace 官方 `PluginCheck` 和 `PluginPack`。开发加载仍可选择仓库根目录；正式安装包使用准备好的运行目录，避免将整个测试目录打进包内。
 
 ### 校验
 
@@ -330,7 +330,7 @@ pnpm verify        # 项目组 / 路径限制 + 高亮 + Markdown + 查看器 + 
 - **`verify-theme.mjs`**：断言 CodeMirror 查找 / 替换面板与「跳转到行」对话框的输入框、占位文本与按钮显式使用插件主题变量，并且**连构建产物 `views/assets/index.js` 一起校验**——防止暗色外观退回白底白字的默认样式，也防止改了 CSS 忘了 `pnpm build`。同时断言预览字号阶梯：`body` / `.md-body` / `.cm-scroller` / 表格 / JSON / Git 差异 / PDF 工具栏与状态栏都走 `--fm-type-*` 变量、两个样式表里不再残留硬编码的预览字号（只有 PDF 加载占位的「…」是装饰性 24px），且构建产物里带着这套变量与规则。
 - **`verify-type-scale.mjs`**：用 esbuild 把 `lib/typeScale.ts` 打进内存再断言——宿主 `fontScale` 的缺字段 / 非数字 / 非正值都退回默认档，0.8–1.5 映射到 compact / default / large / xl 四档且单调，档位只写 ±2px 以内的位移（不是乘法，避免叠在宿主整页缩放上），默认档位清掉内联变量、回落到 `:root` 的 `0px`。
 
-PDF 浏览器验收应使用生产构建和离线 `file://` 页面：长文档连续滚动与页面底部可达、页码同步、三种布局与混合横竖页适应宽度、在封面 / 末页的单与双页交界处往返滚动和拖动后缩放不变且渲染事件停止、惰性加载新尺寸后比例稳定、缩略图与嵌套 / 命名书签跳转、无目录提示、页码标签与 Info / XMP 元数据、真实鼠标文字选择、旋转页与特殊页面单位、中文字体映射与扫描件 / CMYK 解码、360px 窄面板、主题与语言、快速切页后缩放、快速切换文件，以及加载 / Worker 失败后的恢复。关闭 PDF 后确认 Worker 和 Blob URL 均释放；浏览器模拟宿主桥通过后，仍需在 PI-Desktop 安装包中检查实际面板交互。
+PDF 浏览器验收应使用生产构建和离线 `file://` 页面：长文档连续滚动与页面底部可达、页码同步、三种布局与混合横竖页适应宽度、在封面 / 末页的单与双页交界处往返滚动和拖动后缩放不变且渲染事件停止、惰性加载新尺寸后比例稳定、缩略图与嵌套 / 命名书签跳转、无目录提示、页码标签与 Info / XMP 元数据、真实鼠标文字选择、旋转页与特殊页面单位、中文字体映射与扫描件 / CMYK 解码、360px 窄面板、主题与语言、快速切页后缩放、快速切换文件，以及加载 / Worker 失败后的恢复。关闭 PDF 后确认 Worker 和 Blob URL 均释放；浏览器模拟宿主桥通过后，仍需在 Pi Workspace 安装包中检查实际面板交互。
 
 冒烟测试（在仓库根目录运行）：
 

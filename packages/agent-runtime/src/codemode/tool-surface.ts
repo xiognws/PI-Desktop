@@ -27,9 +27,9 @@ export function activationInstructions(names: string[], catalog: ReadonlyMap<str
 function catalogDescription(tool: AgentTool): string {
   switch (tool.name) {
     case "BrowserPreview": return "Preview an HTML file in the built-in browser panel.";
-    case "PluginCheck": return "Validate a PI-Desktop plugin directory.";
-    case "PluginScaffold": return "Create a PI-Desktop plugin from a template.";
-    case "PluginPack": return "Validate and package a PI-Desktop plugin.";
+    case "PluginCheck": return "Validate a Pi Workspace plugin directory.";
+    case "PluginScaffold": return "Create a Pi Workspace plugin from a template.";
+    case "PluginPack": return "Validate and package a Pi Workspace plugin.";
     default: {
       const text = tool.description.replace(/\s+/g, " ").trim();
       return text.length <= 120 ? text : `${text.slice(0, 117)}...`;

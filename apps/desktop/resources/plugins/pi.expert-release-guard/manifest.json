@@ -4,7 +4,7 @@
   "name": "Release Guard",
   "version": "1.2.0",
   "description": "Second independent multi-version Session Expert plugin demonstrating multi-plugin coexistence, Agent-only baseMode enforcement, isolated per-session ctx.state, and blocked pre-completion checks.",
-  "author": "PI-Desktop",
+  "author": "Pi Workspace",
   "main": "main.js",
   "permissions": ["agent.expert"],
   "engines": { "piDesktop": ">=0.25.0-beta.5" },

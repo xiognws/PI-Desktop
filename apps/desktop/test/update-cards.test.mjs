@@ -338,14 +338,14 @@ test("no locale exposes retired presentation or scheduling controls", async () =
   }
 });
 
-test("the shell mounts the cards and the announcement dialog is gone", async () => {
+test("the shell no longer mounts update cards and the announcement dialog is gone", async () => {
   const [shell, overlay, host, stackSource] = await Promise.all([
     read("../src/features/app/AppShell.tsx"),
     read("../src/features/startup/AppOverlayHost.tsx"),
     read("../src/features/updates/UpdateCardsHost.tsx"),
     read("../src/features/updates/UpdateCardsStack.tsx"),
   ]);
-  assert.match(shell, /<UpdateCardsHost active=\{ready\} \/>/);
+  assert.doesNotMatch(shell, /<UpdateCardsHost/);
   assert.doesNotMatch(overlay, /[Aa]nnouncement/, "the modal announcement surface is replaced");
   await assert.rejects(
     stat(new URL("../src/features/startup/AnnouncementDialog.tsx", import.meta.url)),
@@ -394,17 +394,13 @@ test("nothing the cards do can re-arm themselves", async () => {
   );
 });
 
-test("Settings → About lists versions and reopens the one that was clicked", async () => {
+test("Settings → About no longer lists online update cards", async () => {
   const about = await read("../src/features/settings/pages/AboutSettings.tsx");
-  assert.match(about, /updateCardReleaseList\(RELEASE_UPDATE_CARDS, language\)/);
-  assert.match(about, /data-action=\{`open-update-cards-\$\{release\.id\}`\}/);
-  assert.match(about, /useUpdateCardsRequest\.getState\(\)\.request\(release\.id\)/);
-  assert.match(about, /closeSettings\(\)/, "the cards need the dialog layer, so Settings closes");
-  assert.match(about, /release\.upcoming \? t\("updateCards\.listUpcoming"\)/);
-  assert.ok(
-    about.indexOf("updateCards.listTitle") < about.indexOf("<UpdatesRow"),
-    "the version list sits above the update-method row",
-  );
+  assert.doesNotMatch(about, /RELEASE_UPDATE_CARDS/);
+  assert.doesNotMatch(about, /updateCardReleaseList/);
+  assert.doesNotMatch(about, /useUpdateCardsRequest/);
+  assert.doesNotMatch(about, /<UpdatesRow/);
+  assert.doesNotMatch(about, /settings\.feedback/);
 });
 
 test("beta 3 carries every card the demo shows", () => {

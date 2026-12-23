@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import {
-  APP_NAME,
+  APP_DISPLAY_NAME,
   APP_VERSION,
   ErrorCodes,
   IPC,
@@ -216,7 +216,7 @@ export function createRuntimeLifecycle({
 
   const bootBackends = async (): Promise<void> => {
     mkdirSync(join(dataDir, "logs"), { recursive: true });
-    logger.app("lifecycle", "info", "app boot " + APP_NAME + " " + APP_VERSION, {
+    logger.app("lifecycle", "info", "app boot " + APP_DISPLAY_NAME + " " + APP_VERSION, {
       data: { protocolVersion: PROTOCOL_VERSION },
     });
     try {

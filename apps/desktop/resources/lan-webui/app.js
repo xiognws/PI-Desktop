@@ -1,4 +1,4 @@
-// PI-Desktop LAN WebUI. Plain DOM only: every value is set with textContent.
+// Pi Workspace LAN WebUI. Plain DOM only: every value is set with textContent.
 "use strict";
 
 (() => {
