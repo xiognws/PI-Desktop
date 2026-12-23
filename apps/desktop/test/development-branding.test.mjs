@@ -51,9 +51,12 @@ test("Windows runtime registers the canonical native application identity", () =
   );
 });
 
-test("Windows packages pin PI-Desktop executable and Pi Workspace shortcut names", () => {
-  assert.equal(packageJson.build.win.executableName, "PI-Desktop");
-  assert.equal(packageJson.build.nsis.shortcutName, "Pi Workspace");
+test("Windows packages ship only PI-Workspace.exe", () => {
+  assert.equal(packageJson.build.win.executableName, "PI-Workspace");
+  assert.equal(packageJson.build.win.artifactName, "PI-Workspace.exe");
+  assert.equal(packageJson.build.portable.artifactName, "PI-Workspace.exe");
+  assert.equal(packageJson.build.nsis, undefined);
+  assert.deepEqual(packageJson.build.win.target.map((entry) => entry.target), ["portable"]);
 });
 
 test("Windows packages and windows use the canonical PI-Desktop icon", () => {

@@ -4,11 +4,11 @@ import process from "node:process";
 import { fileURLToPath } from "node:url";
 
 export const DEFAULT_DEPLOY_DIR = "D:\\PiExe";
+export const WINDOWS_EXECUTABLE_NAME = "PI-Workspace.exe";
 
 const RELEASE_DIR = fileURLToPath(
   new URL("../apps/desktop/release/", import.meta.url),
 );
-const PACKAGE_EXTENSIONS = new Set([".exe", ".zip", ".blockmap"]);
 const OCCUPIED_CODES = new Set(["EBUSY", "EPERM", "EACCES", "ENOTEMPTY"]);
 
 async function pathExists(target) {
@@ -63,7 +63,7 @@ function logOccupied(destDir, log) {
 }
 
 /**
- * Deploy the latest Windows build output to D:\PiExe by default.
+ * Deploy the single PI-Workspace.exe Windows package to D:\PiExe by default.
  * The destination directory is replaced only when it is not occupied.
  */
 export async function deployWindowsOutput({
@@ -71,24 +71,11 @@ export async function deployWindowsOutput({
   destDir = process.env.PI_DESKTOP_DEPLOY_DIR || DEFAULT_DEPLOY_DIR,
   log = console.log,
 } = {}) {
-  const unpackedDir = path.join(sourceDir, "win-unpacked");
-  let entries = [];
-  try {
-    entries = await readdir(sourceDir, { withFileTypes: true });
-  } catch (error) {
-    if (error?.code !== "ENOENT") throw error;
-  }
-  const artifacts = entries
-    .filter(
-      (entry) =>
-        entry.isFile() &&
-        PACKAGE_EXTENSIONS.has(path.extname(entry.name).toLowerCase()),
-    )
-    .map((entry) => entry.name)
-    .sort();
-  const hasUnpacked = await pathExists(unpackedDir);
-  if (!hasUnpacked && artifacts.length === 0) {
-    log(`[deploy] No Windows build output found in ${sourceDir}; skipping deployment.`);
+  const artifactPath = path.join(sourceDir, WINDOWS_EXECUTABLE_NAME);
+  if (!(await pathExists(artifactPath))) {
+    log(
+      `[deploy] No ${WINDOWS_EXECUTABLE_NAME} build output found in ${sourceDir}; skipping deployment.`,
+    );
     return { status: "skipped", reason: "no-output" };
   }
 
@@ -120,14 +107,8 @@ export async function deployWindowsOutput({
   );
 
   try {
-    if (hasUnpacked) {
-      await cp(unpackedDir, stagingDir, { recursive: true });
-    } else {
-      await mkdir(stagingDir, { recursive: true });
-    }
-    for (const artifact of artifacts) {
-      await cp(path.join(sourceDir, artifact), path.join(stagingDir, artifact));
-    }
+    await mkdir(stagingDir, { recursive: true });
+    await cp(artifactPath, path.join(stagingDir, WINDOWS_EXECUTABLE_NAME));
   } catch (error) {
     await rm(stagingDir, { recursive: true, force: true });
     throw error;
@@ -167,12 +148,11 @@ export async function deployWindowsOutput({
       log(`[deploy] Could not remove old deployment ${backupDir}: ${error.message}`);
     });
   }
-  log(`[deploy] Deployed Windows build output to ${destDir}`);
+  log(`[deploy] Deployed ${WINDOWS_EXECUTABLE_NAME} to ${destDir}`);
   return {
     status: "deployed",
     destDir,
-    unpacked: hasUnpacked,
-    artifacts,
+    artifact: WINDOWS_EXECUTABLE_NAME,
   };
 }
 

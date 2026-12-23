@@ -1,6 +1,12 @@
 import { spawn } from "node:child_process";
+import { rm } from "node:fs/promises";
 import process from "node:process";
+import { fileURLToPath } from "node:url";
 import { deployWindowsOutput } from "./deploy-desktop-output.mjs";
+
+const WINDOWS_RELEASE_DIR = fileURLToPath(
+  new URL("../apps/desktop/release", import.meta.url),
+);
 
 const forwardedArgs = process.argv.slice(2);
 
@@ -48,22 +54,7 @@ function runBuilder(args) {
 }
 
 if (target === "win") {
-  await runBuilder([
-    "--win",
-    "nsis",
-    "--publish",
-    "never",
-    ...forwardedArgs,
-    "-c.extraMetadata.piDistribution=installed",
-  ]);
-  await runBuilder([
-    "--win",
-    "zip",
-    "--publish",
-    "never",
-    ...forwardedArgs,
-    "-c.extraMetadata.piDistribution=zip",
-  ]);
+  await rm(WINDOWS_RELEASE_DIR, { recursive: true, force: true });
   await runBuilder([
     "--win",
     "portable",

@@ -269,24 +269,21 @@ test("packaging ships no online update feed or authorship metadata", async () =>
     ["--rpm-rpmbuild-define", "_build_id_links none"],
     "rpm build-id configuration",
   );
-  // GitHub asset URLs mangle spaces; keep Windows artifact names space-free.
-  assert.equal(pkg.build.nsis.artifactName, "Pi-Workspace-Setup-${version}.${ext}");
+  // Windows ships only the single portable executable.
+  assert.equal(pkg.build.win.executableName, "PI-Workspace");
+  assert.equal(pkg.build.win.artifactName, "PI-Workspace.exe");
+  assert.equal(pkg.build.nsis, undefined);
   const winTargets = pkg.build.win.target.map((entry) => entry.target);
-  assert.deepEqual(winTargets, ["nsis", "zip", "portable"], "Windows release targets");
-  assert.equal(pkg.build.portable.artifactName, "Pi-Workspace-Portable-${version}.${ext}", "portable artifact name");
-  assert.equal(
-    pkg.build.win.artifactName,
-    "Pi-Workspace-Portable-${version}.${ext}",
-  );
+  assert.deepEqual(winTargets, ["portable"], "Windows release targets");
+  assert.equal(pkg.build.portable.artifactName, "PI-Workspace.exe", "portable artifact name");
   assert.equal(pkg.build.extraMetadata.piDistribution, "installed");
   assert.match(pkg.scripts["dist:win"], /build-desktop-release\.mjs win/);
-  assert.match(buildReleaseSource, /"--win",\s*"nsis"/);
-  assert.match(buildReleaseSource, /"--win",\s*"zip"/);
   assert.match(buildReleaseSource, /"--win",\s*"portable"/);
   assert.match(buildReleaseSource, /piDistribution=portable/);
   assert.match(buildReleaseSource, /"--publish",\s*"never"/);
-  assert.match(buildReleaseSource, /piDistribution=installed/);
-  assert.match(buildReleaseSource, /piDistribution=zip/);
+  assert.match(buildReleaseSource, /rm\(WINDOWS_RELEASE_DIR/);
+  assert.doesNotMatch(buildReleaseSource, /"nsis"|"zip"/);
+  assert.doesNotMatch(buildReleaseSource, /piDistribution=installed|piDistribution=zip/);
   assert.match(
     buildReleaseSource,
     /shell:\s*process\.platform === "win32"/,
