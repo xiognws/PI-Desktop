@@ -23,7 +23,8 @@ test("build:deps rebuilds every workspace dependency consumed by Electron", asyn
 test("desktop dev builds all workspace dependencies before Electron starts", async () => {
   const scripts = await readScripts();
   const predev = scripts.predev ?? "";
-  const hostBuild = "cargo build --manifest-path ../../Cargo.toml -p host-core";
+  const hostBuild =
+    "node ../../scripts/run-cargo.mjs build --manifest-path ../../Cargo.toml -p host-core";
 
   assert.ok(predev.includes(depsScript), "predev must rebuild workspace dependencies");
   assert.ok(predev.includes(hostBuild), "predev must continue building host-core");

@@ -401,7 +401,7 @@ test("macOS activation resurfaces a tray-hidden window", () => {
 test("desktop packaging builds the native host before every local target", () => {
   assert.match(
     packageJson.scripts["build:host-release"],
-    /cargo build --release .* -p host-core/,
+    /run-cargo\.mjs build --release .* -p host-core/,
   );
   for (const name of ["pack", "dist", "dist:mac", "dist:win", "dist:linux"]) {
     const script = packageJson.scripts[name];
