@@ -317,6 +317,8 @@ import { ExpertFinishGate, type RuntimeExpertConfig } from "./expert-finish-gate
 import { appendExpertCompactionReminder, assembleExpertSubagentTools, createRuntimeExpertFinishGate, evaluateExpertToolCommitGate, expertRoleSkillGuidance, extractLatestAssistantText, filterNonExpertToolNames, isPlanSafeToolDef, mergeMainExpertPluginTools, runExpertDeliveryLoop } from "./expert-runtime-bridge.js";
 import type { CustomSystemPrompt } from "./custom-system-prompt.js";
 import { projectMemoryPrompt } from "./project-memory-prompt.js";
+import { memoryContextPrefix, prependMemoryContext } from "./memory-context.js";
+import { createMemoryTool } from "./memory-agent-tool.js";
 import {
   pluginSkillsPrompt,
   pluginSkillsPromptSections,
@@ -2048,6 +2050,10 @@ export class DesktopAgentRuntime {
   private planTaskActive = false;
   private skillTool?: AgentTool;
   private execPluginToolDef?: (def: PluginToolDef) => AgentTool;
+  /** Body cache for the memory tool's skill-overlap check (ADR 0393). */
+  private skillBodies = new Map<string, { body: string; at: number }>();
+  /** How long a skill body read stays cached for the overlap check. */
+  private static readonly SKILL_BODY_CACHE_MS = 30_000;
   private compactionDiagnosticBudget?: {
     hardLimit: number;
     outputBudget: number;
@@ -2807,6 +2813,57 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
 
   private modelRequestMessages(messages: AgentMessage[]): ReturnType<typeof convertToLlm> {
     return alignRetainedReasoningIdentity(convertToLlm(this.sessionInstructions.project(messages)), this.reasoningReplayIdentity());
+  }
+
+  /**
+   * Recall memories relevant to this prompt (ADR 0371, ported from the
+   * PiWorkspace generation). The block goes into the user message, not the
+   * system prompt: recall changes every turn, and a system-prompt change
+   * rewrites the provider prompt-cache prefix. Best effort —
+   * `memoryContextPrefix` swallows host failures, and a host without the
+   * optional `memoryRecall` member simply yields no block.
+   */
+  private async recalledMemoryContext(
+    input: string | RuntimePrompt,
+  ): Promise<string | undefined> {
+    // Recall belongs to execution. Plan and Goal turns declare a denial-only
+    // tool set before any host action, and a memory read there would be the
+    // first thing they do; project instructions already carry the context a
+    // planning turn needs.
+    if (this.mode !== "agent") return undefined;
+    const query = typeof input === "string" ? input : input.text;
+    return memoryContextPrefix(this.host, query, {
+      projectPath: this.projectPath,
+      sessionId: this.sessionId,
+    });
+  }
+
+  /** The catalogue the memory tool compares against, with documents when readable. */
+  private async skillCatalogueForOverlap(): Promise<
+    { id: string; name?: string; description?: string; body?: string }[]
+  > {
+    const now = Date.now();
+    const out: { id: string; name?: string; description?: string; body?: string }[] = [];
+    for (const skill of this.pluginSkills) {
+      const cached = this.skillBodies.get(skill.id);
+      if (cached && now - cached.at < DesktopAgentRuntime.SKILL_BODY_CACHE_MS) {
+        out.push({ id: skill.id, name: skill.name, description: skill.description, body: cached.body });
+        continue;
+      }
+      let body = "";
+      try {
+        const read = await this.host.call<{ body?: string | null }>("skills.read", { id: skill.id });
+        body = read?.body ?? "";
+      } catch {
+        // Built-in and plugin skills have no user-library document; their
+        // description is all there is, and an unreadable skill must never block
+        // a memory write.
+        body = "";
+      }
+      this.skillBodies.set(skill.id, { body, at: now });
+      out.push({ id: skill.id, name: skill.name, description: skill.description, body });
+    }
+    return out;
   }
 
   private composeSystemPrompt(): string {
@@ -4471,6 +4528,20 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
       execute: exec(SKILL_TOOL_NAME).execute,
     };
     const skillTools: AgentTool[] = effectiveAgentLevel && this.pluginSkills.length ? [this.skillTool] : [];
+    // The structured-memory tool (ADR 0393): the agent's own retain and recall
+    // surface, backed by the host's `memory.*` RPCs. Agent mode only — plan and
+    // goal turns keep their denial-only tool set — and skipped when a plugin
+    // already declared a `memory` tool, which takes the name.
+    const memoryTools: AgentTool[] =
+      effectiveAgentLevel && this.mode === "agent" && !allPluginTools.some((tool) => tool.name === "memory")
+        ? [
+            createMemoryTool(this.host, {
+              skills: () => this.skillCatalogueForOverlap(),
+              ...(this.projectPath ? { projectPath: this.projectPath } : {}),
+              sessionId: this.sessionId,
+            }),
+          ]
+        : [];
     const modeTools = [
       ...(effectiveAgentLevel && this.modeState.offersAgentModeOnlyTools() ? [this.buildEnterModeTool("plan")] : []),
       ...(this.mode === "plan" || this.planTaskActive ? [this.buildSubmitTool("plan")] : []),
@@ -4512,6 +4583,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
       askTool,
       ...pluginTools.filter(ordinary),
       ...skillTools,
+      ...memoryTools,
       ...modeTools,
       ...subagentTools,
       ...contextTools,
@@ -9218,13 +9290,28 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
         for (const entry of completionEntries) this.appendLiveEntry(entry.id, entry.message);
         this.setAgentMessages([...this.agent.state.messages, ...incomingMessages]);
         await this.agent.continue();
-      } else if (typeof modelInput === "string") {
-        await this.agent.prompt(modelInput);
       } else {
-        // pi's `(text, images)` form appends every image after the text; the
-        // message form keeps an inline image block where the user placed it,
-        // which is the same content `promptContent` already built above.
-        await this.agent.prompt(incomingUserMessage);
+        // Durable notes travel with the user message, not the system prompt
+        // (ADR 0337 / 0393). Recall is the only way memory enters a turn, so
+        // what it returns is what the model knows — the store can hold
+        // thousands of memories at a fixed context cost. A host without the
+        // optional recall member, or a non-agent mode, yields no prefix.
+        const memoryPrefix = await this.recalledMemoryContext(modelInput);
+        if (typeof modelInput === "string") {
+          await this.agent.prompt(memoryPrefix ? `${memoryPrefix}\n\n${modelInput}` : modelInput);
+        } else {
+          // pi's `(text, images)` form appends every image after the text; the
+          // message form keeps an inline image block where the user placed it,
+          // which is the same content `promptContent` already built above.
+          await this.agent.prompt(
+            memoryPrefix
+              ? {
+                  ...incomingUserMessage,
+                  content: prependMemoryContext(incomingUserMessage.content, memoryPrefix),
+                }
+              : incomingUserMessage,
+          );
+        }
       }
       await this.waitForIdleAndSteering();
       void this.extensionRunner?.emit("agent_settled", { type: "agent_settled" });
