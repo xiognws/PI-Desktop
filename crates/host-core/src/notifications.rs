@@ -49,6 +49,12 @@ pub fn insert_for_terminal_turn(
     let kind = match status {
         "completed" => "task.completed",
         "error" => "task.failed",
+        // A turn the app cut off (quit, crash, abandoned plan boundary) is still a
+        // result nobody has looked at. It shares `task.failed` so the existing
+        // unread pipeline carries it, and the renderer separates it from a real
+        // failure by the `INTERRUPTED_TURN` code. A turn the user stopped by hand
+        // never reaches here: `end_turn` records that as `aborted`.
+        "interrupted" => "task.failed",
         _ => return Ok(None),
     };
     let Some((session_id, session_title)) = tx
@@ -237,5 +243,70 @@ mod tests {
             .query_row("SELECT COUNT(*) FROM notifications", [], |row| row.get(0))
             .unwrap();
         assert_eq!(stored_after_restart, NOTIFICATION_KEEP);
+    }
+
+    #[test]
+    fn an_interrupted_turn_is_unread_and_keeps_its_own_error_code() {
+        let db = test_db();
+        let session =
+            sessions::create_session(&db, Some("Quit mid-turn".into()), None, None, None, None)
+                .unwrap();
+        let turn = sessions::begin_turn(&db, &session.id, None, None).unwrap();
+        let result = sessions::end_turn(
+            &db,
+            &turn,
+            "interrupted",
+            Some("INTERRUPTED_TURN"),
+            None,
+            true,
+        )
+        .unwrap();
+
+        let notification = result
+            .notification
+            .expect("an interrupted turn reports a result");
+        assert_eq!(notification.kind, "task.failed");
+        assert_eq!(
+            notification.error_code.as_deref(),
+            Some("INTERRUPTED_TURN"),
+            "the list separates an interruption from a failure by its code"
+        );
+        let (status, error_code): (String, Option<String>) = db
+            .conn()
+            .query_row(
+                "SELECT status, error_code FROM turns WHERE id = ?1",
+                params![turn],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(status, "interrupted");
+        assert_eq!(error_code.as_deref(), Some("INTERRUPTED_TURN"));
+        assert_eq!(list(&db, true, 50).unwrap().1, 1);
+    }
+
+    #[test]
+    fn boot_settles_a_turn_left_running_as_an_unread_interrupted_result() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("test.sqlite");
+        {
+            let db = Database::open(&path).unwrap();
+            let session = sessions::create_session(
+                &db,
+                Some("Left running on quit".into()),
+                None,
+                None,
+                None,
+                None,
+            )
+            .unwrap();
+            sessions::begin_turn(&db, &session.id, None, None).unwrap();
+            // Drop the handle with the turn still running, as a killed process does.
+        }
+
+        let reopened = Database::open(&path).unwrap();
+        let (items, unread) = list(&reopened, true, 50).unwrap();
+        assert_eq!(unread, 1);
+        assert_eq!(items[0].kind, "task.failed");
+        assert_eq!(items[0].error_code.as_deref(), Some("INTERRUPTED_TURN"));
     }
 }

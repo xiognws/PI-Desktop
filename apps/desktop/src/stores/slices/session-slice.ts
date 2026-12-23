@@ -36,6 +36,7 @@ import { api } from "../../lib/api";
 import { dropAskDraft } from "../../lib/pending-asks";
 import { isRemoteSession, safeSessionSummary, sessionAllows } from "../../lib/remote-session-safety";
 import { createRefreshCoordinator } from "../../lib/refresh-coordinator";
+import { adoptHostRunningSessions } from "../../lib/running-sessions";
 import { openRemoteProjectSession, remoteProjectForSession } from "../../lib/remote-project-session";
 import {
   applyOptimisticSessionConfiguration,
@@ -190,7 +191,16 @@ export function createSessionSlice({
     const result = await api.listSessions();
     set((state) => {
       const sessions = reconcileSessionList(result.sessions, state, runtime);
-      return sessions === state.sessions ? state : { sessions };
+      // The host knows which turns it is driving; the renderer only knows about
+      // the ones whose events reached this window. Reconciling on every list
+      // refresh is what stops a dot spinning for a turn that ended in another
+      // window, or on a kernel that was disposed under this one.
+      if (!result.runningSessionIds) {
+        return sessions === state.sessions ? state : { sessions };
+      }
+      const runningSessions = adoptHostRunningSessions(result.runningSessionIds);
+      if (sessions === state.sessions) return { runningSessions };
+      return { sessions, runningSessions };
     });
     if (get().settings?.sessionAutoArchiveDays) get().scanSessionAutoArchive({ runningSessionIds: result.runningSessionIds });
     return result;

@@ -81,6 +81,8 @@ export * from "./message-stream.js";
 export * from "./session-collaboration.js";
 export * from "./session-presentation.js";
 export * from "./session-outcomes.js";
+export * from "./session-dot-state.js";
+export * from "./session-dot-adapter.js";
 export * from "./tray-sessions.js";
 export * from "./window-chrome.js";
 export * from "./fast-mode.js";

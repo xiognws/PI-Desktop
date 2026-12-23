@@ -23,6 +23,7 @@ import type {
 import {
   applyMessageUpdate,
   mergeAgentEventEnvelopes,
+  sessionOutcomeForErrorCode,
 } from "@pi-desktop/shared";
 import { createFrameBatcher } from "../../lib/frame-batcher";
 import {
@@ -429,6 +430,23 @@ export function createEventsSlice({
             state.pendingAsks,
             envelope.sessionId,
           ),
+          // The sidebar's terminal mark no longer waits for a durable task
+          // notification: a focused window suppresses that notification by
+          // design (the result is on screen), which left the row with no mark
+          // at all. The turn's own terminal event is the authoritative outcome.
+          sessionOutcomes:
+            event.type === "error" && event.error.code === "TURN_ABORTED"
+              ? withoutRecordKey(state.sessionOutcomes, envelope.sessionId)
+              : event.type === "agent_end" &&
+                  state.latestTurnResults[envelope.sessionId]?.status === "failed"
+                ? state.sessionOutcomes
+                : {
+                    ...state.sessionOutcomes,
+                    [envelope.sessionId]:
+                      event.type === "error"
+                        ? sessionOutcomeForErrorCode(event.error.code)
+                        : "completed",
+                  },
           latestTurnResults:
             event.type === "error" && event.error.code === "TURN_ABORTED"
               ? withoutRecordKey(state.latestTurnResults, envelope.sessionId)

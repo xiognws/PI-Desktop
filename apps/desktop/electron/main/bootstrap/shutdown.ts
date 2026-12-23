@@ -19,6 +19,7 @@ import { runConfirmedQuitTeardown } from "./confirmed-quit";
 import type { LiveCallService } from "../live-voice/call-service";
 
 const QUIT_TURN_SETTLE_BUDGET_MS = 2_000;
+const INTERRUPTED_TURN_RECORD_BUDGET_MS = 1_200;
 
 export type ShutdownState = {
   shutdownComplete: boolean;
@@ -294,9 +295,65 @@ async function settleRunningTurnsForQuit({
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
   await persistenceOutbox.flush(getHost);
+  // A turn the abort did not close before the budget ran out is still recorded
+  // as the quit's interrupted work, so the session list says "this never
+  // answered" instead of showing idle history or a completion that never came.
+  await settleInterruptedTurns({ activeTurns, getHost, logger });
   if (activeTurns.size > 0 || persistenceOutbox.size() > 0) {
     logger.app("lifecycle", "warn", "quit before streaming replies settled", {
       data: { running: activeTurns.size, pendingAppends: persistenceOutbox.size() },
     });
+  }
+}
+
+/**
+ * Settle every turn the quit left running as `interrupted`.
+ *
+ * The kernel writes its own boundary when a turn ends — a user stop included —
+ * but a quit kills it with the turn mid-step, so that boundary never happens
+ * and the durable row stays `running`. Main is the process that outlives the
+ * abort, so it asks the host to close the row: `interrupted` is the status the
+ * session list reads to show that this turn never answered, and
+ * `INTERRUPTED_TURN` is what tells it apart from a real failure. Turns that
+ * already settled during the abort wait are gone from `activeTurns` and are
+ * left untouched.
+ */
+async function settleInterruptedTurns({
+  activeTurns,
+  getHost,
+  logger,
+}: {
+  activeTurns: Map<string, string>;
+  getHost: () => HostProcess | null;
+  logger: Pick<Logger, "app">;
+}): Promise<void> {
+  const interrupted = [...activeTurns.entries()];
+  if (interrupted.length === 0) return;
+  const host = getHost();
+  if (!host) return;
+  const deadline = Date.now() + INTERRUPTED_TURN_RECORD_BUDGET_MS;
+  for (const [sessionId, turnId] of interrupted) {
+    if (Date.now() >= deadline) {
+      logger.app("lifecycle", "warn", "quit: no time left to record the interrupted turns", {
+        data: { remaining: interrupted.length },
+      });
+      return;
+    }
+    // The host may have gone away during an earlier call; skip the rest then.
+    if (getHost() !== host) return;
+    try {
+      await host.call(
+        "session.endTurn",
+        { turnId, status: "interrupted", errorCode: "INTERRUPTED_TURN" },
+        INTERRUPTED_TURN_RECORD_BUDGET_MS,
+      );
+      if (activeTurns.get(sessionId) === turnId) activeTurns.delete(sessionId);
+    } catch (error) {
+      // A quit still quits: the turn is over either way, and this only costs the
+      // resumed session the sentence that would have explained it.
+      logger.app("lifecycle", "warn", "quit: could not record an interrupted turn", {
+        data: { sessionId, turnId, error: String(error) },
+      });
+    }
   }
 }

@@ -7,8 +7,9 @@ import type { SessionWorktreeSummary } from "@pi-desktop/shared";
 import { CreatorControl } from "../features/sessions/SidebarCollaborationList";
 import { WorktreeBadge } from "../features/worktree/WorktreeSidebarParts";
 import { formatSessionLastReplyDate } from "../lib/sidebar-session-date";
-import { sidebarRowStatus, type SidebarSessionStatus } from "../lib/sidebar-session-status";
-import { useLiveSubagentsStore } from "../features/chat/subagents/live-subagents-store";
+import type { SidebarSessionStatus } from "../lib/sidebar-session-status";
+import type { SessionStatusView } from "../features/chat/session-status/session-status-view";
+import { SessionStatusDot, SessionStatusLabel } from "./SessionStatusDot";
 import { IconCheck, IconCircleAlert, IconMore, IconPin } from "./icons";
 import { TooltipButton, cx } from "./ui";
 
@@ -60,7 +61,7 @@ type RowProps = {
   branch?: string;
   worktreeStatus?: SessionWorktreeSummary["status"];
   setupStatus?: SessionWorktreeSummary["setupStatus"];
-  status: SidebarSessionStatus | null;
+  view: SessionStatusView;
   menuOpen: boolean;
   hovered: boolean;
   updatedAt?: string;
@@ -68,29 +69,57 @@ type RowProps = {
   creator: boolean;
 };
 
-const statusLabels = {
+/**
+ * Label for every state the dot in front of a session title can show.
+ *
+ * Kept as a complete map rather than a conditional chain: a state added to
+ * `SidebarSessionStatus` without a label is a type error here, instead of quietly
+ * borrowing the last branch's text in the UI.
+ */
+const STATUS_LABEL_KEYS: Record<SidebarSessionStatus, string> = {
+  permission: "nav.sessionPermission",
+  ask: "nav.sessionNeedsInput",
+  plan: "nav.sessionPlanApproval",
   running: "nav.sessionRunning",
+  queued: "nav.sessionQueued",
   selected: "nav.sessionSelected",
-  completed: "nav.sessionCompleted",
+  interrupted: "nav.sessionInterrupted",
   failed: "nav.sessionFailed",
-  permission: "sessionCollaboration.statusPermission",
-} as const;
+  completed: "nav.sessionCompleted",
+};
+
+const STATUS_LABEL_FALLBACKS: Record<SidebarSessionStatus, string> = {
+  permission: "Waiting for your approval",
+  ask: "Waiting for your answer",
+  plan: "Waiting for plan approval",
+  running: "In progress",
+  queued: "Prompts queued",
+  selected: "Selected",
+  interrupted: "Interrupted",
+  failed: "Failed",
+  completed: "Completed",
+};
 
 export const SidebarSessionRow = memo(function SidebarSessionRow({
   id, title, active, selected, dragging, draggable, deleting, pinned, archived, temporary,
   recentProject, owningProject, native, remote, remoteHostLabel, branch, worktreeStatus,
-  setupStatus, status, menuOpen, hovered, updatedAt, today, creator,
+  setupStatus, view, menuOpen, hovered, updatedAt, today, creator,
 }: RowProps) {
   const { t, i18n } = useTranslation();
   const actions = useContext(RowActions);
-  // Per-row subscription: only this session's own live subagents can paint
-  // the running dot, so the row stays a memoized sibling of the others.
-  const hasRunningSubagent = useLiveSubagentsStore((state) =>
-    state.bySession[id]?.some((item) => item.status === "running") === true,
-  );
   if (!actions) throw new Error("Sidebar session row requires a row provider");
-  const visibleStatus = sidebarRowStatus(status, hasRunningSubagent);
-  const statusLabel = visibleStatus ? t(statusLabels[visibleStatus]) : undefined;
+  const { status, dot, leadDot, trailingStatus } = view;
+  const statusLabel = status
+    ? t(STATUS_LABEL_KEYS[status], { defaultValue: STATUS_LABEL_FALLBACKS[status] })
+    : undefined;
+  const dotLabels = {
+    backgroundRunning: t("nav.sessionRunning", { defaultValue: "Background work running" }),
+    draftSession: t("nav.sessionSelected", { defaultValue: "Draft" }),
+    finishedUnread: t("nav.sessionCompleted", { defaultValue: "Finished — unread" }),
+    needsInput: t("nav.sessionNeedsInput", { defaultValue: "Needs your input" }),
+    sessionRunning: t("nav.sessionRunning", { defaultValue: "In progress" }),
+    waitingForAnswer: t("nav.sessionNeedsInput", { defaultValue: "Waiting for your answer" }),
+  };
   const menuLabel = t("nav.sessionActions", { defaultValue: "Session actions" });
   const lastReplyDate = updatedAt && today !== undefined
     ? formatSessionLastReplyDate(updatedAt, new Date(today), i18n.resolvedLanguage ?? i18n.language) : "";
@@ -116,12 +145,20 @@ export const SidebarSessionRow = memo(function SidebarSessionRow({
         if (!deleting) actions.current.contextMenu(event, id);
       }}
     >
-      {visibleStatus && (
-        <span className={`thread-item-status ${visibleStatus}`} aria-label={statusLabel} title={statusLabel}>
-          {visibleStatus === "completed" ? <IconCheck size={10} aria-hidden /> : null}
-          {visibleStatus === "failed" ? <IconCircleAlert size={11} aria-hidden /> : null}
+      {leadDot ? (
+        // The same absolute lead slot the legacy mark occupies, so a row using
+        // the 8-state dot does not indent its title two pixels further than
+        // its neighbours.
+        <span className="thread-item-status">
+          <SessionStatusDot state={dot} labels={dotLabels} />
         </span>
-      )}
+      ) : status ? (
+        <span className={`thread-item-status ${status}`} aria-label={statusLabel} title={statusLabel}>
+          {status === "completed" ? <IconCheck size={10} aria-hidden /> : null}
+          {status === "failed" ? <IconCircleAlert size={11} aria-hidden /> : null}
+          {status === "interrupted" ? <IconCircleAlert size={11} aria-hidden /> : null}
+        </span>
+      ) : null}
       <button
         type="button"
         className="thread-item-main"
@@ -145,6 +182,15 @@ export const SidebarSessionRow = memo(function SidebarSessionRow({
           <WorktreeBadge worktree={{ branch, status: worktreeStatus, setupStatus }} sessionId={id} />
         )}
         <span className="thread-item-title">{deleting ? t("nav.deletingTask", { title }) : title}</span>
+        {trailingStatus ? (
+          <SessionStatusLabel
+            text={t(trailingStatus.key, {
+              defaultValue: trailingStatus.fallback,
+              ...trailingStatus.values,
+            })}
+            tone={trailingStatus.tone}
+          />
+        ) : null}
         {owningProject !== undefined && (
           <span className="thread-item-project" title={recentProject ? owningProject : undefined}>{owningProject}</span>
         )}

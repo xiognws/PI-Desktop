@@ -354,6 +354,16 @@
   animation: sidebar-status-ping 1.4s cubic-bezier(0, 0, 0.2, 1) 2;
 }
 
+.thread-item-status.ask::before {
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-full);
+  background: var(--ds-purple);
+  box-shadow: 0 0 0 2.5px color-mix(in oklab, var(--ds-purple) 24%, transparent);
+  content: "";
+  animation: sidebar-status-ping 1.4s cubic-bezier(0, 0, 0.2, 1) 2;
+}
+
 .thread-item-status.selected::before {
   width: 3px;
   height: 14px;
@@ -396,6 +406,152 @@
 
 .thread-item-status.failed svg circle {
   stroke: none;
+}
+
+/* Plan approval and queued prompts are the two waits the row could not show
+   before: one blocks on the user's decision, the other on the turn in front of
+   it. Both are ring-shaped so they read as "waiting" without a new colour. */
+.thread-item-status.plan::before {
+  box-sizing: border-box;
+  width: 9px;
+  height: 9px;
+  border-radius: var(--radius-full);
+  border: 1.5px solid var(--ds-purple);
+  content: "";
+  animation: sidebar-status-ping 1.4s cubic-bezier(0, 0, 0.2, 1) 2;
+}
+
+.thread-item-status.queued::before {
+  box-sizing: border-box;
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-full);
+  border: 1.5px solid var(--ds-text-muted);
+  content: "";
+}
+
+/* A stopped turn is not a failure: the same alert glyph in muted ink, so a
+   deliberate stop no longer reads as something broken. */
+.thread-item-status.interrupted {
+  width: 13px;
+  height: 13px;
+  left: 3.5px;
+  border-radius: var(--radius-full);
+  background: color-mix(in oklab, var(--ds-text-muted) 14%, transparent);
+  color: var(--ds-text-muted);
+}
+
+.thread-item-status.interrupted svg {
+  width: 13px;
+  height: 13px;
+  stroke-width: 2.5;
+}
+
+.thread-item-status.interrupted svg circle {
+  stroke: none;
+}
+
+/* The state's name, after the title. The lead mark says the state in colour and
+   fill; a 6px dot cannot say it in words, and "waiting on you" and "failed" are
+   two fills apart. One word, the same word the mark's tooltip uses, in the row's
+   own ink — the title keeps the flex growth, so a long title truncates first and
+   the state stays readable. */
+.thread-item-status-label {
+  flex: 0 0 auto;
+  color: var(--ds-text-muted);
+  font-size: var(--text-xs);
+  line-height: var(--leading-row);
+  white-space: nowrap;
+}
+
+.thread-item-status-label--attention {
+  color: var(--ds-purple);
+}
+
+.thread-item-status-label--brand {
+  color: var(--ds-accent);
+}
+
+.thread-item-status-label--success {
+  color: var(--ds-success);
+}
+
+.thread-item-status-label--error {
+  color: var(--ds-error);
+}
+
+.thread-item-status-label--muted {
+  color: var(--ds-text-muted);
+}
+
+/* ---------------------------------------------------------------------------
+   Session status dot — single primitive ported from Hermes.
+   The variant table in `lib/session-status-dot.ts` emits `session-dot--*`
+   classes; the visual lives here so it uses PI's --ds-* tokens. Colour + fill
+   (or absence of it) carry the meaning; no per-frame motion on the 6px dot.
+   These classes are deliberately independent of `.thread-item-status`, which
+   stays as-is until the gradual switch, so both can render side by side.
+--------------------------------------------------------------------------- */
+.session-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  flex: 0 0 auto;
+  border-radius: var(--radius-full);
+  box-sizing: border-box;
+  vertical-align: middle;
+}
+
+.session-status-dot-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.session-status-dot-stem {
+  flex: 0 0 auto;
+  font-family: var(--font-mono);
+  font-size: var(--text-3xs);
+  line-height: var(--leading-none);
+}
+
+.session-dot--needs-input {
+  background: var(--ds-warning);
+  box-shadow: 0 0 0 2px color-mix(in oklab, var(--ds-warning) 22%, transparent);
+}
+
+.session-dot--working {
+  background: var(--ds-accent);
+}
+
+.session-dot--stalled {
+  border: 1.5px solid var(--ds-accent);
+  background: transparent;
+}
+
+.session-dot--delegating {
+  border: 1.5px dashed var(--ds-accent);
+  background: transparent;
+}
+
+.session-dot--background {
+  border: 1.5px solid var(--ds-text-muted);
+  background: transparent;
+}
+
+.session-dot--unread {
+  background: var(--ds-success);
+}
+
+.session-dot--draft {
+  border: 1px solid var(--ds-text-faint);
+  background: transparent;
+}
+
+.session-dot--idle {
+  width: 4px;
+  height: 4px;
+  background: var(--ds-text-faint);
 }
 
 /* A running row lifts its title to primary ink so live work stands out from
@@ -441,6 +597,12 @@
     animation: none;
   }
   .thread-item-status.permission::before {
+    animation: none;
+  }
+  .thread-item-status.ask::before {
+    animation: none;
+  }
+  .thread-item-status.plan::before {
     animation: none;
   }
 }

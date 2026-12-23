@@ -70,6 +70,11 @@ impl Database {
                 .execute_batch("ALTER TABLE task_runs ADD COLUMN owns_session INTEGER")?;
         }
         let tx = self.conn.unchecked_transaction()?;
+        let running_turn_ids: Vec<String> = {
+            let mut stmt = tx.prepare("SELECT id FROM turns WHERE status = 'running'")?;
+            let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
+            rows.collect::<rusqlite::Result<Vec<_>>>()?
+        };
         tx.execute(
             "UPDATE turns
          SET status = 'aborted', error_code = COALESCE(error_code, 'TURN_ABORTED'),
@@ -81,6 +86,20 @@ impl Database {
             "UPDATE task_runs SET status = 'aborted', ended_at = ?1 WHERE status = 'running'",
             params![now],
         )?;
+        // The transcript sentence alone is invisible from the session list,
+        // which is where a person decides what to open next. Report each turn
+        // this boot sweep closed as an unread interrupted result, carrying
+        // INTERRUPTED_TURN so the row reads as interrupted rather than failed.
+        for turn_id in &running_turn_ids {
+            if let Err(error) = crate::notifications::insert_for_terminal_turn(
+                &tx,
+                turn_id,
+                "interrupted",
+                Some("INTERRUPTED_TURN"),
+            ) {
+                tracing::warn!(%error, turn = %turn_id, "could not report an interrupted turn as a result");
+            }
+        }
 
         // No durable Plan work is safe to replay after a host restart. Keep
         // terminal approved session configuration intact, but interrupt every

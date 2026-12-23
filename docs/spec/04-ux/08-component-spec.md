@@ -1866,8 +1866,11 @@ by current eligibility.
 - Active rows expose the selected visual state and retain their full title in
   a tooltip.
 - Archived state and every task status are announced rather than conveyed by
-  color alone. The status slot also uses different geometry for selected, in
-  progress, completed, and failed.
+  color alone. The status slot uses different geometry for every state:
+  waiting for permission / answer / plan approval, running, queued, selected,
+  completed, failed, interrupted, and the 8-state session dot's background,
+  delegating, stalled, unread, draft, and idle marks. Waiting and finished rows
+  also name the state in one trailing word after the title.
 
 ### 6.6 MVP constraints
 

@@ -57,7 +57,11 @@ import {
   projectReorderShouldArm,
   sameProjectReorderBucket,
 } from "../lib/sidebar-project-reorder";
-import { sidebarSessionStatus } from "../lib/sidebar-session-status";
+import { useSessionStatusViews } from "../features/chat/session-status/useSessionStatusViews";
+import {
+  applySessionStatusOverrides,
+  deriveSessionStatusView,
+} from "../features/chat/session-status/session-status-view";
 import {
   projectRunSummaryIsLive,
   resolveSidebarRunningAffordances,
@@ -249,8 +253,10 @@ export function Sidebar({
   const projectSort = useAppStore((s) => s.projectSort);
   const runningSessions = useAppStore((s) => s.runningSessions);
   const hasActiveMessages = useAppStore((state) => state.messages.length > 0);
-  const sessionOutcomes = useAppStore((s) => s.sessionOutcomes);
   const pendingPermissions = useAppStore((s) => s.pendingPermissions);
+  // One facade gathers backend run state, pending asks, plan/queue, background
+  // and stalled registries, and live subagents into per-session display views.
+  const sessionStatusViews = useSessionStatusViews();
   const setPage = useAppStore((s) => s.setPage);
   const page = useAppStore((s) => s.page);
   const settings = useAppStore((s) => s.settings);
@@ -473,9 +479,14 @@ export function Sidebar({
   }, [onWidthChange]);
 
   // Mirror window focus onto the sidebar; a blurred window can keep CSS :hover
-  // latched on the row under the cursor.
+  // latched on the row under the cursor. Focus is also the moment a dot from
+  // another window has to be re-read: the host owns which turns are running, so
+  // asking it again here is what corrects a row that finished elsewhere.
   useEffect(() => {
-    const onWindowFocus = () => setWindowFocused(document.hasFocus());
+    const onWindowFocus = () => {
+      setWindowFocused(document.hasFocus());
+      void useAppStore.getState().refreshSessions().catch(() => undefined);
+    };
     const onWindowBlur = () => setWindowFocused(false);
     window.addEventListener("focus", onWindowFocus);
     window.addEventListener("blur", onWindowBlur);
@@ -2129,6 +2140,34 @@ export function Sidebar({
     const active = page === "chat" && selectedSessionId === id;
     const running = Boolean(runningSessions[id]);
     const remote = isRemoteSession(session);
+    // All row status signals — backend run state, pending asks, plan/queue,
+    // background/stalled registries and live subagents — are reduced in one
+    // place by the session-status facade. Collaboration rows add their worker
+    // attention on top of that same reduction.
+    const baseView = sessionStatusViews.get(id);
+    const hasRowOverride = attention !== undefined || Boolean(hasRunningWorker);
+    const statusView = baseView
+      ? (hasRowOverride
+          ? applySessionStatusOverrides(baseView, {
+              running: baseView.signals.running || Boolean(hasRunningWorker),
+              outcome: attention === "failed" ? "failed" : baseView.signals.outcome,
+              hasPendingPermission:
+                baseView.signals.hasPendingPermission || attention === "permission",
+            })
+          : baseView)
+      : deriveSessionStatusView({
+          running: Boolean(hasRunningWorker),
+          selected: active,
+          outcome: attention === "failed" ? "failed" : undefined,
+          hasPendingPermission: attention === "permission",
+          hasPendingAsk: false,
+          awaitingPlanApproval: false,
+          hasQueuedPrompts: false,
+          background: false,
+          delegating: false,
+          stalled: false,
+          activeSubagents: 0,
+        });
     return (
       <SidebarSessionRow
         key={id}
@@ -2155,12 +2194,7 @@ export function Sidebar({
         updatedAt={options.showLastReplyDate ? session.updatedAt : undefined}
         today={options.showLastReplyDate ? today : undefined}
         creator={hasRunningWorker !== undefined}
-        status={sidebarSessionStatus({
-          running: running || Boolean(hasRunningWorker),
-          selected: active,
-          outcome: attention === "failed" ? "failed" : sessionOutcomes[id],
-          hasPendingPermission: Boolean(pendingPermissions[id]?.length) || attention === "permission",
-        })}
+        view={statusView}
       />
     );
   };

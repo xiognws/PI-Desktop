@@ -409,7 +409,11 @@ async function subagentActivity() {
   check(!running(parent) && statusClass(parent).includes("completed"),
     "The last settling subagent must fall back to the recorded outcome");
   set({ sessionOutcomes: {} });
-  check(!$(".thread-item-status", parent), "An idle row must not keep a stale status indicator");
+  check(
+    !running(parent) && !statusClass(parent).includes("completed") &&
+      Boolean($(".thread-item-status .session-dot--idle", parent)),
+    "An idle row shows the quiet idle dot, never a stale status indicator",
+  );
   setLive({ bySession: {}, runningBashBySession: {} });
   set({ runningSessions: {}, pendingPermissions: {}, sessionOutcomes: {} });
 

@@ -3611,7 +3611,10 @@ pub fn end_turn_settling(
     recover_inflight: bool,
 ) -> Result<EndTurnResult> {
     let status = match status {
-        "completed" | "aborted" | "error" => status,
+        // `interrupted` is the status a quit or a crash leaves behind: the turn
+        // ended without an answer, and the session list marks it as such instead of
+        // reporting a completion that never happened.
+        "completed" | "aborted" | "error" | "interrupted" => status,
         _ => "completed",
     };
     let existing_usage: Option<String> = db

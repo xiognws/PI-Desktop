@@ -65,6 +65,7 @@ interruption keeps the durable session in Agent.
 idle <-> running <-> waiting_permission
            \/ aborted
            \/ error
+           \/ interrupted
 ```
 
 | status | meaning |
@@ -74,6 +75,7 @@ idle <-> running <-> waiting_permission
 | `waiting_permission` | blocked on user permission decision |
 | `aborted` | terminal for current turn (then returns idle) |
 | `error` | terminal for current turn (then returns idle) |
+| `interrupted` | turn cut off by quit/crash or a plan boundary (then returns idle) |
 
 ## 2. Turn lifecycle
 
@@ -87,8 +89,11 @@ accept_prompt
  -> turn_end
 ```
 
-A turn reaches one of three terminal reasons — `completed`, `aborted`, or
-`error` — matching the `aborted` / `error` rows in section 1. The terminal
+A turn reaches one of four terminal reasons — `completed`, `aborted`, `error`,
+or `interrupted` — matching the `aborted` / `error` / `interrupted` rows in
+section 1. `interrupted` means the turn ended without an answer because the
+app stopped it (quit, crash, or a plan boundary); the session list shows it as
+interrupted rather than as a failure. The terminal
 reason is decided once: an abort records its decision before the cancel request
 is issued, so a later `agent_end` cannot restate an aborted turn as completed.
 Terminal events are attributed by turn identity, not by session: a terminal
@@ -131,12 +136,19 @@ turn that has ended.
    or that session's own scratch root when it is temporary; it never adopts the
    newly active project's root
 9. `session.endTurn` moves only a `running` turn to terminal. In that same
-   transaction, unseen `completed` inserts `task.completed`, unseen `error`
-   inserts `task.failed`, and a result already visible in the focused current
-   chat or any `aborted` turn inserts no notification (D117). Repeated terminal
-   calls are no-ops. Renderer terminal lifecycle events update the transcript
-   and turn result card; the sidebar terminal mark is derived only from the
-   corresponding unread notification, never from `agent_end` alone.
+   transaction, unseen `completed` inserts `task.completed`, unseen `error` or
+   `interrupted` inserts `task.failed`, and a result already visible in the
+   focused current chat or any `aborted` turn inserts no notification (D117).
+   An interrupted result carries `INTERRUPTED_TURN` so the renderer separates
+   it from a real failure. Repeated terminal calls are no-ops. Renderer terminal
+   lifecycle events update the transcript and turn result card and record the
+   turn's outcome directly (`aborted` clears any previous outcome); the sidebar
+   terminal mark combines that outcome with unread notifications. Boot
+   maintenance settles whatever a killed process left `running` as interrupted
+   with `INTERRUPTED_TURN` and reports each of those turns as an unread result.
+   A quit that runs out of budget for the abort wait closes the leftover turns
+   through `session.endTurn` as `interrupted` / `INTERRUPTED_TURN` before the
+   host is disposed.
 10. Whole-session fork is idle-only. A Desktop message-scoped fork may copy
    a completed assistant prefix during a later turn, provided no indexed row in
    the prefix belongs to a running turn. The source continues; the child begins

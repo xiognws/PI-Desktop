@@ -1524,6 +1524,37 @@ adjacent form inputs; dense surfaces may override that metric locally.
 - Completed: spinner replaced by success icon for 2s, then fades
 - Error: spinner replaced by error icon, persistent until dismissed
 
+### 12.4 Session row status
+
+Every sidebar session row carries a lead mark (8-state session dot or legacy
+shape mark) and, for waiting/finished states, one trailing status word after the
+title, resolved from the same signals through
+`features/chat/session-status/useSessionStatusViews`:
+
+| Signal | Lead mark | Trailing word |
+|---|---|---|
+| Pending permission / ask / plan approval | Legacy purple/ring mark | `Waiting for your approval` / `Waiting for your answer` / `Waiting for plan approval` |
+| Running turn | Legacy warning-orange mark | `In progress` |
+| Queued prompts | Static muted ring | `Prompts queued` |
+| Live subagent delegation (`delegating`) | Dashed accent ring | `N subagents` (or `Background job`) |
+| Background command outlived the turn | Hollow muted ring | `Background job` |
+| Running but silent past the watchdog window (`stalled`) | Hollow accent ring | `In progress` |
+| Unseen terminal outcome | Legacy green check / red alert / muted alert | `Completed` / `Failed` / `Interrupted` |
+| Draft / idle | Faint draft ring / 4px idle dot | none (selected row is silent) |
+
+Priority is `permission → ask → plan → running → queued → outcome → selected`,
+with `needs-input` (the three blocking waits folded) above all dot states,
+`working` above `delegating` / `background` / `unread` / `draft` / `idle`.
+Terminal outcomes are recorded from `agent_end`/`error` events (not only unread
+notifications) and `interrupted` is distinguished from `failed` by error code.
+`runningSessions` reconciles against the host's session list on every refresh
+and window focus, so a turn that ends elsewhere stops spinning. Opening a
+conversation acknowledges its outcome badge; a launch in progress keeps it
+visible. The 8-state model lives in `packages/shared/src/session-dot-state.ts`
+with its adapter in `session-dot-adapter.ts`; the row renders the single
+`SessionStatusDot` primitive and `SessionStatusLabel` from
+`components/SessionStatusDot.tsx`.
+
 ## 13. Content density rules
 
 | Rule | Application |

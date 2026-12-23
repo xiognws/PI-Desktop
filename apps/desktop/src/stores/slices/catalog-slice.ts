@@ -2,7 +2,12 @@ import { currentWorkPanelContext } from "./work-panel-slice";
 import { receiveFileManagerEntry } from "../../lib/project-file-manager-tab";
 import { rememberModelInList, saveRecentModels } from "../../lib/recent-models";
 import type { AppNotification, LiveContextWindowEntry } from "@pi-desktop/shared";
-import { canonicalEndpointUrl, isLocalEngineBaseUrl, modelWireIdsEqual } from "@pi-desktop/shared";
+import {
+  canonicalEndpointUrl,
+  isLocalEngineBaseUrl,
+  modelWireIdsEqual,
+  outcomeOfNotification,
+} from "@pi-desktop/shared";
 import { api } from "../../lib/api";
 import { reconcileSessionList } from "../helpers/store-helpers";
 import { latestSessionOutcomes } from "../../lib/sidebar-session-status";
@@ -359,10 +364,24 @@ export function createCatalogSlice({
       );
       set((state) => {
         const sessionOutcomes = { ...state.sessionOutcomes };
+        // Only a notification that changed what it says moves the row's mark:
+        // one whose unread row was acknowledged clears it, one that arrives unread
+        // sets it. Everything else is left alone so a list refresh (an opened
+        // inbox) neither wipes a live `agent_end` outcome nor overwrites a fresher
+        // live result with an older unread notification's verdict.
+        const previous = latestSessionOutcomes(state.notifications);
+        const derived = latestSessionOutcomes(notifications);
         for (const sessionId of touchedSessionIds) {
-          delete sessionOutcomes[sessionId];
+          if (sessionId in derived) {
+            if (!(sessionId in previous)) {
+              sessionOutcomes[sessionId] = derived[sessionId];
+            }
+            continue;
+          }
+          if (sessionId in previous) {
+            delete sessionOutcomes[sessionId];
+          }
         }
-        Object.assign(sessionOutcomes, latestSessionOutcomes(notifications));
         return {
           notifications,
           // Host count includes rows hidden by a local acknowledgement
@@ -399,8 +418,10 @@ export function createCatalogSlice({
           notifications,
           sessionOutcomes: {
             ...state.sessionOutcomes,
-            [notification.sessionId]:
-              notification.kind === "task.failed" ? "failed" : "completed",
+            // The same code-aware mapping the list refresh uses: a notification
+            // that carries an interruption code is `interrupted`, not `failed`,
+            // so the live row does not show red until a refresh flips it.
+            [notification.sessionId]: outcomeOfNotification(notification),
           },
           unreadNotificationCount:
             state.unreadNotificationCount + (notification.readAt ? 0 : 1),
