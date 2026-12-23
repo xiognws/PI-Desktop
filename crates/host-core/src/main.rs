@@ -12,6 +12,7 @@ mod file_batches;
 mod file_resources;
 mod keyboard;
 mod mcp_servers;
+mod memory;
 mod mode_runs;
 mod network_policy;
 mod network_proxy;
@@ -40,6 +41,8 @@ mod sessions;
 mod ssh_askpass;
 mod state;
 mod task_slot;
+#[cfg(test)]
+mod test_temp;
 mod todos;
 mod tool_budget;
 mod tools;

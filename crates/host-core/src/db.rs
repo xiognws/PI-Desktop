@@ -10,7 +10,7 @@ pub(crate) use std::path::{Path, PathBuf};
 // development branch, so v44 upgrades existing v43 databases to Epoch 2 and
 // v45 records that shared project roots may exist (ADR 0249).
 /// Current SQLite schema version.
-pub const SCHEMA_VERSION: i64 = 45;
+pub const SCHEMA_VERSION: i64 = 46;
 
 /// Absolute approval deadline for a newly submitted Plan or Goal proposal.
 pub const PLAN_APPROVAL_TIMEOUT_MS: i64 = 30 * 60 * 1000;
@@ -23,6 +23,7 @@ mod completion_report_migration;
 mod context_strategy_migration;
 mod epoch_migration;
 mod legacy_goal_migration;
+mod memory_store_migration;
 mod migrations;
 mod mode_run_elapsed_migration;
 mod mode_runs_migration;
@@ -69,6 +70,7 @@ pub(crate) use repositories::{
     strip_obsolete_plan_approval_permission_mode, upsert_project_row, MAX_PROJECT_MEMORY_BYTES,
     OBSOLETE_PLAN_APPROVAL_PERMISSION_MODE,
 };
+pub(crate) use schema::MEMORIES_FTS_DDL;
 pub(crate) use schema::{PLAN_APPROVALS_SCHEMA, SCHEMA_LATEST, SESSION_TODO_DDL};
 pub(crate) use session_fast_mode_migration::migrate_v26_to_v27;
 pub(crate) use session_goal_migration::SESSION_GOAL_SCHEMA;

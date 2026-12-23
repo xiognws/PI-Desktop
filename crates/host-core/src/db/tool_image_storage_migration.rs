@@ -58,15 +58,11 @@ mod tests {
         let path = dir.path().join("pi.sqlite");
         legacy_database(&path);
         let before = Connection::open(&path).unwrap();
-        let tables = [
-            "kv",
-            "providers",
-            "models",
-            "sessions",
-            "messages",
-            "turns",
-            "sqlite_master",
-        ];
+        // `sqlite_master` is deliberately not compared: a migration may rebuild an
+        // index table (v46 recreates `memories_fts` for the memory store), which
+        // moves the shadow tables' rootpages without changing a single user row.
+        // The row snapshots below are what must not drift.
+        let tables = ["kv", "providers", "models", "sessions", "messages", "turns"];
         let snapshots: Vec<_> = tables.iter().map(|table| rows(&before, table)).collect();
         drop(before);
         let files = [
