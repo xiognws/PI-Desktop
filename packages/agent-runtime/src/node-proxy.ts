@@ -7,8 +7,16 @@
  * plus the same undici `fetch` so the dispatcher and fetch implementation
  * stay on one package (OpenAI's undici mismatch warning).
  */
-import { connect as tlsConnect } from "node:tls";
+import { connect as tlsConnect, type TLSSocket } from "node:tls";
 import { socks5Connect } from "./socks5.js";
+import {
+  createProviderTlsConnector,
+  currentProviderTlsInsecureHostPolicy,
+  isProviderCertificateVerificationError,
+  isTrustedProviderLeafCertificate,
+  originMatchesProviderTlsOverride,
+  type ProviderTlsHostMatcher,
+} from "./provider-tls-override.js";
 import {
   applyProxyEnvAssignments,
   effectiveProxyBypass,
@@ -46,11 +54,10 @@ const envProxyAtStartup = process.env.NODE_USE_ENV_PROXY === "1";
 export const PROVIDER_TRANSPORT_REBUILD_MIN_INTERVAL_MS = 30_000;
 
 let originalFetch: typeof fetch | null = null;
-let originalDispatcher: Dispatcher | null = null;
 let installed = false;
 let activeDispatcher: Dispatcher | null = null;
-/** Plain agent the bypass list routes to; closed together with the proxy. */
-let activeDirectDispatcher: Dispatcher | null = null;
+/** Nested agents (bypass routes, insecure proxy) closed together with the top dispatcher. */
+let activeAuxDispatchers: Dispatcher[] = [];
 
 /** Route the sidecar's provider traffic takes, for failure diagnostics. */
 export type NodeTransportRoute =
@@ -89,30 +96,88 @@ function ensurePatched(): void {
   if (installed) return;
   installed = true;
   originalFetch = globalThis.fetch;
-  originalDispatcher = getGlobalDispatcher();
+}
+
+type DefaultDispatchers = {
+  dispatcher: Dispatcher;
+  aux: Dispatcher[];
+};
+
+function directDispatcher(matcher: ProviderTlsHostMatcher | null): Dispatcher {
+  return new Agent({ connect: createProviderTlsConnector(matcher) });
 }
 
 /**
  * The dispatcher Node would install by itself. A rebuild must reproduce it, not
  * fall back to a direct connection while the process runs on an env proxy.
+ * A host-scoped TLS override wraps only matching HTTPS origins; the env-proxy
+ * path routes those origins to an equivalent agent with an insecure
+ * `requestTls` while every other origin keeps the verifying connector.
  */
-function defaultDispatcher(): Dispatcher {
-  return envProxyAtStartup ? new EnvHttpProxyAgent() : new Agent();
+function defaultDispatchers(
+  matcher: ProviderTlsHostMatcher | null = currentProviderTlsInsecureHostPolicy(),
+): DefaultDispatchers {
+  if (!envProxyAtStartup) return { dispatcher: directDispatcher(matcher), aux: [] };
+  if (!matcher) {
+    return {
+      dispatcher: new EnvHttpProxyAgent({ connect: createProviderTlsConnector(null) }),
+      aux: [],
+    };
+  }
+  const scopedConnect = createProviderTlsConnector(matcher);
+  const secure = new EnvHttpProxyAgent({ connect: scopedConnect });
+  const insecure = new EnvHttpProxyAgent({
+    connect: scopedConnect,
+    requestTls: { rejectUnauthorized: false },
+  });
+  return {
+    dispatcher: secure.compose(
+      (next) => (options, handler) =>
+        originMatchesProviderTlsOverride(options.origin, matcher)
+          ? insecure.dispatch(options, handler)
+          : next(options, handler),
+    ),
+    aux: [insecure],
+  };
 }
 
 function closeActiveDispatchers(): void {
-  const dispatchers = [activeDispatcher, activeDirectDispatcher];
+  const dispatchers = [activeDispatcher, ...activeAuxDispatchers];
   activeDispatcher = null;
-  activeDirectDispatcher = null;
+  activeAuxDispatchers = [];
   for (const dispatcher of dispatchers) closeDispatcher(dispatcher);
 }
 
 function restoreDefault(): void {
   closeActiveDispatchers();
   activeCustomSettings = null;
-  if (originalDispatcher) setGlobalDispatcher(originalDispatcher);
-  else setGlobalDispatcher(defaultDispatcher());
+  activeSystemProxyRelayUrl = null;
+  // Always install the provider-aware default dispatcher so trust-store leaf
+  // support applies even when no explicit host override is configured.
+  const built = defaultDispatchers(currentProviderTlsInsecureHostPolicy());
+  activeDispatcher = built.dispatcher;
+  activeAuxDispatchers = built.aux;
+  setGlobalDispatcher(built.dispatcher);
   if (originalFetch) globalThis.fetch = originalFetch;
+}
+
+/**
+ * Install the provider-aware default TLS dispatcher before provider traffic
+ * starts. Returns whether the environment named an explicit insecure host.
+ */
+export function applyProviderTlsHostOverrides(): boolean {
+  ensurePatched();
+  const matcher = currentProviderTlsInsecureHostPolicy();
+  // A boot proxy already built its dispatchers with the same policy; do not
+  // replace that route with a direct one.
+  if (activeCustomSettings || activeSystemProxyRelayUrl) return matcher !== null;
+  const built = defaultDispatchers(matcher);
+  const previous = [activeDispatcher, ...activeAuxDispatchers];
+  activeDispatcher = built.dispatcher;
+  activeAuxDispatchers = built.aux;
+  setGlobalDispatcher(built.dispatcher);
+  for (const dispatcher of previous) closeDispatcher(dispatcher);
+  return matcher !== null;
 }
 
 export function applyNodeNetworkProxy(
@@ -148,7 +213,7 @@ export function applyNodeNetworkProxy(
 
 type CustomProxyDispatchers = {
   dispatcher: Dispatcher;
-  direct: Dispatcher;
+  aux: Dispatcher[];
   route: NodeTransportRoute;
 };
 
@@ -158,22 +223,47 @@ function createCustomProxyDispatchers(
 ): CustomProxyDispatchers | null {
   const parsed = parseProxyUrl(settings.url ?? "");
   if (!parsed.ok) return null;
-  const proxied: Dispatcher = parsed.value.isSocks
-    ? new Agent({ connect: socksConnector(parsed.value) })
-    : new ProxyAgent(parsed.value.href);
-  const direct = new Agent();
+  const matcher = currentProviderTlsInsecureHostPolicy();
+  const direct = directDispatcher(matcher);
   const bypass = proxyBypassMatcher(effectiveProxyBypass(settings));
+  const aux: Dispatcher[] = [direct];
+  let proxied: Dispatcher;
+  let insecureProxied: Dispatcher | null = null;
+  if (parsed.value.isSocks) {
+    proxied = new Agent({ connect: socksConnector(parsed.value, matcher) });
+  } else if (matcher) {
+    proxied = new ProxyAgent(parsed.value.href);
+    insecureProxied = new ProxyAgent({
+      uri: parsed.value.href,
+      requestTls: { rejectUnauthorized: false },
+    });
+    aux.push(insecureProxied);
+  } else {
+    proxied = new ProxyAgent(parsed.value.href);
+  }
+  const hostOverrideProxy = insecureProxied;
   // Origins on the bypass list go to the plain agent, everything else through
   // the proxy. Same list Electron main hands Chromium as `proxyBypassRules`.
+  // Listed TLS-override origins use the proxied agent whose target TLS does
+  // not verify; all other origins keep the verifying proxy agent.
   const dispatcher = proxied.compose(
-    (next) => (options, handler) =>
-      originIsBypassed(options.origin, bypass)
-        ? direct.dispatch(options, handler)
-        : next(options, handler),
+    (next) => (options, handler) => {
+      if (originIsBypassed(options.origin, bypass)) {
+        return direct.dispatch(options, handler);
+      }
+      if (
+        hostOverrideProxy &&
+        matcher &&
+        originMatchesProviderTlsOverride(options.origin, matcher)
+      ) {
+        return hostOverrideProxy.dispatch(options, handler);
+      }
+      return next(options, handler);
+    },
   );
   return {
     dispatcher,
-    direct,
+    aux,
     route: parsed.value.isSocks ? "socks5-proxy" : "http-proxy",
   };
 }
@@ -184,12 +274,13 @@ function createSystemProxyDispatcher(
 ): CustomProxyDispatchers | null {
   const parsed = parseProxyUrl(relayUrl);
   if (!parsed.ok || !parsed.value.isSocks) return null;
+  const matcher = currentProviderTlsInsecureHostPolicy();
   const dispatcher: Dispatcher = new Agent({
-    connect: socksConnector(parsed.value),
+    connect: socksConnector(parsed.value, matcher),
   });
   return {
     dispatcher,
-    direct: new Agent(),
+    aux: [directDispatcher(matcher)],
     route: "system-proxy",
   };
 }
@@ -206,9 +297,9 @@ function createSystemProxyDispatcher(
  * reference: nothing else is left holding those sockets.
  */
 function installCustomProxyDispatchers(built: CustomProxyDispatchers): void {
-  const previous = [activeDispatcher, activeDirectDispatcher];
+  const previous = [activeDispatcher, ...activeAuxDispatchers];
   activeDispatcher = built.dispatcher;
-  activeDirectDispatcher = built.direct;
+  activeAuxDispatchers = built.aux;
   setGlobalDispatcher(built.dispatcher);
   globalThis.fetch = undiciFetch as unknown as typeof fetch;
   for (const dispatcher of previous) closeDispatcher(dispatcher);
@@ -267,12 +358,16 @@ export function rebuildNodeNetworkTransport(
   }
 
   const previous = getGlobalDispatcher();
-  const fresh = defaultDispatcher();
-  setGlobalDispatcher(fresh);
-  // `restoreDefault` reinstalls the captured dispatcher, so never leave that
-  // reference pointing at the pool this rebuild just closed.
-  if (previous === originalDispatcher) originalDispatcher = fresh;
+  const fresh = defaultDispatchers();
+  const previousOwned = [activeDispatcher, ...activeAuxDispatchers].filter(
+    (dispatcher): dispatcher is Dispatcher =>
+      dispatcher !== null && dispatcher !== previous,
+  );
+  activeDispatcher = fresh.dispatcher;
+  activeAuxDispatchers = fresh.aux;
+  setGlobalDispatcher(fresh.dispatcher);
   closeDispatcher(previous);
+  for (const dispatcher of previousOwned) closeDispatcher(dispatcher);
   return { rebuilt: true, route };
 }
 
@@ -399,25 +494,77 @@ export function proxyBypassMatcher(bypass: string): ProxyBypassMatcher {
   };
 }
 
-function socksConnector(proxy: ParsedProxyUrl): buildConnector.connector {
+function socksConnector(
+  proxy: ParsedProxyUrl,
+  matcher?: ProviderTlsHostMatcher | null,
+): buildConnector.connector {
   return (options, callback) => {
     const hostname = options.hostname || options.host || "";
     const port = Number(options.port) || (options.protocol === "http:" ? 80 : 443);
-    void socks5Connect(proxy, hostname, port)
-      .then((socket) => {
-        if (options.protocol === "https:") {
-          const tlsSocket = tlsConnect({
-            socket,
-            host: hostname,
-            servername: options.servername || hostname,
-            ALPNProtocols: ["http/1.1"],
-          });
-          tlsSocket.once("secureConnect", () => callback(null, tlsSocket));
-          tlsSocket.once("error", (error) => callback(error, null));
+    const servername = options.servername || hostname;
+    if (options.protocol !== "https:") {
+      void socks5Connect(proxy, hostname, port).then(
+        (socket) => callback(null, socket),
+        (error: Error) => callback(error, null),
+      );
+      return;
+    }
+    const openTls = (rejectUnauthorized: boolean): Promise<TLSSocket> =>
+      socks5Connect(proxy, hostname, port).then(
+        (socket) =>
+          new Promise<TLSSocket>((resolve, reject) => {
+            const tlsSocket = tlsConnect({
+              socket,
+              host: hostname,
+              servername,
+              ALPNProtocols: ["http/1.1"],
+              ...(rejectUnauthorized ? {} : { rejectUnauthorized: false }),
+            });
+            const onError = (error: Error) => {
+              tlsSocket.removeListener("secureConnect", onConnect);
+              tlsSocket.destroy();
+              reject(error);
+            };
+            const onConnect = () => {
+              tlsSocket.removeListener("error", onError);
+              resolve(tlsSocket);
+            };
+            tlsSocket.once("secureConnect", onConnect);
+            tlsSocket.once("error", onError);
+          }),
+      );
+    if (matcher && matcher(hostname, port)) {
+      openTls(false).then(
+        (tlsSocket) => callback(null, tlsSocket),
+        (error: Error) => callback(error, null),
+      );
+      return;
+    }
+    openTls(true).then(
+      (tlsSocket) => callback(null, tlsSocket),
+      (error: Error) => {
+        if (!isProviderCertificateVerificationError(error)) {
+          callback(error, null);
           return;
         }
-        callback(null, socket);
-      })
-      .catch((error: Error) => callback(error, null));
+        openTls(false).then(
+          (fallbackSocket) => {
+            if (
+              !isTrustedProviderLeafCertificate(
+                fallbackSocket,
+                hostname,
+                servername,
+              )
+            ) {
+              fallbackSocket.destroy();
+              callback(error, null);
+              return;
+            }
+            callback(null, fallbackSocket);
+          },
+          () => callback(error, null),
+        );
+      },
+    );
   };
 }

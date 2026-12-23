@@ -337,6 +337,7 @@ export function createSessionCoordination({
         thinkingLevel: draftConfig?.thinkingLevel ?? defaultThinkingLevel,
         permissionMode: draftConfig?.permissionMode,
         ...(draftConfig?.fastMode ? { fastMode: true } : {}),
+        ...(draftConfig?.smartMode ? { smartMode: draftConfig.smartMode } : {}),
         providerId: inherited.providerId,
         modelId: inherited.modelId,
         projectPath: projectPath ?? undefined,

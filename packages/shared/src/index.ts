@@ -1,4 +1,6 @@
 export * from "./activation.js";
+export * from "./pi-home.js";
+export * from "./redaction.js";
 export * from "./protocol.js";
 export * from "./lan-webui.js";
 export * from "./file-batches.js";
@@ -86,6 +88,7 @@ export * from "./session-dot-adapter.js";
 export * from "./tray-sessions.js";
 export * from "./window-chrome.js";
 export * from "./fast-mode.js";
+export * from "./smart-mode.js";
 export * from "./native-web-search.js";
 export * from "./responses-message-phase.js";
 export * from "./native-web-search-transport.js";

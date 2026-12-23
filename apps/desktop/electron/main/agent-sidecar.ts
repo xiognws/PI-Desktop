@@ -6,6 +6,8 @@ import {
 } from "@pi-desktop/host-runtime";
 import { redactValue } from "./logger";
 import { getModuleDirectory } from "./module-path";
+import { ocrImageBytesCached } from "./image-ocr-cache.ts";
+import { prepareImagePrompt } from "./image-prompt";
 
 export type {
   ExpertSidecarBridge,
@@ -83,5 +85,46 @@ export class AgentSidecar extends RuntimeAgentSidecar {
       },
       onStderr: onStderr ?? fallbackStderrLogger,
     });
+  }
+
+  /**
+   * Image policy runs before the request leaves Main: every prompt image is
+   * read by local OCR first, and only an in-session complaint promotes the
+   * turn back to the vision model.
+   */
+  override async call<T = unknown>(
+    method: string,
+    params: unknown = {},
+    timeoutOverride?: number,
+  ): Promise<T> {
+    // Main's prompt IPC already applied the image policy for this turn; drop
+    // the marker before the request reaches the sidecar.
+    if (
+      method === "agent.prompt" &&
+      typeof params === "object" &&
+      params !== null &&
+      !Array.isArray(params) &&
+      (params as Record<string, unknown>).__imagePromptPrepared === true
+    ) {
+      const { __imagePromptPrepared: _prepared, ...rest } = params as Record<string, unknown>;
+      return super.call<T>(method, rest, timeoutOverride);
+    }
+    if (method === "agent.prompt") {
+      const prepared = await prepareImagePrompt(params, (data, mimeType) =>
+        ocrImageBytesCached(data, mimeType),
+      );
+      params = prepared.params;
+      if (prepared.ocrCount || prepared.failedCount || prepared.visionRetry) {
+        console.error(
+          `[agent/image] ${JSON.stringify({
+            event: "image.prompt.prepared",
+            ocr: prepared.ocrCount,
+            failed: prepared.failedCount,
+            visionRetry: prepared.visionRetry,
+          })}`,
+        );
+      }
+    }
+    return super.call<T>(method, params, timeoutOverride);
   }
 }

@@ -35,14 +35,7 @@ catalogs or translated.
 ```text
 packages/i18n/src/locales/
 ├── en/index.ts
-├── zh-CN/index.ts
-├── zh-TW/index.ts
-├── tr/index.ts
-├── de/index.ts
-├── es/index.ts
-├── fr/index.ts
-├── ko/index.ts
-└── pt-BR/index.ts
+└── zh-CN/index.ts
 ```
 
 The English catalog is the source type for translated catalogs. A registry in

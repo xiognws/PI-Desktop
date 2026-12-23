@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useMemo, useState, type RefObject } from "react";
-import { sessionAllows } from "../../../../lib/remote-session-safety";
+import type { ImageOcrStatusEvent } from "@pi-desktop/shared";
+import { type RefObject, useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "../../../../lib/api";
+import { sessionAllows } from "../../../../lib/remote-session-safety";
 import { useAppStore } from "../../../../stores/app-store";
 import { isImageReference } from "../image-attachments";
 import type { ComposerFileReference } from "../model";
@@ -43,6 +44,18 @@ export function useComposerImagePreview({
     workspaceRoot: string | null;
     sources: Map<string, ComposerImageSource>;
   } | null>(null);
+  /** Path-keyed OCR progress, pushed by main while the image was imported. */
+  const [ocrStates, setOcrStates] = useState<Map<string, ImageOcrStatusEvent["state"]>>(new Map());
+
+  useEffect(() =>
+    api.onImageOcrStatus((event) => {
+      if (event.sessionId !== sessionId) return;
+      setOcrStates((current) => {
+        const next = new Map(current);
+        next.set(event.path, event.state);
+        return next;
+      });
+    }), [sessionId]);
 
   useEffect(() => {
     let current = true;
@@ -110,6 +123,7 @@ export function useComposerImagePreview({
   return {
     images: visibleImages,
     sources,
+    ocrStates,
     open,
     close,
     select,

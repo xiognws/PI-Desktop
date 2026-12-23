@@ -1687,8 +1687,8 @@ folder/mixed-selection behavior. No system clipboard contents are changed.
   until the destination commits, the only wait affordance is the thin progress
   track, nothing is dimmed, and prompt submission stays inert until the visible
   pane is the active session, so a prompt cannot reach the session being left.
-  In zh-CN/zh-TW, the Composer permission menu renders the Accept edits option
-  as `允许编辑` / `允許編輯` and keeps it on one line.
+  In zh-CN, the Composer permission menu renders the Accept edits option
+  as `允许编辑` and keeps it on one line.
 - **Specs linked**: `04-ux/08-component-spec.md` (§11),
   `04-ux/09-interaction-patterns.md` (§5A), ADR 0137
 - **Acceptance**: C (new project/session composer)
@@ -2060,9 +2060,9 @@ Electron, checks light/dark/light paint, fixed app/plugin palettes, view recreat
 process restart and listener removal. Host/plugin-registry edges are synthetic;
 this does not claim an installed full-app settings journey.
 
-- **Preconditions**: App running on macOS; the harness can exercise English,
-  Simplified Chinese, Traditional Chinese, Turkish, German, Spanish, French,
-  Korean, and Brazilian Portuguese system locales.
+- **Preconditions**: App running on macOS; the harness can exercise English and
+  Simplified Chinese system locales (including Chinese regional variants such
+  as `zh-TW`, `zh-Hant`, and `zh-HK`).
 - **Steps**:
   1) Open Settings → Appearance.
   2) In the Appearance card, open the Theme picker. Confirm System, Light, and
@@ -2074,17 +2074,16 @@ this does not claim an installed full-app settings journey.
      settings write or restart. Repeat with explicit Light and Dark: OS changes
      must not override the selected app palette.
   4) In the Language row, open the searchable picker. Confirm Auto is pinned
-     at the top with the detected native name and that English, 简体中文,
-     繁體中文, Türkçe, Deutsch, Español, Français, 한국어, and Português (Brasil)
-     are listed by native name. With Simplified Chinese selected as the OS
-     locale, selecting Auto applies Simplified Chinese; with Traditional Chinese
-     selected, Auto applies Traditional Chinese; with Brazilian Portuguese
-     selected, Auto applies pt-BR.
-  5) Select English, 简体中文, 繁體中文, Türkçe, Deutsch, Español, Français,
-     한국어, and Português (Brasil) in turn and confirm shell chrome switches
-     to each locale without a reload. Confirm `zh-Hant` and `zh-HK` resolve to
-     繁體中文, `de-DE` to Deutsch, `es-MX` to Español, `fr-CA` to Français,
-     `ko-KR` to 한국어, and `pt`, `pt-BR`, `pt_BR`, and `pt-PT` to pt-BR.
+     at the top with the detected native name and that English and 简体中文 are
+     listed by native name. With a Chinese OS locale (for example `zh-CN`,
+     `zh-Hans`, `zh-TW`, `zh-Hant`, or `zh-HK`), selecting Auto applies zh-CN;
+     with any other OS locale (for example `en-US`, `de-DE`, or `fr-CA`),
+     Auto applies en.
+  5) Select English and 简体中文 in turn and confirm shell chrome switches to
+     each locale without a reload. Confirm Chinese OS variants (`zh`, `zh-CN`,
+     `zh-Hans`, `zh-SG`, `zh-TW`, `zh-Hant`, `zh-HK`, `zh-MO`) resolve to
+     zh-CN, and other locales (`en-US`, `de-DE`, `es-MX`, `fr-CA`, `ko-KR`,
+     `pt`, `pt-BR`) resolve to en.
   6) Type a native name or English name into the language search and confirm
      unmatched locales disappear. Type a theme name into the theme search and
      confirm unmatched options disappear.
@@ -2094,13 +2093,12 @@ this does not claim an installed full-app settings journey.
   then any plugin themes after a divider. Auto resolves the OS locale through
   the main process (`app.getLocale()`), passes it safely through the sandboxed
   preload bridge, and reflects the detected native name inline in the menu;
-  zh-TW, Turkish, German, Spanish, French, Korean, and Brazilian Portuguese
-  are complete shell catalogs, including release-note copy; switching options
-  updates the live UI without a reload.
+  `en` and `zh-CN` are the complete shipped shell catalogs, including
+  release-note copy; switching options updates the live UI without a reload.
 - **Specs linked**: `04-ux/06-settings-ia.md`, `04-ux/02-i18n-english-first.md`
 - **Acceptance**: A (core shell), H (localization)
 - **Milestone**: M4
-- **Status**: Partially automated in `scripts/e2e-settings-scroll.mjs` for pt-BR picker selection and live copy; the full locale list and OS Auto-resolution matrix remain documented.
+- **Status**: Partially automated in `scripts/e2e-settings-scroll.mjs` for zh-CN picker selection and live copy; the OS Auto-resolution matrix remains documented.
 
 ## E2E-091a: Theme changes keep the Windows frameless background aligned
 

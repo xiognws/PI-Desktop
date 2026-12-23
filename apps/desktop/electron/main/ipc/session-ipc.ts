@@ -666,6 +666,8 @@ export function registerSessionIpc({
         thinkingLevel?: SessionThinkingLevel;
         permissionMode?: "inherit" | "ask" | "accept-edits" | "auto";
         fastMode?: boolean;
+        /** `null` turns smart mode off; an object turns it on. */
+        smartMode?: Record<string, unknown> | null;
       },
     ) => {
       rejectNativeMutation(id, "configuration");

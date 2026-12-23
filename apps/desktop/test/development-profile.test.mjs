@@ -15,9 +15,6 @@ const {
   DEVELOPMENT_INSTALLATION_NAME,
   INSTALLATION_DATA_DIR_NAME,
   resolveDataDir,
-  usesWindowsSharedLayout,
-  WINDOWS_SHARED_DATA_DIR,
-  WINDOWS_SHARED_USER_DATA_DIR,
 } = await import("../electron/main/data-paths.ts");
 
 const indexSource = await readMainModule("index.ts");
@@ -36,11 +33,13 @@ test("a development build owns a different data directory than the shipped app",
     join(home, DEVELOPMENT_DATA_DIR_NAME),
   );
 
-  // A shipped installation must keep the directory its users already have, so
-  // the split can only have moved the development side.
-  assert.equal(INSTALLATION_DATA_DIR_NAME, ".pi-desktop");
-  assert.equal(DEVELOPMENT_DATA_DIR_NAME, ".pi-desktop-dev");
-  assert.equal(DEVELOPMENT_INSTALLATION_NAME, "PI-Desktop Dev");
+  // These names address data a user already has, so they answer to the
+  // adoption path in data-paths.ts, never to the display name. Deriving them
+  // from APP_NAME would relocate a database the first time the app was
+  // rebranded; DATA_IDENTIFIER keeps the PiWorkspace generation's names.
+  assert.equal(INSTALLATION_DATA_DIR_NAME, ".piworkspace");
+  assert.equal(DEVELOPMENT_DATA_DIR_NAME, ".piworkspace-dev");
+  assert.equal(DEVELOPMENT_INSTALLATION_NAME, "PiWorkspace Dev");
 });
 
 test("PI_DESKTOP_DATA_DIR still overrides either profile", () => {
@@ -89,49 +88,13 @@ test("applyDevelopmentUserData sets userData unless --user-data-dir is set", () 
     ["userData", join("/tmp/appData", DEVELOPMENT_INSTALLATION_NAME)],
   ]);
   calls.length = 0;
-  applyDevelopmentUserData(app, false, { platform: "linux", windowsRootAvailable: false });
+  applyDevelopmentUserData(app, false);
   assert.equal(calls.length, 0);
-  applyDevelopmentUserData(app, false, { platform: "win32", windowsRootAvailable: true });
-  assert.deepEqual(calls, [["userData", WINDOWS_SHARED_USER_DATA_DIR]]);
-  calls.length = 0;
   applyDevelopmentUserData(
     { ...app, commandLine: { hasSwitch: (name) => name === "user-data-dir" } },
     true,
   );
   assert.equal(calls.length, 0);
-});
-
-test("packaged Windows builds read D:\\PiWorkspace data by default", () => {
-  assert.equal(
-    usesWindowsSharedLayout(false, { platform: "win32", windowsRootAvailable: true }),
-    true,
-  );
-  assert.equal(
-    usesWindowsSharedLayout(true, { platform: "win32", windowsRootAvailable: true }),
-    false,
-  );
-  assert.equal(
-    usesWindowsSharedLayout(false, { platform: "linux", windowsRootAvailable: true }),
-    false,
-  );
-  assert.equal(
-    resolveDataDir({
-      override: undefined,
-      development: false,
-      home: join(tmpdir(), "pi-desktop-profile-home"),
-      windowsShared: true,
-    }),
-    WINDOWS_SHARED_DATA_DIR,
-  );
-  assert.equal(
-    resolveDataDir({
-      override: "D:\\CustomData",
-      development: false,
-      home: join(tmpdir(), "pi-desktop-profile-home"),
-      windowsShared: true,
-    }),
-    resolve("D:\\CustomData"),
-  );
 });
 
 test("a development build takes its own userData before the single-instance lock", async () => {
@@ -153,7 +116,7 @@ test("a development build takes its own userData before the single-instance lock
   // assertions against the developer's own state instead.
   assert.match(
     pathsSource,
-    /if \(development && !app\.commandLine\.hasSwitch\("user-data-dir"\)\) \{/,
+    /if \(app\.commandLine\.hasSwitch\("user-data-dir"\)\) return;/,
   );
   assert.match(
     pathsSource,
@@ -170,7 +133,10 @@ test("a development build takes its own userData before the single-instance lock
 
 test("main resolves one data directory and publishes it to everything below", () => {
   assert.match(installationSource, /const defaultDataDir = desktopDataDir\(isDevelopmentBuild\);/);
-  assert.match(entrySource, /prepareStorage\(defaultDataDir, !singleInstanceRequired\)/);
+  // `explicitDataDir` 鈥?never "we skipped the lock" 鈥?decides whether storage
+  // preferences are honoured: a build that published its own release root still
+  // reads the user's saved storage choice.
+  assert.match(entrySource, /prepareStorage\(defaultDataDir, explicitDataDir\)/);
   assert.match(indexSource, /const storage = getStorageBootstrap\(\);/);
   assert.match(indexSource, /const dataDir = storage\.preferences\.roots\.data;/);
   // The plugin runtime resolves this root from the environment rather than
@@ -182,12 +148,18 @@ test("main resolves one data directory and publishes it to everything below", ()
   // moving the write above `singleInstanceRequired` would make every launch
   // look like it had been given an explicit data directory and skip the lock.
   const lockVerdict = installationSource.indexOf(
-    "const singleInstanceRequired = !process.env.PI_DESKTOP_DATA_DIR;",
+    "const singleInstanceRequired = !dataDirWasExplicit;",
   );
   assert.ok(lockVerdict > 0);
   assert.doesNotMatch(installationSource, /process\.env\.PI_DESKTOP_DATA_DIR = dataDir;/);
   assert.match(entrySource, /from ["']\.\/installation["']/);
   assert.match(entrySource, /\.then\([\s\S]*?import\(["']\.\/index["']\)/);
+
+  // The release root is published before the lock verdict reads the override:
+  // `applyReleaseDataRoot` writes PI_DESKTOP_DATA_DIR for children, and the
+  // verdict below must see the caller's answer, not the build's own.
+  const publishesRoot = installationSource.indexOf("applyReleaseDataRoot(");
+  assert.ok(publishesRoot > 0 && publishesRoot < lockVerdict);
 });
 
 test("downstream data directories follow the profile instead of the shipped default", async () => {

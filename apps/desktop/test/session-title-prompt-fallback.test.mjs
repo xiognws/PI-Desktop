@@ -99,8 +99,8 @@ test("automatic AI titles stay plugin-owned", () => {
 
 test("the German, French and Spanish placeholders are recognized as default titles (#1755)", async (t) => {
   // The renderer lowercases chat.untitledTask before persisting; the host
-  // list and this legacy set must recognize those forms or auto-titling
-  // never runs in those locales. nav.newChat resolves through the same
+  // list and this legacy set must recognize those forms even though those
+  // locales are no longer shipped. nav.newChat resolves through the same
   // two-sided comparison.
   const locales = [
     ["de", "Neue Aufgabe", "Neuer Chat"],
@@ -108,16 +108,24 @@ test("the German, French and Spanish placeholders are recognized as default titl
     ["es", "Nueva tarea", "Nuevo chat"],
   ];
   for (const [locale, untitled, newChat] of locales) {
+    assert.equal(isDefaultSessionTitle(untitled), true, `${locale} untitledTask`);
     assert.equal(
-      catalogs[locale].chat.untitledTask,
-      untitled,
-      `${locale} catalog must still own its untitledTask label`,
+      isDefaultSessionTitle(untitled.toLowerCase()),
+      true,
+      `${locale} untitledTask lowercased`,
     );
+    assert.equal(isDefaultSessionTitle(newChat), true, `${locale} newChat`);
     assert.equal(
-      catalogs[locale].nav.newChat,
-      newChat,
-      `${locale} catalog must still own its newChat label`,
+      isDefaultSessionTitle(newChat.toLowerCase()),
+      true,
+      `${locale} newChat lowercased`,
     );
+  }
+
+  for (const [locale, untitled, newChat] of [
+    ["en", catalogs.en.chat.untitledTask, catalogs.en.nav.newChat],
+    ["zh-CN", catalogs["zh-CN"].chat.untitledTask, catalogs["zh-CN"].nav.newChat],
+  ]) {
     assert.equal(isDefaultSessionTitle(untitled), true, `${locale} untitledTask`);
     assert.equal(
       isDefaultSessionTitle(untitled.toLowerCase()),

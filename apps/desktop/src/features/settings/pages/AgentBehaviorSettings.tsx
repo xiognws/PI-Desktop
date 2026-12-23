@@ -69,6 +69,8 @@ export function AgentBehaviorSettings({
         <CommandShellRow settings={settings} saveSettings={saveSettings} />
       </SettingsCard>
 
+      <SmartModeSettingsCard settings={settings} saveSettings={saveSettings} />
+
       <SettingsCard title={t("settings.sessions")}>
         <SettingsRow title={t("settings.sessionAutoArchive")} description={t("settings.sessionAutoArchiveDesc")}>
           <SettingsMenuSelect
@@ -179,5 +181,102 @@ export function AgentBehaviorSettings({
 
       <ComputerUseSettings t={t} settings={settings} saveSettings={saveSettings} />
     </div>
+  );
+}
+
+/**
+ * Smart mode (ADR 0405): the app-wide model pair the composer's "smart" entry
+ * turns a conversation into. A session snapshots this pair on selection, so an
+ * edit here reaches live sessions through `sessions.syncSmartPair`.
+ */
+function SmartModeSettingsCard({
+  settings,
+  saveSettings,
+}: {
+  settings: AppSettings;
+  saveSettings: (patch: Partial<AppSettings>) => Promise<void>;
+}) {
+  const { t } = useTranslation();
+  const providers = useAppStore((state) => state.providers);
+  const modelsOf = (providerId: string | null | undefined) =>
+    (providers.find((row) => row.id === providerId)?.models ?? []).map((binding) => ({
+      id: binding.id,
+      label: binding.alias?.trim() || binding.id,
+    }));
+  const noneOption = [{ id: "", label: t("settings.smartModeNone") }];
+  const providerOptions = [...noneOption, ...providers.map((row) => ({ id: row.id, label: row.name }))];
+  return (
+    <SettingsCard title={t("settings.smartMode")} caption={t("settings.smartModeCaption")}>
+      <SettingsRow title={t("settings.smartModeMain")} description={t("settings.smartModeMainDesc")}>
+        <>
+          <SettingsMenuSelect
+            className="settings-permission-select"
+            label={t("settings.smartModeProvider")}
+            value={settings.smartModeMainProviderId ?? ""}
+            onChange={(id) =>
+              void saveSettings({
+                smartModeMainProviderId: id || null,
+                smartModeMainModelId: null,
+              })
+            }
+            options={providerOptions}
+          />
+          <SettingsMenuSelect
+            className="settings-permission-select"
+            label={t("settings.smartModeModel")}
+            value={settings.smartModeMainModelId ?? ""}
+            onChange={(id) => void saveSettings({ smartModeMainModelId: id || null })}
+            options={[...noneOption, ...modelsOf(settings.smartModeMainProviderId)]}
+          />
+        </>
+      </SettingsRow>
+      <SettingsRow title={t("settings.smartModeSub")} description={t("settings.smartModeSubDesc")}>
+        <>
+          <SettingsMenuSelect
+            className="settings-permission-select"
+            label={t("settings.smartModeProvider")}
+            value={settings.smartModeSubProviderId ?? ""}
+            onChange={(id) =>
+              void saveSettings({
+                smartModeSubProviderId: id || null,
+                smartModeSubModelId: null,
+              })
+            }
+            options={providerOptions}
+          />
+          <SettingsMenuSelect
+            className="settings-permission-select"
+            label={t("settings.smartModeModel")}
+            value={settings.smartModeSubModelId ?? ""}
+            onChange={(id) => void saveSettings({ smartModeSubModelId: id || null })}
+            options={[...noneOption, ...modelsOf(settings.smartModeSubProviderId)]}
+          />
+        </>
+      </SettingsRow>
+      <SettingsRow
+        title={t("settings.smartModeTurnRouting")}
+        description={t("settings.smartModeTurnRoutingDesc")}
+      >
+        <SettingsToggle
+          checked={settings.smartModeTurnRouting !== false}
+          label={t("settings.smartModeTurnRouting")}
+          onChange={() =>
+            void saveSettings({ smartModeTurnRouting: settings.smartModeTurnRouting === false })
+          }
+        />
+      </SettingsRow>
+      <SettingsRow
+        title={t("settings.smartModeDelegateToSub")}
+        description={t("settings.smartModeDelegateToSubDesc")}
+      >
+        <SettingsToggle
+          checked={settings.smartModeDelegateToSub !== false}
+          label={t("settings.smartModeDelegateToSub")}
+          onChange={() =>
+            void saveSettings({ smartModeDelegateToSub: settings.smartModeDelegateToSub === false })
+          }
+        />
+      </SettingsRow>
+    </SettingsCard>
   );
 }

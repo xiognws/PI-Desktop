@@ -128,4 +128,19 @@ export class ParentHostProxy {
   async dispose(): Promise<void> {
     this.close(new Error("parent host proxy disposed"));
   }
+
+  /** Durable-memory recall (ADR 0371); the runtime treats it as optional. */
+  async memoryRecall(input: {
+    query: string;
+    projectPath?: string;
+    sessionId?: string;
+    limit?: number;
+  }): Promise<unknown> {
+    return this.call("memory.recall", input);
+  }
+
+  /** Explicit user-read signal; fire-and-forget on the caller side. */
+  async memoryMarkUsed(ids: readonly string[]): Promise<unknown> {
+    return this.call("memory.mark_used", { ids: [...ids] });
+  }
 }

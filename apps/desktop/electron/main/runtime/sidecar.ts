@@ -22,6 +22,7 @@ import { registerPluginDevTools } from "../plugin-dev-tools";
 import { resolveLocalFile } from "../browser-view";
 import { catalogModelConfigFor } from "../models-dev-catalog";
 import { AgentSidecar } from "../agent-sidecar";
+import { ocrImageBytesCached } from "../image-ocr-cache.ts";
 import { relaxedNetworkPolicyEnabled } from "../endpoint-policy";
 import { OAUTH_AUTH_KIND, type VendorOAuth } from "../oauth";
 import type { AgentExtensionBridge } from "../agent-extensions";
@@ -421,6 +422,10 @@ export function createSidecarRuntime({
 
   const s = new AgentSidecar((text) => logger.child("agent", text));
   wireSidecar(s);
+  // Tool result images are OCR'd by the runtime through `image.ocr`.
+  s.setImageOcrResolver(({ data, mimeType }) =>
+    ocrImageBytesCached(data, mimeType ?? "image/png"),
+  );
   if (readPluginModelContext) {
     s.setPluginModelContextReader((params) => runtimeState.sidecar === s && !isQuitting()
       ? readPluginModelContext(params) : Promise.resolve({ contributions: [], hasProviders: true }));

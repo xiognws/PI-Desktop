@@ -12,11 +12,13 @@ mod file_batches;
 mod file_resources;
 mod keyboard;
 mod mcp_servers;
+mod memory;
 mod mode_runs;
 mod network_policy;
 mod network_proxy;
 mod notifications;
 mod permissions;
+mod pi_home;
 mod plans;
 mod plugin_sessions;
 mod plugin_usage;
@@ -39,6 +41,8 @@ mod sessions;
 mod ssh_askpass;
 mod state;
 mod task_slot;
+#[cfg(test)]
+mod test_temp;
 mod todos;
 mod tool_budget;
 mod tools;
@@ -94,13 +98,7 @@ async fn main() -> anyhow::Result<()> {
         .with_writer(std::io::stderr)
         .init();
 
-    let data_dir = std::env::var("PI_DESKTOP_DATA_DIR")
-        .map(std::path::PathBuf::from)
-        .unwrap_or_else(|_| {
-            dirs::home_dir()
-                .unwrap_or_else(|| std::path::PathBuf::from("."))
-                .join(".pi-desktop")
-        });
+    let data_dir = crate::pi_home::data_dir().unwrap_or_else(|| std::path::PathBuf::from("."));
 
     std::fs::create_dir_all(&data_dir)?;
     std::fs::create_dir_all(data_dir.join("logs"))?;
@@ -113,6 +111,25 @@ async fn main() -> anyhow::Result<()> {
 
     let state = Arc::new(Mutex::new(AppState::open(&data_dir)?));
     tracing::info!(path = %data_dir.display(), "host-core starting");
+    {
+        // The installation's own standing facts (platform, temp-file location,
+        // language) belong to every conversation, so they are seeded here rather
+        // than left to a session that happens to mention them.
+        let st = state.lock().await;
+        match memory::seed_installation_facts(&st.db, &data_dir) {
+            Ok(count) => tracing::info!(count, "installation memories in place"),
+            Err(error) => tracing::warn!(error = %error, "could not seed installation memories"),
+        }
+        // Recall reads the consolidated layers before raw facts, so something
+        // has to fill them while the user is not waiting on it (ADR 0426 s4).
+        // The pass needs its own connection: `Database` is neither `Clone` nor
+        // `Send`, and it must not hold the state lock while it works. SQLite
+        // serialises the writers, and the pass only touches the memory tables.
+        match crate::db::Database::open_in_dir(&data_dir) {
+            Ok(handle) => memory::start_background_pass(handle, memory::RAW_OBSERVATION_INTERVAL),
+            Err(error) => tracing::warn!(error = %error, "consolidation pass not started"),
+        }
+    }
     {
         // Sweep orphaned/stale session scratch dirs left behind by crashes or
         // deletions that bypassed session.delete (D114).

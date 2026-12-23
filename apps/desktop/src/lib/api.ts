@@ -36,6 +36,7 @@ import type {
   AgentQueuePushRequest,
   QueuedTurnSummary,
   AgentStatus,
+  ImageOcrStatusEvent,
   AskToolResolution,
   PendingInteractiveRequests,
   AgentInstructionFile,
@@ -200,6 +201,78 @@ import {
 } from "@pi-desktop/shared";
 
 export type ImportSource = "claude-code" | "opencode" | "codex" | "pi";
+
+export type MemoryScope = "global" | "project" | "session";
+export type MemoryKind = "fact" | "preference" | "decision" | "pitfall" | "procedure";
+export type MemorySource = "agent" | "user" | "import";
+
+/** One durable memory (ADR 0371); mirrors the host's `MemoryRecord`. */
+export type MemoryRecord = {
+  id: string;
+  scope: MemoryScope;
+  projectPath?: string | null;
+  sessionId?: string | null;
+  kind: MemoryKind;
+  title: string;
+  body: string;
+  tags: string[];
+  source: MemorySource;
+  confidence: number;
+  pinned: boolean;
+  useCount: number;
+  createdAt: number;
+  updatedAt: number;
+  lastUsedAt?: number | null;
+  validFrom: number;
+  validUntil?: number | null;
+  supersededBy?: string | null;
+};
+
+export type MemoryStats = {
+  total: number;
+  live: number;
+  pinned: number;
+  byScope: Record<string, number>;
+  byKind: Record<string, number>;
+};
+
+/** One recall hit (ADR 0393): the host's relevance ranking, not ours. */
+export type MemoryHit = {
+  memory: MemoryRecord;
+  /** BM25 score; lower is more relevant (SQLite convention). */
+  score: number;
+};
+
+export type MemoryListFilter = {
+  scope?: MemoryScope;
+  kind?: MemoryKind;
+  pinned?: boolean;
+  projectPath?: string;
+  sessionId?: string;
+  includeSuperseded?: boolean;
+  limit?: number;
+  offset?: number;
+};
+
+export type MemoryRecallInput = {
+  query: string;
+  scope?: MemoryScope;
+  projectPath?: string;
+  sessionId?: string;
+  limit?: number;
+};
+
+export type MemoryUpdateInput = {
+  id: string;
+  title?: string;
+  body?: string;
+  tags?: string[];
+  confidence?: number;
+  pinned?: boolean;
+};
+
+export type MemoryTidyResult = { removed: number; expired: number; overflow: number; superseded: number };
+
 // One definition, owned by the shared package (the host and sidecar use the
 // same shape); re-exported so existing renderer imports keep working.
 import type {
@@ -963,7 +1036,10 @@ export const api = {
   configureSession: (
     id: string,
     config: Pick<SessionSummary, "mode" | "providerId" | "modelId"> &
-      Partial<Pick<SessionSummary, "thinkingLevel" | "permissionMode" | "fastMode">>,
+      Partial<Pick<SessionSummary, "thinkingLevel" | "permissionMode" | "fastMode">> & {
+        /** `null` turns smart mode off; an object turns it on. */
+        smartMode?: import("@pi-desktop/shared").SmartModeSnapshot | null;
+      },
   ) =>
     invoke<{ session: SessionSummary }>(
       IPC.invoke.sessionConfigure,
@@ -1292,6 +1368,23 @@ export const api = {
     invoke<{ memory: ProjectMemory }>(IPC.invoke.projectMemorySave, {
       projectPath,
       entries,
+    }),
+  listMemories: (filter?: MemoryListFilter) =>
+    invoke<{ memories: MemoryRecord[]; total: number }>(IPC.invoke.memoryList, filter),
+  /** Relevance-ranked retrieval over the same store (ADR 0393). */
+  recallMemories: (input: MemoryRecallInput) =>
+    invoke<{ memories: MemoryHit[] }>(IPC.invoke.memoryRecall, input),
+  memoryStats: () => invoke<{ stats: MemoryStats }>(IPC.invoke.memoryStats),
+  updateMemory: (input: MemoryUpdateInput) =>
+    invoke<{ memory: MemoryRecord }>(IPC.invoke.memoryUpdate, input),
+  forgetMemory: (input: { id: string } | { sessionId: string }) =>
+    invoke<{ removed: number }>(IPC.invoke.memoryForget, input),
+  tidyMemories: (input?: { maxAgeDays?: number; minConfidence?: number; maxLive?: number; expire?: boolean; supersede?: boolean }) =>
+    invoke<MemoryTidyResult>(IPC.invoke.memoryTidy, input),
+  supersedeMemory: (id: string, replacementId: string) =>
+    invoke<{ superseded: string; replacementId: string }>(IPC.invoke.memorySupersede, {
+      id,
+      replacementId,
     }),
   cloneProject: (url: string) =>
     invoke<{ workspace: ProjectWorkspace | null; canceled?: boolean }>(
@@ -2034,6 +2127,13 @@ export const api = {
     if (!window.piDesktop?.on) return () => undefined;
     return window.piDesktop.on(IPC.event.menuCommand, (payload) =>
       listener((payload as { command: AppMenuCommand }).command),
+    );
+  },
+  /** Local OCR progress for the image chips still sitting in the draft. */
+  onImageOcrStatus: (listener: (event: ImageOcrStatusEvent) => void) => {
+    if (!window.piDesktop?.on) return () => undefined;
+    return window.piDesktop.on(IPC.event.imageOcrStatus, (payload) =>
+      listener((payload ?? {}) as ImageOcrStatusEvent),
     );
   },
   onBrowserState: (listener: (state: BrowserState) => void) => {

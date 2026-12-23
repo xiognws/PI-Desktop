@@ -42,6 +42,8 @@ export type ShutdownDependencies = {
   persistenceOutbox: PersistenceOutbox;
   inflightCheckpointer: InflightCheckpointer;
   flushEventPersistence: () => Promise<void>;
+  /** Write the smart router's per-session memory; synchronous and cheap. */
+  flushSmartRouting?: () => void;
   pluginPanels: Pick<PluginPanelHost, "closeAll">;
   plugins: Pick<PluginRuntime, "disposeAll">;
   userMcp: Pick<UserMcpRuntime, "disposeAll">;
@@ -70,6 +72,7 @@ export function registerShutdownHandlers({
   persistenceOutbox,
   inflightCheckpointer,
   flushEventPersistence,
+  flushSmartRouting,
   pluginPanels,
   plugins,
   userMcp,
@@ -199,6 +202,7 @@ export function registerShutdownHandlers({
       const sidecarShutdown = getSidecar()?.dispose();
       await Promise.allSettled([sidecarShutdown]);
       await inflightCheckpointer.flushAll();
+      flushSmartRouting?.();
       let persistenceTimer: ReturnType<typeof setTimeout> | undefined;
       try {
         const settled = await Promise.race([

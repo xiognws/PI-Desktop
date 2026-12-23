@@ -199,6 +199,7 @@ import {
   hostContentBlockText,
   restoredToolResultContent,
 } from "./tool-result-content.js";
+import { ocrToolResultImages } from "./tool-result-ocr.js";
 import { withExplicitRequired } from "./tool-schema.js";
 import { buildSessionContext, reprojectCheckpointContext } from "./session-context.js";
 import {
@@ -317,6 +318,8 @@ import { ExpertFinishGate, type RuntimeExpertConfig } from "./expert-finish-gate
 import { appendExpertCompactionReminder, assembleExpertSubagentTools, createRuntimeExpertFinishGate, evaluateExpertToolCommitGate, expertRoleSkillGuidance, extractLatestAssistantText, filterNonExpertToolNames, isPlanSafeToolDef, mergeMainExpertPluginTools, runExpertDeliveryLoop } from "./expert-runtime-bridge.js";
 import type { CustomSystemPrompt } from "./custom-system-prompt.js";
 import { projectMemoryPrompt } from "./project-memory-prompt.js";
+import { memoryContextPrefix, prependMemoryContext } from "./memory-context.js";
+import { createMemoryTool } from "./memory-agent-tool.js";
 import {
   pluginSkillsPrompt,
   pluginSkillsPromptSections,
@@ -1077,6 +1080,20 @@ export type AgentRuntimeOptions = {
   subagentModelKeys?: string[];
   /** Background skill review policy for this session (see SkillReviewPolicy). */
   skillReview?: SkillReviewPolicy;
+  /** Smart mode: default delegation model for `Task` without `model`. */
+  delegationDefaultModel?: string;
+  /** Smart mode: which tier this turn was routed to, and why. */
+  smartTurn?: { tier: "main" | "sub"; reason: string };
+  /** Smart mode: the strong half a stuck cheap turn continues on. */
+  escalation?: {
+    provider: RuntimeProviderConfig;
+    policy: {
+      afterToolErrors: number;
+      afterTotalToolErrors: number;
+      afterSteps: number;
+      afterBudgetUsed: number;
+    };
+  };
 };
 
 export type AgentRuntimeDiagnostic = {
@@ -1114,6 +1131,20 @@ export type RuntimeMatchConfig = {
   /** Resolved keys explicitly opted into Task.model selection; pins alone grant no override. */
   subagentModelKeys?: string[];
   skillReview?: SkillReviewPolicy;
+  /** Smart mode: default delegation model for `Task` without `model`. */
+  delegationDefaultModel?: string;
+  /** Smart mode: which tier this turn was routed to, and why. */
+  smartTurn?: { tier: "main" | "sub"; reason: string };
+  /** Smart mode: the strong half a stuck cheap turn continues on. */
+  escalation?: {
+    provider: RuntimeProviderConfig;
+    policy: {
+      afterToolErrors: number;
+      afterTotalToolErrors: number;
+      afterSteps: number;
+      afterBudgetUsed: number;
+    };
+  };
 };
 
 /**
@@ -1831,6 +1862,7 @@ export class DesktopAgentRuntime {
   private subagents: SubagentDefinition[];
   private subagentProviders: Record<string, RuntimeProviderConfig>;
   private subagentModelKeys: Set<string>;
+  private delegationDefaultModel?: string;
   /** On-demand Task.model grants; never mixed into launch opt-in matching. */
   private subagentOverrideProviders: Record<string, RuntimeProviderConfig>;
   /**
@@ -2088,6 +2120,10 @@ export class DesktopAgentRuntime {
   /** Aborts an in-flight review when a new turn arrives (foreground priority). */
   private skillReviewAbort?: AbortController;
   private execPluginToolDef?: (def: PluginToolDef) => AgentTool;
+  /** Body cache for the memory tool's skill-overlap check (ADR 0393). */
+  private skillBodies = new Map<string, { body: string; at: number }>();
+  /** How long a skill body read stays cached for the overlap check. */
+  private static readonly SKILL_BODY_CACHE_MS = 30_000;
   private compactionDiagnosticBudget?: {
     hardLimit: number;
     outputBudget: number;
@@ -2142,6 +2178,7 @@ export class DesktopAgentRuntime {
     this.subagents = opts.subagents ?? [];
     this.subagentProviders = opts.subagentProviders ?? {};
     this.subagentModelKeys = new Set(opts.subagentModelKeys ?? []);
+    this.delegationDefaultModel = opts.delegationDefaultModel;
     this.subagentOverrideProviders = {};
     if (!isCommandShellOption(opts.commandShell) || !opts.commandShell.available) {
       throw Object.assign(new Error("active command shell is invalid or unavailable"), {
@@ -3064,6 +3101,57 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     return createHash("sha256").update(parts.join("\n")).digest("hex");
   }
 
+  /**
+   * Recall memories relevant to this prompt (ADR 0371, ported from the
+   * PiWorkspace generation). The block goes into the user message, not the
+   * system prompt: recall changes every turn, and a system-prompt change
+   * rewrites the provider prompt-cache prefix. Best effort —
+   * `memoryContextPrefix` swallows host failures, and a host without the
+   * optional `memoryRecall` member simply yields no block.
+   */
+  private async recalledMemoryContext(
+    input: string | RuntimePrompt,
+  ): Promise<string | undefined> {
+    // Recall belongs to execution. Plan and Goal turns declare a denial-only
+    // tool set before any host action, and a memory read there would be the
+    // first thing they do; project instructions already carry the context a
+    // planning turn needs.
+    if (this.mode !== "agent") return undefined;
+    const query = typeof input === "string" ? input : input.text;
+    return memoryContextPrefix(this.host, query, {
+      projectPath: this.projectPath,
+      sessionId: this.sessionId,
+    });
+  }
+
+  /** The catalogue the memory tool compares against, with documents when readable. */
+  private async skillCatalogueForOverlap(): Promise<
+    { id: string; name?: string; description?: string; body?: string }[]
+  > {
+    const now = Date.now();
+    const out: { id: string; name?: string; description?: string; body?: string }[] = [];
+    for (const skill of this.pluginSkills) {
+      const cached = this.skillBodies.get(skill.id);
+      if (cached && now - cached.at < DesktopAgentRuntime.SKILL_BODY_CACHE_MS) {
+        out.push({ id: skill.id, name: skill.name, description: skill.description, body: cached.body });
+        continue;
+      }
+      let body = "";
+      try {
+        const read = await this.host.call<{ body?: string | null }>("skills.read", { id: skill.id });
+        body = read?.body ?? "";
+      } catch {
+        // Built-in and plugin skills have no user-library document; their
+        // description is all there is, and an unreadable skill must never block
+        // a memory write.
+        body = "";
+      }
+      this.skillBodies.set(skill.id, { body, at: now });
+      out.push({ id: skill.id, name: skill.name, description: skill.description, body });
+    }
+    return out;
+  }
+
   private composeSystemPrompt(): string {
     const projectPrompt = projectInstructionsPrompt(this.projectInstructions);
     const memoryPrompt = projectMemoryPrompt(this.projectMemory);
@@ -3363,6 +3451,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
       ["subagents", safeJson(this.subagents) === safeJson(config.subagents ?? [])],
       ["subagentProviders", safeJson(this.subagentProviders) === safeJson(config.subagentProviders ?? {})],
       ["subagentModelKeys", safeJson([...this.subagentModelKeys].sort()) === safeJson([...new Set(config.subagentModelKeys ?? [])].sort())],
+      ["delegationDefaultModel", (this.delegationDefaultModel ?? "") === (config.delegationDefaultModel ?? "")],
       ["trustedExtensions", trustedExtensionIds(this.trustedExtensionSpecs) === trustedExtensionIds(config.trustedExtensions ?? [])],
       ["expert", (this.expert?.generation ?? "") === (config.expert?.generation ?? "") && (this.expert?.version ?? "") === (config.expert?.version ?? "")],
       ["skillReview", safeJson(this.skillReviewPolicy) === safeJson(config.skillReview ?? {})],
@@ -4499,13 +4588,11 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
               typeof block.data === "string" &&
               typeof block.mimeType === "string"
             ) {
-              if (vision) {
-                imageBlocks.push({
-                  type: "image",
-                  data: block.data,
-                  mimeType: block.mimeType,
-                });
-              }
+              imageBlocks.push({
+                type: "image",
+                data: block.data,
+                mimeType: block.mimeType,
+              });
             }
           }
         };
@@ -4555,13 +4642,11 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
             ) {
               continue;
             }
-            if (vision) {
-              imageBlocks.push({
-                type: "image",
-                data: image.data,
-                mimeType: image.mimeType,
-              });
-            }
+            imageBlocks.push({
+              type: "image",
+              data: image.data,
+              mimeType: image.mimeType,
+            });
           }
           const { images: _images, ...rest } = rawContent;
           details = {
@@ -4589,8 +4674,15 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
           details = { errorKind: "aborted", result: details };
         } else if ((scripted || this.directTools) && result.denied) details = { denied: true, result: details };
         else if ((scripted || this.directTools) && result.errorCode === "TOOL_ABORTED") details = { errorKind: "aborted", result: details };
+        // Tool result images are read by local OCR first; the image block is
+        // dropped and kept only when OCR fails and the model can see images.
+        const modelImages = imageBlocks.length
+          ? await ocrToolResultImages(imageBlocks, vision, ({ data, mimeType }) =>
+              this.host.call<{ text?: string }>("image.ocr", { data, mimeType }),
+            )
+          : [];
         return {
-          content: [{ type: "text", text }, ...imageBlocks],
+          content: [{ type: "text", text }, ...modelImages],
           details,
           ...(terminateAfterMutationFailure ? { terminate: true } : {}),
           isError: result.isError === true || result.ok === false,
@@ -4732,6 +4824,20 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     const skillAuthoringTools: AgentTool[] = effectiveAgentLevel
       ? [createSkillManageTool(this.host, { projectPath: this.projectPath })]
       : [];
+    // The structured-memory tool (ADR 0393): the agent's own retain and recall
+    // surface, backed by the host's `memory.*` RPCs. Agent mode only — plan and
+    // goal turns keep their denial-only tool set — and skipped when a plugin
+    // already declared a `memory` tool, which takes the name.
+    const memoryTools: AgentTool[] =
+      effectiveAgentLevel && this.mode === "agent" && !allPluginTools.some((tool) => tool.name === "memory")
+        ? [
+            createMemoryTool(this.host, {
+              skills: () => this.skillCatalogueForOverlap(),
+              ...(this.projectPath ? { projectPath: this.projectPath } : {}),
+              sessionId: this.sessionId,
+            }),
+          ]
+        : [];
     const modeTools = [
       ...(effectiveAgentLevel && this.modeState.offersAgentModeOnlyTools() ? [this.buildEnterModeTool("plan")] : []),
       ...(this.mode === "plan" || this.planTaskActive ? [this.buildSubmitTool("plan")] : []),
@@ -4774,6 +4880,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
       ...pluginTools.filter(ordinary),
       ...skillTools,
       ...skillAuthoringTools,
+      ...memoryTools,
       ...modeTools,
       ...subagentTools,
       ...contextTools,
@@ -5706,7 +5813,13 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
         }
 
         const pinKey = definition.model && subagentModelKey(definition.model);
-        const override = modelOverride && !this.isDefinitionPinOverride(definition, modelOverride) ? modelOverride : undefined;
+        // Smart mode: a `Task` that names no model runs on the pair's cheap half
+        // when the session configures a delegation default.
+        const effectiveModelOverride =
+          modelOverride || (resumedChain ? "" : this.delegationDefaultModel ?? "");
+        const override = effectiveModelOverride && !this.isDefinitionPinOverride(definition, effectiveModelOverride)
+          ? effectiveModelOverride
+          : undefined;
         const sessionKey = `${this.provider.id}/${this.provider.modelId}`;
         let provider: RuntimeProviderConfig | undefined;
         let selected: DelegationModelSelection | undefined;
@@ -9490,13 +9603,28 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
         for (const entry of completionEntries) this.appendLiveEntry(entry.id, entry.message);
         this.setAgentMessages([...this.agent.state.messages, ...incomingMessages]);
         await this.agent.continue();
-      } else if (typeof modelInput === "string") {
-        await this.agent.prompt(modelInput);
       } else {
-        // pi's `(text, images)` form appends every image after the text; the
-        // message form keeps an inline image block where the user placed it,
-        // which is the same content `promptContent` already built above.
-        await this.agent.prompt(incomingUserMessage);
+        // Durable notes travel with the user message, not the system prompt
+        // (ADR 0337 / 0393). Recall is the only way memory enters a turn, so
+        // what it returns is what the model knows — the store can hold
+        // thousands of memories at a fixed context cost. A host without the
+        // optional recall member, or a non-agent mode, yields no prefix.
+        const memoryPrefix = await this.recalledMemoryContext(modelInput);
+        if (typeof modelInput === "string") {
+          await this.agent.prompt(memoryPrefix ? `${memoryPrefix}\n\n${modelInput}` : modelInput);
+        } else {
+          // pi's `(text, images)` form appends every image after the text; the
+          // message form keeps an inline image block where the user placed it,
+          // which is the same content `promptContent` already built above.
+          await this.agent.prompt(
+            memoryPrefix
+              ? {
+                  ...incomingUserMessage,
+                  content: prependMemoryContext(incomingUserMessage.content, memoryPrefix),
+                }
+              : incomingUserMessage,
+          );
+        }
       }
       await this.waitForIdleAndSteering();
       void this.extensionRunner?.emit("agent_settled", { type: "agent_settled" });

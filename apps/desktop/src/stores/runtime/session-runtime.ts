@@ -62,7 +62,10 @@ export type SessionConfiguration = Pick<
   SessionSummary,
   "mode"
 > &
-  Partial<Pick<SessionSummary, "providerId" | "modelId" | "thinkingLevel" | "permissionMode" | "fastMode">>;
+  Partial<Pick<SessionSummary, "providerId" | "modelId" | "thinkingLevel" | "permissionMode" | "fastMode">> & {
+    /** Absent leaves the stored pair alone, `null` turns smart mode off. */
+    smartMode?: SessionSummary["smartMode"] | null;
+  };
 
 export type SessionSelection = { id: string; intent: number };
 

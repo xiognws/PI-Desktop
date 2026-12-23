@@ -1,4 +1,4 @@
-import { runtimeToolDefinitions } from "./tool-binding";
+﻿import { runtimeToolDefinitions } from "./tool-binding";
 import { instructionRuntimeId } from "./context-providers";
 import { createSessionModelResolver } from "./session-model-resolution";
 import { join } from "node:path";
@@ -28,6 +28,7 @@ import {
   imageGenerationBindings,
   isAgentLikeMode,
   isCommandShellCatalog,
+  isImageGenerationModel,
   isImageOnlyChatModel,
   isLocalEngineBaseUrl,
   JEV_API_KEY_SECRET_REF,
@@ -62,6 +63,16 @@ import { probeModelList } from "../model-discovery";
 import type { RuntimeProvider } from "./provider-catalog";
 import { prepareExpertForTurnLaunch, type ExpertServices, type ExpertSidecarPayload } from "../experts/index";
 import { normalizeBaseMode, type SessionExpertBinding } from "@pi-desktop/shared";
+import {
+  type SmartCapabilities,
+  type SmartTier,
+  isSmartModeOptedOut,
+  smartTemplateFromSettings,
+  snapshotFromTemplate,
+  withSmartPair,
+} from "@pi-desktop/shared";
+import { ensureWorkerKey } from "./smart-worker-key";
+import { providerCanServe, type SmartRouting } from "./smart-routing";
 
 const ErrorCodes = {
   ...SharedErrorCodes,
@@ -106,6 +117,8 @@ export type SessionLaunchRuntimeDependencies = {
     contextWindow: number,
     metadata?: LiveContextWindowMetadata,
   ) => void;
+  /** Smart-mode turn routing: which half of the pair serves this turn. */
+  smartRouting?: SmartRouting;
 };
 
 export function createSessionLaunchRuntime({
@@ -125,6 +138,7 @@ export function createSessionLaunchRuntime({
   effectiveSubagentModelConfig,
   normalizeThinkingLevel,
   onLiveContextWindow,
+  smartRouting,
 }: SessionLaunchRuntimeDependencies) {
   const isHostUnavailable = (error: unknown): boolean =>
     (error as { errorCode?: string } | null | undefined)?.errorCode ===
@@ -384,6 +398,40 @@ export function createSessionLaunchRuntime({
     };
   }
 
+  /**
+   * What the cheap half of a pair can actually do.
+   */
+  function resolveSubCapabilities(
+    sub: { providerId: string; modelId: string },
+    rows: readonly RuntimeProvider[],
+    settings: any,
+  ): SmartCapabilities {
+    const row = rows.find((candidate) => candidate.id === sub.providerId);
+    const binding = row?.models?.find(
+      (model) => model.id.trim().toLowerCase() === sub.modelId.trim().toLowerCase(),
+    );
+    const modelConfig = row
+      ? catalogModelConfigFor(modelsDevCatalog, {
+          providerId: row.id,
+          vendorKey: row.vendorKey,
+          baseUrl: row.baseUrl,
+          apiStyle: row.apiStyle,
+          modelId: sub.modelId,
+        })
+      : undefined;
+    const catalogSeesImages = modelConfig ? visionFromModelConfig(modelConfig) : false;
+    return {
+      vision: binding?.supportsImages === false
+        ? false
+        : binding?.supportsImages === true || catalogSeesImages,
+      imageGeneration: isImageGenerationModel(
+        imageGenerationBindings(settings.imageGenerationModels, settings.imageGeneration),
+        sub.providerId,
+        sub.modelId,
+      ),
+    };
+  }
+
   async function resolveAgentRuntimeLaunch(
     sessionId: string,
     session: any,
@@ -401,6 +449,15 @@ export function createSessionLaunchRuntime({
        * Skills, plugins and tools against.
        */
       registerSession?: boolean;
+      /** Routing inputs for a session that runs on a model pair (smart mode). */
+      smart?: {
+        prompt: string;
+        attachments: number;
+        /** Of those attachments, the images: something has to be able to see them. */
+        imageAttachments?: number;
+        stagedMode: boolean;
+        override?: SmartTier;
+      };
     } = {},
   ) {
     if (!runtimeState.host) throw new Error("host unavailable");
@@ -413,6 +470,80 @@ export function createSessionLaunchRuntime({
     const commandShell = remoteWorkspace
       ? await remoteBoot!.workspaceCommandShell(remoteWorkspace.hostKey)
       : (await resolveEffectiveCommandShell()).effective!;
+    // Smart mode decides the tier before the session model is resolved, so a
+    // `sub` turn resolves the cheap binding through exactly the same path as a
+    // single-model session. The pair comes from the session snapshot (adopted
+    // from settings when missing or stale) and never sends an extra request.
+    type SmartLaunchPlan = ReturnType<SmartRouting["planTurn"]>;
+    let smartPlan: SmartLaunchPlan;
+    {
+      const settingsPair = smartTemplateFromSettings(
+        settings as Parameters<typeof smartTemplateFromSettings>[0],
+      );
+      if (settingsPair && !session.smartMode) {
+        session.smartMode = snapshotFromTemplate(settingsPair);
+        logger.app("session", "info", "smart pair adopted from settings", {
+          sessionId,
+          data: {
+            main: `${settingsPair.main.providerId}/${settingsPair.main.modelId}`,
+            sub: `${settingsPair.sub.providerId}/${settingsPair.sub.modelId}`,
+          },
+        });
+      }
+      if (session.smartMode && settingsPair && !isSmartModeOptedOut(session.smartMode)) {
+        const reconciled = withSmartPair(session.smartMode, settingsPair);
+        if (reconciled !== session.smartMode) {
+          session.smartMode = reconciled;
+          void runtimeState.host
+            ?.call("sessions.syncSmartPair", {
+              main: settingsPair.main,
+              sub: settingsPair.sub,
+              ...(typeof settings.smartModeTurnRouting === "boolean"
+                ? { turnRouting: settings.smartModeTurnRouting }
+                : {}),
+            })
+            .catch((error: unknown) => {
+              logger.app("session", "warn", "smart pair repair not stored", {
+                data: String(error),
+              });
+            });
+        }
+      }
+      const listed = await runtimeState.host!.call<{ providers: RuntimeProvider[] }>(
+        "providers.list",
+        { includeDisabled: false },
+      );
+      smartPlan =
+        overrides.smart && smartRouting
+          ? smartRouting.planTurn({
+              sessionId,
+              smartMode: session.smartMode,
+              providers: listed.providers,
+              prompt: overrides.smart.prompt,
+              attachments: overrides.smart.attachments,
+              imageAttachments: overrides.smart.imageAttachments ?? 0,
+              ...(session.smartMode?.sub
+                ? {
+                    subCapabilities: resolveSubCapabilities(
+                      session.smartMode.sub,
+                      listed.providers,
+                      settings,
+                    ),
+                  }
+                : {}),
+              stagedMode: overrides.smart.stagedMode,
+              messageCount: typeof session.messageCount === "number" ? session.messageCount : 0,
+              ...(overrides.smart.override ? { override: overrides.smart.override } : {}),
+            })
+          : null;
+      if (smartPlan && smartPlan.tier === "sub") {
+        overrides = {
+          ...overrides,
+          providerId: smartPlan.binding.providerId,
+          modelId: smartPlan.binding.modelId,
+        };
+      }
+    }
     const { provider, providers, secret, modelId, baseUrl, apiStyle, storedModel, modelConfig, thinkingCapabilities, thinkingLevel } =
       await resolveSessionModel(sessionId, session, settings, overrides);
     const projectPath =
@@ -497,7 +628,7 @@ export function createSessionLaunchRuntime({
     if (!remoteWorkspace && registerSession) sessionProjects.set(sessionId, projectPath ?? null);
     // Everything below is filtered by activation scope: a plugin, MCP server or
     // skill limited to certain projects must be invisible to a session on any
-    // other one — not merely refused when called, since a tool the model can see
+    // other one 鈥?not merely refused when called, since a tool the model can see
     // is a tool it will try.
     const userSkills = await activeUserSkills(projectPath, remoteWorkspace);
     await refreshUserMcp(projectPath);
@@ -515,7 +646,7 @@ export function createSessionLaunchRuntime({
     );
     // A mode-private skill is scoped by the session's mode: its id carries the
     // mode prefix, so a same-named global or plugin skill stays a different
-    // entry and a disabled or moved document is simply absent (issue #2544 §3).
+    // entry and a disabled or moved document is simply absent (issue #2544 搂3).
     const mode = normalizeMode(overrides.mode ?? session.mode ?? settings.defaultMode ?? "agent");
     const catalog = getModeCatalog?.();
     const legacy = await legacyPtcResources(runtimeState.host, catalog, mode, sessionId);
@@ -600,12 +731,32 @@ export function createSessionLaunchRuntime({
     // `availableForSubagents` is pre-resolved so the system prompt can list
     // them and the parent agent can pass them to `Task.model` without an
     // extra RPC round-trip. Statically pinned entries from definitions take
-    // precedence — they were resolved above with stricter diagnostics.
+    // precedence 鈥?they were resolved above with stricter diagnostics.
+    const smartHalves: Array<{ providerId: string; modelId: string; delegation: boolean }> =
+      smartPlan
+        ? [
+            {
+              providerId: smartPlan.snapshot.main.providerId,
+              modelId: smartPlan.snapshot.main.modelId,
+              delegation: false,
+            },
+            {
+              providerId: smartPlan.snapshot.sub.providerId,
+              modelId: smartPlan.snapshot.sub.modelId,
+              delegation: true,
+            },
+          ]
+        : [];
     const subagentModelKeys: string[] = [];
     for (const row of providers.providers) {
       if (!row.enabled) continue;
       for (const binding of row.models ?? []) {
-        if (!binding.availableForSubagents) continue;
+        const smartHalf = smartHalves.find(
+          (half) => half.providerId === row.id && half.modelId === binding.id,
+        );
+        if (!binding.availableForSubagents && !smartHalf) continue;
+        const authorizeForDelegation =
+          binding.availableForSubagents || smartHalf?.delegation === true;
         let key = `${row.vendorKey ?? row.name}/${binding.id}`;
         // Two provider rows can share a vendor alias. Opting in one row must
         // not authorize the credential-bearing pin resolved from another row.
@@ -613,8 +764,8 @@ export function createSessionLaunchRuntime({
           key = `${row.id}/${binding.id}`;
         }
         if (subagentBindings.providers[key]) {
-          subagentModelKeys.push(key);
-          continue; // already resolved, and independently opted in
+          if (authorizeForDelegation) subagentModelKeys.push(key);
+          continue; // already resolved, and independently opted in 鈥?unless this row is only the strong half
         }
         const isVendorAccount = row.authKind === OAUTH_AUTH_KIND;
         let apiKey = "";
@@ -673,8 +824,99 @@ export function createSessionLaunchRuntime({
           supportedThinkingLevels: [...caps.supportedThinkingLevels],
           ...(mc ? { modelConfig: mc } : {}),
         };
-        subagentModelKeys.push(key);
+        if (authorizeForDelegation) subagentModelKeys.push(key);
       }
+    }
+
+    const smartEscalationKey =
+      smartPlan && smartPlan.tier === "sub"
+        ? Object.keys(subagentBindings.providers).find((key) => {
+            const binding = subagentBindings.providers[key] as
+              | { id?: string; modelId?: string }
+              | undefined;
+            return (
+              binding?.id === smartPlan.snapshot.main.providerId &&
+              binding?.modelId === smartPlan.snapshot.main.modelId
+            );
+          })
+        : undefined;
+
+    const findSmartDelegationKey = (): string | undefined =>
+      smartPlan
+        ? subagentModelKeys.find((key) => {
+            const binding = subagentBindings.providers[key] as
+              | { id?: string; modelId?: string }
+              | undefined;
+            return (
+              binding?.id === smartPlan.snapshot.sub.providerId &&
+              binding?.modelId === smartPlan.snapshot.sub.modelId
+            );
+          })
+        : undefined;
+
+    let smartDelegationKey = findSmartDelegationKey();
+    if (!smartDelegationKey && smartPlan?.snapshot.policy.delegateToSub) {
+      const resolved = await ensureWorkerKey(
+        {
+          providerId: smartPlan.snapshot.sub.providerId,
+          modelId: smartPlan.snapshot.sub.modelId,
+        },
+        {
+          rows: providers.providers,
+          known: subagentBindings.providers as Record<
+            string,
+            { id?: string; modelId?: string } | undefined
+          >,
+          getSecret: async (providerId: string) =>
+            (
+              await runtimeState.host!.call<{ value?: string }>("providers.getSecret", {
+                id: providerId,
+              })
+            ).value ?? "",
+          buildBinding: async (row, modelId, apiKey) => {
+            const isVendorAccount = row.authKind === OAUTH_AUTH_KIND;
+            const fromCatalog = catalogModelConfigFor(modelsDevCatalog, {
+              providerId: row.id,
+              vendorKey: row.vendorKey,
+              baseUrl: row.baseUrl,
+              apiStyle: row.apiStyle,
+              modelId,
+            });
+            const catalogModelConfig = isVendorAccount
+              ? ((await vendorOAuth.bindingFor(row.id, modelId))?.modelConfig ?? fromCatalog)
+              : fromCatalog;
+            const effective = effectiveSubagentModelConfig(row, modelId, catalogModelConfig);
+            const caps = effective.capabilities;
+            return {
+              id: row.id,
+              name: row.name,
+              ...(row.vendorKey ? { vendorKey: row.vendorKey } : {}),
+              ...(row.baseUrl ? { baseUrl: row.baseUrl } : {}),
+              modelId,
+              apiKey,
+              ...(row.authKind ? { authKind: row.authKind } : {}),
+              ...(row.apiStyle ? { apiStyle: row.apiStyle } : {}),
+              ...optionalProviderHeaders(row.headers),
+              supportsReasoning: caps.supportsReasoning,
+              supportedThinkingLevels: [...caps.supportedThinkingLevels],
+              ...(effective.modelConfig ? { modelConfig: effective.modelConfig } : {}),
+            };
+          },
+        },
+      );
+      if (resolved.ok) {
+        if (resolved.entry) subagentBindings.providers[resolved.key] = resolved.entry;
+        if (!subagentModelKeys.includes(resolved.key)) subagentModelKeys.push(resolved.key);
+        smartDelegationKey = resolved.key;
+      }
+      logger.app("session", resolved.ok ? "info" : "warn", "smart worker delegation key", {
+        sessionId,
+        data: {
+          resolved: resolved.ok,
+          key: resolved.ok ? resolved.key : null,
+          reason: resolved.reason,
+        },
+      });
     }
 
     const subagentDiagnostics = [
@@ -792,7 +1034,7 @@ export function createSessionLaunchRuntime({
         },
         ...(jevApiKey ? { jevApiKey } : {}),
         // A disabled feature is absent from the prompt rather than advertised
-        // and refused on every call (ADR 0342 §13).
+        // and refused on every call (ADR 0342 搂13).
         ...(!legacy && isAgentLikeMode(mode) && settings.computerUse?.enabled === true
           ? { computerUseEnabled: true }
           : {}),
@@ -865,6 +1107,23 @@ export function createSessionLaunchRuntime({
         subagents,
         subagentProviders: subagentBindings.providers,
         subagentModelKeys,
+        ...(smartDelegationKey && smartPlan?.snapshot.policy.delegateToSub
+          ? { delegationDefaultModel: smartDelegationKey }
+          : {}),
+        ...(smartPlan ? { smartTurn: { tier: smartPlan.tier, reason: smartPlan.reason } } : {}),
+        ...(smartPlan?.tier === "sub" && smartEscalationKey
+          ? {
+              escalation: {
+                provider: subagentBindings.providers[smartEscalationKey],
+                policy: {
+                  afterToolErrors: smartPlan.snapshot.policy.escalateAfterToolErrors,
+                  afterTotalToolErrors: smartPlan.snapshot.policy.escalateAfterTotalToolErrors,
+                  afterSteps: smartPlan.snapshot.policy.escalateAfterSteps,
+                  afterBudgetUsed: smartPlan.snapshot.policy.escalateAfterBudgetUsed,
+                },
+              },
+            }
+          : {}),
       },
     };
   }

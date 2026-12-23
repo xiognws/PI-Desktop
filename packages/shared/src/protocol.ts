@@ -1,10 +1,19 @@
 export const PROTOCOL_VERSION = 11 as const;
-export const SCHEMA_VERSION = 45 as const;
+export const SCHEMA_VERSION = 47 as const;
 export const APP_ID = "net.aiuo.pi-desktop";
 /** Installation identity used for userData paths and compatibility. */
 export const APP_NAME = "PI-Desktop";
 /** Product name shown in the UI and packaging. */
 export const APP_DISPLAY_NAME = "Pi Workspace";
+
+/**
+ * Storage identifier, not branding. Names the data root folder
+ * (`D:\PiWorkspace` on Windows) and the derived directory names, so a
+ * rebrand never relocates user data. Inherited from the PiWorkspace
+ * generation so existing customers keep their database, skills and
+ * browsers in place (see `pi-home.ts`).
+ */
+export const DATA_IDENTIFIER = "PiWorkspace";
 export const APP_VERSION = "0.25.2-beta.3";
 
 export const APP_MENU_COMMANDS = [
@@ -71,6 +80,18 @@ export type LifecycleDialogRequest = {
   kind: LifecycleDialogKind;
 };
 export type LifecycleDialogDismiss = { requestId: string };
+
+/**
+ * Local OCR state for one image that entered the composer. `path` is the same
+ * composer reference path the renderer holds, so a badge can find its chip
+ * without moving file bytes across the boundary.
+ */
+export type ImageOcrStatusEvent = {
+  sessionId: string;
+  path: string;
+  state: "working" | "ready" | "failed";
+};
+
 export const IPC = {
   invoke: {
     storageGet: "pi-desktop/storage/get",
@@ -241,6 +262,13 @@ export const IPC = {
     projectPickFolders: "pi-desktop/project/pickFolders",
     projectMemoryGet: "pi-desktop/project/memory/get",
     projectMemorySave: "pi-desktop/project/memory/save",
+    memoryList: "pi-desktop/memory/list",
+    memoryRecall: "pi-desktop/memory/recall",
+    memoryStats: "pi-desktop/memory/stats",
+    memoryUpdate: "pi-desktop/memory/update",
+    memoryForget: "pi-desktop/memory/forget",
+    memoryTidy: "pi-desktop/memory/tidy",
+    memorySupersede: "pi-desktop/memory/supersede",
     projectGroupList: "pi-desktop/project-group/list",
     projectGroupCreateRemote: "pi-desktop/project-group/createRemote",
     projectGroupCreate: "pi-desktop/project-group/create",
@@ -588,6 +616,8 @@ export const IPC = {
      */
     pluginComposerSuggestion: "pi-desktop/plugin/composer/event/suggestion",
     composerFileLines: "pi-desktop/composer/event/fileLines",
+    /** Local OCR progress for one image chip that is still in the draft. */
+    imageOcrStatus: "pi-desktop/event/imageOcrStatus",
     /** A picked Browser element sent to the Composer (`BrowserElementAttachment`, #2393). */
     composerBrowserElement: "pi-desktop/composer/event/browserElement",
     windowMaximized: "pi-desktop/window/event/maximized",

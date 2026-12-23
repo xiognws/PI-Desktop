@@ -26,6 +26,110 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_session_todo_active
 /// Same DDL as the fresh schema, exposed for the v20 -> v21 migration.
 pub(crate) const SESSION_TODO_DDL: &str = session_todo_ddl!();
 
+/// The `memories` table and the indexes that back listing and scope lookups in
+/// one place, so the fresh schema and the v46 migration cannot drift (ADR 0371,
+/// ported from the PiWorkspace generation). The keyword index lives beside it
+/// in `memories_fts_ddl!`, because the trigram rebuild drops that table on its
+/// own. `IF NOT EXISTS` keeps the step a no-op on a database that already
+/// carries the store: an upgraded PiWorkspace profile holds up to 36 live
+/// memories that must survive the adoption untouched.
+macro_rules! memories_ddl {
+    () => {
+        r#"
+CREATE TABLE IF NOT EXISTS memories (
+  id            TEXT PRIMARY KEY,
+  scope         TEXT NOT NULL CHECK (scope IN ('global', 'project', 'session')),
+  project_path  TEXT,
+  session_id    TEXT,
+  kind          TEXT NOT NULL CHECK (kind IN (
+                  'fact', 'preference', 'decision', 'pitfall', 'procedure',
+                  'cross_kind'
+                )),
+  title         TEXT NOT NULL CHECK (
+                  length(title) > 0 AND length(title) <= 200
+                  AND instr(title, char(0)) = 0
+                ),
+  body          TEXT NOT NULL CHECK (
+                  length(body) > 0 AND length(body) <= 8000
+                  AND instr(body, char(0)) = 0
+                ),
+  tags          TEXT NOT NULL DEFAULT '[]',
+  source        TEXT NOT NULL CHECK (source IN ('agent', 'user', 'import')),
+  confidence    REAL NOT NULL DEFAULT 0.7 CHECK (confidence >= 0.0 AND confidence <= 1.0),
+  pinned        INTEGER NOT NULL DEFAULT 0 CHECK (pinned IN (0, 1)),
+  content_hash  TEXT NOT NULL CHECK (length(content_hash) = 64),
+  use_count     INTEGER NOT NULL DEFAULT 0 CHECK (use_count >= 0),
+  injected_count INTEGER NOT NULL DEFAULT 0 CHECK (injected_count >= 0),
+  -- When this memory was last placed into a prompt. NULL means "never seen",
+  -- which is distinct from "seen at the epoch".
+  last_injected_at INTEGER,
+  created_at    INTEGER NOT NULL,
+  updated_at    INTEGER NOT NULL,
+  last_used_at  INTEGER,
+  -- Bi-temporal columns: when the fact is true in the world (valid_*) is kept
+  -- apart from when the agent learned it (created_at/updated_at).
+  valid_from    INTEGER NOT NULL,
+  valid_until   INTEGER,
+  superseded_by TEXT,
+  -- ADR 0426: memory has a layer, an evidence chain and a freshness flag.
+  -- Every row starts raw; a consolidation pass promotes it.
+  layer         TEXT NOT NULL DEFAULT 'raw'
+                CHECK (layer IN ('raw', 'observation', 'mental_model')),
+  evidence_ids  TEXT,
+  proof_count   INTEGER NOT NULL DEFAULT 0 CHECK (proof_count >= 0),
+  stale         INTEGER NOT NULL DEFAULT 0 CHECK (stale IN (0, 1)),
+  CHECK ((scope = 'project') = (project_path IS NOT NULL)),
+  CHECK ((scope = 'session') = (session_id IS NOT NULL))
+);
+CREATE INDEX IF NOT EXISTS idx_memories_dedupe
+  ON memories(content_hash, scope, ifnull(project_path, ''), ifnull(session_id, ''));
+CREATE INDEX IF NOT EXISTS idx_memories_scope_created
+  ON memories(scope, created_at DESC);
+CREATE INDEX IF NOT EXISTS memories_layer_scan
+  ON memories(layer, scope, superseded_by, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_memories_project_used
+  ON memories(project_path, last_used_at DESC, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_memories_session_created
+  ON memories(session_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_memories_pinned
+  ON memories(use_count DESC, injected_count DESC) WHERE pinned = 1;
+CREATE INDEX IF NOT EXISTS idx_memories_live
+  ON memories(scope, created_at DESC) WHERE superseded_by IS NULL;
+"#
+    };
+}
+
+/// The structured-memory keyword index, split out so the trigram rebuild can
+/// drop and recreate it without restating the table.
+///
+/// `trigram` because the default `unicode61` tokenizer reads a whole Chinese
+/// phrase as one token: recall was English-only in practice for CJK. A trigram
+/// index answers any substring of three characters or more, in either script.
+macro_rules! memories_fts_ddl {
+    () => {
+        r#"
+CREATE VIRTUAL TABLE IF NOT EXISTS memories_fts USING fts5(
+  title,
+  body,
+  tags,
+  tokenize = 'trigram'
+);
+"#
+    };
+}
+
+/// The keyword index on its own, for the trigram rebuild.
+pub(crate) const MEMORIES_FTS_DDL: &str = memories_fts_ddl!();
+
+/// Table and indexes together, for migrations that converge an upgraded
+/// database on the fresh shape without restating the DDL.
+pub(crate) fn memories_schema() -> &'static str {
+    // The macro expands to a `'static` string literal; leeting it through a
+    // function keeps the call sites free of macro internals.
+    const SCHEMA: &str = memories_ddl!();
+    SCHEMA
+}
+
 pub(crate) const SCHEMA_LATEST: &str = concat!(
     r#"
 CREATE TABLE kv (
@@ -101,6 +205,8 @@ CREATE TABLE sessions (
   permission_mode TEXT NOT NULL DEFAULT 'inherit'
                 CHECK (permission_mode IN ('inherit', 'ask', 'accept-edits', 'auto')),
   fast_mode   INTEGER NOT NULL DEFAULT 0 CHECK (fast_mode IN (0, 1)),
+  -- Frozen Smart-mode template snapshot (schema v46); NULL means off.
+  smart_mode_json TEXT,
   -- Definition snapshot of a custom or staged mode (schema v29); NULL for
   -- builtin modes configured without one.
   mode_snapshot_hash TEXT,
@@ -119,6 +225,8 @@ CREATE INDEX idx_sessions_deleted ON sessions(deleted_at) WHERE deleted_at IS NO
 
 "#,
     session_todo_ddl!(),
+    memories_ddl!(),
+    memories_fts_ddl!(),
     r#"
 
 CREATE TABLE session_import_origins (

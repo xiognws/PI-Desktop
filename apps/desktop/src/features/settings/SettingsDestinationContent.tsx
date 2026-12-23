@@ -8,6 +8,7 @@ import { ProjectsPage } from "../../pages/ProjectsPage";
 import { AgentSkillsPage } from "../../components/settings/AgentSkillsPage";
 import { AgentMcpPage } from "../../components/settings/AgentMcpPage";
 import { AgentSubagentsPage } from "../../components/settings/AgentSubagentsPage";
+import { MemoryPane } from "../../components/settings/MemoryPane";
 import { RemoteHostsPage } from "../../components/settings/RemoteHostsPage";
 import { ConfigSyncPage } from "../../components/settings/ConfigSyncPage";
 import { VoiceSettingsSection } from "./voice/VoiceSettingsSection";
@@ -120,6 +121,8 @@ export function SettingsDestinationContent({
       {tab === "mcp" && <AgentMcpPage />}
 
       {tab === "subagents" && <AgentSubagentsPage />}
+
+      {tab === "memory" && <MemoryPane />}
 
       {tab === "instructions" && <AgentInstructionsSection />}
 

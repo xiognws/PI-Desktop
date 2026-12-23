@@ -1567,7 +1567,7 @@ async function runRevisionAcceptance(state) {
       title: "Revise a plan", mode: "agent", projectPath: state.workspace, providerId: provider.id, modelId: model,
     }]);
     await getPreloadResult(state, "taskEnterPlan", [{ sessionId: session.id }]);
-    await setLanguage(state, "pt-BR");
+    await setLanguage(state, "zh-CN");
     await reloadRenderer(state);
     await selectSession(state, session.id);
     await submitComposerPrompt(state, "Plan installation and deployment.");

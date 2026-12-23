@@ -54,6 +54,8 @@ type UseComposerModelMenuOptions = {
   controlsBlocked: boolean;
   configureActiveSession: (configuration: {
     mode: Mode; providerId?: string; modelId?: string; thinkingLevel: SessionThinkingLevel;
+    /** `null` leaves smart mode: one picked model is one model. */
+    smartMode?: import("@pi-desktop/shared").SmartModeSnapshot | null;
   }, targetSessionId?: string | null) => Promise<void>;
 };
 
@@ -332,6 +334,9 @@ export function useComposerModelMenu({
         providerId: candidate.id,
         modelId: nextModelId,
         thinkingLevel: nextThinkingLevel,
+        // Naming one model is naming *one* model: the chat leaves smart mode,
+        // and the next turn stops carrying a pair it no longer runs on.
+        smartMode: null,
       }, clickedSessionId);
       setQuery("");
       setModelHighlight(-1);

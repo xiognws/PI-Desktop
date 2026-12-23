@@ -1,6 +1,6 @@
 import { app, BrowserWindow } from "electron";
 import { APP_DISPLAY_NAME } from "@pi-desktop/shared";
-import { defaultDataDir, hasSingleInstanceLock, singleInstanceRequired } from "./installation";
+import { defaultDataDir, explicitDataDir, hasSingleInstanceLock } from "./installation";
 import { registerPluginSchemes } from "./plugin-schemes";
 import { prepareStorage } from "./storage/bootstrap";
 import { showStartupSplashOnce } from "./startup-splash";
@@ -28,7 +28,10 @@ if (hasSingleInstanceLock) {
     window?.show();
     window?.focus();
   });
-  void prepareStorage(defaultDataDir, !singleInstanceRequired)
+  // `explicitDataDir` — never "we skipped the lock" — decides whether storage
+  // preferences are honoured. A build that published its own release root still
+  // reads the user's saved storage choice; only a caller-named directory skips it.
+  void prepareStorage(defaultDataDir, explicitDataDir)
     .then(async () => {
       // The composition root blocks this thread for longer than the mark needs
       // to paint, so it is imported only once the mark is actually on screen.

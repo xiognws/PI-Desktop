@@ -24,6 +24,31 @@ function cacheWarmingSettingsChanged(patch: unknown, before: AppSettings, after:
     JSON.stringify(before[key]) !== JSON.stringify(after[key]));
 }
 
+/** The four settings keys that name the Smart-mode pair. */
+const SMART_PAIR_KEYS = [
+  "smartModeMainProviderId",
+  "smartModeMainModelId",
+  "smartModeSubProviderId",
+  "smartModeSubModelId",
+] as const;
+
+const smartPairOf = (settings: unknown) => {
+  const source = (settings ?? {}) as Record<string, unknown>;
+  return {
+    main: {
+      providerId: typeof source.smartModeMainProviderId === "string" ? source.smartModeMainProviderId : "",
+      modelId: typeof source.smartModeMainModelId === "string" ? source.smartModeMainModelId : "",
+    },
+    sub: {
+      providerId: typeof source.smartModeSubProviderId === "string" ? source.smartModeSubProviderId : "",
+      modelId: typeof source.smartModeSubModelId === "string" ? source.smartModeSubModelId : "",
+    },
+    ...(typeof source.smartModeTurnRouting === "boolean"
+      ? { turnRouting: source.smartModeTurnRouting }
+      : {}),
+  };
+};
+
 export type SettingsIpcDependencies = {
   registrar: IpcRegistrar;
   sendToRenderer: (channel: string, payload: unknown) => void;
@@ -106,6 +131,27 @@ export function registerSettingsIpc({
     let result: { ok: true };
     try {
       result = await owner.call<{ ok: true }>("settings.set", validatedSettings);
+      // Read before writing: the settings page is where a pair is edited for
+      // everyone, and a session only keeps a snapshot so that a turn has a
+      // concrete binding. Without this comparison the write looked global and
+      // behaved per-new-session.
+      const pairChanged = SMART_PAIR_KEYS.some(
+        (key) =>
+          (currentSettings as Record<string, unknown> | null)?.[key] !==
+          (prospectiveSettings as unknown as Record<string, unknown>)[key],
+      );
+      if (pairChanged) {
+        const pair = smartPairOf(prospectiveSettings);
+        if (pair.main.providerId && pair.main.modelId && pair.sub.providerId && pair.sub.modelId) {
+          try {
+            await owner.call("sessions.syncSmartPair", pair);
+            sendToRenderer(IPC.event.sessionsChanged, { reason: "session.smartModePair" });
+          } catch {
+            // The settings write already succeeded; a failed propagation is
+            // logged and re-applied by the next turn launch.
+          }
+        }
+      }
       if (getHost() === owner) {
         const invalidation = cacheWarmingSettingsChanged(validatedSettings, currentSettings, prospectiveSettings)
           ? getSidecar()?.call("agent.invalidateCacheWarming", { all: true }).catch(() => undefined)
