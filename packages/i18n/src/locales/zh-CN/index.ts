@@ -1748,6 +1748,8 @@ sklm: {
     builtinSkills: "内置技能",
     skillReviewUiTitle: "自我改进回顾",
     skillReviewUiDesc: "每个回合结束后审查技能库，把值得沉淀的经验写进技能；关闭后不再显示“技能回顾”行。",
+    skillReviewVisible: "显示回顾提示",
+    skillReviewVisibleHint: "后台技能回顾执行后，在对话中显示一行提示。",
     skillReviewNotice: "自我改进回顾：{{detail}}",
     skillReviewCreated: "已创建",
     skillReviewPatched: "已修补",

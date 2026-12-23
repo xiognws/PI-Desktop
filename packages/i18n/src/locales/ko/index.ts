@@ -1764,6 +1764,8 @@ sklm: {
     builtinSkills: "기본 제공 스킬",
     skillReviewUiTitle: "자가 개선 검토",
     skillReviewUiDesc: "매 턴이 끝난 뒤 스킬 라이브러리를 검토해 오래 남을 교훈을 기록합니다. 끄면 스킬 검토 행이 숨겨집니다.",
+    skillReviewVisible: "검토 알림 표시",
+    skillReviewVisibleHint: "백그라운드 스킬 검토가 실행된 후 대화에 한 줄로 표시합니다.",
     skillReviewNotice: "자가 개선 검토: {{detail}}",
     skillReviewCreated: "생성됨",
     skillReviewPatched: "패치됨",

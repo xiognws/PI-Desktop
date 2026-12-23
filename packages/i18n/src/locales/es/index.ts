@@ -1758,6 +1758,8 @@ waitingHintsDesc: "Muestra un consejo en la fila inferior del compositor que rot
     "builtinSkills": "Habilidades integradas",
     skillReviewUiTitle: "Revisión de mejora",
     skillReviewUiDesc: "Revisa la biblioteca de habilidades tras cada turno y escribe en ella las lecciones duraderas. Desactivado, oculta la fila de revisión.",
+    skillReviewVisible: "Mostrar avisos de revisión",
+    skillReviewVisibleHint: "Muestra una línea en la conversación cuando se ejecuta una revisión de habilidades en segundo plano.",
     skillReviewNotice: "Revisión de mejora: {{detail}}",
     skillReviewCreated: "creada",
     skillReviewPatched: "parcheada",

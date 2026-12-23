@@ -41,6 +41,7 @@ function fixture(toolName: ToolName) {
   }));
   const runtime = new DesktopAgentRuntime({
     sessionId: "stop-fixture", mode: "agent", thinkingLevel: "off",
+    skillReview: { enabled: false },
     provider: { id: "fixture", name: "Fixture", modelId: "fixture-model",
       baseUrl: "http://provider.invalid/v1", apiKey: "fixture-only", apiStyle: "chat_completions",
       supportsReasoning: false, supportedThinkingLevels: ["off"] },

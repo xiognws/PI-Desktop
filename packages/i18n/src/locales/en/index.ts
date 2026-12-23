@@ -1614,6 +1614,8 @@ sklm: {
     builtinSkills: "Built-in skills",
     skillReviewUiTitle: "Self-improvement review",
     skillReviewUiDesc: "Review the skill library after each turn and write durable lessons into it. Off hides the skill review row.",
+    skillReviewVisible: "Show review notices",
+    skillReviewVisibleHint: "Show a row in the conversation when a background skill review runs.",
     skillReviewNotice: "Self-improvement review: {{detail}}",
     skillReviewCreated: "created",
     skillReviewPatched: "patched",

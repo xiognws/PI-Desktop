@@ -217,6 +217,7 @@ function createRuntime(
     subagentProviders: Record<string, RuntimeProviderConfig>;
     subagentModelKeys: string[];
     pluginSkills: import("./plugin-skills-prompt.js").PluginSkillDef[];
+    skillReview: ConstructorParameters<typeof DesktopAgentRuntime>[0]["skillReview"];
     trustedExtensions: ConstructorParameters<typeof DesktopAgentRuntime>[0]["trustedExtensions"];
     readPluginModelContext: ConstructorParameters<typeof DesktopAgentRuntime>[0]["readPluginModelContext"];
     commandShell: CommandShellOption;
@@ -260,6 +261,7 @@ function createRuntime(
     projectInstructions: overrides.projectInstructions,
     projectMemory: overrides.projectMemory,
     pluginSkills: overrides.pluginSkills,
+    skillReview: overrides.skillReview,
     trustedExtensions: overrides.trustedExtensions,
     onEvent: overrides.onEvent ?? vi.fn(),
   });
@@ -1672,6 +1674,9 @@ describe("Task/read mixed-batch safety", () => {
     const runtime = createRuntime({
       host,
       ...options,
+      // This fixture isolates in-turn batch dispatch; the post-turn skill
+      // review would fork its own SubagentRun alongside the delegates.
+      skillReview: { enabled: false },
       onEvent: (envelope) => { events.push((envelope as any).event); },
       subagents: [{
         name: "explorer",
@@ -4981,6 +4986,7 @@ describe("DesktopAgentRuntime deferred tool catalog", () => {
       "Grep",
       "asktool",
       "Skill",
+      "skill_manage",
       // Goal runs as a staged mode the user selects; EnterGoalMode is gone.
       "EnterPlanMode",
       "TaskList",
@@ -11205,7 +11211,10 @@ describe("DesktopAgentRuntime plugin skills (D174)", () => {
     const runtime = createRuntime();
     const agent = (runtime as any).agent;
 
-    expect(agent.state.systemPrompt).not.toContain("# Skills");
+    // `# Writing to the skill library` is always present — the rules apply
+    // from the first turn. What depends on the library is the catalogue
+    // itself, and the tool that reads it.
+    expect(agent.state.systemPrompt).not.toContain("# Skills\n");
     expect(agent.state.tools.some((tool: any) => tool.name === "Skill")).toBe(false);
 
     await runtime.dispose();

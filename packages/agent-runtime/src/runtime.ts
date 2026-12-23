@@ -328,22 +328,6 @@ import { createSkillTool } from "./skill-tool.js";
 import { createSkillManageTool } from "./skill-manage-tool.js";
 import { SKILL_WRITING_RULES } from "./skill-authoring.js";
 import {
-  accrueReviewToolCalls,
-  canReview,
-  dedupeSkillLoads,
-  describeReviewAction,
-  REVIEW_DEFAULT_MIN_INTERVAL_SEC,
-  REVIEW_DEFAULT_MIN_TOOL_CALLS,
-  REVIEW_MEMORY_BLOCK,
-  reviewHistoryTail,
-  reviewToolsFrom,
-  ReviewActionCollector,
-  SKILL_REVIEW_DEFINITION,
-  SKILL_REVIEW_NO_LOOK_RETRY,
-  SKILL_REVIEW_PROMPT,
-  SKILL_REVIEW_TOOL_NOTE,
-} from "./skill-review-run.js";
-import {
   openCodeEndpointFromProvider,
   withOpenCodeSessionHeaders,
 } from "./opencode-session-headers.js";
@@ -2927,43 +2911,50 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     if (policy.enabled === false) return skipped("disabled");
     if (!this.isEffectiveAgentLevel()) return skipped("mode");
     if (this.skillReviewRunning) return emit({ outcome: "skipped", reason: "already-running" });
-    const gate = this.consumeTurnForReview(policy);
-    if (gate.material) return skipped("nothing-new");
-    if (gate.tooFewTools) return skipped("too-few-tools");
-    if (gate.cooled) return skipped("cooldown");
-
-    const declared = this.declaredTools();
-    const declaredSkill = declared.some((tool) => tool.name === SKILL_TOOL_NAME);
-    if (!declaredSkill && this.pluginSkills.length > 0) {
-      process.stderr.write(
-        `[agent-runtime] skill review fork has no Skill declaration while the catalog holds ${this.pluginSkills.length}; the fallback answers its loads\n`,
-      );
-    }
-    const tools = reviewToolsFrom([
-      ...declared,
-      ...(declaredSkill ? [] : [this.buildSkillTool()]),
-      ...(declared.some((tool) => tool.name === "skill_manage")
-        ? []
-        : [createSkillManageTool(this.host, { projectPath: this.projectPath })]),
-    ]);
-    const reviewTools = dedupeSkillLoads(tools);
-    if (!canReview(reviewTools)) {
-      const names = reviewTools.map((tool) => tool.name).sort();
-      this.emit({
-        type: "skill_review",
-        outcome: "skipped",
-        reason: `no-skill-tools:${names.join(",") || "none"}`,
-      });
-      return;
-    }
 
     const controller = new AbortController();
     this.skillReviewAbort = controller;
     this.skillReviewRunning = true;
-    this.lastReviewedMaterial = gate.materialKey;
+    let dispatched = false;
     try {
+      // The review prompt and its bookkeeping load on demand so the sidecar
+      // entry stays under the bundle size budget for sessions that never review.
+      const review = await import("./skill-review-run.js");
+      if (controller.signal.aborted || this.disposed) return;
+      const gate = this.consumeTurnForReview(policy, review);
+      if (gate.material) return skipped("nothing-new");
+      if (gate.tooFewTools) return skipped("too-few-tools");
+      if (gate.cooled) return skipped("cooldown");
+
+      const declared = this.declaredTools();
+      const declaredSkill = declared.some((tool) => tool.name === SKILL_TOOL_NAME);
+      if (!declaredSkill && this.pluginSkills.length > 0) {
+        process.stderr.write(
+          `[agent-runtime] skill review fork has no Skill declaration while the catalog holds ${this.pluginSkills.length}; the fallback answers its loads\n`,
+        );
+      }
+      const tools = review.reviewToolsFrom([
+        ...declared,
+        ...(declaredSkill ? [] : [this.buildSkillTool()]),
+        ...(declared.some((tool) => tool.name === "skill_manage")
+          ? []
+          : [createSkillManageTool(this.host, { projectPath: this.projectPath })]),
+      ]);
+      const reviewTools = review.dedupeSkillLoads(tools);
+      if (!review.canReview(reviewTools)) {
+        const names = reviewTools.map((tool) => tool.name).sort();
+        this.emit({
+          type: "skill_review",
+          outcome: "skipped",
+          reason: `no-skill-tools:${names.join(",") || "none"}`,
+        });
+        return;
+      }
+
+      dispatched = true;
+      this.lastReviewedMaterial = gate.materialKey;
       for (let attempt = 1; attempt <= 2; attempt += 1) {
-        const collector = new ReviewActionCollector();
+        const collector = new review.ReviewActionCollector();
         // A pinned review provider arrives resolved from Electron main; a pinned
         // model alone only swaps the model on the session's provider. Both keep
         // the session's credentials and wire style for everything not overridden.
@@ -2973,23 +2964,23 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
             ? { ...this.provider, modelId: policy.model }
             : this.provider;
         const run = new SubagentRun({
-          definition: SKILL_REVIEW_DEFINITION,
+          definition: review.SKILL_REVIEW_DEFINITION,
           sessionId: this.sessionId,
           parentToolCallId: "skill-review",
           task:
-            SKILL_REVIEW_PROMPT +
-            REVIEW_MEMORY_BLOCK +
-            (attempt === 1 ? "" : `\n\n${SKILL_REVIEW_NO_LOOK_RETRY}`),
-          systemPrompt: SKILL_REVIEW_TOOL_NOTE,
+            review.SKILL_REVIEW_PROMPT +
+            review.REVIEW_MEMORY_BLOCK +
+            (attempt === 1 ? "" : `\n\n${review.SKILL_REVIEW_NO_LOOK_RETRY}`),
+          systemPrompt: review.SKILL_REVIEW_TOOL_NOTE,
           tools: reviewTools,
           provider: reviewProvider,
           thinkingLevel: "off",
-          initialMessages: reviewHistoryTail(this.agent.state.messages),
+          initialMessages: review.reviewHistoryTail(this.agent.state.messages),
           onEvent: (envelope) => collector.record(envelope.event),
           signal: controller.signal,
         });
         const result = await run.run();
-        const summary = collector.actions().map(describeReviewAction);
+        const summary = collector.actions().map(review.describeReviewAction);
         if (summary.length > 0) {
           emit({ outcome: "applied", actions: summary });
         } else if (result.status === "completed" && collector.toolCallCount() === 0 && attempt < 2) {
@@ -3008,8 +2999,8 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
       });
     } finally {
       this.skillReviewRunning = false;
-      this.skillReviewAbort = undefined;
-      this.lastSkillReviewAt = Date.now();
+      if (this.skillReviewAbort === controller) this.skillReviewAbort = undefined;
+      if (dispatched) this.lastSkillReviewAt = Date.now();
     }
   }
 
@@ -3019,15 +3010,18 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
    * that declines, a fork that fails, and an interrupted turn all still spent
    * their tool calls, and the next turn must be measured on its own work.
    */
-  private consumeTurnForReview(policy: SkillReviewPolicy): {
+  private consumeTurnForReview(
+    policy: SkillReviewPolicy,
+    review: typeof import("./skill-review-run.js"),
+  ): {
     material: boolean;
     materialKey: string;
     tooFewTools: boolean;
     cooled: boolean;
   } {
-    const minToolCalls = policy.afterToolCalls ?? REVIEW_DEFAULT_MIN_TOOL_CALLS;
-    const minIntervalSec = policy.minIntervalSec ?? REVIEW_DEFAULT_MIN_INTERVAL_SEC;
-    const accrual = accrueReviewToolCalls(
+    const minToolCalls = policy.afterToolCalls ?? review.REVIEW_DEFAULT_MIN_TOOL_CALLS;
+    const minIntervalSec = policy.minIntervalSec ?? review.REVIEW_DEFAULT_MIN_INTERVAL_SEC;
+    const accrual = review.accrueReviewToolCalls(
       this.turnToolCallsSinceReview,
       this.turnToolCalls,
       minToolCalls,

@@ -1759,6 +1759,8 @@ waitingHintsDesc: "Zeigt einen Tipp in der untersten Zeile des Eingabefelds, der
     "builtinSkills": "Integrierte Skills",
     skillReviewUiTitle: "Selbstverbesserungs-Review",
     skillReviewUiDesc: "Prüft die Skill-Bibliothek nach jeder Runde und schreibt dauerhafte Lehren hinein. Ausgeblendet wird die Skill-Review-Zeile.",
+    skillReviewVisible: "Review-Hinweise anzeigen",
+    skillReviewVisibleHint: "Zeigt nach einer Hintergrund-Skill-Überprüfung eine Zeile im Gespräch an.",
     skillReviewNotice: "Selbstverbesserungs-Review: {{detail}}",
     skillReviewCreated: "erstellt",
     skillReviewPatched: "gepatcht",

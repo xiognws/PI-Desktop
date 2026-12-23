@@ -91,6 +91,7 @@ function fixture(steps: Step[], retryAfterMs = 1) {
     mode: "agent",
     provider,
     thinkingLevel: "off",
+    skillReview: { enabled: false },
     commandShell: {
       id: "bash",
       label: "Bash",

@@ -1759,6 +1759,8 @@ sklm: {
     builtinSkills: "Yerleşik beceriler",
     skillReviewUiTitle: "Kendini geliştirme incelemesi",
     skillReviewUiDesc: "Her turdan sonra beceri kitaplığını inceler ve kalıcı dersleri oraya yazar. Kapalıyken beceri incelemesi satırı gizlenir.",
+    skillReviewVisible: "İnceleme bildirimlerini göster",
+    skillReviewVisibleHint: "Arka planda beceri incelemesi çalıştığında konuşmada bir satır gösterir.",
     skillReviewNotice: "Kendini geliştirme incelemesi: {{detail}}",
     skillReviewCreated: "oluşturuldu",
     skillReviewPatched: "yamalandı",

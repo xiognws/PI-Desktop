@@ -1748,6 +1748,8 @@ sklm: {
     builtinSkills: "內建技能",
     skillReviewUiTitle: "自我改進回顧",
     skillReviewUiDesc: "每個回合結束後審查技能庫，把值得沉澱的經驗寫進技能；關閉後不再顯示「技能回顧」列。",
+    skillReviewVisible: "顯示回顧提示",
+    skillReviewVisibleHint: "背景技能回顧執行後，在對話中顯示一行提示。",
     skillReviewNotice: "自我改進回顧：{{detail}}",
     skillReviewCreated: "已建立",
     skillReviewPatched: "已修補",

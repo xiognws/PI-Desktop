@@ -1584,6 +1584,8 @@ export const ptBR = {
     builtinSkills: "Habilidades integradas",
     skillReviewUiTitle: "Revisão de autoaperfeiçoamento",
     skillReviewUiDesc: "Revisa a biblioteca de habilidades após cada turno e grava lições duradouras nela. Desativado, oculta a linha de revisão.",
+    skillReviewVisible: "Mostrar avisos de revisão",
+    skillReviewVisibleHint: "Mostra uma linha na conversa quando uma revisão de habilidades em segundo plano é executada.",
     skillReviewNotice: "Revisão de autoaperfeiçoamento: {{detail}}",
     skillReviewCreated: "criada",
     skillReviewPatched: "corrigida",
