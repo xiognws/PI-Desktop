@@ -1,4 +1,5 @@
 /** Shared public types grouped by the owning application domain. */
+import type { SmartModeSnapshot } from "../smart-mode.js";
 import type { RemoteWorkspace } from "./workspace.js";
 import type { Mode } from "./common.js";
 import type { BaseMode, SessionExpertBinding, SessionTaskSlot } from "../session-experts.js";
@@ -72,6 +73,13 @@ export type SessionSummary = {
    * omit it, meaning off.
    */
   fastMode?: boolean;
+  /**
+   * Smart mode (ADR smart-mode): the model pair this conversation runs on and
+   * the policy that routed its turns. A snapshot of the template, not a
+   * reference to it — editing a template later must not rewrite a conversation.
+   * Older hosts, remote sessions and single-model chats omit it.
+   */
+  smartMode?: SmartModeSnapshot;
   /** Effective capability for this session's exact provider/model pair. */
   supportsReasoning?: boolean;
   /** Effective image-input capability for this session's exact model. */

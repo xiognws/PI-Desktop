@@ -1071,6 +1071,20 @@ export type AgentRuntimeOptions = {
   subagentProviders?: Record<string, RuntimeProviderConfig>;
   /** Resolved keys explicitly opted into Task.model selection; pins alone grant no override. */
   subagentModelKeys?: string[];
+  /** Smart mode: default delegation model for `Task` without `model`. */
+  delegationDefaultModel?: string;
+  /** Smart mode: which tier this turn was routed to, and why. */
+  smartTurn?: { tier: "main" | "sub"; reason: string };
+  /** Smart mode: the strong half a stuck cheap turn continues on. */
+  escalation?: {
+    provider: RuntimeProviderConfig;
+    policy: {
+      afterToolErrors: number;
+      afterTotalToolErrors: number;
+      afterSteps: number;
+      afterBudgetUsed: number;
+    };
+  };
 };
 
 export type AgentRuntimeDiagnostic = {
@@ -1107,6 +1121,20 @@ export type RuntimeMatchConfig = {
   subagentProviders?: Record<string, RuntimeProviderConfig>;
   /** Resolved keys explicitly opted into Task.model selection; pins alone grant no override. */
   subagentModelKeys?: string[];
+  /** Smart mode: default delegation model for `Task` without `model`. */
+  delegationDefaultModel?: string;
+  /** Smart mode: which tier this turn was routed to, and why. */
+  smartTurn?: { tier: "main" | "sub"; reason: string };
+  /** Smart mode: the strong half a stuck cheap turn continues on. */
+  escalation?: {
+    provider: RuntimeProviderConfig;
+    policy: {
+      afterToolErrors: number;
+      afterTotalToolErrors: number;
+      afterSteps: number;
+      afterBudgetUsed: number;
+    };
+  };
 };
 
 /** Tool calls ride in the assistant content array as `type: "toolCall"`. A
@@ -1807,6 +1835,7 @@ export class DesktopAgentRuntime {
   private subagents: SubagentDefinition[];
   private subagentProviders: Record<string, RuntimeProviderConfig>;
   private subagentModelKeys: Set<string>;
+  private delegationDefaultModel?: string;
   /** On-demand Task.model grants; never mixed into launch opt-in matching. */
   private subagentOverrideProviders: Record<string, RuntimeProviderConfig>;
   /**
@@ -2101,6 +2130,7 @@ export class DesktopAgentRuntime {
     this.subagents = opts.subagents ?? [];
     this.subagentProviders = opts.subagentProviders ?? {};
     this.subagentModelKeys = new Set(opts.subagentModelKeys ?? []);
+    this.delegationDefaultModel = opts.delegationDefaultModel;
     this.subagentOverrideProviders = {};
     if (!isCommandShellOption(opts.commandShell) || !opts.commandShell.available) {
       throw Object.assign(new Error("active command shell is invalid or unavailable"), {
@@ -3105,6 +3135,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
       ["subagents", safeJson(this.subagents) === safeJson(config.subagents ?? [])],
       ["subagentProviders", safeJson(this.subagentProviders) === safeJson(config.subagentProviders ?? {})],
       ["subagentModelKeys", safeJson([...this.subagentModelKeys].sort()) === safeJson([...new Set(config.subagentModelKeys ?? [])].sort())],
+      ["delegationDefaultModel", (this.delegationDefaultModel ?? "") === (config.delegationDefaultModel ?? "")],
       ["trustedExtensions", trustedExtensionIds(this.trustedExtensionSpecs) === trustedExtensionIds(config.trustedExtensions ?? [])],
       ["expert", (this.expert?.generation ?? "") === (config.expert?.generation ?? "") && (this.expert?.version ?? "") === (config.expert?.version ?? "")],
       ["contextStrategy", this.coordinator.matches(config.contextStrategy)],
@@ -5444,7 +5475,13 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
         }
 
         const pinKey = definition.model && subagentModelKey(definition.model);
-        const override = modelOverride && !this.isDefinitionPinOverride(definition, modelOverride) ? modelOverride : undefined;
+        // Smart mode: a `Task` that names no model runs on the pair's cheap half
+        // when the session configures a delegation default.
+        const effectiveModelOverride =
+          modelOverride || (resumedChain ? "" : this.delegationDefaultModel ?? "");
+        const override = effectiveModelOverride && !this.isDefinitionPinOverride(definition, effectiveModelOverride)
+          ? effectiveModelOverride
+          : undefined;
         const sessionKey = `${this.provider.id}/${this.provider.modelId}`;
         let provider: RuntimeProviderConfig | undefined;
         let selected: DelegationModelSelection | undefined;

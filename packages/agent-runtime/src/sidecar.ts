@@ -167,6 +167,20 @@ type RuntimeParams = {
   subagentProviders?: Record<string, RuntimeProviderConfig>;
   /** Opted-in override keys, separate from definition-only pinned bindings. */
   subagentModelKeys?: string[];
+  /** Smart mode: default delegation model for `Task` without `model`. */
+  delegationDefaultModel?: string;
+  /** Smart mode: which tier this turn was routed to, and why. */
+  smartTurn?: { tier: "main" | "sub"; reason: string };
+  /** Smart mode: the strong half a stuck cheap turn continues on. */
+  escalation?: {
+    provider: RuntimeProviderConfig;
+    policy: {
+      afterToolErrors: number;
+      afterTotalToolErrors: number;
+      afterSteps: number;
+      afterBudgetUsed: number;
+    };
+  };
   scratchDir?: string;
   /** Per-session visualization directory; omitted for remote sessions. */
   visualizationsDir?: string;
@@ -372,6 +386,11 @@ async function runtimeFor(
     subagents,
     subagentProviders,
     subagentModelKeys,
+    ...(params.delegationDefaultModel
+      ? { delegationDefaultModel: params.delegationDefaultModel }
+      : {}),
+    ...(params.smartTurn ? { smartTurn: params.smartTurn } : {}),
+    ...(params.escalation ? { escalation: params.escalation } : {}),
     projectPath: params.projectPath,
     remoteWorkspace: params.remoteWorkspace,
     workspaceRoot: params.workspaceRoot,

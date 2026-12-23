@@ -373,6 +373,7 @@ export const fr = {
     sessionMissing: "Cette session n'existe plus",
   },
   "chat": {
+    smartModeEntry: "Smart mode",
     "expertChecking": "Vérification par l’expert {{expert}}…",
     "expertRevising": "Révision par l’expert {{expert}} (#{{count}})…",
     "contextCard": {
@@ -1226,7 +1227,19 @@ export const fr = {
   },
   "settings": {
     "startupGuide": "Guide de démarrage",
-    "startupGuideDesc": "Revoir les conseils de configuration du modèle et du raccourci du lanceur de plugins.",
+    smartMode: "Smart mode",
+    smartModeCaption: "Run a conversation on a pair of models: a strong one that plans and answers, and a cheap one that takes the mechanical turns and the work the strong one hands off.",
+    smartModeMain: "Main model",
+    smartModeMainDesc: "Plans, judges and answers. Every turn the router cannot prove mechanical stays here.",
+    smartModeSub: "Secondary model",
+    smartModeSubDesc: "Takes short mechanical turns and delegated subagent work. It needs its own working credential.",
+    smartModeProvider: "Provider",
+    smartModeModel: "Model",
+    smartModeNone: "Not set",
+    smartModeTurnRouting: "Route simple turns",
+    smartModeTurnRoutingDesc: "Off keeps every turn on the main model and leaves only subagent delegation.",
+    smartModeDelegateToSub: "Hand subagent work to the secondary model",
+    smartModeDelegateToSubDesc: "A subagent task that names no model runs on the secondary model.",    "startupGuideDesc": "Revoir les conseils de configuration du modèle et du raccourci du lanceur de plugins.",
     "openStartupGuide": "Ouvrir le guide",
     browserCookies: {
       title: "État de connexion du navigateur",

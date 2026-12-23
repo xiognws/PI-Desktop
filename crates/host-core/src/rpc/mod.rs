@@ -2408,6 +2408,28 @@ pub(crate) async fn handle_request(
             let mut settings = normalize_settings_value(merge_settings_value(stored, params));
             prune_unresolvable_image_bindings(&st.db, &mut settings)
                 .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?;
+            // Editing the Smart-mode pair in Settings is a global action: keep
+            // live sessions that run on the pair in sync with the new bindings.
+            if let (Some(main_provider), Some(main_model), Some(sub_provider), Some(sub_model)) = (
+                settings
+                    .get("smartModeMainProviderId")
+                    .and_then(Value::as_str),
+                settings.get("smartModeMainModelId").and_then(Value::as_str),
+                settings
+                    .get("smartModeSubProviderId")
+                    .and_then(Value::as_str),
+                settings.get("smartModeSubModelId").and_then(Value::as_str),
+            ) {
+                sessions::sync_smart_pair(
+                    &st.db,
+                    (main_provider, main_model),
+                    (sub_provider, sub_model),
+                    settings
+                        .get("smartModeTurnRouting")
+                        .and_then(Value::as_bool),
+                )
+                .map_err(|e| rpc_err(5000, e.to_string(), "INTERNAL"))?;
+            }
             st.db
                 .set_setting("app", &settings)
                 .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?;
@@ -2646,6 +2668,17 @@ pub(crate) async fn handle_request(
         "session.create" => {
             let thinking_level = thinking_level_param(&params)?;
             let fast_mode = fast_mode_param(&params)?.unwrap_or(false);
+            let smart_mode = match params.get("smartMode") {
+                None | Some(Value::Null) => None,
+                Some(value @ Value::Object(_)) => Some(value.clone()),
+                Some(_) => {
+                    return Err(rpc_err(
+                        1002,
+                        "smartMode must be an object or null",
+                        "INVALID_PARAMS",
+                    ))
+                }
+            };
             let permission_parent = permission_parent_param(&params)?;
             // ADR 0329: an isolated session gets its own git worktree.
             let isolated = params
@@ -2710,6 +2743,7 @@ pub(crate) async fn handle_request(
                     thinking_level,
                     permission_mode,
                     fast_mode,
+                    smart_mode,
                 },
                 params.get("modeSnapshot"),
             )
@@ -2852,6 +2886,38 @@ pub(crate) async fn handle_request(
             todos::get_from(&st, session_id)
         }
 
+        "session.syncSmartPair" => {
+            let binding = |key: &str| -> Result<(String, String), JsonRpcError> {
+                let entry = params
+                    .get(key)
+                    .ok_or_else(|| rpc_err(1002, format!("{key} required"), "INVALID_PARAMS"))?;
+                let provider = entry
+                    .get("providerId")
+                    .and_then(|v| v.as_str())
+                    .ok_or_else(|| {
+                        rpc_err(1002, format!("{key}.providerId required"), "INVALID_PARAMS")
+                    })?;
+                let model = entry
+                    .get("modelId")
+                    .and_then(|v| v.as_str())
+                    .ok_or_else(|| {
+                        rpc_err(1002, format!("{key}.modelId required"), "INVALID_PARAMS")
+                    })?;
+                Ok((provider.to_string(), model.to_string()))
+            };
+            let main = binding("main")?;
+            let sub = binding("sub")?;
+            let st = state.lock().await;
+            let turn_routing = params.get("turnRouting").and_then(Value::as_bool);
+            let updated = sessions::sync_smart_pair(
+                &st.db,
+                (main.0.as_str(), main.1.as_str()),
+                (sub.0.as_str(), sub.1.as_str()),
+                turn_routing,
+            )
+            .map_err(|e| rpc_err(5000, e.to_string(), "INTERNAL"))?;
+            Ok(json!({ "updated": updated }))
+        }
         "session.configure" => session_configuration::configure(&state, &tx, params).await,
         "session.configureModel" => session_configuration::configure_model(&state, params).await,
         "session.delete" => {

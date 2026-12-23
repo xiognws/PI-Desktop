@@ -55,7 +55,7 @@ pub fn configure_model(
     }
     let changed = db.conn().execute(
         "UPDATE sessions SET provider_id = ?2, model_id = ?3, thinking_level = ?4,
-         updated_at = ?5 WHERE id = ?1 AND deleted_at IS NULL",
+         smart_mode_json = NULL, updated_at = ?5 WHERE id = ?1 AND deleted_at IS NULL",
         params![id, provider, model, thinking, now_ms()],
     )?;
     if changed == 0 {
