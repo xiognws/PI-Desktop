@@ -106,6 +106,41 @@ pub(crate) fn upsert_project_row(conn: &Connection, raw: &str, touch: bool) -> R
     Ok(Some(id))
 }
 
+fn repair_legacy_schema(conn: &Connection, schema_version: i64) -> Result<()> {
+    let foreign_keys: bool = conn.pragma_query_value(None, "foreign_keys", |row| row.get(0))?;
+    conn.pragma_update(None, "foreign_keys", false)?;
+    let result = (|| -> Result<()> {
+        let tx = conn.unchecked_transaction()?;
+        super::mode_run_elapsed_migration::initialize(&tx)?;
+        super::completion_report_migration::initialize(&tx)?;
+        super::session_goal_migration::initialize(&tx)?;
+        tx.execute_batch(super::context_strategy_migration::SCHEMA)?;
+        super::session_artifacts_migration::initialize(&tx)?;
+        super::turn_permission_ceiling_migration::initialize(&tx)?;
+        super::turn_steering_migration::apply(&tx)?;
+        super::session_collaboration_migration::initialize_batches(&tx)?;
+        tx.execute_batch(
+            "INSERT OR IGNORE INTO completion_batch_members(receipt_id,batch_id)
+             SELECT id,id FROM session_collaboration_messages WHERE kind='completion' ORDER BY rowid;",
+        )?;
+        let has_reported: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('models') WHERE name='reported_context_window')",
+            [],
+            |row| row.get(0),
+        )?;
+        if !has_reported {
+            tx.execute_batch("ALTER TABLE models ADD COLUMN reported_context_window INTEGER;")?;
+        }
+        if schema_version >= 44 {
+            super::epoch_migration::initialize(&tx)?;
+        }
+        tx.commit()?;
+        Ok(())
+    })();
+    conn.pragma_update(None, "foreign_keys", foreign_keys)?;
+    result
+}
+
 impl Database {
     pub fn open_in_dir(data_dir: &Path) -> Result<Self> {
         Self::open(&data_dir.join("pi.sqlite"))
@@ -258,6 +293,14 @@ impl Database {
                     "database schema version {other} is newer than supported {SCHEMA_VERSION}"
                 ));
             }
+        }
+        // Older intranet databases can report a newer schema version while
+        // missing additive tables or columns from parallel schema histories.
+        // Repair them before later migrations rewrite these tables or startup
+        // queries read the missing objects.
+        let schema_version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+        if schema_version >= 30 {
+            repair_legacy_schema(&conn, schema_version)?;
         }
         // Each post-match step stamps the version it produces rather than the
         // latest constant, so a second step can follow it in the same launch.
