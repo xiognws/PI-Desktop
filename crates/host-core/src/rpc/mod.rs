@@ -7,6 +7,8 @@ mod context_strategy;
 mod experts_rpc;
 mod file_batches;
 mod gen_ui;
+mod git_branch_rpc;
+mod git_rpc;
 mod goals_rpc;
 mod market_browse_rpc;
 mod market_install_rpc;
@@ -1999,6 +2001,13 @@ pub(crate) async fn handle_request(
 
     if method.starts_with("tools.fileBatch") {
         return file_batches::handle(state, method, params).await;
+    }
+
+    if method.starts_with("git.branches") || method.starts_with("git.checkout") {
+        return git_branch_rpc::handle(&state, method, params).await;
+    }
+    if method.starts_with("git.status") || method.starts_with("git.commit") {
+        return git_rpc::handle(&state, method, params).await;
     }
 
     if method.starts_with("computer.") {
@@ -5259,6 +5268,71 @@ pub(crate) async fn handle_request(
             let mut st = state.lock().await;
             let skill = st.user_skills.update(&id, input).map_err(skill_err)?;
             Ok(json!({ "skill": skill }))
+        }
+        "skills.writeFile" => {
+            let id = require_id(&params)?;
+            let level = params
+                .get("level")
+                .and_then(Value::as_str)
+                .map(|value| CapabilityLevel::parse(Some(value)))
+                .transpose()
+                .map_err(|error| rpc_err(1002, error.to_string(), "INVALID_PARAMS"))?;
+            let project_path = params.get("projectPath").and_then(Value::as_str);
+            let path = params
+                .get("path")
+                .and_then(Value::as_str)
+                .ok_or_else(|| rpc_err(1002, "path required", "INVALID_PARAMS"))?;
+            let content = params
+                .get("content")
+                .and_then(Value::as_str)
+                .ok_or_else(|| rpc_err(1002, "content required", "INVALID_PARAMS"))?;
+            let mut st = state.lock().await;
+            let written = st
+                .user_skills
+                .write_resource(&id, level, project_path, path, content)
+                .map_err(skill_err)?;
+            Ok(json!({ "path": written }))
+        }
+        "skills.removeFile" => {
+            let id = require_id(&params)?;
+            let level = params
+                .get("level")
+                .and_then(Value::as_str)
+                .map(|value| CapabilityLevel::parse(Some(value)))
+                .transpose()
+                .map_err(|error| rpc_err(1002, error.to_string(), "INVALID_PARAMS"))?;
+            let project_path = params.get("projectPath").and_then(Value::as_str);
+            let path = params
+                .get("path")
+                .and_then(Value::as_str)
+                .ok_or_else(|| rpc_err(1002, "path required", "INVALID_PARAMS"))?;
+            let mut st = state.lock().await;
+            st.user_skills
+                .remove_resource(&id, level, project_path, path)
+                .map_err(skill_err)?;
+            Ok(json!({ "path": path }))
+        }
+        "skills.absorb" => {
+            let id = require_id(&params)?;
+            let into = params
+                .get("into")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .ok_or_else(|| rpc_err(1002, String::from("into is required"), "INVALID_PARAMS"))?;
+            let level = params
+                .get("level")
+                .and_then(Value::as_str)
+                .map(|value| CapabilityLevel::parse(Some(value)))
+                .transpose()
+                .map_err(|error| rpc_err(1002, error.to_string(), "INVALID_PARAMS"))?;
+            let project_path = params.get("projectPath").and_then(Value::as_str);
+            let mut st = state.lock().await;
+            let outcome = st
+                .user_skills
+                .absorb(&id, into, level, project_path)
+                .map_err(skill_err)?;
+            Ok(json!(outcome))
         }
         "skills.read" => {
             let id = require_id(&params)?;

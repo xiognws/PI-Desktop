@@ -51,7 +51,9 @@ import { SkillMarketPanel } from "./SkillMarketPanel";
 import { AgentSkillImportPanel } from "../../features/settings/imports/AgentSkillImportPanel";
 import { ImportToggleButton } from "../../features/settings/import-workbench";
 
-import { TooltipButton } from "../ui";
+import { SettingsCard, SettingsRow } from "../../features/settings/primitives";
+import { useLiveCardSettings } from "../../features/updates/use-live-card-settings";
+import { SettingsToggle, TooltipButton } from "../ui";
 const GLOBAL_SKILLS_PATH = "~/.agents/skills";
 
 function projectSkillsPath(projectPath: string | null): string {
@@ -96,6 +98,9 @@ function SkillWorkbench({ projects, filter, setFilter, search, setSearch }: {
 }) {
   const { t } = useTranslation();
   const showToast = useAppStore((state) => state.showToast);
+  const settings = useAppStore((state) => state.settings);
+  const saveSettings = useLiveCardSettings();
+  const skillReviewVisible = settings?.skillReviewVisible !== false;
   const { selectedProjectPath, setSelectedProjectPath, options } = projects;
   const remotePath = selectedProjectPath?.startsWith("remote-project:") ? selectedProjectPath : null;
   const remote = useRemoteProjectSkills(remotePath);
@@ -685,6 +690,21 @@ function SkillWorkbench({ projects, filter, setFilter, search, setSearch }: {
         />
       }
     >
+      <SettingsCard
+        title={t("settings.skillReviewUiTitle")}
+        caption={t("settings.skillReviewUiDesc")}
+      >
+        <SettingsRow
+          title={t("settings.skillReviewVisible")}
+          description={t("settings.skillReviewVisibleHint")}
+        >
+          <SettingsToggle
+            checked={skillReviewVisible}
+            label={t("settings.skillReviewVisible")}
+            onChange={() => void saveSettings({ skillReviewVisible: !skillReviewVisible })}
+          />
+        </SettingsRow>
+      </SettingsCard>
       {!readOnly && (
         <section
           id="agent-skills-import-panel"

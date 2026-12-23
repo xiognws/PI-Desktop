@@ -127,6 +127,40 @@ export type DraftSessionConfiguration = {
 };
 
 
+export type SkillReviewActionDetail = {
+  /** `created` | `patched` | `wrote` | `removed` | `memory`. */
+  kind?: string;
+  /** Skill name, or `user` / `memory` for a memory write. */
+  subject?: string;
+  /** Path inside the skill, when the write named one. */
+  file?: string;
+};
+
+export type SkillReviewNotice = {
+  /**
+   * Identity of this arrival, not of the review. A session keeps every notice in
+   * arrival order, so the transcript needs a stable key per row it draws.
+   */
+  id: string;
+  outcome: "applied" | "skipped" | "failed";
+  reason?: string;
+  /** One short description per write the review made. */
+  actions: string[];
+  /**
+   * The same writes, structured. `actions` is English prose rendered by the
+   * runtime; a row that wants to say "skill 'x' wrote references/y.md" in the
+   * reader's language needs the parts, not the sentence.
+   */
+  actionDetails?: SkillReviewActionDetail[];
+  /**
+   * Id of the newest transcript message when the review landed — the turn the
+   * notice reports on. The review arrives after that turn has rendered, so this
+   * is the only handle that ties the row to its turn; absent when the session had
+   * no transcript to read, and the row then falls back to the end of the list.
+   */
+  afterMessageId?: string;
+};
+
 export type AppState = {
   ready: boolean;
   version?: AppVersionInfo;
@@ -160,6 +194,19 @@ export type AppState = {
   retainedTranscripts: Record<string, UiMessage[]>;
   /** Renderer-owned range metadata for the lazily loaded active transcript. */
   sessionHistory: Record<string, SessionHistoryWindow>;
+  /**
+   * The self-improvement reviews of each session, oldest first, so the transcript
+   * can say whether a review looked and what it concluded. A review that wrote
+   * nothing is the common outcome, and without these rows it is
+   * indistinguishable from one that never ran.
+   *
+   * Keyed by session, not turn: the review reports *after* the turn ended, when
+   * the runtime no longer carries a turn id. Each notice instead remembers the
+   * newest message it could see when it landed (`afterMessageId`), which is what
+   * places it under the turn it reports on. Memory only — the durable record is
+   * the log.
+   */
+  skillReviewBySession: Record<string, SkillReviewNotice[]>;
   /** Reading ranges are separate from the live/runtime transcript projection. */
   transcriptViews: Record<string, TranscriptView>;
   isRunning: boolean;

@@ -9,8 +9,9 @@
  */
 import type { AppSettings, GlobalPermissionMode } from "@pi-desktop/shared";
 import { useTranslation } from "react-i18next";
-import { Button, SegmentedControl, SettingsToggle } from "../../../components/ui";
+import { Button, Input, SegmentedControl, SettingsToggle } from "../../../components/ui";
 import { SettingsMenuSelect } from "../../../components/settings/SettingsMenuSelect";
+import { useAppStore } from "../../../stores/app-store";
 import { resolveSessionAutoArchiveDays, SESSION_AUTO_ARCHIVE_DAYS } from "../../../lib/session-auto-archive";
 import { ComputerUseSettings } from "../computer-use/ComputerUseSettings";
 import { CommandShellRow, SettingsCard, SettingsRow } from "../primitives";
@@ -23,6 +24,7 @@ export function AgentBehaviorSettings({
   saveSettings: (patch: Partial<AppSettings>) => Promise<void>;
 }) {
   const { t } = useTranslation();
+  const providers = useAppStore((state) => state.providers);
   return (
     <div className="settings-stack">
       <SettingsCard
@@ -79,6 +81,60 @@ export function AgentBehaviorSettings({
             onChange={(id) => {
               const days = resolveSessionAutoArchiveDays(Number(id));
               if (id === "off" || days) void saveSettings({ sessionAutoArchiveDays: days ?? null });
+            }}
+          />
+        </SettingsRow>
+      </SettingsCard>
+
+      <SettingsCard
+        title={t("settings.skillReview")}
+        caption={t("settings.skillReviewCaption")}
+      >
+        <SettingsRow
+          title={t("settings.skillReviewEnabled")}
+          description={t("settings.skillReviewEnabledDesc")}
+        >
+          <SettingsToggle
+            checked={settings.skillReviewAfterTurn !== false}
+            label={t("settings.skillReviewEnabled")}
+            onChange={() =>
+              void saveSettings({
+                skillReviewAfterTurn: settings.skillReviewAfterTurn === false,
+              })
+            }
+          />
+        </SettingsRow>
+        <SettingsRow
+          title={t("settings.skillReviewProvider")}
+          description={t("settings.skillReviewProviderDesc")}
+        >
+          <SettingsMenuSelect
+            className="settings-permission-select"
+            label={t("settings.skillReviewProvider")}
+            value={settings.skillReviewProviderId ?? ""}
+            onChange={(id) => void saveSettings({ skillReviewProviderId: id || null })}
+            options={[
+              { id: "", label: t("settings.skillReviewProviderFollow") },
+              ...providers.map((row) => ({ id: row.id, label: row.name })),
+            ]}
+          />
+        </SettingsRow>
+        <SettingsRow
+          title={t("settings.skillReviewModel")}
+          description={t("settings.skillReviewModelDesc")}
+        >
+          <Input
+            // Remounting on the stored value keeps the field in step with an edit
+            // made elsewhere, without writing settings on every keystroke.
+            key={settings.skillReviewModelId ?? ""}
+            defaultValue={settings.skillReviewModelId ?? ""}
+            placeholder={t("settings.skillReviewModelPlaceholder")}
+            aria-label={t("settings.skillReviewModel")}
+            onBlur={(event) =>
+              void saveSettings({ skillReviewModelId: event.target.value.trim() || null })
+            }
+            onKeyDown={(event) => {
+              if (event.key === "Enter") event.currentTarget.blur();
             }}
           />
         </SettingsRow>

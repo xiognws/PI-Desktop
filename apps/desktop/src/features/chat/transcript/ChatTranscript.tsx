@@ -15,7 +15,7 @@ import {
   RunActivityIndicator,
   WorkingIndicator,
 } from "./ActivityGroup";
-import { TranscriptHistory, TranscriptTail } from "./AssistantTurn";
+import { SkillReviewAnnotatedHistory } from "./SkillReviewRow";
 import { CompactionDisclosureProvider } from "./compaction-disclosure";
 import { collectLiveDelegationEntries } from "../../../lib/live-delegation-entries";
 import { reuseReadonlyMap } from "../../../lib/assistant-turns";
@@ -128,6 +128,9 @@ function TranscriptBody({
   );
   const compactions = useAppStore((state) =>
     sessionId ? state.sessionCompactions[sessionId] : undefined,
+  );
+  const skillReviewNotices = useAppStore((state) =>
+    sessionId ? state.skillReviewBySession[sessionId] : undefined,
   );
   const {
     scrollRef,
@@ -319,15 +322,16 @@ function TranscriptBody({
             // view, which is exactly the jitter this avoids.
             <div className="transcript-hydration-spacer" aria-hidden />
           ) : null}
-          <TranscriptHistory entries={historyEntries} isRunning={isRunning} liveDelegations={liveDelegations} liveTurnId={liveTurnId} />
-          {tailEntry ? (
-            <TranscriptTail
-              entry={tailEntry}
-              isRunning={isRunning}
-              isActive={transcriptRunning && tailEntry.kind === "assistant-turn"}
-              runtimeActivity={specializedActivity}
-            />
-          ) : null}
+          <SkillReviewAnnotatedHistory
+            entries={historyEntries}
+            tailEntry={tailEntry}
+            notices={skillReviewNotices}
+            isRunning={isRunning}
+            tailActive={transcriptRunning && tailEntry?.kind === "assistant-turn"}
+            runtimeActivity={specializedActivity}
+            liveDelegations={liveDelegations}
+            liveTurnId={liveTurnId}
+          />
           {hasMoreAfter && !automaticContinuation ? (
             <button
               type="button"

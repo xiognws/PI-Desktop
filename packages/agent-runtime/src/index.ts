@@ -33,6 +33,7 @@ export type {
 export { COMPLETE_STAGE_TOOL_NAME } from "./modes/complete-stage-tool.js";
 export { modePolicyLevel } from "./modes/mode-policy.js";
 export * from "./runtime.js";
+export * from "./skill-review-run.js";
 export * from "./expert-finish-gate.js";
 export * from "./expert-runtime-bridge.js";
 export * from "./parent-host-proxy.js";

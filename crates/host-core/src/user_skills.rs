@@ -79,6 +79,16 @@ pub struct UserSkillInput {
     pub shape: Option<String>,
 }
 
+/// Result of merging one skill's resources into an umbrella skill.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AbsorbOutcome {
+    pub absorbed: Option<UserSkillRecord>,
+    pub into: Option<UserSkillRecord>,
+    pub copied: Vec<String>,
+    pub skipped: Vec<String>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ImportMode {
     Copy,
@@ -626,6 +636,65 @@ fn ensure_no_symlink_path(root: &Path, target: &Path) -> Result<()> {
             }
         }
     }
+    Ok(())
+}
+
+/// Resource directories a skill package may carry beside its `SKILL.md`.
+pub(crate) const RESOURCE_ROOTS: [&str; 4] = ["references", "templates", "scripts", "assets"];
+
+/// Accept `<root>/<name>` resource paths under one of the four known roots.
+///
+/// The review loop writes model-produced paths, so this is a security boundary:
+/// `..`, absolute paths and anything outside those roots are rejected.
+/// `references/` keeps its markdown-only rule; the other three carry whatever
+/// the skill needs. The host never executes anything it stores here.
+pub(crate) fn normalize_resource_path(raw: &str) -> Result<String> {
+    let trimmed = raw.trim().replace('\\', "/");
+    let trimmed = trimmed.trim_start_matches('/');
+    if trimmed.is_empty() {
+        bail!("SKILL_INVALID: resource path is required");
+    }
+    let parts: Vec<&str> = trimmed.split('/').filter(|part| !part.is_empty()).collect();
+    if parts.iter().any(|part| *part == "." || *part == "..") {
+        bail!("SKILL_INVALID: resource path may not traverse");
+    }
+    let allowed = parts
+        .first()
+        .is_some_and(|root| RESOURCE_ROOTS.contains(root));
+    if parts.len() < 2 || !allowed {
+        bail!(
+            "SKILL_INVALID: resource path must be one of {}",
+            RESOURCE_ROOTS
+                .iter()
+                .map(|root| format!("{root}/<name>"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        );
+    }
+    if parts[0] == "references"
+        && !parts
+            .last()
+            .is_some_and(|part| part.to_ascii_lowercase().ends_with(".md"))
+    {
+        bail!("SKILL_INVALID: a reference must end with .md");
+    }
+    Ok(parts.join("/"))
+}
+
+/// Write `relative` under `root`, creating parents. Refuses a symlinked
+/// destination so a resource write can never escape the skill directory.
+pub(crate) fn write_bytes(root: &Path, relative: &str, bytes: &[u8]) -> Result<()> {
+    let destination = root.join(relative);
+    if let Some(parent) = destination.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    ensure_no_symlink_path(root, &destination)?;
+    if let Ok(metadata) = fs::symlink_metadata(&destination) {
+        if metadata.file_type().is_symlink() {
+            bail!("SKILL_INVALID: skill resources cannot be symbolic links");
+        }
+    }
+    fs::write(&destination, bytes)?;
     Ok(())
 }
 
@@ -1242,6 +1311,143 @@ impl UserSkillRegistry {
         collect_package_files(&root, &root, &mut result, &mut total)?;
         result.sort_by(|left, right| left.0.cmp(&right.0));
         Ok(result)
+    }
+
+    /// Write one sibling resource inside a skill's own directory.
+    ///
+    /// A flat `<id>.md` skill is promoted to `<id>/SKILL.md` first: a loose
+    /// document has nowhere to keep siblings without dropping files next to
+    /// every other skill in the same folder. The id is the directory name in
+    /// the directory shape, so the promotion keeps the skill's identity.
+    pub fn write_resource(
+        &mut self,
+        id: &str,
+        level: Option<CapabilityLevel>,
+        project_path: Option<&str>,
+        relative_path: &str,
+        content: &str,
+    ) -> Result<String> {
+        self.write_resource_bytes(id, level, project_path, relative_path, content.as_bytes())
+    }
+
+    /// Write one sibling resource from raw bytes (the merge path moves assets).
+    pub fn write_resource_bytes(
+        &mut self,
+        id: &str,
+        level: Option<CapabilityLevel>,
+        project_path: Option<&str>,
+        relative_path: &str,
+        bytes: &[u8],
+    ) -> Result<String> {
+        let Some(record) = self.find(id, level, project_path)? else {
+            bail!("SKILL_INVALID: no skill with id {id}");
+        };
+        let relative = normalize_resource_path(relative_path)?;
+        if bytes.len() > MAX_SKILL_RESOURCE_BYTES {
+            bail!("SKILL_LIMIT_EXCEEDED: skill package resource is too large");
+        }
+        let skills_dir = capability_dir(CapabilityLevel::Global, None, "skills")?;
+        let document = PathBuf::from(&record.path);
+        let root = match directory_skill_root(&document, &skills_dir) {
+            Some(dir) => dir,
+            None => {
+                let parent = document.parent().ok_or_else(|| {
+                    anyhow::anyhow!("SKILL_INVALID: skill has no parent directory")
+                })?;
+                let target_dir = parent.join(&record.id);
+                fs::create_dir_all(&target_dir)?;
+                fs::rename(&document, target_dir.join("SKILL.md"))
+                    .with_context(|| format!("promote {}", document.display()))?;
+                target_dir
+            }
+        };
+        write_bytes(&root, &relative, bytes)
+            .with_context(|| format!("write {} resource {relative}", record.id))?;
+        Ok(relative)
+    }
+
+    /// Delete one sibling resource from a directory-shaped skill.
+    pub fn remove_resource(
+        &mut self,
+        id: &str,
+        level: Option<CapabilityLevel>,
+        project_path: Option<&str>,
+        relative_path: &str,
+    ) -> Result<String> {
+        let Some(record) = self.find(id, level, project_path)? else {
+            bail!("SKILL_INVALID: no skill with id {id}");
+        };
+        let relative = normalize_resource_path(relative_path)?;
+        let skills_dir = capability_dir(CapabilityLevel::Global, None, "skills")?;
+        let document = PathBuf::from(&record.path);
+        let Some(root) = directory_skill_root(&document, &skills_dir) else {
+            bail!("SKILL_INVALID: skill has no sibling resources");
+        };
+        let destination = root.join(&relative);
+        ensure_no_symlink_path(&root, &destination)?;
+        if !destination.is_file() {
+            bail!("SKILL_INVALID: no resource at {relative}");
+        }
+        fs::remove_file(&destination)
+            .with_context(|| format!("remove {}", destination.display()))?;
+        Ok(relative)
+    }
+
+    /// Merge one skill into another: move its resources under the umbrella and
+    /// take the absorbed document out of the catalog without deleting it.
+    /// Resources the umbrella already has are kept as the umbrella's.
+    pub fn absorb(
+        &mut self,
+        id: &str,
+        into: &str,
+        level: Option<CapabilityLevel>,
+        project_path: Option<&str>,
+    ) -> Result<AbsorbOutcome> {
+        let Some(source) = self.find(id, level, project_path)? else {
+            bail!("SKILL_INVALID: no skill with id {id}");
+        };
+        let Some(target) = self.find(into, level, project_path)? else {
+            bail!("SKILL_INVALID: no skill with id {into}");
+        };
+        if source.id == target.id {
+            bail!("SKILL_INVALID: a skill cannot absorb itself");
+        }
+        if source.level != target.level || source.project_path != target.project_path {
+            bail!("SKILL_INVALID: merging across scopes is a transfer, not an absorb");
+        }
+        let scope = source
+            .level
+            .as_deref()
+            .map(|value| CapabilityLevel::parse(Some(value)))
+            .transpose()?
+            .unwrap_or(CapabilityLevel::Global);
+        let source_project = source.project_path.as_deref();
+
+        let existing: HashSet<String> = self
+            .package_files(&target.id, scope, target.project_path.as_deref())?
+            .into_iter()
+            .map(|(path, _)| path)
+            .collect();
+        let mut copied = Vec::new();
+        let mut skipped = Vec::new();
+        for (path, bytes) in self.package_files(&source.id, scope, source_project)? {
+            if path.eq_ignore_ascii_case("SKILL.md") {
+                continue;
+            }
+            if existing.contains(&path) {
+                skipped.push(path);
+                continue;
+            }
+            self.write_resource_bytes(&target.id, Some(scope), source_project, &path, &bytes)?;
+            copied.push(path);
+        }
+        self.set_enabled(&source.id, false, Some(scope), source_project)?;
+        Ok(AbsorbOutcome {
+            absorbed: self.find(&source.id, Some(scope), source_project)?,
+            into: self.find(&target.id, Some(scope), target.project_path.as_deref())?,
+            copied,
+            skipped,
+        })
     }
 
     /// Seed fixtures without overwriting existing resource contents.

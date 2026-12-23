@@ -21,6 +21,7 @@ import {
   type RuntimePrompt,
   type RuntimePromptAttachment,
   type RuntimeProviderConfig,
+  type SkillReviewPolicy,
 } from "./runtime.js";
 import { SubagentScheduler } from "./subagent-scheduler.js";
 import { dispatchSubagentSchedulerRpc } from "./sidecar-subagent-rpc.js";
@@ -167,6 +168,8 @@ type RuntimeParams = {
   subagentProviders?: Record<string, RuntimeProviderConfig>;
   /** Opted-in override keys, separate from definition-only pinned bindings. */
   subagentModelKeys?: string[];
+  /** Background skill review policy, resolved by Electron main. */
+  skillReview?: SkillReviewPolicy;
   scratchDir?: string;
   /** Per-session visualization directory; omitted for remote sessions. */
   visualizationsDir?: string;
@@ -290,6 +293,7 @@ async function runtimeFor(
     subagents,
     subagentProviders,
     subagentModelKeys,
+    skillReview: params.skillReview,
     jevApiKey: params.jevApiKey,
     computerUseEnabled: params.computerUseEnabled === true,
     codemodeEnabled: mode === "ptc" ? !modeDefinition?.legacyPtc : acceptsCodemodePreference(mode) && params.codemodeEnabled === true,
@@ -356,6 +360,9 @@ async function runtimeFor(
     infiniteProviderRetry: params.infiniteProviderRetry === true,
     backgroundJobContinuationEnabled: params.backgroundJobContinuationEnabled === true,
     fastMode: params.fastMode === true,
+    // The review runs where the agent loop and its tools are; the policy
+    // travels with the launch.
+    skillReview: params.skillReview,
     jevApiKey: params.jevApiKey,
     computerUseEnabled: config.computerUseEnabled,
     codemodeEnabled: config.codemodeEnabled,

@@ -351,6 +351,23 @@ export type AgentEvent =
       mark?: ContextCompactionMark;
       error?: { code: string; message: string };
     }
+  /**
+   * Result of the background self-improvement review that runs after a
+   * qualifying turn (ADR 0377). `applied` carries one line per write the fork
+   * completed; skipped/failed explain why the library did not change.
+   */
+  | {
+      type: "skill_review";
+      outcome: "applied" | "skipped" | "failed";
+      reason?: string;
+      actions?: string[];
+      /**
+       * The same writes as `actions`, structured. The runtime cannot know the
+       * reader's language, so a row that wants to print "skill 'x' wrote
+       * references/y.md" gets the parts and composes the sentence itself.
+       */
+      actionDetails?: { kind?: string; subject?: string; file?: string }[];
+    }
   | { type: "error"; error: AppError }
   | { type: "status"; status: AgentStatus };
 

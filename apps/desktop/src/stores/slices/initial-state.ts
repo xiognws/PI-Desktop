@@ -60,6 +60,7 @@ export function createInitialState(): AppStateData {
     retainedSessionIds: [],
     dismissedAssistantErrorMessages: {},
     retainedTranscripts: {},
+    skillReviewBySession: {},
     transcriptViews: {},
     sessionHistory: {},
     draftConfiguration: null,

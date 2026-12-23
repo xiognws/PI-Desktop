@@ -745,6 +745,7 @@ export function racpKindForAgentEvent(
     case "turn_start":
     case "turn_end":
     case "subagent_usage":
+    case "skill_review":
     case "status":
       return { kind: "turn.activity", durable: false };
     case "message_start":
@@ -788,6 +789,7 @@ export const LOCAL_AGENT_EVENT_TYPES: readonly AgentEvent["type"][] = [
   "turn_end",
   "usage",
   "subagent_usage",
+  "skill_review",
   "message_start",
   "message_update",
   "message_end",

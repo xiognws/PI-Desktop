@@ -32,6 +32,7 @@ import {
   type KeybindingOverrides,
   type PlanExecutionFinishStatus,
 } from "@pi-desktop/shared";
+import { catalogs, resolveLocale } from "@pi-desktop/i18n";
 import { AgentExtensionBridge } from "./agent-extensions";
 import {
   knownProjectGroups,
@@ -900,7 +901,34 @@ const sidecarRuntime = createSidecarRuntime({
   publishComputerGrant,
   getExpertServices: () => expertServices,
 });
-emitAgentEvent = sidecarRuntime.emitAgentEvent;
+/**
+ * A review that changed the library says so.
+ *
+ * The fork's writes are ordinary tool calls, on a run the transcript never
+ * shows, so a toast is the only way the pass becomes visible. A review that
+ * found nothing stays silent: that is the normal answer, and only the log
+ * needs it.
+ */
+function announceSkillReview(envelope: AgentEventEnvelope): void {
+  if (envelope.event.type !== "skill_review") return;
+  const event = envelope.event;
+  if (event.outcome !== "applied" || !event.actions?.length) return;
+  // Main has no react-i18next instance; the catalogs are the supported path
+  // here (same as the application menu).
+  const dict = catalogs[resolveLocale(mainState.updaterLocale)] as unknown as {
+    settings?: Record<string, string>;
+  };
+  const notice = (dict.settings?.skillReviewNotice ?? "Self-improvement review: {{detail}}").replace(
+    "{{detail}}",
+    event.actions.join(" · "),
+  );
+  sendToRenderer(IPC.event.toast, { message: notice });
+}
+const forwardAgentEvent = sidecarRuntime.emitAgentEvent;
+emitAgentEvent = (envelope) => {
+  announceSkillReview(envelope);
+  forwardAgentEvent(envelope);
+};
 expertServices = createExpertServices({
   plugins, getHost, pluginActiveInProject, emitAgentEvent, logger, dataDir,
   onExpertsChanged: (payload) => sendToRenderer(IPC.event.expertsChanged, payload),

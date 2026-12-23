@@ -484,7 +484,7 @@ model's input, not its permissions.
 ### Agent behavior (`behavior` tab)
 
 Conversation defaults and lifecycle, and what the agent may do while it runs.
-Card order is **Session defaults → Sessions → Execution → Computer use**.
+Card order is **Session defaults → Sessions → Self-improvement review → Execution → Computer use**.
 
 - **Session defaults** card: the host-backed default operating mode (Agent /
   PTC / Plan / Goal), the global permission mode (ask / accept-edits / auto) that
@@ -512,6 +512,23 @@ Card order is **Session defaults → Sessions → Execution → Computer use**.
     no origin badge is shown. Restoring an automatic archive protects it until
     its activity advances beyond the restored timestamp or the user archives
     it manually. This exemption survives reloads and renames.
+- **Self-improvement review** card: the background pass that runs after a turn
+  that used tools, reads the session, and updates the skill library. Three rows.
+  The switch persists as `AppSettings.skillReviewAfterTurn`, on when absent;
+  off stops the automatic pass only — saving a skill by hand still works. The
+  provider menu persists as `AppSettings.skillReviewProviderId`, whose first
+  entry is "same as the conversation". The model field persists as
+  `AppSettings.skillReviewModelId`, saving on blur or Enter. Both follow the
+  conversation by default, so an untouched card changes nothing. A pinned
+  provider is resolved by Main through the same credential path a session launch
+  uses and is used only when it is key-backed and has a base URL: vendor (OAuth)
+  accounts, plugin-owned providers, a missing key, and a missing base URL all
+  leave the review on the session's provider rather than failing a launch. On
+  the Skills page a separate toggle persists as `AppSettings.skillReviewVisible`
+  (on when absent); off keeps the review running and only hides the transcript
+  row. The transcript shows a row beneath the reviewed turn ("Self-improvement
+  review: …" or a skipped/failed line); its content comes from the runtime's
+  `skill_review` event and is in-memory per session.
 - **Execution** card: the foreground cache warming, background-job
   continuation and infinite provider retry switches. Select
   PTC as a mode instead of toggling Codemode. The optional legacy boolean

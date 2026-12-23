@@ -936,6 +936,134 @@ fn directory_skill_package_resources_round_trip_without_execution() {
 }
 
 #[test]
+fn resource_writes_promote_a_flat_skill_and_absorb_merges_resources() {
+    let app = tempdir().unwrap();
+    let project = app.path().join("project");
+    fs::create_dir_all(&project).unwrap();
+    let project_path = project.to_str().unwrap();
+    let mut registry = UserSkillRegistry::new(app.path());
+    let mut payload = input("Procedure", "project", Some(project_path));
+    payload.id = Some("procedure".into());
+    let flat = registry.create(payload).unwrap();
+    assert!(flat.path.ends_with("procedure.md"));
+
+    let written = registry
+        .write_resource(
+            "procedure",
+            Some(CapabilityLevel::Project),
+            Some(project_path),
+            "references/notes.md",
+            "# Notes\n",
+        )
+        .unwrap();
+    assert_eq!(written, "references/notes.md");
+    let promoted = registry
+        .find(
+            "procedure",
+            Some(CapabilityLevel::Project),
+            Some(project_path),
+        )
+        .unwrap()
+        .unwrap();
+    assert!(promoted.path.ends_with("SKILL.md"));
+    assert!(promoted.path.contains("procedure"));
+
+    let rejected = registry
+        .write_resource(
+            "procedure",
+            Some(CapabilityLevel::Project),
+            Some(project_path),
+            "references/notes.txt",
+            "nope",
+        )
+        .unwrap_err()
+        .to_string();
+    assert!(rejected.contains("SKILL_INVALID"), "err = {rejected}");
+    let traversal = registry
+        .write_resource(
+            "procedure",
+            Some(CapabilityLevel::Project),
+            Some(project_path),
+            "references/../escape.md",
+            "nope",
+        )
+        .unwrap_err()
+        .to_string();
+    assert!(traversal.contains("SKILL_INVALID"), "err = {traversal}");
+
+    let mut source_payload = input("Source", "project", Some(project_path));
+    source_payload.id = Some("source".into());
+    source_payload.shape = Some("dir".into());
+    registry.create(source_payload).unwrap();
+    registry
+        .write_resource(
+            "source",
+            Some(CapabilityLevel::Project),
+            Some(project_path),
+            "references/source-only.md",
+            "source resource",
+        )
+        .unwrap();
+    let mut umbrella_payload = input("Umbrella", "project", Some(project_path));
+    umbrella_payload.id = Some("umbrella".into());
+    umbrella_payload.shape = Some("dir".into());
+    registry.create(umbrella_payload).unwrap();
+    registry
+        .write_resource(
+            "umbrella",
+            Some(CapabilityLevel::Project),
+            Some(project_path),
+            "references/shared.md",
+            "umbrella copy",
+        )
+        .unwrap();
+    registry
+        .write_resource(
+            "source",
+            Some(CapabilityLevel::Project),
+            Some(project_path),
+            "references/shared.md",
+            "source copy",
+        )
+        .unwrap();
+
+    let outcome = registry
+        .absorb(
+            "source",
+            "umbrella",
+            Some(CapabilityLevel::Project),
+            Some(project_path),
+        )
+        .unwrap();
+    assert_eq!(
+        outcome.copied,
+        vec!["references/source-only.md".to_string()]
+    );
+    assert_eq!(outcome.skipped, vec!["references/shared.md".to_string()]);
+    assert!(!outcome.absorbed.as_ref().unwrap().enabled);
+    let shared = registry
+        .package_files("umbrella", CapabilityLevel::Project, Some(project_path))
+        .unwrap()
+        .into_iter()
+        .find(|(path, _)| path == "references/shared.md")
+        .unwrap()
+        .1;
+    assert_eq!(shared, b"umbrella copy");
+
+    registry
+        .remove_resource(
+            "umbrella",
+            Some(CapabilityLevel::Project),
+            Some(project_path),
+            "references/source-only.md",
+        )
+        .unwrap();
+    assert!(!project
+        .join(".agents/skills/umbrella/references/source-only.md")
+        .exists());
+}
+
+#[test]
 fn directory_skill_package_rejects_traversal() {
     let app = tempdir().unwrap();
     let project = app.path().join("project");

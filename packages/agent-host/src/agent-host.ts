@@ -417,6 +417,7 @@ export class AgentHost {
       }
       case "usage":
       case "subagent_usage":
+      case "skill_review":
       case "turn_start":
       case "turn_end":
         this.emit(state, "turn.activity", { event }, meta2);

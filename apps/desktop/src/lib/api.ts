@@ -127,6 +127,9 @@ import type {
   UserSubagentRecord,
   SubagentDefinition,
   WorkspaceDiff,
+  GitBranchList,
+  GitCheckoutRequest,
+  GitCheckoutResult,
   AppMenuCommand,
   AppNotification,
   NativeMenuAction,
@@ -786,6 +789,28 @@ export function validateSettingsWrite(settings: AppSettings): AppSettings {
     (value as AppSettings).speech = validateSpeechSettings(
       (value as { speech?: unknown }).speech,
     );
+  }
+  for (const key of ["skillReviewAfterTurn", "skillReviewVisible"] as const) {
+    if (
+      Object.prototype.hasOwnProperty.call(value, key) &&
+      typeof (value as Record<string, unknown>)[key] !== "boolean"
+    ) {
+      throw Object.assign(new Error(`${key} is invalid`), {
+        errorCode: "INVALID_PARAMS",
+      });
+    }
+  }
+  for (const key of ["skillReviewModelId", "skillReviewProviderId"] as const) {
+    const field = (value as Record<string, unknown>)[key];
+    if (
+      Object.prototype.hasOwnProperty.call(value, key) &&
+      field !== null &&
+      typeof field !== "string"
+    ) {
+      throw Object.assign(new Error(`${key} is invalid`), {
+        errorCode: "INVALID_PARAMS",
+      });
+    }
   }
   return settings;
 }
@@ -1831,6 +1856,8 @@ export const api = {
   /** Toggles the devtools console; rejects unless developer mode is on. */
   toggleDevTools: (open?: boolean) =>
     invoke<{ open: boolean }>(IPC.invoke.devtoolsToggle, { open }),
+  gitBranches: (sessionId: string) => invoke<GitBranchList>(IPC.invoke.gitBranches, { sessionId }),
+  gitCheckout: (input: GitCheckoutRequest) => invoke<GitCheckoutResult>(IPC.invoke.gitCheckout, input),
   workspaceDiff: (sessionId?: string) => invoke<WorkspaceDiff>(IPC.invoke.workspaceDiff, { ...(sessionId ? { sessionId } : {}) }),
   workspaceReviewTurns: (input: { sessionId: string; before?: number; limit?: number }) =>
     invoke<ReviewTurnsPage>(IPC.invoke.workspaceReviewTurns, input),

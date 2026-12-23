@@ -154,7 +154,14 @@ to ADR 0048 records this change). Contract stages keep their inspection core.
 `Skill` is deliberately not deferred: a `/skill:<skill-id>` invocation instructs the
 model to call it, and a tool absent from the schema cannot be called at all, so
 it ships with the first request whenever the skill catalog is non-empty (D404,
-ADR 0230). The runtime still registers optional capabilities without sending
+ADR 0230). Called with no id, `Skill` lists the live library; with an id it
+returns the document and its reference files. Agent-level modes also declare
+`skill_manage` (`create`, `patch`, `write_file`, `remove_file`, `delete`,
+`absorb`), which writes only through the host-owned `skills.*` RPCs
+(`create`/`update`/`read`/`remove`/`writeFile`/`removeFile`/`absorb`). Resources
+live under `references/` (`.md` only), `templates/`, `scripts/`, and `assets/`,
+inside the skill's own directory; a flat `<id>.md` skill is promoted to
+`<id>/SKILL.md` on the first resource write. The runtime still registers optional capabilities without sending
 their full schemas up front:
 
 - `BrowserPreview` (deferred in Agent; a direct control in PTC)
@@ -293,6 +300,70 @@ for completion or failure. The Host must not automatically turn that call into
 a background job: later script steps may depend on its output. Explicit
 `runInBackground` and the final direct Bash call in an Agent response keep
 their normal behavior.
+
+### 2.4 Skill catalog, authoring, and background review
+
+The skill catalog is the system-prompt section (`# Skills`, one line per skill:
+id, name, description) assembled at launch from built-ins, plugin skills, and
+the user's own library. A document body never enters the prompt; it costs tokens
+only when loaded.
+
+`Skill` is the read tool over that catalog:
+
+| call | result |
+| --- | --- |
+| no `id` | the live library as it stands now. The prompt section is a snapshot frozen at session start, so a skill created mid-session — by `skill_manage`, or by the background review's fork — appears only here |
+| an `id` | that document, its `SKILL.md` path, and the reference files beside it, so a reference is read without guessing a filename or globbing the directory |
+
+Both calls are read-only and `low` risk. A listing is answered by the runtime
+from the catalog it already holds; a load is served by Electron main, which
+resolves built-in, plugin, and user documents. A session with an empty library
+still carries the tool during a review pass and answers a listing with "the
+library is empty" rather than failing a call the review prompt tells the model
+to make.
+
+Agent-level modes declare `skill_manage` from the first turn rather than
+deferring it behind `ToolSearch`. It accepts `create`, `patch`, `write_file`,
+`remove_file`, `delete`, and `absorb`, and writes through the host-owned
+`skills.create`/`update`/`read`/`remove`/`writeFile`/`removeFile`/`absorb` RPCs
+— the same validated paths the Skills page uses. `write_file` and `remove_file`
+take one path under `references/` (`.md` only), `templates/`, `scripts/`, or
+`assets/` inside the skill's own directory; a flat `<id>.md` skill is promoted
+to `<id>/SKILL.md` on its first resource write. `absorb` merges one skill into
+the skill in `into`: resource files move under the umbrella, collisions keep
+the umbrella's copy, and the source document is switched off rather than
+deleted. Writes carry the session's `projectPath`, so a project-level skill can
+be addressed by id alone. The tool-stripped background review fork receives
+copies of `Skill`/`skill_manage` even when the foreground declaration omits
+them.
+
+**Background self-improvement review.** After a turn ends in an Agent-level
+mode, the runtime may start one forked `SubagentRun` whose tools are only
+`Skill`, `skill_manage`, `Read`, `Grep`, and `Glob`. Its prompt asks it to list
+the library rather than rely on the compact index, read what it will change,
+and patch or create only what the turn taught for future sessions. A fork that
+made no write reports "Nothing to save"; a fork that made no tool call at all
+is retried once with a reminder, then reported as a quiet pass.
+
+Gates are evaluated once per finished turn from `SkillReviewPolicy` supplied at
+launch: `enabled !== false` (`AppSettings.skillReviewAfterTurn`), Agent-level
+mode, at least `afterToolCalls` (default 2) tool calls accumulated across turns,
+a material change key (the user's request plus an order-independent digest of
+the turn's tool calls and results) differing from the last dispatched review,
+and a cooldown of `minIntervalSec` (default 1800). A queued prompt aborts an
+in-flight review so self-improvement never delays a user turn. The review model
+and provider come from `AppSettings.skillReviewModelId` / `skillReviewProviderId`
+resolved by Main through the normal credential path (vendor OAuth, plugin-owned,
+keyless, or baseless providers fall back to the session provider); otherwise
+the session's provider and model apply.
+
+Each review emits one `skill_review` event: `applied` with per-write action
+lines, or `skipped`/`failed` with a reason. Main logs it under the
+`skill-review` category and raises a localized toast on `applied`. The renderer
+keeps notices per session in memory (`skillReviewBySession`) and places each
+under the newest transcript message observed at arrival. Turning off
+`AppSettings.skillReviewVisible` hides that row only; the log remains the
+durable record.
 
 ## 3. Common Tool Constraints
 

@@ -4002,3 +4002,79 @@
 .review-file-type.is-json { color: var(--ds-warning); }
 .review-file-type.is-code, .review-file-type.is-python { color: var(--ds-text-secondary); }
 .turn-changes-row[data-rolled-back] .review-file-type { color: var(--ds-text-faint); }
+
+
+/* The self-improvement review's verdict under a finished turn. Deliberately the
+   quietest row in the transcript: it is a report, not a message. Centered on the
+   turn boundary the way Hermes reports its background review — the row belongs to
+   the turn, not to the assistant's prose, so it does not hang off the message
+   gutter. */
+.skill-review-row {
+  /* Left-aligned with the message column, not centred under it: the review belongs
+     to the turn above it, and a centred band between messages reads as a separate
+     system notice. */
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  /* The turn above owns the gap (see the `:has()` rule below); this is only the
+     distance to whatever follows the row. */
+  margin: 0 0 2px;
+  padding: 0;
+  font-size: var(--text-xs, 11px);
+  color: var(--muted-foreground);
+  line-height: var(--leading-normal);
+  text-align: left;
+}
+
+/*
+  Attach the row to the turn it reports on.
+
+  An assistant row carries `padding-bottom: 14px` (chat-shell.css) to separate it
+  from the next turn, and the row drew flush against that padding box, so the
+  reply's last line sat 14px above the review — far enough to read as a separate
+  notice. Measured on the dev client (CDP 9223, 1900px-wide window): the reply's
+  last line to the row's top edge was 14px, while the parts of one turn sit 4px
+  apart (`.message-col` gap). The turn gives up its inter-row padding here and the
+  row inherits the intra-turn rhythm instead; a turn with no review under it keeps
+  the 14px.
+
+  `:has()` is what lets the *preceding* row react to this one, and it keeps
+  working when the notice renders nothing (the switch off, a gate reason): no
+  element, no tightened padding.
+*/
+.message-row:has(+ .skill-review-row) {
+  padding-bottom: 4px;
+}
+
+.skill-review-detail {
+  max-width: 60ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  opacity: 0.75;
+}
+
+/* One line per write from the review, glyph first — Hermes prints a review's
+   memory and skill operations as their own lines rather than one summary
+   sentence, so the reader sees which skill changed. */
+.skill-review-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.skill-review-line {
+  max-width: 76ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.skill-review-row[data-outcome="applied"] .skill-review-line {
+  color: var(--accent);
+  opacity: 0.85;
+}

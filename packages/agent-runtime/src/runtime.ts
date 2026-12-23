@@ -324,6 +324,25 @@ import {
   type PluginSkillDef,
 } from "./plugin-skills-prompt.js";
 import { pluginSkillsDigest } from "./plugin-skills.js";
+import { createSkillTool } from "./skill-tool.js";
+import { createSkillManageTool } from "./skill-manage-tool.js";
+import { SKILL_WRITING_RULES } from "./skill-authoring.js";
+import {
+  accrueReviewToolCalls,
+  canReview,
+  dedupeSkillLoads,
+  describeReviewAction,
+  REVIEW_DEFAULT_MIN_INTERVAL_SEC,
+  REVIEW_DEFAULT_MIN_TOOL_CALLS,
+  REVIEW_MEMORY_BLOCK,
+  reviewHistoryTail,
+  reviewToolsFrom,
+  ReviewActionCollector,
+  SKILL_REVIEW_DEFINITION,
+  SKILL_REVIEW_NO_LOOK_RETRY,
+  SKILL_REVIEW_PROMPT,
+  SKILL_REVIEW_TOOL_NOTE,
+} from "./skill-review-run.js";
 import {
   openCodeEndpointFromProvider,
   withOpenCodeSessionHeaders,
@@ -744,6 +763,7 @@ const AGENT_CORE_TOOL_NAMES = new Set([
   // model has to go looking for is one it will not use. Registration keeps its
   // own gate: the tool only exists when the catalog is non-empty.
   SKILL_TOOL_NAME,
+  "skill_manage",
 ]);
 const MAX_TOOL_SEARCH_RESULT_NAMES = 24;
 
@@ -1071,6 +1091,8 @@ export type AgentRuntimeOptions = {
   subagentProviders?: Record<string, RuntimeProviderConfig>;
   /** Resolved keys explicitly opted into Task.model selection; pins alone grant no override. */
   subagentModelKeys?: string[];
+  /** Background skill review policy for this session (see SkillReviewPolicy). */
+  skillReview?: SkillReviewPolicy;
 };
 
 export type AgentRuntimeDiagnostic = {
@@ -1107,6 +1129,24 @@ export type RuntimeMatchConfig = {
   subagentProviders?: Record<string, RuntimeProviderConfig>;
   /** Resolved keys explicitly opted into Task.model selection; pins alone grant no override. */
   subagentModelKeys?: string[];
+  skillReview?: SkillReviewPolicy;
+};
+
+/**
+ * Background self-improvement review policy, resolved by Electron main from
+ * the user's settings and passed with the launch. The runtime owns the
+ * mechanism because this is where the agent loop and its tools are.
+ */
+export type SkillReviewPolicy = {
+  enabled?: boolean;
+  afterToolCalls?: number;
+  minIntervalSec?: number;
+  /** Whether a review that looked and found nothing is reported. */
+  showQuietPasses?: boolean;
+  /** Model the review runs on. Absent follows the session's own model. */
+  model?: string;
+  /** Provider spec the review runs on, built by Electron main. */
+  provider?: Partial<RuntimeProviderConfig>;
 };
 
 /** Tool calls ride in the assistant content array as `type: "toolCall"`. A
@@ -2047,6 +2087,22 @@ export class DesktopAgentRuntime {
   private expertGateSettledTurn = false;
   private planTaskActive = false;
   private skillTool?: AgentTool;
+  private sessionSkillTool?: AgentTool;
+  private readonly skillReviewPolicy: SkillReviewPolicy;
+  /** Tool calls seen in the turn now running; the review's size gate reads it. */
+  private turnToolCalls = 0;
+  private lastSkillReviewAt = 0;
+  /**
+   * Tool calls in the turns since the last review was dispatched. Measuring
+   * only the current turn would let a chain of short turns hold the review off
+   * forever, which is how its row stopped appearing at all.
+   */
+  private turnToolCallsSinceReview = 0;
+  /** Fingerprint of the last turn a review was dispatched for. */
+  private lastReviewedMaterial = "";
+  private skillReviewRunning = false;
+  /** Aborts an in-flight review when a new turn arrives (foreground priority). */
+  private skillReviewAbort?: AbortController;
   private execPluginToolDef?: (def: PluginToolDef) => AgentTool;
   private compactionDiagnosticBudget?: {
     hardLimit: number;
@@ -2064,6 +2120,7 @@ export class DesktopAgentRuntime {
     this.planTaskActive = opts.planTaskActive === true;
     this.planningState = proposalKindForMode(this.mode) || this.planTaskActive ? "planning" : "inactive";
     this.provider = opts.provider;
+    this.skillReviewPolicy = opts.skillReview ?? {};
     this.thinkingLevel = clampThinkingLevel(opts.provider, opts.thinkingLevel);
     this.infiniteProviderRetry = opts.infiniteProviderRetry === true;
     this.backgroundJobContinuationEnabled = opts.backgroundJobContinuationEnabled === true;
@@ -2809,6 +2866,210 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     return alignRetainedReasoningIdentity(convertToLlm(this.sessionInstructions.project(messages)), this.reasoningReplayIdentity());
   }
 
+  /**
+   * The `Skill` tool used by the background review fork.
+   *
+   * `activeTools` only publishes the session's tool when the catalog is
+   * non-empty, which makes a library with no skills unreachable — including
+   * from the background review, whose whole job is to create the first ones.
+   * A session with a catalog hands over its own tool so the fork can list the
+   * live library; an empty one gets a listing-only copy.
+   */
+  private buildSkillTool(): AgentTool {
+    if (this.sessionSkillTool) return this.sessionSkillTool;
+    return createSkillTool({
+      skills: [],
+      load: async (toolCallId) => this.skillLibraryFallback(toolCallId),
+    });
+  }
+
+  private skillLibraryFallback(toolCallId: string): AgentToolResult<Record<string, unknown>> {
+    const refusal = this.subagentToolError(
+      toolCallId,
+      "No skill library is available in this session.",
+    );
+    return {
+      ...refusal,
+      details: {
+        ...(refusal.details ?? {}),
+        errorCode: "SKILL_LIBRARY_FALLBACK",
+        catalogSize: this.pluginSkills.length,
+      },
+    };
+  }
+
+  /**
+   * Review the finished turn for skill-worthy material.
+   *
+   * The review is a forked agent with a restricted tool set, not a completion
+   * carrying a JSON plan: it reads the library with `Skill` and writes with
+   * `skill_manage`, so a review's write is validated exactly where every other
+   * write is. Everything here is best-effort: the turn is already over, and a
+   * review that fails must never surface as a turn failure.
+   */
+  private async runSkillReviewIfDue(): Promise<void> {
+    const policy = this.skillReviewPolicy;
+    const emit = (notice: {
+      outcome: "applied" | "skipped" | "failed";
+      reason?: string;
+      actions?: string[];
+    }): void => {
+      if (
+        notice.outcome === "skipped" &&
+        policy.showQuietPasses === false &&
+        notice.reason === "nothing-to-save"
+      ) {
+        return;
+      }
+      this.emit({ type: "skill_review", ...notice });
+    };
+    const skipped = (reason: string): void => emit({ outcome: "skipped", reason });
+    if (policy.enabled === false) return skipped("disabled");
+    if (!this.isEffectiveAgentLevel()) return skipped("mode");
+    if (this.skillReviewRunning) return emit({ outcome: "skipped", reason: "already-running" });
+    const gate = this.consumeTurnForReview(policy);
+    if (gate.material) return skipped("nothing-new");
+    if (gate.tooFewTools) return skipped("too-few-tools");
+    if (gate.cooled) return skipped("cooldown");
+
+    const declared = this.declaredTools();
+    const declaredSkill = declared.some((tool) => tool.name === SKILL_TOOL_NAME);
+    if (!declaredSkill && this.pluginSkills.length > 0) {
+      process.stderr.write(
+        `[agent-runtime] skill review fork has no Skill declaration while the catalog holds ${this.pluginSkills.length}; the fallback answers its loads\n`,
+      );
+    }
+    const tools = reviewToolsFrom([
+      ...declared,
+      ...(declaredSkill ? [] : [this.buildSkillTool()]),
+      ...(declared.some((tool) => tool.name === "skill_manage")
+        ? []
+        : [createSkillManageTool(this.host, { projectPath: this.projectPath })]),
+    ]);
+    const reviewTools = dedupeSkillLoads(tools);
+    if (!canReview(reviewTools)) {
+      const names = reviewTools.map((tool) => tool.name).sort();
+      this.emit({
+        type: "skill_review",
+        outcome: "skipped",
+        reason: `no-skill-tools:${names.join(",") || "none"}`,
+      });
+      return;
+    }
+
+    const controller = new AbortController();
+    this.skillReviewAbort = controller;
+    this.skillReviewRunning = true;
+    this.lastReviewedMaterial = gate.materialKey;
+    try {
+      for (let attempt = 1; attempt <= 2; attempt += 1) {
+        const collector = new ReviewActionCollector();
+        // A pinned review provider arrives resolved from Electron main; a pinned
+        // model alone only swaps the model on the session's provider. Both keep
+        // the session's credentials and wire style for everything not overridden.
+        const reviewProvider = policy.provider
+          ? { ...this.provider, ...policy.provider }
+          : policy.model
+            ? { ...this.provider, modelId: policy.model }
+            : this.provider;
+        const run = new SubagentRun({
+          definition: SKILL_REVIEW_DEFINITION,
+          sessionId: this.sessionId,
+          parentToolCallId: "skill-review",
+          task:
+            SKILL_REVIEW_PROMPT +
+            REVIEW_MEMORY_BLOCK +
+            (attempt === 1 ? "" : `\n\n${SKILL_REVIEW_NO_LOOK_RETRY}`),
+          systemPrompt: SKILL_REVIEW_TOOL_NOTE,
+          tools: reviewTools,
+          provider: reviewProvider,
+          thinkingLevel: "off",
+          initialMessages: reviewHistoryTail(this.agent.state.messages),
+          onEvent: (envelope) => collector.record(envelope.event),
+          signal: controller.signal,
+        });
+        const result = await run.run();
+        const summary = collector.actions().map(describeReviewAction);
+        if (summary.length > 0) {
+          emit({ outcome: "applied", actions: summary });
+        } else if (result.status === "completed" && collector.toolCallCount() === 0 && attempt < 2) {
+          continue;
+        } else if (result.status === "completed") {
+          emit({
+            outcome: "skipped",
+            reason: collector.toolCallCount() === 0 ? "no-tool-calls" : "nothing-to-save",
+          });
+        }
+      }
+    } catch (error) {
+      emit({
+        outcome: "failed",
+        reason: error instanceof Error ? error.message : String(error),
+      });
+    } finally {
+      this.skillReviewRunning = false;
+      this.skillReviewAbort = undefined;
+      this.lastSkillReviewAt = Date.now();
+    }
+  }
+
+  /**
+   * Read the turn that just ended against the review gates, once. The turn's
+   * counters are reset here rather than at the start of the next turn: a gate
+   * that declines, a fork that fails, and an interrupted turn all still spent
+   * their tool calls, and the next turn must be measured on its own work.
+   */
+  private consumeTurnForReview(policy: SkillReviewPolicy): {
+    material: boolean;
+    materialKey: string;
+    tooFewTools: boolean;
+    cooled: boolean;
+  } {
+    const minToolCalls = policy.afterToolCalls ?? REVIEW_DEFAULT_MIN_TOOL_CALLS;
+    const minIntervalSec = policy.minIntervalSec ?? REVIEW_DEFAULT_MIN_INTERVAL_SEC;
+    const accrual = accrueReviewToolCalls(
+      this.turnToolCallsSinceReview,
+      this.turnToolCalls,
+      minToolCalls,
+    );
+    const material = this.reviewMaterialKey();
+    const repeated = material === this.lastReviewedMaterial;
+    const cooled = Date.now() - this.lastSkillReviewAt < minIntervalSec * 1000;
+    const due = accrual.due && !cooled;
+    this.turnToolCalls = 0;
+    // Only a dispatched review starts the count over.
+    this.turnToolCallsSinceReview = due ? 0 : accrual.sinceLastReview;
+    return { material: repeated, materialKey: material, tooFewTools: !accrual.due, cooled };
+  }
+
+  /**
+   * What the turn that just ended actually did: the user's own request plus an
+   * order-independent digest of its tool calls and their results.
+   */
+  private reviewMaterialKey(): string {
+    const messages = this.agent.state.messages as unknown as Array<Record<string, unknown>>;
+    const turnId = this.turnId;
+    const parts: string[] = [];
+    for (let index = messages.length - 1; index >= 0; index -= 1) {
+      const message = messages[index];
+      if (message?.role === "user") {
+        parts.push(`user:${String(message.content ?? "")}`);
+        break;
+      }
+    }
+    const calls: string[] = [];
+    for (const message of messages) {
+      if (message?.role !== "tool") continue;
+      if (turnId && message.turnId !== turnId) continue;
+      calls.push(
+        `${String(message.toolName ?? "")}${JSON.stringify(message.content ?? "")}`,
+      );
+    }
+    calls.sort();
+    parts.push(`calls:${calls.join("|")}`);
+    return createHash("sha256").update(parts.join("\n")).digest("hex");
+  }
+
   private composeSystemPrompt(): string {
     const projectPrompt = projectInstructionsPrompt(this.projectInstructions);
     const memoryPrompt = projectMemoryPrompt(this.projectMemory);
@@ -2819,6 +3080,9 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
         [TOOL_ACTIVATION_SECTION]: toolActivationSection(this.declarationPolicy.key, this.activeDeferredToolNames),
       } : {}),
       ...pluginSkillsPromptSections(this.pluginSkills),
+      // The library's writer needs a rule for what belongs in a skill: without
+      // it every reusable procedure is lost with the session.
+      ...(this.isEffectiveAgentLevel() ? { skillWriting: SKILL_WRITING_RULES } : {}),
       context: composeModeSystemPrompt(this.effectiveToolMode(), [
         ...(this.expert?.systemPrompt ? [this.expert.systemPrompt] : []),
         ...(this.customSystemPrompt?.append ? [this.customSystemPrompt.append] : []),
@@ -3107,6 +3371,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
       ["subagentModelKeys", safeJson([...this.subagentModelKeys].sort()) === safeJson([...new Set(config.subagentModelKeys ?? [])].sort())],
       ["trustedExtensions", trustedExtensionIds(this.trustedExtensionSpecs) === trustedExtensionIds(config.trustedExtensions ?? [])],
       ["expert", (this.expert?.generation ?? "") === (config.expert?.generation ?? "") && (this.expert?.version ?? "") === (config.expert?.version ?? "")],
+      ["skillReview", safeJson(this.skillReviewPolicy) === safeJson(config.skillReview ?? {})],
       ["contextStrategy", this.coordinator.matches(config.contextStrategy)],
     ];
     for (const [field, ok] of checks) {
@@ -4464,13 +4729,15 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     const visiblePluginTools = effectiveAgentLevel ? allPluginTools : allPluginTools.filter(tool =>
       isPlanSafeToolDef(tool) && !(this.modeState.usesPtc() && tool.name.startsWith("expert_")));
     const pluginTools: AgentTool[] = visiblePluginTools.map(this.execPluginToolDef);
-    this.skillTool = {
-      name: SKILL_TOOL_NAME, label: "Skill",
-      description: "Load the full instructions of one skill listed in the Skills section of your system prompt. Pass its exact id (for example \"demo.hello/release-notes\"). Returns the skill document; follow it for the current task.",
-      parameters: Type.Object({ id: Type.String({ description: "Skill id exactly as listed in the Skills section." }) }),
-      execute: exec(SKILL_TOOL_NAME).execute,
-    };
+    this.skillTool = createSkillTool({
+      skills: this.pluginSkills,
+      load: exec(SKILL_TOOL_NAME).execute,
+    });
+    this.sessionSkillTool = this.pluginSkills.length ? this.skillTool : undefined;
     const skillTools: AgentTool[] = effectiveAgentLevel && this.pluginSkills.length ? [this.skillTool] : [];
+    const skillAuthoringTools: AgentTool[] = effectiveAgentLevel
+      ? [createSkillManageTool(this.host, { projectPath: this.projectPath })]
+      : [];
     const modeTools = [
       ...(effectiveAgentLevel && this.modeState.offersAgentModeOnlyTools() ? [this.buildEnterModeTool("plan")] : []),
       ...(this.mode === "plan" || this.planTaskActive ? [this.buildSubmitTool("plan")] : []),
@@ -4502,7 +4769,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     // ToolSearch deferral treat them like plugin tools (spec 16 §7).
     const extensionTools = this.extensionRunner?.getAgentTools() ?? [];
     this.directTools = effectiveAgentLevel && this.modeState.usesPtc()
-      ? ptcControls(builtins, [...codemodeTools, askTool, ...skillTools, ...modeTools, ...subagentTools, ...contextTools], TOOL_SEARCH_NAME)
+      ? ptcControls(builtins, [...codemodeTools, askTool, ...skillTools, ...skillAuthoringTools, ...modeTools, ...subagentTools, ...contextTools], TOOL_SEARCH_NAME)
       : undefined;
     const ordinary = (tool: AgentTool) => !this.directTools?.has(tool.name);
     return [
@@ -4512,6 +4779,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
       askTool,
       ...pluginTools.filter(ordinary),
       ...skillTools,
+      ...skillAuthoringTools,
       ...modeTools,
       ...subagentTools,
       ...contextTools,
@@ -8723,6 +8991,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
         });
         break;
       case "tool_execution_end":
+        this.turnToolCalls += 1;
         // The agent issues the follow-up provider request as soon as the tool
         // results are in, so this is the anchor for the next providerWaitMs.
         {
@@ -8804,6 +9073,11 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
         this.retainPendingSteering();
         this.autonomousExecution = false;
         this.clearAgentActivity();
+        // After the turn, never during it: the fork replays the transcript this
+        // turn just produced.
+        void this.runSkillReviewIfDue().catch((error: unknown) => {
+          this.logEventHandlerFailure(event, error);
+        });
         this.reportMutationTermination();
         this.emit({
           type: "agent_end",
@@ -9038,6 +9312,10 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
   ): Promise<{ turnId: string }> {
     if (this.disposed) throw new Error("runtime disposed");
     this.assertNotRunning();
+    // Foreground priority: a queued turn supersedes a review still running.
+    // Self-improvement work must never delay a user-facing turn.
+    this.skillReviewAbort?.abort();
+    this.turnToolCalls = 0;
     const turnId = durableTurnId?.trim() || randomUUID();
     this.invalidateCacheWarming();
     this.cacheWarmingTurnId = typeof input === "string" ||
@@ -9604,6 +9882,8 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     this.archiveLoad = undefined;
     this.acceptingSteering = false;
     this.runCancelled = true;
+    this.skillReviewAbort?.abort();
+    this.turnToolCalls = 0;
     this.suppressExpertCheckRunEnd = false;
     this.expertFinishGate?.invalidateInFlight();
     this.pendingModelCompaction = false;

@@ -417,6 +417,25 @@ export function createProviderCatalogRuntime({
         (value as { speech?: unknown }).speech,
       );
     }
+    const review = value as Record<string, unknown>;
+    for (const key of ["skillReviewAfterTurn", "skillReviewVisible"] as const) {
+      if (Object.prototype.hasOwnProperty.call(review, key) && typeof review[key] !== "boolean") {
+        throw Object.assign(new Error(`${key} is invalid`), {
+          errorCode: ErrorCodes.INVALID_PARAMS,
+        });
+      }
+    }
+    for (const key of ["skillReviewModelId", "skillReviewProviderId"] as const) {
+      if (
+        Object.prototype.hasOwnProperty.call(review, key) &&
+        review[key] !== null &&
+        typeof review[key] !== "string"
+      ) {
+        throw Object.assign(new Error(`${key} is invalid`), {
+          errorCode: ErrorCodes.INVALID_PARAMS,
+        });
+      }
+    }
     return settings;
   };
 

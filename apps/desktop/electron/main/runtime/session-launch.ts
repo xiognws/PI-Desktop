@@ -16,6 +16,8 @@ import {
   modelConfigWithBinding,
   optionalProviderHeaders,
   resolveSubagentProviders,
+  skillReviewPolicyFrom,
+  type RuntimeProviderConfig,
   type UserSubagentDocument,
   visionFromModelConfig,
 } from "@pi-desktop/agent-runtime";
@@ -332,6 +334,55 @@ export function createSessionLaunchRuntime({
 
   const resolveSessionModel = createSessionModelResolver({ runtimeState, modelsDevCatalog, vendorOAuth,
     bindingForModel, normalizeThinkingLevel, discoveredContextWindow });
+
+  /**
+   * The provider spec the review runs on, when the user pinned a different one.
+   *
+   * `undefined` when nothing is pinned, when the pinned provider is the
+   * session's own, or when its credential cannot be resolved: the review then
+   * stays on the session's provider, because an unusable overlay must not fail
+   * a launch. Vendor (OAuth) and plugin-owned providers are skipped.
+   */
+  async function reviewProviderOverlay(input: {
+    providerId: string;
+    modelId: string;
+    sessionProviderId: string;
+    providerRows: readonly RuntimeProvider[];
+  }): Promise<Partial<RuntimeProviderConfig> | undefined> {
+    const wanted = input.providerId.trim();
+    const model = input.modelId.trim();
+    if (!wanted || !model || wanted === input.sessionProviderId) return undefined;
+    const row = input.providerRows.find((item) => item.id === wanted);
+    if (!row?.baseUrl) return undefined;
+    if (row.authKind === OAUTH_AUTH_KIND || row.extensionAgentKey) return undefined;
+    let apiKey = "";
+    if (row.authKind !== "none") {
+      if (!runtimeState.host) return undefined;
+      const secret = await runtimeState.host.call<{ value?: string }>("providers.getSecret", {
+        id: row.id,
+      });
+      apiKey = typeof secret?.value === "string" ? secret.value : "";
+      if (!apiKey) return undefined;
+    }
+    const modelConfig = catalogModelConfigFor(modelsDevCatalog, {
+      providerId: row.id,
+      vendorKey: row.vendorKey,
+      baseUrl: row.baseUrl,
+      apiStyle: row.apiStyle,
+      modelId: model,
+    });
+    return {
+      id: row.id,
+      name: row.name,
+      ...(row.vendorKey ? { vendorKey: row.vendorKey } : {}),
+      baseUrl: row.baseUrl,
+      modelId: model,
+      apiKey,
+      ...(row.authKind ? { authKind: row.authKind } : {}),
+      ...(row.apiStyle ? { apiStyle: row.apiStyle } : {}),
+      ...(modelConfig ? { modelConfig } : {}),
+    };
+  }
 
   async function resolveAgentRuntimeLaunch(
     sessionId: string,
@@ -703,6 +754,15 @@ export function createSessionLaunchRuntime({
         ]
       : subagentCatalog.definitions;
     const planTaskActive = session.task?.kind === "plan" && session.task?.phase !== "executing";
+    // Resolved once, before the launch object: reading another provider's
+    // secret is an async host call and the review must not pay for it twice.
+    const reviewOverlay = await reviewProviderOverlay({
+      providerId:
+        typeof settings.skillReviewProviderId === "string" ? settings.skillReviewProviderId : "",
+      modelId: typeof settings.skillReviewModelId === "string" ? settings.skillReviewModelId : "",
+      sessionProviderId: provider.id,
+      providerRows: providers.providers,
+    });
     // Published by the caller once the Host admits this launch's turn.
     const publishSkillSources = registerSession ? skillSources(projectPath, userSkills) : undefined;
     return {
@@ -724,6 +784,12 @@ export function createSessionLaunchRuntime({
         // The session `/fast` switch only reaches a model the user allowed it
         // for in model settings (ADR 0334).
         fastMode: session.fastMode === true && storedModel?.fastModeAllowed === true,
+        // The background review runs inside the runtime — that is where the
+        // agent loop and its tools are — so its policy travels with the launch.
+        skillReview: {
+          ...skillReviewPolicyFrom(settings as unknown as Record<string, unknown>),
+          ...(reviewOverlay ? { provider: reviewOverlay } : {}),
+        },
         ...(jevApiKey ? { jevApiKey } : {}),
         // A disabled feature is absent from the prompt rather than advertised
         // and refused on every call (ADR 0342 §13).

@@ -110,6 +110,25 @@ export type AppSettings = {
    * codemode-sandbox-boundary). Off when absent.
    */
   codemodeEnabled?: boolean;
+  /**
+   * Model the background skill review runs on. Absent follows the session's
+   * own model. The review is a second completion after every qualifying turn,
+   * so pinning it to a cheaper model keeps the background pass off the bill.
+   */
+  skillReviewModelId?: string | null;
+  /**
+   * Provider the review runs on. Absent or empty uses the provider this
+   * conversation runs on. Only set together with {@link skillReviewModelId}.
+   */
+  skillReviewProviderId?: string | null;
+  /** Turn the automatic review off entirely. Absent means enabled. */
+  skillReviewAfterTurn?: boolean;
+  /**
+   * Show the background skill review in the transcript after a turn.
+   * Absent turns it on: the review runs either way, so its result is the only
+   * sign it exists. Off keeps the review running and only hides its row.
+   */
+  skillReviewVisible?: boolean;
   /** Prevent idle system sleep while this desktop app runs; off when absent. */
   keepAwakeWhileRunning?: boolean;
   foregroundCacheWarmingEnabled?: boolean;
@@ -235,6 +254,8 @@ export type AppSettings = {
    */
   fontSize?: number;
   enterToSend: boolean;
+  /** Rotate the composer's waiting tips; when off the row shows the project location. */
+  waitingHints?: boolean;
   /** Text length above which a plain-text paste becomes a session file reference. */
   largePasteThreshold?: number;
   /**

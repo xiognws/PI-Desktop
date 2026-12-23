@@ -139,6 +139,22 @@ function subagentTagged(message: UiMessage, envelope: AgentEventEnvelope): UiMes
 
 
 function persistAgentEvent(envelope: AgentEventEnvelope): UiMessage | undefined {
+  // The background skill review reports itself. The pass is a forked run whose
+  // writes are ordinary `skill_manage` calls, so those writes already reached
+  // the library; this event is the summary a person can see and nothing about
+  // it belongs in the transcript.
+  if (envelope.event.type === "skill_review") {
+    const event = envelope.event;
+    const level = event.outcome === "failed" ? "warn" : "info";
+    logger.app("skill-review", level, `skill review ${event.outcome}`, {
+      sessionId: envelope.sessionId,
+      data: {
+        ...(event.reason ? { reason: event.reason } : {}),
+        ...(event.actions?.length ? { applied: event.actions.length, ops: event.actions } : {}),
+      },
+    });
+    return undefined;
+  }
   const event = envelope.event;
   if (transcriptRewrite.deferTranscriptEvent(envelope)) return;
   const activeTurnId = activeTurns.get(envelope.sessionId);
