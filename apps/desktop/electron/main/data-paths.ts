@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { APP_NAME } from "@pi-desktop/shared";
@@ -31,6 +32,33 @@ export const INSTALLATION_DATA_DIR_NAME = ".pi-desktop";
 /** Data directory of a development installation, below the user's home. */
 export const DEVELOPMENT_DATA_DIR_NAME = ".pi-desktop-dev";
 
+/**
+ * Intranet Windows installations keep their profile under D:\PiWorkspace so
+ * existing data is picked up by the deployed client without launcher env vars.
+ */
+export const WINDOWS_SHARED_ROOT = "D:\\PiWorkspace";
+export const WINDOWS_SHARED_DATA_DIR = `${WINDOWS_SHARED_ROOT}\\data`;
+export const WINDOWS_SHARED_USER_DATA_DIR = `${WINDOWS_SHARED_ROOT}\\userdata`;
+export const WINDOWS_SHARED_AGENTS_DIR = `${WINDOWS_SHARED_ROOT}\\agents`;
+export const WINDOWS_SHARED_PI_DIR = `${WINDOWS_SHARED_ROOT}\\pi`;
+
+export type SharedLayoutInput = {
+  platform?: NodeJS.Platform;
+  windowsRootAvailable?: boolean;
+};
+
+/** Packaged Windows builds on machines with a D: drive use D:\PiWorkspace. */
+export function usesWindowsSharedLayout(
+  development: boolean,
+  {
+    platform = process.platform,
+    windowsRootAvailable,
+  }: SharedLayoutInput = {},
+): boolean {
+  if (development || platform !== "win32") return false;
+  return windowsRootAvailable ?? existsSync("D:\\");
+}
+
 export type DataDirInput = {
   /** `PI_DESKTOP_DATA_DIR`; an explicit directory wins over either profile. */
   override: string | undefined;
@@ -38,6 +66,8 @@ export type DataDirInput = {
   development: boolean;
   /** The user's home directory. */
   home: string;
+  /** True for a packaged Windows build using the D:\PiWorkspace profile. */
+  windowsShared?: boolean;
 };
 
 /**
@@ -56,9 +86,11 @@ export function resolveDataDir({
   override,
   development,
   home,
+  windowsShared = false,
 }: DataDirInput): string {
   const explicit = override?.trim();
   if (explicit) return resolve(explicit);
+  if (windowsShared && !development) return WINDOWS_SHARED_DATA_DIR;
   return resolve(
     join(
       home,
@@ -85,6 +117,7 @@ export function desktopDataDir(
     override: process.env.PI_DESKTOP_DATA_DIR,
     development,
     home: homedir(),
+    windowsShared: usesWindowsSharedLayout(development),
   });
 }
 
@@ -104,11 +137,20 @@ export type UserDataApp = {
 export function applyDevelopmentUserData(
   app: UserDataApp,
   development: boolean,
+  layout?: SharedLayoutInput,
 ): void {
   if (development && !app.commandLine.hasSwitch("user-data-dir")) {
     app.setPath(
       "userData",
       join(app.getPath("appData"), DEVELOPMENT_INSTALLATION_NAME),
     );
+    return;
+  }
+  if (
+    !development &&
+    !app.commandLine.hasSwitch("user-data-dir") &&
+    usesWindowsSharedLayout(development, layout)
+  ) {
+    app.setPath("userData", WINDOWS_SHARED_USER_DATA_DIR);
   }
 }

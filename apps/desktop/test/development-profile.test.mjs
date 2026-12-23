@@ -15,6 +15,9 @@ const {
   DEVELOPMENT_INSTALLATION_NAME,
   INSTALLATION_DATA_DIR_NAME,
   resolveDataDir,
+  usesWindowsSharedLayout,
+  WINDOWS_SHARED_DATA_DIR,
+  WINDOWS_SHARED_USER_DATA_DIR,
 } = await import("../electron/main/data-paths.ts");
 
 const indexSource = await readMainModule("index.ts");
@@ -86,13 +89,49 @@ test("applyDevelopmentUserData sets userData unless --user-data-dir is set", () 
     ["userData", join("/tmp/appData", DEVELOPMENT_INSTALLATION_NAME)],
   ]);
   calls.length = 0;
-  applyDevelopmentUserData(app, false);
+  applyDevelopmentUserData(app, false, { platform: "linux", windowsRootAvailable: false });
   assert.equal(calls.length, 0);
+  applyDevelopmentUserData(app, false, { platform: "win32", windowsRootAvailable: true });
+  assert.deepEqual(calls, [["userData", WINDOWS_SHARED_USER_DATA_DIR]]);
+  calls.length = 0;
   applyDevelopmentUserData(
     { ...app, commandLine: { hasSwitch: (name) => name === "user-data-dir" } },
     true,
   );
   assert.equal(calls.length, 0);
+});
+
+test("packaged Windows builds read D:\\PiWorkspace data by default", () => {
+  assert.equal(
+    usesWindowsSharedLayout(false, { platform: "win32", windowsRootAvailable: true }),
+    true,
+  );
+  assert.equal(
+    usesWindowsSharedLayout(true, { platform: "win32", windowsRootAvailable: true }),
+    false,
+  );
+  assert.equal(
+    usesWindowsSharedLayout(false, { platform: "linux", windowsRootAvailable: true }),
+    false,
+  );
+  assert.equal(
+    resolveDataDir({
+      override: undefined,
+      development: false,
+      home: join(tmpdir(), "pi-desktop-profile-home"),
+      windowsShared: true,
+    }),
+    WINDOWS_SHARED_DATA_DIR,
+  );
+  assert.equal(
+    resolveDataDir({
+      override: "D:\\CustomData",
+      development: false,
+      home: join(tmpdir(), "pi-desktop-profile-home"),
+      windowsShared: true,
+    }),
+    resolve("D:\\CustomData"),
+  );
 });
 
 test("a development build takes its own userData before the single-instance lock", async () => {

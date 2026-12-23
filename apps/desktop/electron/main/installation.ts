@@ -1,6 +1,12 @@
 import { app } from "electron";
 import { APP_ID, APP_NAME } from "@pi-desktop/shared";
-import { applyDevelopmentUserData, desktopDataDir } from "./data-paths";
+import {
+  applyDevelopmentUserData,
+  desktopDataDir,
+  usesWindowsSharedLayout,
+  WINDOWS_SHARED_AGENTS_DIR,
+  WINDOWS_SHARED_PI_DIR,
+} from "./data-paths";
 import { ignoreBrokenStdio } from "./logger";
 import { hasGpuFallbackMarker } from "./renderer-crash-loop";
 import { installMainProcessErrorHandlers } from "./main-process-errors";
@@ -12,6 +18,14 @@ installMainProcessErrorHandlers();
 export const isDevelopmentBuild = process.env.PI_DESKTOP_DEV === "1" || !app.isPackaged;
 app.setName(APP_NAME);
 applyDevelopmentUserData(app, isDevelopmentBuild);
+if (usesWindowsSharedLayout(isDevelopmentBuild)) {
+  if (!process.env.PI_DESKTOP_AGENTS_DIR) {
+    process.env.PI_DESKTOP_AGENTS_DIR = WINDOWS_SHARED_AGENTS_DIR;
+  }
+  if (!process.env.PI_CODING_AGENT_DIR) {
+    process.env.PI_CODING_AGENT_DIR = WINDOWS_SHARED_PI_DIR;
+  }
+}
 if (process.platform === "win32") app.setAppUserModelId(APP_ID);
 
 // A managed restart inherits the root published for children, not an explicit profile override.
