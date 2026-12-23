@@ -1,16 +1,16 @@
 /** Shared public types grouped by the owning application domain. */
 import type { CommandShellId } from "../command-shells.js";
 import type { KeybindingOverrides } from "../keyboard-shortcuts.js";
-import type { NetworkProxySettings } from "../network-proxy.js";
 import type { NetworkPolicySettings } from "../network-policy.js";
-import type { ContextCompactionSettings } from "./sessions.js";
+import type { NetworkProxySettings } from "../network-proxy.js";
 import type { Mode } from "./common.js";
-import type { GlobalPermissionMode } from "./permissions.js";
-import type { PluginMarketSource } from "./plugins.js";
-import type { SpeechSettings } from "./speech.js";
-import type { ThinkingLevel } from "./models.js";
-import type { UpdateChannel, UpdatePreference } from "./platform.js";
 import type { LiveVoiceSettings } from "./live-voice.js";
+import type { ThinkingLevel } from "./models.js";
+import type { GlobalPermissionMode } from "./permissions.js";
+import type { UpdateChannel, UpdatePreference } from "./platform.js";
+import type { PluginMarketSource } from "./plugins.js";
+import type { ContextCompactionSettings } from "./sessions.js";
+import type { SpeechSettings } from "./speech.js";
 
 export type ThemePreference = "system" | "light" | "dark" | `plugin:${string}`;
 
@@ -138,7 +138,7 @@ export type AppSettings = {
    */
   macosWindowTranslucency?: boolean;
   /** UI language; `auto` (and absent) follows the OS locale. */
-  language?: "auto" | "en" | "zh-CN" | "zh-TW" | "tr" | "de" | "es" | "fr" | "ko" | "pt-BR";
+  language?: "auto" | "en" | "zh-CN";
   /**
    * Global UI font stack (CSS `font-family` value). Absent means the built-in
    * token stack; bundled open-source families and installed system families

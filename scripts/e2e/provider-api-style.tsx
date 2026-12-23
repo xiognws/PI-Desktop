@@ -216,7 +216,7 @@ globalThis.providerApiStyleProbe = async (reasoningOnly = false) => {
     await until(() => Boolean(searchInput()), "model capability settings");
   };
   try {
-    for (const locale of (reasoningOnly ? ["en", "zh-CN", "de"] : ["en", "zh-CN"])) {
+    for (const locale of ["en", "zh-CN"]) {
       await i18n.changeLanguage(locale);
       if (reasoningOnly) {
         await verifyReasoningEffort({ render, fixture, i18n, updates, click, control, until, frame });
