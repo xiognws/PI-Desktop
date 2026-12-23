@@ -244,7 +244,7 @@ const DEFAULT_ENHANCEMENT_PROMPT = [
 ].join("\n");
 
 /**
- * Title instruction, following `vastsa/pi-session-title-plugin`: the conversation
+ * Title instruction, following an upstream session-title plugin: the conversation
  * excerpt is untrusted data, and the reply is only the title.
  */
 const DEFAULT_TITLE_PROMPT =
@@ -936,7 +936,7 @@ async function enhanceText(text, modelKeyFromHost) {
  * ------------------------------------------------------------------ */
 
 /**
- * A generated title, cleaned the way `vastsa/pi-session-title-plugin` cleans it:
+ * A generated title, cleaned the way an upstream session-title plugin cleans it:
  * models like to answer with a label, quotes, or a full stop, and the host
  * stores exactly what it is given.
  */

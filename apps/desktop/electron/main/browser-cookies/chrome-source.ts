@@ -100,7 +100,7 @@ const KEYCHAIN_PROMPT_TIMEOUT_MS = 130_000;
 
 /**
  * Asks host-core for Chrome's Keychain secret. The read happens in the signed
- * host binary, so the macOS prompt names PI-Desktop's host and an "Always
+ * host binary, so the macOS prompt names Pi Workspace's host and an "Always
  * Allow" answer is bound to its code signature rather than a shared system tool.
  */
 export async function readChromeSafeStoragePassword(host: HostCaller | null): Promise<string> {

@@ -79,7 +79,7 @@ export function projectInstructionUpdatePrompt(
   const accessed = [...new Set(paths)].map((path) => `\`${path}\``).join(", ");
   return [
     "<project-instructions>",
-    `PI-Desktop loaded these project instructions while accessing ${accessed}. They apply to files in each source's directory and below. An entry here replaces any earlier version from the same source file, and entries closer to the file take precedence.`,
+    `Pi Workspace loaded these project instructions while accessing ${accessed}. They apply to files in each source's directory and below. An entry here replaces any earlier version from the same source file, and entries closer to the file take precedence.`,
     "",
     ...entries.flatMap((entry) => [`## ${entry.source}`, "", entry.content.trimEnd(), ""]),
     "</project-instructions>",

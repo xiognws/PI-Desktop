@@ -49,6 +49,8 @@ const RETIRED_SETTINGS_TABS: Record<string, SettingsTabId> = {
   general: "appearance",
   ai: "behavior",
   modes: "behavior",
+  sync: "system",
+  remoteHosts: "system",
 };
 
 export type SettingsNavEntry = {
@@ -76,6 +78,8 @@ export type SettingsNavEntry = {
   developmentOnly?: true;
   /** Localized Experimental badge shown beside the rail row and page title. */
   experimentalBadgeKey?: string;
+  /** Internal destination retained in the index but removed from the UI. */
+  hidden?: true;
 };
 
 export const SETTINGS_NAV: SettingsNavEntry[] = [
@@ -365,6 +369,7 @@ export const SETTINGS_NAV: SettingsNavEntry[] = [
     titleKey: "settings.configSync.title",
     group: "system",
     experimentalBadgeKey: "settings.configSync.experimental",
+    hidden: true,
     keywordKeys: [
       "settings.configSync.experimental",
       "settings.configSync.connectionTitle",
@@ -381,6 +386,7 @@ export const SETTINGS_NAV: SettingsNavEntry[] = [
     titleKey: "settings.remoteHosts.title",
     group: "system",
     experimentalBadgeKey: "settings.remoteHosts.experimental",
+    hidden: true,
     keywordKeys: [
       "settings.remoteHosts.title",
       "settings.remoteHosts.addTitle",
@@ -407,10 +413,6 @@ export const SETTINGS_NAV: SettingsNavEntry[] = [
       "settings.application",
       "settings.startupGuide",
       "settings.logs",
-      "settings.feedback",
-      "updates.title",
-      "updates.preferenceTitle",
-      "updates.programTitle",
       "settings.developer",
       "settings.developerMode",
       "settings.devTools",
@@ -424,7 +426,9 @@ export const SETTINGS_NAV: SettingsNavEntry[] = [
  * anything else falls back to the default destination.
  */
 export function resolveSettingsTab(tab: string): SettingsTabId {
-  if (SETTINGS_NAV.some((entry) => entry.id === tab)) return tab as SettingsTabId;
+  if (SETTINGS_NAV.some((entry) => entry.id === tab && entry.hidden !== true)) {
+    return tab as SettingsTabId;
+  }
   return RETIRED_SETTINGS_TABS[tab] ?? DEFAULT_SETTINGS_TAB;
 }
 
@@ -438,6 +442,7 @@ export function visibleSettingsNav(
 ): SettingsNavEntry[] {
   return SETTINGS_NAV.filter(
     (entry) =>
+      entry.hidden !== true &&
       (entry.developerOnly !== true || developerMode) &&
       (entry.developmentOnly !== true || includeDevelopmentOnly),
   );

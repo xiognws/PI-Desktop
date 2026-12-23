@@ -71,9 +71,14 @@ function defaultRead(channel) {
   return {};
 }
 
-test("packaged non-developer Settings exposes experimental Remote Hosts", () => {
-  const nav = visibleSettingsNav(false, false).find((item) => item.id === "remoteHosts");
-  assert.ok(nav); assert.equal(nav.experimentalBadgeKey, "settings.remoteHosts.experimental");
+test("Settings omits Remote Hosts from every build", () => {
+  for (const developerMode of [false, true]) {
+    for (const includeDevelopmentOnly of [false, true]) {
+      const nav = visibleSettingsNav(developerMode, includeDevelopmentOnly)
+        .find((item) => item.id === "remoteHosts");
+      assert.equal(nav, undefined);
+    }
+  }
 });
 
 test("legacy history opens through the regular store without project or model transfer", async () => {

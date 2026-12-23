@@ -2,7 +2,7 @@ import { app, BrowserWindow, globalShortcut, screen } from "electron";
 import { join } from "node:path";
 import { getModuleDirectory } from "../module-path";
 import {
-  APP_NAME,
+  APP_DISPLAY_NAME,
   IPC,
   KEYBOARD_SHORTCUTS,
   keybindingToElectronAccelerator,
@@ -122,7 +122,7 @@ export function createLauncher({
     const creation = (async () => {
       const window = new BrowserWindow({
         ...pluginLauncherBounds(),
-        title: `${APP_NAME} Plugin Launcher`,
+        title: `${APP_DISPLAY_NAME} Plugin Launcher`,
         show: false,
         frame: false,
         transparent: true,
@@ -160,7 +160,7 @@ export function createLauncher({
         // never let Electron transform the process type. Without
         // `skipTransformProcessType`, `visibleOnFullScreen` runs
         // TransformProcessType(kProcessTransformToUIElementApplication) on the
-        // whole process, which removes PI-Desktop from the Dock and Cmd+Tab for
+        // whole process, which removes Pi Workspace from the Dock and Cmd+Tab for
         // as long as this window exists — and the launcher is prewarmed during
         // boot, so that would apply to every session (ADR 0086).
         window.setVisibleOnAllWorkspaces(true, {

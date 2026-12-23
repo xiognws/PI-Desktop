@@ -2,7 +2,7 @@ import { app, BrowserWindow, crashReporter, Menu, safeStorage } from "electron";
 import { createScheduledRunner } from "../runtime/scheduled-runner";
 import { onConfirmedQuit } from "./confirmed-quit";
 import {
-  APP_NAME,
+  APP_DISPLAY_NAME,
   APP_VERSION,
   ErrorCodes,
   IPC,
@@ -151,7 +151,7 @@ export function registerApplicationStartup(deps: StartupDependencies): void {
   // here is a warning: it never blocks boot.
   try {
     app.setPath("crashDumps", ensureCrashDumpsDirectory(deps.dataDir));
-    crashReporter.start({ uploadToServer: false, productName: APP_NAME });
+    crashReporter.start({ uploadToServer: false, productName: APP_DISPLAY_NAME });
   } catch (error) {
     deps.logger.app("diagnostics", "warn", "crash reporter failed to start", {
       event: "crashReporterStartFailed",
@@ -250,7 +250,7 @@ export function registerApplicationStartup(deps: StartupDependencies): void {
     if (storedBehavior) state.closeBehavior = storedBehavior;
     createTray();
     app.setAboutPanelOptions({
-      applicationName: APP_NAME,
+      applicationName: APP_DISPLAY_NAME,
       applicationVersion: APP_VERSION,
       version: APP_VERSION,
     });
@@ -290,7 +290,7 @@ export function registerApplicationStartup(deps: StartupDependencies): void {
       router: state.backendRouter,
       emit: sendToRenderer,
       getLocalHost: getHost,
-      clientInfo: { name: APP_NAME, version: APP_VERSION },
+      clientInfo: { name: APP_DISPLAY_NAME, version: APP_VERSION },
       log: (level, message, data) =>
         logger.app("runtime", level, message, { data: formatRemoteLogData(data) }),
     });
@@ -446,14 +446,8 @@ export function registerApplicationStartup(deps: StartupDependencies): void {
         state.mcpControl = null;
       }
     }
-    // GitHub discovery is delayed and time-bounded. Never start it before the
-    // first window exists: a hung feed used to sit in "checking" for ~60s and
-    // compete with boot for the net stack.
-    // Adopt legacy NSIS baselines before the delayed feed check can start. The
-    // filesystem work runs after the first window exists and never blocks boot.
-    void updater
-      .reclaimRelocatedUpdateCache()
-      .finally(() => updater.startAutoCheck());
+    // Online updates are intentionally disabled: this client is distributed
+    // locally on an intranet and must not contact release feeds on launch.
     // createWindow awaits the initial load (loadFile resolves on
     // did-finish-load), so the page is up; give React a beat to mount its
     // event subscriptions before pushing the boot outcome.

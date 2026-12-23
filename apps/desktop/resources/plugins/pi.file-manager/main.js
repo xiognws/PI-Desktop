@@ -1,7 +1,7 @@
 "use strict";
 
 /**
- * 文件管理器 — PI-Desktop 插件主进程
+ * 文件管理器 — Pi Workspace 插件主进程
  *
  * 插件 id: pi.file-manager
  * 视图:    contributes.views[0] → views/index.html（右侧工作面板）
@@ -1847,7 +1847,7 @@ async function handleWatch(payload) {
 // 四者都是 O(候选数)，没有任何递归列目录——「遍历整个磁盘找软件」是这个功能最
 // 容易写出来的那个错误版本，也是最慢的一个。
 //
-// 结果按**日期**缓存一天，写进插件数据目录（editors.json）：多个 PI-Desktop 实例
+// 结果按**日期**缓存一天，写进插件数据目录（editors.json）：多个 Pi Workspace 实例
 // 共享同一次探测，同一天里再打开菜单不会重复跑注册表。写盘失败只是退回「本进程内
 // 缓存」，功能不受影响；探测不到时菜单里就只剩「默认应用」一项——绝不摆一个点了
 // 没反应的编辑器上去。

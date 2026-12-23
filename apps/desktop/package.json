@@ -3,12 +3,7 @@
   "version": "0.25.2-beta.3",
   "desktopName": "pi-desktop.desktop",
   "private": true,
-  "description": "PI-Desktop Electron application",
-  "homepage": "https://github.com/vastsa/PI-Desktop",
-  "author": {
-    "name": "vastsa",
-    "email": "hhxk666@gmail.com"
-  },
+  "description": "Pi Workspace Electron application",
   "main": "./out/main/index.js",
   "type": "module",
   "scripts": {
@@ -84,17 +79,10 @@
   },
   "build": {
     "appId": "net.aiuo.pi-desktop",
-    "productName": "PI-Desktop",
+    "productName": "Pi Workspace",
     "directories": {
       "output": "release"
     },
-    "publish": [
-      {
-        "provider": "github",
-        "owner": "vastsa",
-        "repo": "PI-Desktop"
-      }
-    ],
     "extraMetadata": {
       "piDistribution": "installed"
     },
@@ -157,7 +145,7 @@
       }
     ],
     "mac": {
-      "artifactName": "PI-Desktop-${version}-${arch}-mac.${ext}",
+      "artifactName": "Pi-Workspace-${version}-${arch}-mac.${ext}",
       "target": [
         {
           "target": "dmg"
@@ -173,8 +161,8 @@
       "entitlements": "build/entitlements.mac.plist",
       "entitlementsInherit": "build/entitlements.mac.plist",
       "extendInfo": {
-        "NSLocalNetworkUsageDescription": "PI-Desktop needs local network access so agents can reach OpenAI-compatible providers, Ollama, and other AI endpoints running on your LAN. / PI-Desktop 需要本地网络访问权限，以便助手请求同一局域网中的 OpenAI 兼容服务、Ollama 等本地 AI 端点。",
-        "NSMicrophoneUsageDescription": "PI-Desktop uses the microphone for Live voice calls and authorized plugin audio access. / PI-Desktop 使用麦克风进行实时语音通话，以及你已授权的插件音频访问。",
+        "NSLocalNetworkUsageDescription": "Pi Workspace needs local network access so agents can reach OpenAI-compatible providers, Ollama, and other AI endpoints running on your LAN. / Pi Workspace 需要本地网络访问权限，以便助手请求同一局域网中的 OpenAI 兼容服务、Ollama 等本地 AI 端点。",
+        "NSMicrophoneUsageDescription": "Pi Workspace uses the microphone for Live voice calls and authorized plugin audio access. / Pi Workspace 使用麦克风进行实时语音通话，以及你已授权的插件音频访问。",
         "NSBonjourServices": [
           "_http._tcp",
           "_https._tcp"
@@ -192,7 +180,7 @@
       ]
     },
     "dmg": {
-      "artifactName": "PI-Desktop-${version}-${arch}.${ext}",
+      "artifactName": "Pi-Workspace-${version}-${arch}.${ext}",
       "background": "build/dmg-background.png",
       "icon": "build/icon.icns",
       "window": {
@@ -216,7 +204,7 @@
     },
     "win": {
       "executableName": "PI-Desktop",
-      "artifactName": "PI-Desktop-Portable-${version}.${ext}",
+      "artifactName": "Pi-Workspace-Portable-${version}.${ext}",
       "target": [
         {
           "target": "nsis",
@@ -240,10 +228,6 @@
       "icon": "build/icon.ico",
       "extraResources": [
         {
-          "from": "resources/app-update.yml",
-          "to": "app-update.yml"
-        },
-        {
           "from": "../../target/release/pi-desktop-host-core.exe",
           "to": "bin/pi-desktop-host-core.exe"
         },
@@ -256,11 +240,11 @@
     "nsis": {
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
-      "shortcutName": "PI-Desktop",
-      "artifactName": "PI-Desktop-Setup-${version}.${ext}"
+      "shortcutName": "Pi Workspace",
+      "artifactName": "Pi-Workspace-Setup-${version}.${ext}"
     },
     "portable": {
-      "artifactName": "PI-Desktop-Portable-${version}.${ext}"
+      "artifactName": "Pi-Workspace-Portable-${version}.${ext}"
     },
     "deb": {
       "packageName": "pi-desktop",
@@ -277,7 +261,7 @@
     "linux": {
       "executableName": "pi-desktop",
       "syncDesktopName": true,
-      "artifactName": "PI-Desktop-${version}-linux-${arch}.${ext}",
+      "artifactName": "Pi-Workspace-${version}-linux-${arch}.${ext}",
       "target": [
         {
           "target": "AppImage"

@@ -91,8 +91,9 @@ test("Settings → Info saves only valid automatic/manual preferences", async ()
     { updatePreference: "manual" },
     { updatePreference: "automatic" },
   ]);
-  assert.match(updateSettingsSource, /<SettingsMenuSelect/);
-  assert.match(updateSettingsSource, /persistUpdatePreference\(value, saveSettings\)/);
+  assert.doesNotMatch(updateSettingsSource, /<SettingsMenuSelect/);
+  assert.doesNotMatch(updateSettingsSource, /persistUpdatePreference\(/);
+  assert.doesNotMatch(updateSettingsSource, /updates\.preferenceTitle/);
   assert.match(updateBannerSource, /manualReminder === true/);
 });
 
@@ -137,21 +138,12 @@ test("Settings → Info saves only valid stable/beta channels", async () => {
   assert.deepEqual(writes, [{ updateChannel: "beta" }]);
 });
 
-test("Settings → Info joins and leaves the preview program behind a consent dialog", () => {
-  // The row is a program, not a channel selector: joining and leaving each open
-  // the dialog that spells out the consequence (#2846).
-  assert.match(updateSettingsSource, /t\("updates\.programTitle"\)/);
-  assert.match(updateSettingsSource, /t\("updates\.programJoinedBadge"\)/);
-  assert.match(
-    updateSettingsSource,
-    /openProgramDialog\(joinedProgram \? "leave" : "join"\)/,
-  );
-  assert.match(updateSettingsSource, /persistUpdateChannel\(target, saveSettings\)/);
-  assert.match(
-    updateSettingsSource,
-    /settings\?\.updateChannel \?\? update\?\.channel \?\? "stable"/,
-  );
-  assert.match(updateSettingsSource, /<PreviewProgramDialog/);
+test("Settings → Info no longer exposes the preview program or update channels", () => {
+  assert.doesNotMatch(updateSettingsSource, /updates\.programTitle/);
+  assert.doesNotMatch(updateSettingsSource, /updates\.programJoinedBadge/);
+  assert.doesNotMatch(updateSettingsSource, /openProgramDialog/);
+  assert.doesNotMatch(updateSettingsSource, /persistUpdateChannel/);
+  assert.doesNotMatch(updateSettingsSource, /<PreviewProgramDialog/);
   assert.doesNotMatch(updateSettingsSource, /updates\.channelTitle/);
 });
 

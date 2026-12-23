@@ -462,13 +462,8 @@ export function useAppShellRuntime() {
             store.setPage("plugins");
             usePluginBrowseState.getState().setTab("market");
             break;
-          case "checkForUpdates": {
-            const updateState = await api.updatesCheck();
-            if (updateState.status === "up-to-date") {
-              showToast(t("updates.upToDate"), { variant: "success" });
-            }
+          case "checkForUpdates":
             break;
-          }
         }
       } catch (menuError) {
         showToast(

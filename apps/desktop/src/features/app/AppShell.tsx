@@ -20,7 +20,6 @@ import { SearchDialog } from "../../components/SearchDialog";
 import { Sidebar } from "../../components/Sidebar";
 import { StartupRecovery } from "../../components/StartupRecovery";
 import { ToastHost } from "../../components/Toast";
-import { UpdateBanner } from "../../components/UpdateBanner";
 import { cx, TooltipButton } from "../../components/ui";
 import { WindowControls } from "../../components/WindowControls";
 import { useCopyTex } from "../../hooks/use-copy-tex";
@@ -29,7 +28,6 @@ import { workPanelLayout } from "../../lib/work-panel-resize";
 import { useAppStore } from "../../stores/app-store";
 import { LiveVoiceStatusHost } from "../voice/live/LiveVoiceStatusHost";
 import { AppOverlayHost } from "../startup/AppOverlayHost";
-import { UpdateCardsHost } from "../updates/UpdateCardsHost";
 import { CollapsedTitlebarActions, RoutePending } from "./chrome";
 import { useAppShellRuntime } from "./useAppShellRuntime";
 
@@ -220,8 +218,6 @@ export function AppShell() {
                   )}
                 </div>
               )}
-              <UpdateBanner />
-
               {backendDown && (
                 <div
                   className={`backend-banner no-drag ${backendDown.fatal ? "fatal" : "warn"}`}
@@ -347,7 +343,6 @@ export function AppShell() {
           </TooltipButton>
         </div>
         <AppOverlayHost active={ready} />
-        <UpdateCardsHost active={ready} />
         <SearchDialog open={searchOpen} onClose={() => setSearchOpen(false)} />
         <ToastHost anchorElement={toastAnchor} />
         <LiveVoiceStatusHost />
