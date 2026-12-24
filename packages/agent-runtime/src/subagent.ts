@@ -16,7 +16,10 @@
  *   runs in the background under the session runtime (ADR 0089 / D328):
  *   `Task` starts it and returns, `TaskWait` may converge early, and when it
  *   finishes the runtime delivers the report to the parent even if the parent
- *   already stopped calling tools. Only user Stop or `TaskStop` aborts it.
+ *   already stopped calling tools. Only user Stop, `TaskStop`, or the idle
+ *   watchdog (a hung provider request, see `SUBAGENT_IDLE_WATCHDOG_MS`) ends
+ *   it; a stuck cheap child may also hand the rest of its run to the pair's
+ *   strong half through the escalation policy.
  */
 
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -81,6 +84,7 @@ import {
   reportDuplicateToolCallDrop,
 } from "./tool-call-dedupe.js";
 import { removeTrailingAssistantMessages } from "./system-transcript.js";
+import { smartEscalationReason, toolFailureIsEnvironment, type SmartEscalationPolicy } from "./smart-mode.js";
 import {
   classifyProviderError,
   delayWithAbort,
@@ -106,6 +110,16 @@ export const SUBAGENT_STOP_TOOL_NAME = "TaskStop";
 export const SUBAGENT_SEND_TOOL_NAME = "TaskSend";
 
 export { MAX_SUBAGENT_REPORT_CHARS };
+
+/**
+ * How long a delegate may sit without any provider or tool activity before
+ * the idle watchdog settles it as failed. A hung provider request (no bytes,
+ * no error, no timeout) would otherwise leave the delegation record running
+ * forever and never deliver a report to the parent.
+ */
+export const SUBAGENT_IDLE_WATCHDOG_MS = 180_000;
+/** Watchdog check cadence; the timer itself is cheap. */
+const SUBAGENT_WATCHDOG_TICK_MS = 15_000;
 
 export type SubagentRunStatus = SharedSubagentRunStatus;
 
@@ -200,6 +214,19 @@ export type SubagentRunOptions = {
   initialMessages?: AgentMessage[];
   /** Internal report spillover must also respect the delegate's write scope. */
   writeScope?: readonly string[];
+  /**
+   * Smart-mode escalation for this delegation: when the delegate keeps
+   * producing tool errors past the policy thresholds and has no report yet,
+   * the rest of the run continues on the pair's strong half. Mirrors the
+   * cheap-turn escalation the session runtime applies to itself.
+   */
+  escalation?: { provider: RuntimeProviderConfig; policy: SmartEscalationPolicy };
+  /**
+   * Idle watchdog for this run: with no provider/tool activity for this long,
+   * the run settles as failed (`SUBAGENT_IDLE_TIMEOUT`) instead of hanging the
+   * delegation record forever. Tests may shorten it.
+   */
+  idleWatchdogMs?: number;
 };
 
 /**
@@ -297,6 +324,19 @@ export class SubagentRun {
   private readonly runAbortController = new AbortController();
   private readonly pendingInstructions = new Map<AgentMessage, { id: string; content: string }>();
   private acceptingInstructions = true;
+  /** Transport of the run's current provider; dispatch target for `streamFn`. */
+  private currentBinding: ReturnType<SubagentRun["bindingFor"]>;
+  /** Idle watchdog state; armed by `run()` and disarmed in its `finally`. */
+  private watchdogTimer?: ReturnType<typeof setInterval>;
+  private watchdogDeadline = 0;
+  private watchdogSuspended = 0;
+  private watchdogTimeout?: { code: "SUBAGENT_IDLE_TIMEOUT"; message: string };
+  /** Bounded tool executions the watchdog must not mistake for a hang. */
+  private toolsInFlight = 0;
+  /** Smart-mode escalation: tool-error counters and a once-per-run switch. */
+  private consecutiveToolErrors = 0;
+  private totalToolErrors = 0;
+  private escalationUsed = false;
 
   constructor(opts: SubagentRunOptions) {
     this.opts = opts;
@@ -306,10 +346,14 @@ export class SubagentRun {
     this.thinkingLevel = opts.thinkingLevel;
     this.attemptedModels.add(`${opts.provider.id}/${opts.provider.modelId}`);
     const binding = this.modelBinding();
+    this.currentBinding = binding;
     this.agent = new Agent({
       identity: DESKTOP_AGENT_IDENTITY,
-      streamFn: binding.streamFn,
-      getApiKey: binding.getApiKey,
+      // Dispatch on the run's current provider, so an escalation (or a fallback
+      // between prompt calls) reaches the right transport without rebuilding
+      // the loop config; the model itself travels through `prepareRequest`.
+      streamFn: (model, context, options) => this.currentBinding.streamFn(model, context, options),
+      getApiKey: () => this.currentBinding.getApiKey?.(),
       convertToLlm: (messages) =>
         convertToLlm(this.dedupeToolCalls(messages)),
       // The same turn-boundary context protection the session has (ADR 0299):
@@ -326,9 +370,19 @@ export class SubagentRun {
           this.pendingInstructions.delete(message);
           this.opts.onInstructionDelivered?.(instruction.id, instruction.content);
         }
+        return this.escalationRequestUpdate();
       },
       afterToolCall: async (context) => this.afterToolCall(context),
-      beforeToolCall: opts.beforeToolCall,
+      beforeToolCall: async (context) => {
+        this.bumpActivity();
+        this.toolsInFlight += 1;
+        try {
+          return await opts.beforeToolCall?.(context);
+        } finally {
+          this.toolsInFlight -= 1;
+          this.bumpActivity();
+        }
+      },
       initialState: {
         systemPrompt: opts.systemPrompt,
         model: binding.model,
@@ -425,6 +479,7 @@ export class SubagentRun {
       if (initialContext.kind !== "unchanged") {
         this.installContextOutcome(initialContext);
       }
+      this.armWatchdog();
       await this.agent.prompt(this.opts.task);
       await this.agent.waitForIdle();
       while (!signal?.aborted) {
@@ -440,6 +495,7 @@ export class SubagentRun {
     } catch (error) {
       caughtError = classifyAgentError(error);
     } finally {
+      this.disarmWatchdog();
       this.acceptingInstructions = false;
       if (this.pendingInstructions.size) this.agent.clearSteeringQueue();
       this.pendingInstructions.clear();
@@ -448,6 +504,9 @@ export class SubagentRun {
     }
 
     const partial = this.partialOutput || this.lastReportText;
+    if (this.watchdogTimeout && !signal?.aborted) {
+      return this.result("failed", partial, this.watchdogTimeout);
+    }
     if (signal?.aborted || this.turnAborted || caughtError?.code === "TURN_ABORTED") {
       return this.result("aborted", partial);
     }
@@ -609,10 +668,9 @@ export class SubagentRun {
       }
       this.provider = next.provider;
       this.thinkingLevel = thinking;
+      this.currentBinding = binding;
       this.agent.state.model = binding.model;
       this.agent.state.thinkingLevel = binding.agentThinkingLevel;
-      this.agent.streamFunction = binding.streamFn;
-      this.agent.getApiKey = binding.getApiKey;
       this.agent.state.messages = carried;
       this.streamError = undefined;
       this.providerTransientRetryAttempt = 0;
@@ -684,7 +742,14 @@ export class SubagentRun {
               undefined,
               this.retryState.headers,
             );
-      await delayWithAbort(delayMs, this.runSignal());
+      // A rate-limit backoff can legitimately wait minutes for the next
+      // attempt; the idle watchdog must not read that wait as a hang.
+      this.suspendWatchdog();
+      try {
+        await delayWithAbort(delayMs, this.runSignal());
+      } finally {
+        this.resumeWatchdog();
+      }
       if (this.opts.signal?.aborted) return;
       await this.agent.continue();
       await this.agent.waitForIdle();
@@ -762,6 +827,8 @@ export class SubagentRun {
   private async afterToolCall(
     context: AfterToolCallContext,
   ): Promise<AfterToolCallResult | undefined> {
+    this.bumpActivity();
+    this.noteToolErrorForEscalation(context);
     const parent = this.opts.resolveToolOutcome?.(context);
     const terminate = parent?.terminate === true;
     if (!parent?.isError && !terminate) return undefined;
@@ -770,6 +837,53 @@ export class SubagentRun {
       ...(parent?.isError ? { isError: true } : {}),
       ...(terminate ? { terminate: true } : {}),
     };
+  }
+
+  /** The escalation signals the session's own cheap-turn escalation watches. */
+  private noteToolErrorForEscalation(context: AfterToolCallContext): void {
+    if (!this.opts.escalation) return;
+    if (context.isError && !toolFailureIsEnvironment(context.result)) {
+      this.consecutiveToolErrors += 1;
+      this.totalToolErrors += 1;
+      return;
+    }
+    this.consecutiveToolErrors = 0;
+  }
+
+  /**
+   * Hand a stuck delegate to the escalation half, once per run, right before
+   * the next provider request is built. A cheap child that keeps producing
+   * tool errors would otherwise burn its whole budget on a loop the strong
+   * model would break in one turn. The model swap rides the `prepareRequest`
+   * update (the loop config only picks up a new model there); the transport
+   * follows through the dynamic `streamFn` dispatch on `currentBinding`.
+   */
+  private escalationRequestUpdate() {
+    const escalation = this.opts.escalation;
+    if (!escalation || this.escalationUsed) return undefined;
+    if (this.runSignal().aborted || this.turnAborted) return undefined;
+    const target = `${escalation.provider.id}/${escalation.provider.modelId}`;
+    if (`${this.provider.id}/${this.provider.modelId}` === target || this.attemptedModels.has(target)) return undefined;
+    const reason = smartEscalationReason(escalation.policy, {
+      consecutiveToolErrors: this.consecutiveToolErrors,
+      totalToolErrors: this.totalToolErrors,
+      steps: this.turns,
+    });
+    if (!reason) return undefined;
+    this.escalationUsed = true;
+    const requested = this.opts.thinkingOverride ?? this.opts.definition.thinkingLevel ?? this.opts.inheritedThinkingLevel ?? this.opts.thinkingLevel;
+    const thinking = requested === "omit" ? "omit" : clampThinkingLevel(escalation.provider, requested);
+    const binding = this.bindingFor(escalation.provider, thinking);
+    this.provider = escalation.provider;
+    this.thinkingLevel = thinking;
+    this.currentBinding = binding;
+    this.providerTransientRetryAttempt = 0;
+    this.providerRateLimitRetryAttempt = 0;
+    this.attemptedModels.add(target);
+    this.consecutiveToolErrors = 0;
+    this.totalToolErrors = 0;
+    this.opts.onModelChange?.(escalation.provider, thinking, "escalation");
+    return { model: binding.model, thinkingLevel: binding.agentThinkingLevel };
   }
 
   private emit(event: AgentEventEnvelope["event"]): void {
@@ -784,10 +898,59 @@ export class SubagentRun {
   }
 
   /**
-   * Idle and duration watchdogs are withdrawn (D328). Stopping a delegate is
-   * the parent agent's `TaskStop` or the user's Stop, not a timer, so the
-   * only abort sources are the parent's signal and this run's own controller.
+   * The idle watchdog is the only timer that may end a delegate (D328 keeps
+   * duration watchdogs withdrawn: user Stop and `TaskStop` remain the owners
+   * of a legitimately long run). A provider request that hangs — no bytes, no
+   * error, no timeout — is neither of those: it would leave the delegation
+   * record running forever and never deliver a report to the parent. The
+   * watchdog fires only when the run has had no provider or tool activity at
+   * all, is not inside a tool call, and is not inside a retry backoff.
    */
+  private armWatchdog(): void {
+    const idleMs = this.opts.idleWatchdogMs ?? SUBAGENT_IDLE_WATCHDOG_MS;
+    if (!(idleMs > 0)) return;
+    this.bumpActivity();
+    const tickMs = Math.min(SUBAGENT_WATCHDOG_TICK_MS, Math.max(50, Math.floor(idleMs / 4)));
+    this.watchdogTimer = setInterval(() => this.checkWatchdog(idleMs), tickMs);
+    this.watchdogTimer.unref?.();
+  }
+
+  private checkWatchdog(idleMs: number): void {
+    if (this.watchdogSuspended > 0 || this.watchdogTimeout) return;
+    if (this.toolsInFlight > 0) {
+      this.bumpActivity();
+      return;
+    }
+    if (Date.now() < this.watchdogDeadline) return;
+    this.watchdogTimeout = {
+      code: "SUBAGENT_IDLE_TIMEOUT",
+      message: `The subagent had no provider or tool activity for ${Math.round(idleMs / 1000)}s and was settled as failed instead of hanging.`,
+    };
+    this.runAbortController.abort();
+    this.agent.abort();
+  }
+
+  private disarmWatchdog(): void {
+    if (this.watchdogTimer) {
+      clearInterval(this.watchdogTimer);
+      this.watchdogTimer = undefined;
+    }
+  }
+
+  private bumpActivity(): void {
+    const idleMs = this.opts.idleWatchdogMs ?? SUBAGENT_IDLE_WATCHDOG_MS;
+    this.watchdogDeadline = Date.now() + idleMs;
+  }
+
+  private suspendWatchdog(): void {
+    this.watchdogSuspended += 1;
+  }
+
+  private resumeWatchdog(): void {
+    this.watchdogSuspended = Math.max(0, this.watchdogSuspended - 1);
+    this.bumpActivity();
+  }
+
   private runSignal(): AbortSignal {
     return AbortSignal.any(
       this.opts.signal
@@ -818,6 +981,7 @@ export class SubagentRun {
    * and a delegate finishing must never end the parent's turn.
    */
   private handleEvent(event: AgentEvent): void {
+    this.bumpActivity();
     switch (event.type) {
       case "turn_start":
         this.turns += 1;
