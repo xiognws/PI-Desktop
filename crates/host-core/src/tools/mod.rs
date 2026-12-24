@@ -31,12 +31,12 @@ pub(crate) use bash_launch::spawn_bash_runner;
 use bash_launch::tool_bash;
 #[cfg(test)]
 mod file_lease_tests;
-#[cfg(test)]
-mod native_text_tests;
 mod grep_rg;
 pub mod hashline;
 pub mod ignore_rules;
 mod image_dimensions;
+#[cfg(test)]
+mod native_text_tests;
 #[cfg(any(unix, test))]
 mod process_group;
 pub mod shell;

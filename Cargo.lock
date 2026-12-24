@@ -601,6 +601,7 @@ dependencies = [
  "hex",
  "ignore",
  "libc",
+ "llama-sys",
  "mimalloc",
  "native-text",
  "rand",

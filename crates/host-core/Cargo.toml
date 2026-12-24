@@ -17,6 +17,7 @@ dirs = "6"
 globset = "0.4"
 hex = "0.4"
 ignore = "0.4"
+llama-sys = { path = "../llama-sys" }
 native-text = { path = "../native-text" }
 regex = "1"
 ring = "0.17"

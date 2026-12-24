@@ -10,6 +10,7 @@ mod gen_ui;
 mod git_branch_rpc;
 mod git_rpc;
 mod goals_rpc;
+mod local_inference_rpc;
 mod market_browse_rpc;
 mod market_install_rpc;
 mod memory_rpc;
@@ -2106,6 +2107,7 @@ pub(crate) async fn handle_request(
         "window.setNativeCornerPreference" => window_corner_rpc::handle(params),
         "browser.chromeSafeStoragePassword" => browser_keychain_rpc::handle().await,
         "window.enableNativeSnap" => window_snap_rpc::handle(params),
+        "localInference.probe" => local_inference_rpc::handle(),
         "keyboard.setGlobalShortcut" => {
             let binding = params
                 .get("binding")

@@ -122,9 +122,7 @@ fn repair_legacy_schema(conn: &Connection, schema_version: i64) -> Result<()> {
                 |row| row.get(0),
             )?;
             if !has_reported {
-                tx.execute_batch(
-                    "ALTER TABLE models ADD COLUMN reported_context_window INTEGER;",
-                )?;
+                tx.execute_batch("ALTER TABLE models ADD COLUMN reported_context_window INTEGER;")?;
             }
         }
         if schema_version >= 35 {
