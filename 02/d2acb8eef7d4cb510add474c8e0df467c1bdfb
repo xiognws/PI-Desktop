@@ -1,0 +1,20 @@
+AGENTS.md
+  h_25a480151eb28c 3,101-102,104-111
+CLAUDE.md
+  h_25a480151eb28c 3,37-47
+package.json
+  h_25a480151eb28c 106-107
+scripts/git-proxy.mjs
+  h_25a480151eb28c 1-98
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "02d2acb8eef7d4cb510add474c8e0df467c1bdfb",
+  "prompts": {},
+  "humans": {
+    "h_25a480151eb28c": {
+      "author": "xiognws <379995803@qq.com>"
+    }
+  }
+}
