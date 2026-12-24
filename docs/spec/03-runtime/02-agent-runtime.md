@@ -610,7 +610,17 @@ For every pi loop turn:
 3. below 90% of `hardLimit`, and with no pending model request, the next turn
    proceeds unchanged (a budget reminder may be added to that request)
 4. at or above the 90% trigger, or when the model called `new_context`,
-   compaction runs synchronously before the next provider request. In the
+   compaction runs synchronously before the next provider request. A per-turn
+   token ledger can pull the automatic trigger earlier: once the turn's tool
+   results reach half of `hardLimit` and the estimated context is at least 80%
+   of the 90% threshold, the boundary compacts with trigger `tool_result_share`
+   even though the context estimate alone is below 90%. After a failed
+   automatic compaction the runtime arms a session failure cooldown (60s, then
+   300s, then 900s for consecutive failures); while it is live, automatic
+   attempts are held back except one the hard limit forces. A successful
+   compaction clears the cooldown; manual compaction and a Stop-aborted
+   checkpoint never arm it. Ledger and cooldown state stay process-local to the
+   runtime. In the
    summary family, generation is mandatory; the runtime preflights the summary
    input against the model window, reduces it once, and then splits a range that
    still does not fit into chunks that each do, so a prompt too large for one
@@ -674,7 +684,13 @@ without generating a summary.
 
 **Model-facing surface.** `new_context` takes no parameters and starts a new
 context window at the next turn boundary; it never clears or resets environment
-state. Two budget reminders are appended to the tail of the current turn's
+state. Before each provider request, the session and subagent runtimes apply
+provider-only tool-result bounding and stale-result elision to the wire view;
+the journal, transcript, compaction input, and UI keep the full text
+([16-tool-result-limits](16-tool-result-limits.md) §4a). `ReadToolResult`, declared
+only in agent-level modes, pages a stored result back from the canonical
+transcript by session-scoped `callId` through the
+`session.readToolResult` host RPC. Two budget reminders are appended to the tail of the current turn's
 request, each at most once per checkpoint window and reset when a checkpoint is
 installed: one when the remaining budget falls to
 `clamp(hardLimit * 0.15, 8k, 32k)`, asking the model to start closing out, and

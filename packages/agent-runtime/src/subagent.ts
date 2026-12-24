@@ -71,6 +71,8 @@ import { clampThinkingLevel } from "./thinking-level.js";
 import { subagentModelBinding, type SubagentProviderRetryState } from "./subagent-model-binding.js";
 import { contextBudgetFor } from "./context-budget.js";
 import { convertToLlm } from "./pi-runtime-messages.js";
+import { boundLargeToolResults, toolResultBoundingEnabled } from "./tool-result-bounding.js";
+import { elideStaleToolResults, toolResultElisionEnabled } from "./tool-result-elision.js";
 import {
   delegateRetentionMode,
   delegateSummaryModels,
@@ -354,8 +356,9 @@ export class SubagentRun {
       // the loop config; the model itself travels through `prepareRequest`.
       streamFn: (model, context, options) => this.currentBinding.streamFn(model, context, options),
       getApiKey: () => this.currentBinding.getApiKey?.(),
-      convertToLlm: (messages) =>
-        convertToLlm(this.dedupeToolCalls(messages)),
+      convertToLlm: (messages) => convertToLlm(boundLargeToolResults(
+        elideStaleToolResults(this.dedupeToolCalls(messages), { enabled: toolResultElisionEnabled() }),
+        { enabled: toolResultBoundingEnabled() })),
       // The same turn-boundary context protection the session has (ADR 0299):
       // re-estimate at each boundary, compact before the next request, degrade
       // before failing. The budget derives from this run's resolved model.

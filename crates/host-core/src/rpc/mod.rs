@@ -32,6 +32,7 @@ mod session_scratch;
 mod session_turn_admission;
 mod skill_catalog;
 mod todos;
+mod tool_result_rpc;
 mod window_corner_rpc;
 mod window_owner;
 mod window_snap_rpc;
@@ -2891,6 +2892,10 @@ pub(crate) async fn handle_request(
         "session.containsMessage" => {
             let st = state.lock().await;
             session_restore::contains_message(&st.db, &params)
+        }
+        "session.readToolResult" => {
+            let st = state.lock().await;
+            tool_result_rpc::handle(&st.db, &params)
         }
         "todos.get" => {
             let session_id = params

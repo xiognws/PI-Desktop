@@ -55,12 +55,17 @@ export async function prepareModelRequestContext(input: {
   requested: boolean;
   signal?: AbortSignal;
   budget: () => ContextBudget;
+  /** Ledger/cooldown gate; defaults to the context threshold alone. */
+  trigger?: (budget: ContextBudget) => boolean;
   compact: () => Promise<{ ok: boolean; message?: string }>;
 }): Promise<void> {
   input.signal?.throwIfAborted();
   if (!input.enabled) return;
   const budget = input.budget();
-  if (!input.requested && budget.tokens < automaticCompactionThresholdFor(budget)) return;
+  const wanted = input.trigger
+    ? input.trigger(budget)
+    : budget.tokens >= automaticCompactionThresholdFor(budget);
+  if (!input.requested && !wanted) return;
   let outcome: { ok: boolean; message?: string };
   let cause: unknown;
   try {

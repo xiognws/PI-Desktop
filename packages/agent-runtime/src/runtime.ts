@@ -223,6 +223,10 @@ import {
   estimateTokens,
 } from "./pi-runtime-estimates.js";
 import { convertToLlm } from "./pi-runtime-messages.js";
+import { RuntimeCompactionControl, toolResultLedgerCeiling } from "./compaction-runtime.js";
+import { boundLargeToolResults, toolResultBoundingEnabled } from "./tool-result-bounding.js";
+import { elideStaleToolResults, toolResultElisionEnabled } from "./tool-result-elision.js";
+import { READ_TOOL_RESULT_TOOL_NAME, readToolResultDescription, readToolResultParameters } from "./read-tool-result-tool.js";
 import { contextAnchor, preparePluginModelContext, readAuthorizedContext, type ReadPluginModelContext } from "./plugin-model-context.js";
 import { hasOpaqueCachePrefixHooks, SessionInstructions } from "./extensions/session-instructions.js";
 import type {
@@ -749,6 +753,7 @@ const PATH_MUTATING_TOOLS = new Set(["Write", "Edit"]);
 const CONTRACT_CORE_TOOL_NAMES = new Set(["Read", "Glob", "Grep", "Bash", "BrowserPreview", ASK_TOOL_NAME]);
 const AGENT_CORE_TOOL_NAMES = new Set([
   "Read",
+  READ_TOOL_RESULT_TOOL_NAME,
   "Glob",
   "Grep",
   "Write",
@@ -1289,7 +1294,7 @@ const MAX_COMMAND_TIMEOUT_SECONDS = 86_400;
  */
 const MAX_ACCEPTED_COMMAND_TIMEOUT = 100_000_000;
 const TOOL_OUTPUT_UPDATE_THROTTLE_MS = 100;
-const READ_ONLY_CORE_TOOLS = new Set(["Read", "Glob", "Grep"]);
+const READ_ONLY_CORE_TOOLS = new Set(["Read", READ_TOOL_RESULT_TOOL_NAME, "Glob", "Grep"]);
 /**
  * How long a stop request waits for a tool that host-core can actually
  * interrupt (`Bash`, `GenerateImages`) to hand back the output it collected
@@ -2112,6 +2117,10 @@ export class DesktopAgentRuntime {
   /** Why the latest checkpoint attempt failed, for the turn error it causes. */
   private lastCompactionFailure?: string;
   private readonly compactionBreaker = new CompactionCircuitBreaker();
+  /** Per-turn ledger, automatic-compaction trigger gate, and failure cooldown. */
+  private readonly compactionControl = new RuntimeCompactionControl();
+  /** Message of the last failed checkpoint, so arming the cooldown can name it. */
+  private lastCompactionFailureMessage?: string;
   /** Set by the `new_context` tool, consumed at the next turn boundary. */
   private pendingModelCompaction = false;
   /** One-shot request to finish the current turn at the next boundary. */
@@ -2171,6 +2180,7 @@ export class DesktopAgentRuntime {
   constructor(opts: AgentRuntimeOptions) {
     this.sessionId = opts.sessionId;
     this.turnId = opts.turnId;
+    this.compactionControl.beginTurn(opts.turnId ?? "");
     // A restored checkpoint activates `on.compaction` injects from the first run turn.
     this.modeState = new RuntimeModeState(opts.mode, opts.modeDefinition, { compacted: Boolean(opts.compaction), baseMode: opts.baseMode });
     this.planTaskActive = opts.planTaskActive === true;
@@ -2769,6 +2779,7 @@ export class DesktopAgentRuntime {
       enabled: this.compactionEnabled, requested, signal,
       budget: () => { const context = this.prospectiveModelContext(binding, additional);
         return this.contextBudget(context.messages, binding.model, context.tools); },
+      trigger: budget => this.compactionControl.decision(this.sessionId, budget, Date.now()).compact,
       compact: async () => {
         const compacted = await this.runCompaction("threshold", false, retention, binding);
         if (this.compactionAborted || this.runCancelled) throw turnAbortedError("Turn aborted while compacting context");
@@ -2879,7 +2890,12 @@ export class DesktopAgentRuntime {
   }
 
   private modelRequestMessages(messages: AgentMessage[]): ReturnType<typeof convertToLlm> {
-    return alignRetainedReasoningIdentity(convertToLlm(this.sessionInstructions.project(messages)), this.reasoningReplayIdentity());
+    // Provider view only: the journal keeps full results, the wire gets bounded/elided text.
+    const wire = boundLargeToolResults(
+      elideStaleToolResults(this.sessionInstructions.project(messages), { enabled: toolResultElisionEnabled() }),
+      { enabled: toolResultBoundingEnabled() },
+    );
+    return alignRetainedReasoningIdentity(convertToLlm(wire), this.reasoningReplayIdentity());
   }
 
   /**
@@ -4221,6 +4237,8 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
             "when a directory must be listed or the file name is uncertain." +
             `${scratchPathHint}${externalPathHint}`
           );
+        case READ_TOOL_RESULT_TOOL_NAME:
+          return readToolResultDescription;
         case "Glob":
           return (
             "List files by glob pattern, newest first. Use `path` to scope the " +
@@ -4275,6 +4293,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
           Type.Number({ minimum: 1, description: "Maximum lines to return; defaults to 2000." }),
         ),
       },
+      [READ_TOOL_RESULT_TOOL_NAME]: readToolResultParameters,
       BrowserPreview: {
         path: pathParam("File to preview inside the session's project folders or scratch directory."),
         file_path: aliasParam("path"),
@@ -4946,7 +4965,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
 
     const effectiveAgentLevel = this.isEffectiveAgentLevel();
     const tools = effectiveAgentLevel
-      ? ["Read", "Bash", "Edit", "Write", "Glob", "Grep", "BrowserPreview", "PluginCheck", "TodoWrite"]
+      ? ["Read", READ_TOOL_RESULT_TOOL_NAME, "Bash", "Edit", "Write", "Glob", "Grep", "BrowserPreview", "PluginCheck", "TodoWrite"]
       : this.planTaskActive ? ["Read", "Glob", "Grep", "BrowserPreview", "Bash"] : ["Read", "Glob", "Grep", "BrowserPreview", "Bash", "Write", "Edit"];
     if (effectiveAgentLevel) tools.push("PluginScaffold", "PluginPack", "GenerateImages");
     if (effectiveAgentLevel && this.modeState.offersAgentModeOnlyTools()) {
@@ -7836,6 +7855,9 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
   ): void {
     const estimate = this.inFlightContextEstimate;
     this.inFlightContextEstimate = undefined;
+    // The turn ledger is the accounting the compaction trigger reads, so it is
+    // fed even when this request cannot calibrate the estimator.
+    if (usage) this.compactionControl.recordUsage(usage);
     if (!estimate || unusable || !usage) return;
     const realRequestTokens =
       usage.inputTokens +
@@ -7860,6 +7882,10 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
 
   private retainedUserMessageBudget(budget: ContextBudget): number {
     return retainedUserMessageBudget(budget);
+  }
+
+  private automaticCompactionDecision(budget: ContextBudget) {
+    return this.compactionControl.decision(this.sessionId, budget, Date.now());
   }
 
   private prepareCompactionInput(
@@ -8031,6 +8057,9 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     this.publishModelBindings();
     this.compactionAborted = false;
     this.lastCompactionFailure = undefined;
+    // What the next failure diagnostic may report about the cooldown that was
+    // already armed when this attempt was made.
+    this.compactionControl.prepareAttempt(this.sessionId, Date.now());
     const previous = this.agentActivity;
     this.setAgentActivity({
       phase: "compacting",
@@ -8048,6 +8077,13 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
         if (decision?.cancel) return false;
       }
       const compacted = await this.performCompaction(reason, willRetry, retentionMode, binding);
+      // Arm or clear the automatic failure cooldown before anything else looks
+      // at the outcome: the next boundary's gate reads it.
+      this.compactionControl.recordOutcome(this.sessionId, {
+        reason, compacted, aborted: this.compactionAborted,
+        at: Date.now(), message: this.lastCompactionFailureMessage,
+      });
+      this.lastCompactionFailureMessage = undefined;
       if (compacted) this.projectInstructionUpdates.reset(this.projectInstructions);
       // A run stage re-reads its `on.compaction` context into the prompt of
       // the new window (ADR mode-definitions).
@@ -8084,6 +8120,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     // it reports under the abort code so the turn reads as stopped.
     const aborted = this.compactionAborted;
     if (!aborted) this.lastCompactionFailure = message;
+    this.lastCompactionFailureMessage = aborted ? undefined : message;
     this.emit({
       type: "compaction_end",
       reason,
@@ -8142,6 +8179,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
         : {}),
       ...(tokensBefore !== undefined ? { tokensBefore } : {}),
       ...(this.compactionDiagnosticBudget ?? {}),
+      ...this.compactionControl.diagnostic(),
       ...extra,
     });
   }
@@ -8874,6 +8912,14 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
           break;
         }
         if (event.message.role === "toolResult") {
+          // Tool output is re-sent on every later request, so the ledger has to
+          // see it: it is what makes the tool-result-share trigger possible.
+          if (this.compactionEnabled) {
+            this.compactionControl.recordToolResult(
+              estimateTokens(event.message),
+              toolResultLedgerCeiling(this.contextBudget(this.liveSessionContext().messages).hardLimit),
+            );
+          }
           this.appendLiveEntry(event.message.toolCallId || randomUUID(), event.message);
           break;
         }
@@ -9514,6 +9560,8 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     this.pathInstructionClaims.clear();
     this.projectInstructionUpdates.clearPending();
     this.turnId = durableTurnId;
+    // One ledger per turn: the counters must never accumulate across prompts.
+    this.compactionControl.beginTurn(durableTurnId);
     this.acceptingSteering = true;
     this.pendingUserMessageId = undefined;
     this.delegationPrompt = undefined;
@@ -9705,6 +9753,8 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     this.retainPendingSteering();
     const nextTurnId = durableTurnId;
     this.turnId = nextTurnId;
+    // One ledger per turn: the counters must never accumulate across prompts.
+    this.compactionControl.beginTurn(nextTurnId);
     this.acceptingSteering = true;
     this.gracefulStopRequested = false;
     this.runCancelled = false;

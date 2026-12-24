@@ -121,6 +121,39 @@ ignore files from applying — the same rule that lets `path` reach into
   or its UI/diagnostic result; it changes only future reconstructed model
   context
 
+## 4a. Provider-view bounding, elision, and readback
+
+Independent of the host caps above, the session and subagent runtimes shape
+tool results only on the **provider wire view**, after the journal has persisted
+the full messages and before `convertToLlm`:
+
+- **Bounding (fresh output):** a result above 20,000 characters without its own
+  matching marker is replaced with a head/tail preview (6,000 characters each),
+  repeating-line collapsing, and a `[bounded tool output: ...]` marker naming
+  the `callId` and next offset. Results at or below 3,000 characters are left
+  alone, and a result with no `callId` is never bounded because it could not be
+  read back.
+- **Elision (stale output):** conversations shorter than 16 messages are left
+  alone; the newest 4 tool results stay intact; `isError` results are never
+  elided; only text blocks are replaced, keeping role, `toolCallId`, position,
+  `details`, and non-text blocks. A marker opens with
+  `[stale tool output cleared: ...]` and is only used when shorter than the text
+  it replaces.
+- **Readback:** the canonical transcript keeps the full body. `ReadToolResult`
+  takes `{ callId, offset?, limit? }` and calls host RPC
+  `session.readToolResult` (`docs/spec/03-runtime/06-host-rpc-protocol.md`).
+  The RPC resolves only a call in the requested session's canonical transcript
+  and returns a camelCase page `{ callId, toolName?, status?, chars, offset,
+  nextOffset, truncated, text }`. `offset` is a Unicode-character offset
+  (default 0); `limit` defaults to 8,000 and is capped at 200,000 characters.
+  Errors map to `SESSION_NOT_FOUND` (1007), `CALL_NOT_FOUND`,
+  `CALL_HAS_NO_RESULT`, `OFFSET_PAST_END` (1002), or `READBACK_UNAVAILABLE`
+  (1000).
+- **Rollback switches:** `NUBO_TOOL_RESULT_BOUNDING=0` and
+  `NUBO_TOOL_RESULT_ELISION=0` disable the respective pass per request. Both
+  passes act on the provider view only: the transcript, compaction input, and
+  rendered UI keep the full result.
+
 ## 5. Partial result flags
 
 Every bounded tool reports `truncated: boolean`. For Read, that flag is true
@@ -205,3 +238,7 @@ counts are the stable signals. The UI truncated chip follows `truncated`.
 - [ ] timeout/abort stops the complete process tree and emits no later chunks
 - [ ] an oversized parallel result batch compacts to a bounded marked tail,
   survives restart, and leaves the original transcript results unchanged
+- [x] provider-view bounding and elision leave the journal, transcript,
+  compaction input, and UI results unchanged
+- [x] `ReadToolResult` pages a stored result by session-scoped `callId` with
+  character offsets, defaults, cap, and explicit error codes

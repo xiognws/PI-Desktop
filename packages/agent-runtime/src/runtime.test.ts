@@ -4979,6 +4979,7 @@ describe("DesktopAgentRuntime deferred tool catalog", () => {
 
     expect(names).toEqual([
       "Read",
+      "ReadToolResult",
       "Bash",
       "Edit",
       "Write",
@@ -10159,6 +10160,95 @@ describe("DesktopAgentRuntime per-turn context protection", () => {
     await runtime.dispose();
   });
 
+  it("holds automatic compaction behind the failure cooldown and still forces it at the hard limit", async () => {
+    const host = { call: vi.fn().mockResolvedValue(undefined) };
+    const runtime = createRuntime({
+      host,
+      history: [
+        {
+          id: "old-user",
+          role: "user",
+          content: "older task context",
+          createdAt: "2026-07-28T00:00:00Z",
+          status: "complete",
+        },
+        {
+          id: "recent-user",
+          role: "user",
+          content: "continue the task",
+          createdAt: "2026-07-28T00:00:01Z",
+          status: "complete",
+        },
+      ],
+    });
+    vi.spyOn(runtime as any, "generateCompaction").mockResolvedValue({
+      ok: false,
+      error: {
+        code: "summarization_failed",
+        message: "provider terminated the summary request",
+      },
+    });
+    const budget = { tokens: 70_000, hardLimit: 83_616, window: 100_000 };
+
+    // A failed manual checkpoint is the user's one attempt, not an automatic
+    // retry: it must not arm the cooldown.
+    await expect((runtime as any).runCompaction("manual", false)).resolves.toBe(false);
+    expect((runtime as any).automaticCompactionDecision(budget)).toMatchObject({
+      trigger: "context_threshold",
+      compact: true,
+    });
+
+    await expect((runtime as any).runCompaction("threshold", false)).resolves.toBe(false);
+    const cooled = (runtime as any).automaticCompactionDecision(budget);
+    expect(cooled.trigger).toBe("context_threshold");
+    expect(cooled.suppressedByCooldown).toBe(true);
+    expect(cooled.compact).toBe(false);
+
+    // The hard boundary outranks the cooldown: holding back this attempt would
+    // replace a failed summary with a rejected request.
+    const forced = (runtime as any).automaticCompactionDecision({
+      ...budget,
+      tokens: budget.hardLimit,
+    });
+    expect(forced.suppressedByCooldown).toBe(false);
+    expect(forced.compact).toBe(true);
+
+    // One successful compression clears the streak and the deadline.
+    (runtime as any).compactionControl.recordOutcome(runtime.sessionId, {
+      reason: "threshold",
+      compacted: true,
+      aborted: false,
+      at: Date.now(),
+    });
+    expect((runtime as any).automaticCompactionDecision(budget)).toMatchObject({
+      trigger: "context_threshold",
+      compact: true,
+    });
+    await runtime.dispose();
+  });
+
+  it("compacts early when the turn's tool output claims its share of the budget", async () => {
+    const runtime = createRuntime();
+    const budget = { tokens: 55_000, hardLimit: 83_616, window: 100_000 };
+    vi.spyOn(runtime as any, "contextBudget").mockReturnValue({
+      ...budget,
+      requestHeadroom: 16_384,
+      keepRecentTokens: 20_000,
+    });
+
+    // Below the context threshold (62,712) with no tool output: no compaction.
+    expect((runtime as any).automaticCompactionDecision(budget)).toMatchObject({
+      trigger: null,
+      compact: false,
+    });
+
+    (runtime as any).compactionControl.recordToolResult(45_000, Math.round(budget.hardLimit * 0.9));
+    const gate = (runtime as any).automaticCompactionDecision(budget);
+    expect(gate.trigger).toBe("tool_result_share");
+    expect(gate.compact).toBe(true);
+    await runtime.dispose();
+  });
+
   it("does not replace a terminal checkpoint when there is no history to summarize", async () => {
     const host = { call: vi.fn().mockResolvedValue(undefined) };
     const runtime = createRuntime({
@@ -11575,7 +11665,7 @@ describe("DesktopAgentRuntime subagents", () => {
 
     expect(catalog.get("Task").executionMode).toBe("parallel");
     for (const [name, tool] of catalog) {
-      if (["Task", "Read", "Glob", "Grep"].includes(name)) {
+      if (["Task", "Read", "ReadToolResult", "Glob", "Grep"].includes(name)) {
         expect(tool.executionMode).toBe("parallel");
         continue;
       }
@@ -16351,7 +16441,7 @@ it("compacts when a pending system update crosses the limit on top of journaled 
     };
     const update = (revision: number): Message => ({
       role: "system", content: "", timestamp: revision + 1,
-      sections: { skills: String(revision).padEnd(20_000, "中") },
+      sections: { skills: String(revision).padEnd(19_000, "中") },
     });
     const journaled = [0, 1, 2, 3].map(update);
     journaled.forEach((message, index) => inner.systemJournal.remember(message, `row-${index}`));
