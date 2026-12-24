@@ -19,7 +19,7 @@
 | 树差异 | 4,691 条差异记录：**2,463** 个同路径文件内容不同，**1,234** 个仅 A 有，**980** 个仅 B 有 |
 | 包命名空间 | A = `@nubo/*`，B = `@pi-desktop/*` |
 | 上游 pin | A pin `@earendil-works/pi-agent-core@1.5.0`，B pin `1.10.0` |
-| Rust workspace | A 多 crate（`agent-core`、`autotest-core`、`autotest-db`、`llama-sys`、`native-text`、`sandbox-probe`）；B 只有 `["crates/host-core"]` |
+| Rust workspace | A **7 个 crate**（`host-core`、`agent-core`、`autotest-core`、`autotest-db`、`native-text`、`llama-sys`、`sandbox-probe`）；B 只有 `["crates/host-core"]` 一个。迁移后 B 应扩到 **6 个**（不含 `sandbox-probe`） |
 
 B 领先 A 约三个版本，并且已经自行演进出一批 A 完全没有的能力（memory / session_artifacts / background_tasks / session_experts / MCP / voice / computer-use / session_worktrees / session_goals / lan-webui / codemode / delegation-* 等）。A 领先 B 的则是另一批（autotest / pi-cli / python-runtime / Rust kernel / 一批 UI 扩展）。
 
@@ -124,8 +124,15 @@ C3 native-text  ─┘                                    ↑
 
 1. **C3 先行**。227 行、零依赖、B 侧无等价物，且是 M2 的编译前提（`exec.rs` 用它）。风险最低、收益立即，作为整个迁移的第一个可验证增量。
 2. **M2 第二**。它是最重的一块，也是唯一会引入并行执行路径的（C1）。必须在 M1/M3 之前落地并验证，否则 autotest 跑起来后无法区分"autotest 的问题"和"双运行时的语义漂移"。
-3. **M3、M4 第三**。pi-cli 是 autotest/evals 的驱动，python-runtime 是 agent python 工具与 autotest service 的依赖（`apps/desktop/electron/autotest/service.ts` 引用 python-runtime）。两者都要先于 M1 可用。
-4. **M1 最后**。它是消费者，横跨 Rust（autotest-core/db）+ TS（framework/UI/service）+ 插件（autotest-shell）三层，且要求 B 的 `Cargo.toml` workspace members 从 `["crates/host-core"]` 扩到多 crate。
+3. **M3、M4 第三**。两者都要先于 M1 可用，但依赖方式不同（见下）：`pi-cli` 在 A 侧**没有任何 TS/Rust 引用者**（宽松 grep 亦为空），它是独立可执行入口，迁它是为了 autotest/evals 的驱动场景；`python-runtime` 由 A 的 `apps/desktop/package.json` 的 `bundle:python` 脚本驱动，并被 `scripts/release.mjs:57-60` 与 `scripts/check-release-docs.mjs` 引用，即**发布链耦合**而非运行时引用。
+4. **M1 最后**。它是消费者，横跨 Rust（autotest-core/db）+ TS（framework/UI/service）+ 插件（autotest-shell）+ **sidecar 二进制**四层，且要求 B 的 `Cargo.toml` workspace members 从 `["crates/host-core"]` 扩到 6 个 crate。
+
+> **关键机制（已核实）**：`crates/autotest-core` 编译出的是名为 **`pi-autotest`** 的可执行文件（`Cargo.toml` 的 `[[bin]] name = "pi-autotest"`），它不是被 Rust 引用的 crate，而是运行时被拉起的 **sidecar 进程**。接线点：
+> - `electron/main/app-features.ts:27` — `platform === "win32" ? "pi-autotest.exe" : "pi-autotest"`；`:38-39` 按 `existsSync(engine)` 决定是否启用 autotest 特性
+> - `electron/autotest/service.ts:57-63,91` — 打包内路径 `<serviceDir>/pi-autotest(.exe)`
+> - 由 `build-pipeline --with-autotest` 编译（`app-features.ts:5` 注释），实现在 `scripts/build-pipeline.mjs` / `build-pipeline-lib.mjs`，`package-linux.mjs` / `package-windows.mjs` 亦参与
+>
+> 所以 M1 迁的是"一个 Rust sidecar + 一套 Vue UI + 一条构建流水线"，不是三个目录。
 
 ---
 
@@ -181,6 +188,7 @@ pnpm --filter @pi-desktop/desktop typecheck
 4. 搬 `apps/pi-cli`（44 文件 / 4,846 行）与 A 的 `cli-chat-bridge.ts`、`cli-chat-ipc.ts`。
 5. **命名空间**：`@nubo/python-runtime` → `@pi-desktop/python-runtime`，`@nubo/pi-cli` → `@pi-desktop/pi-cli`。`pnpm-workspace.yaml` 的 `packages` 从 `["apps/*", "packages/*", "docs"]` 确认能覆盖新增包。
 6. `bundle.mjs` 依赖 `../../../scripts/platform-pack.mjs` 的 `packProfile`（A 侧独有），需一并搬或提供 B 侧等价。
+7. **发布链耦合**：A 的 `apps/desktop/package.json` 有 `"bundle:python": "pnpm --filter @nubo/python-runtime bundle && node ../../scripts/sync-python-runtime.mjs"`；`scripts/release.mjs:57-60` 与 `scripts/check-release-docs.mjs` 都引用该包。B 侧需同步这三处，否则 python 树不会被打包、发布校验会因缺包而失败。
 
 **验收**：
 ```bash
@@ -201,7 +209,9 @@ pnpm -r --if-present test
 6. 搬 `plugins/autotest-shell`（10 文件）；B 的 `plugins/` 目录不存在，需新建并对齐 B 的插件 manifest 契约。
 7. 搬 UI：`apps/desktop/src/features/surfaces/autotest`（14 文件）+ `styles/autotest-native.css` + `electron/autotest/service.ts` + `electron/main/autotest-ui-protocol.ts`。
 8. 搬 A 的 34 个 `apps/desktop/test/autotest-*.test.mjs`。
-9. i18n：autotest 的用户可见字符串按 AGENTS.md §8 走 B 的 i18n，**只出 en + zh-CN**。
+9. 接 sidecar 接线：`electron/main/app-features.ts`（特性开关）与 `electron/autotest/service.ts`（`pi-autotest` 二进制解析路径）。
+10. 搬 autotest 的构建流水线：`scripts/build-pipeline.mjs`、`build-pipeline-lib.mjs`、`autotest-host-ui-check.mjs`、`autotest-ui-check.mjs`、`autotest-ui-contrast.mjs`、`autotest-ui-shots.mjs`，以及 `--with-autotest` 开关；`package-windows.mjs` / `package-linux.mjs` 需相应接入。
+11. i18n：autotest 的用户可见字符串按 AGENTS.md §8 走 B 的 i18n，**只出 en + zh-CN**。
 
 **验收**：
 ```bash
@@ -246,11 +256,13 @@ node scripts/check-architecture.mjs
 | R1 | **双运行时语义漂移**（C1） | 同一会话在 node/rust 下行为不同；A pin pi-agent-core 1.5.0，B 为 1.10.0 | Step 2.6 语义对齐清单；B 默认保持 `"node"`，kernel 仅作可切换能力 |
 | R2 | llama-sys 引入使发布产物与构建时间变化 | 与 B 的 `lto=true, codegen-units=1`（19.5→12.8 MB 优化）冲突 | Step 2.3 重新测体积；必要时对 llama-sys 单独放宽 codegen |
 | R3 | B 的 tools 层与 A 命名不同（`bash_launch.rs` vs `bash_runtime.rs`），编码修复不能机械替换 | 漏接则中文乱码残留 | Step 1.3 逐处对照，不批量 sed |
-| R4 | `bundle.mjs` 依赖 A 独有的 `scripts/platform-pack.mjs` | python-runtime 构建失败 | Step 3.6 一并搬或提供等价 |
+| R4 | `bundle.mjs` 依赖 A 独有的 `scripts/platform-pack.mjs` 的 `packProfile`；python-runtime 又被 `release.mjs` / `check-release-docs.mjs` 引用 | python-runtime 构建或发布校验失败 | Step 3.6 一并搬 `platform-pack.mjs`；Step 3.7 同步发布链三处 |
 | R5 | B 主 checkout 有未提交改动 | 误覆盖用户工作 | 全程在独立 worktree 操作，不 stash、不 discard |
 | R6 | 一个大分支一次性迁完（已确认策略） | 冲突集中、回滚粒度粗、验收周期长 | 用 Step 1–6 的提交顺序与逐 Step 验收缓解；每个 Step 一个 commit，便于二分定位 |
 | R7 | autotest 横跨 Rust+TS+插件三层，B 无 `plugins/` 目录 | 插件 manifest 契约可能对不上 | Step 4.6 先对齐 B 的插件契约再搬 |
 | R8 | `04-e2e-test-plan.md` 差 1.3 MB | 整搬会污染 B 的 spec | 只挑被 autotest 引用的段落 |
+| R9 | `pi-autotest` 是 sidecar 二进制，靠 `existsSync` 静默降级 | 二进制没编出来时 autotest 只是**悄悄不可用**，不报错，容易误判为迁移成功 | Step 4.9/4.10 后必须验证 `pi-autotest.exe` 实际产出且 `app-features.ts` 返回 `autotest: true`，不能只看构建通过 |
+| R10 | autotest 的 UI 是 `services/autotest/ui` 下的**独立 Vue 子项目**（自带 `package.json` / `tsconfig.app.json` / 已存在 `dist/`） | 与 B 的 React 技术栈不同，构建链需并存 | 保留其独立构建（`pnpm-lock.yaml` 与根 `pnpm-lock.yaml` 分离），不要并入 B 的 workspace |
 
 ---
 
