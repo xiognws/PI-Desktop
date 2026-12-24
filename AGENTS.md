@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Policy-Sync: 2026-12-24.1
+Policy-Sync: 2026-12-24.2
 
 Mandatory rules for AI coding agents working in PI-Desktop.
 
@@ -98,12 +98,17 @@ This repository runs in **local fork mode**:
 - `origin` is the user's own fork (`https://github.com/xiognws/PI-Desktop.git`).
   The upstream repository (`vastsa/PI-Desktop`) is NOT a configured remote and
   must never be pushed to.
-- Fetch/update traffic (`git fetch`, `git pull`) may go through the GitHub
-  proxy `https://gh-proxy.com/`. Configure the fetch URL as
+- All fetch/pull/push traffic for this repository goes through the GitHub
+  proxy `https://gh-proxy.com/`; `origin` (fetch and push) is
   `https://gh-proxy.com/https://github.com/xiognws/PI-Desktop.git`.
-- Pushing (`git push`) must connect directly to GitHub. The push URL must stay
-  `https://github.com/xiognws/PI-Desktop.git` (`git remote set-url --push origin
-  https://github.com/xiognws/PI-Desktop.git`); never push through the proxy.
+- Use `pnpm git:push` (`node scripts/git-proxy.mjs push`) to publish and
+  `pnpm git:pull` (`node scripts/git-proxy.mjs pull`) to update. The script
+  reads the token from the `GH_TOKEN` environment variable and passes it to
+  git as an `Authorization` header through environment config, so the token
+  never enters `.git/config`, remote URLs, command-line arguments, or logs.
+  Never embed the token in a remote URL, config file, or commit.
+- Direct `github.com` access is unreliable in this environment. Do not
+  bypass the script to fetch or push directly to GitHub.
 - Feature and other development changes still use a dedicated branch and
   worktree (`1 request = 1 branch + 1 dedicated worktree`).
 - When a task branch is ready to commit or push, merge the task branch into
