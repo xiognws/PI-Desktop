@@ -1,5 +1,5 @@
 export const PROTOCOL_VERSION = 11 as const;
-export const SCHEMA_VERSION = 47 as const;
+export const SCHEMA_VERSION = 48 as const;
 export const APP_ID = "net.aiuo.pi-desktop";
 /** Installation identity used for userData paths and compatibility. */
 export const APP_NAME = "PI-Desktop";

@@ -31,7 +31,6 @@ pub(crate) use bash_launch::spawn_bash_runner;
 use bash_launch::tool_bash;
 #[cfg(test)]
 mod file_lease_tests;
-mod grep_rg;
 pub mod hashline;
 pub mod ignore_rules;
 mod image_dimensions;
@@ -552,7 +551,14 @@ pub async fn run_internal_tool_runner() -> Result<i32> {
     if let Some(scratch_dir) = config.scratch_dir.as_deref() {
         command.env("PI_SCRATCH_DIR", scratch_dir);
     }
-    if let Some(path) = config.env_path.as_deref() {
+    // A bundled bash ships its coreutils in the same `usr/bin`; without that
+    // directory on the child PATH a command like `cat` fails on a machine with
+    // no system Git (ADR 0458). A system bash already has its tools on PATH.
+    let path = match shell::bundled_bash_bin_dir(&config.program) {
+        Some(dir) => Some(shell::prepend_path(config.env_path.as_deref(), &dir)),
+        None => config.env_path.clone(),
+    };
+    if let Some(path) = path.as_deref() {
         command.env("PATH", path);
     }
     for (name, value) in &config.extra_env {
@@ -1274,8 +1280,6 @@ async fn run_file_tool(
     let tool_name = tool_name.to_string();
     let args = args.clone();
     let hashline = hashline.map(|ctx| (ctx.session_id.to_string(), ctx.store.clone()));
-    #[cfg(test)]
-    let test_rg = grep_rg::current_test_rg();
     tokio::task::spawn_blocking(move || {
         // Dropping the transport future does not stop this closure. It must
         // retain the lease until the actual filesystem body has returned.
@@ -1296,10 +1300,6 @@ async fn run_file_tool(
                 )
                 .map_err(|e| hashline::ToolError::new("TOOL_FAILED", e))?;
         }
-        // The test rg override is thread-local; carry it onto the blocking
-        // thread for the duration of the body.
-        #[cfg(test)]
-        let _test_rg = test_rg.map(grep_rg::install_test_rg);
         let hashline = hashline.as_ref().map(|(id, store)| HashlineContext {
             session_id: id,
             store,
@@ -2383,15 +2383,6 @@ fn tool_grep(
         .map(|v| v.min(BUDGET_SEARCH.max_lines as u64) as usize)
         .filter(|v| *v > 0)
         .unwrap_or(GREP_DEFAULT_HEAD_LIMIT);
-    let include_pattern = args
-        .get("include")
-        .and_then(|v| v.as_str())
-        .map(str::trim)
-        .filter(|p| !p.is_empty());
-    let case_insensitive = args
-        .get("caseInsensitive")
-        .and_then(|v| v.as_bool())
-        .unwrap_or(false);
 
     let ignore_root = if root_kind == ToolRoot::Workspace {
         root
@@ -2399,31 +2390,8 @@ fn tool_grep(
         search_dir.as_path()
     };
 
-    // Prefer a system `rg` when one is installed (Codex's search default).
-    // The result shape, budgets, newest-first order, and scoped-ignore rule
-    // stay host-defined; a missing or failing binary falls through.
-    if let Some(value) = grep_rg::try_system_rg(grep_rg::SystemGrep {
-        pattern,
-        search_dir: &search_dir,
-        workspace_root: root,
-        ignore_root,
-        root_kind,
-        scoped,
-        include: include_pattern,
-        mode,
-        case_insensitive,
-        head_limit,
-    }) {
-        return Ok(mint_grep_tags(
-            root,
-            roots,
-            allow_external_paths,
-            mode,
-            value,
-            hashline,
-        ));
-    }
-
+    // Search runs in-process (ADR 0470): no child `rg` is spawned, so Grep
+    // never trips endpoint protection and has no external crate to miss.
     let (files, mut truncated) = candidate_files(
         &search_dir,
         ignore_root,
@@ -3005,7 +2973,11 @@ pub(crate) async fn spawn_tool_runner(
         if let Some(scratch_dir) = config.scratch_dir.as_deref() {
             command.env("PI_SCRATCH_DIR", scratch_dir);
         }
-        if let Some(path) = config.env_path.as_deref() {
+        let path = match shell::bundled_bash_bin_dir(&config.program) {
+            Some(dir) => Some(shell::prepend_path(config.env_path.as_deref(), &dir)),
+            None => config.env_path.clone(),
+        };
+        if let Some(path) = path.as_deref() {
             command.env("PATH", path);
         }
         for (name, value) in &config.extra_env {
@@ -3863,15 +3835,22 @@ mod tests {
         let _ = sibling.wait();
     }
 
+    #[cfg(windows)]
+    fn posix_default_shell_available() -> bool {
+        shell::resolve_shell(shell::GIT_BASH_ID).is_ok()
+    }
+
     #[tokio::test]
     async fn bash_large_output_does_not_deadlock() {
         // >64KB (OS pipe buffer) must not deadlock the child; reader tasks
         // drain concurrently with wait(). Single line under BUDGET_SHELL so
         // full drainage is observable in the returned stdout.
-        let dir = tempfile::tempdir().unwrap();
         #[cfg(windows)]
-        let command = "[Console]::Out.Write('a' * 80000)";
-        #[cfg(not(windows))]
+        if !posix_default_shell_available() {
+            eprintln!("git-bash is not installed; skipping the large output test");
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
         let command = "head -c 80000 /dev/zero | tr '\\0' 'a'";
         let result = execute_tool(
             Some(dir.path()),
@@ -3889,10 +3868,12 @@ mod tests {
 
     #[tokio::test]
     async fn bash_nonzero_exit_preserves_output_and_marks_failure() {
-        let dir = tempfile::tempdir().unwrap();
         #[cfg(windows)]
-        let command = "[Console]::Error.Write('diagnostic'); exit 7";
-        #[cfg(not(windows))]
+        if !posix_default_shell_available() {
+            eprintln!("git-bash is not installed; skipping the nonzero exit test");
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
         let command = "printf 'diagnostic' >&2; exit 7";
         let result = execute_tool(
             Some(dir.path()),
@@ -3916,10 +3897,12 @@ mod tests {
         // foreground Bash command that exits 0 comes back as a successful
         // result. The release-failure handling on this path (tracing::warn,
         // c38a1999) must not change what the user sees for a normal command.
-        let dir = tempfile::tempdir().unwrap();
         #[cfg(windows)]
-        let command = "Write-Output foreground-ok";
-        #[cfg(not(windows))]
+        if !posix_default_shell_available() {
+            eprintln!("git-bash is not installed; skipping the normal exit test");
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
         let command = "echo foreground-ok";
         let result = execute_tool(
             Some(dir.path()),
@@ -3935,7 +3918,7 @@ mod tests {
         assert_eq!(result.error_code, None);
         assert_eq!(result.content["exitCode"].as_i64(), Some(0));
         #[cfg(windows)]
-        let expected = Some("foreground-ok\r\n");
+        let expected = Some("foreground-ok\n");
         #[cfg(not(windows))]
         let expected = Some("foreground-ok\n");
         assert_eq!(result.content["stdout"].as_str(), expected);
@@ -3943,13 +3926,15 @@ mod tests {
 
     #[tokio::test]
     async fn bash_over_budget_output_spills_to_scratch() {
+        #[cfg(windows)]
+        if !posix_default_shell_available() {
+            eprintln!("git-bash is not installed; skipping the spill test");
+            return;
+        }
         let ws = tempfile::tempdir().unwrap();
         let data = tempfile::tempdir().unwrap();
         let scratch = data.path().join("scratch/session-spill");
         let lines = BUDGET_SHELL.max_lines + 500;
-        #[cfg(windows)]
-        let command = format!("1..{lines} | ForEach-Object {{ [Console]::Out.WriteLine($_) }}");
-        #[cfg(not(windows))]
         let command = format!("seq 1 {lines}");
         let result = execute_tool(
             Some(ws.path()),
@@ -3985,13 +3970,13 @@ mod tests {
     #[tokio::test]
     async fn bash_stderr_keeps_the_tail() {
         // A failing command's actionable message is its last line.
+        #[cfg(windows)]
+        if !posix_default_shell_available() {
+            eprintln!("git-bash is not installed; skipping the stderr tail test");
+            return;
+        }
         let ws = tempfile::tempdir().unwrap();
         let lines = BUDGET_SHELL_ERR.max_lines + 200;
-        #[cfg(windows)]
-        let command = format!(
-            "1..{lines} | ForEach-Object {{ [Console]::Error.WriteLine($_) }}; [Console]::Error.WriteLine('error: the real problem'); exit 2"
-        );
-        #[cfg(not(windows))]
         let command = format!("seq 1 {lines} >&2; printf 'error: the real problem\\n' >&2; exit 2");
         let result = execute_tool(
             Some(ws.path()),
@@ -4920,145 +4905,6 @@ mod tests {
             .contains("headLimit"));
     }
 
-    fn write_fake_rg(dir: &std::path::Path, script: &str) -> std::path::PathBuf {
-        #[cfg(windows)]
-        {
-            let path = dir.join("rg.cmd");
-            std::fs::write(&path, script.replace('\n', "\r\n")).unwrap();
-            path
-        }
-        #[cfg(not(windows))]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let path = dir.join("rg");
-            std::fs::write(&path, format!("#!/bin/sh\n{script}")).unwrap();
-            let mut perms = std::fs::metadata(&path).unwrap().permissions();
-            perms.set_mode(0o755);
-            std::fs::set_permissions(&path, perms).unwrap();
-            path
-        }
-    }
-
-    #[tokio::test]
-    async fn grep_uses_injected_rg_when_present() {
-        let dir = tempfile::tempdir().unwrap();
-        std::fs::write(dir.path().join("a.txt"), "needle in workspace\n").unwrap();
-        let fake_dir = tempfile::tempdir().unwrap();
-        let rg = write_fake_rg(
-            fake_dir.path(),
-            if cfg!(windows) {
-                "@echo off\necho {\"type\":\"match\",\"data\":{\"path\":{\"text\":\"from-rg.txt\"},\"line_number\":1,\"lines\":{\"text\":\"hello from rg\"}}}\nexit /b 0\n"
-            } else {
-                "printf '%s\\n' '{\"type\":\"match\",\"data\":{\"path\":{\"text\":\"from-rg.txt\"},\"line_number\":1,\"lines\":{\"text\":\"hello from rg\"}}}'\n"
-            },
-        );
-        let _guard = grep_rg::install_test_rg(rg);
-        let result = execute_tool(
-            Some(dir.path()),
-            None,
-            "Grep",
-            &serde_json::json!({ "pattern": "needle" }),
-            5_000,
-        )
-        .await;
-        assert!(result.ok, "grep failed: {:?}", result.content);
-        assert_eq!(result.content["count"].as_u64(), Some(1));
-        assert_eq!(
-            result.content["matches"][0]["path"].as_str(),
-            Some("from-rg.txt")
-        );
-        assert_eq!(
-            result.content["matches"][0]["text"].as_str(),
-            Some("hello from rg")
-        );
-    }
-
-    #[tokio::test]
-    async fn grep_falls_back_when_rg_exits_with_error() {
-        let dir = tempfile::tempdir().unwrap();
-        std::fs::write(dir.path().join("a.txt"), "needle in workspace\n").unwrap();
-        let fake_dir = tempfile::tempdir().unwrap();
-        let rg = write_fake_rg(
-            fake_dir.path(),
-            if cfg!(windows) {
-                "@echo off\nexit /b 2\n"
-            } else {
-                "exit 2\n"
-            },
-        );
-        let _guard = grep_rg::install_test_rg(rg);
-        let result = execute_tool(
-            Some(dir.path()),
-            None,
-            "Grep",
-            &serde_json::json!({ "pattern": "needle" }),
-            5_000,
-        )
-        .await;
-        assert!(result.ok, "grep failed: {:?}", result.content);
-        assert_eq!(result.content["count"].as_u64(), Some(1));
-        assert_eq!(result.content["matches"][0]["path"].as_str(), Some("a.txt"));
-    }
-
-    #[tokio::test]
-    async fn grep_system_rg_honors_scoped_ignore_and_head_limit() {
-        let Some(rg) = super::shell::find_user_program("rg") else {
-            return;
-        };
-        let dir = tempfile::tempdir().unwrap();
-        std::fs::write(dir.path().join(".ignore"), "node_modules\n").unwrap();
-        std::fs::create_dir_all(dir.path().join("node_modules/pkg")).unwrap();
-        std::fs::write(
-            dir.path().join("node_modules/pkg/index.js"),
-            "export const needle = 1;\n",
-        )
-        .unwrap();
-        let body: String = (0..50).map(|_| "needle\n").collect();
-        std::fs::write(dir.path().join("many.txt"), body).unwrap();
-
-        let _guard = grep_rg::install_test_rg(rg);
-        let unscoped = execute_tool(
-            Some(dir.path()),
-            None,
-            "Grep",
-            &serde_json::json!({ "pattern": "needle" }),
-            5_000,
-        )
-        .await;
-        assert_eq!(
-            unscoped.content["count"].as_u64(),
-            Some(50),
-            "ignored tree stays hidden: {:?}",
-            unscoped.content
-        );
-
-        let scoped = execute_tool(
-            Some(dir.path()),
-            None,
-            "Grep",
-            &serde_json::json!({ "pattern": "needle", "path": "node_modules/pkg" }),
-            5_000,
-        )
-        .await;
-        assert_eq!(
-            scoped.content["count"].as_u64(),
-            Some(1),
-            "named ignored tree is searchable: {:?}",
-            scoped.content
-        );
-
-        let limited = execute_tool(
-            Some(dir.path()),
-            None,
-            "Grep",
-            &serde_json::json!({ "pattern": "needle", "path": "many.txt", "headLimit": 5 }),
-            5_000,
-        )
-        .await;
-        assert_eq!(limited.content["count"].as_u64(), Some(5));
-        assert_eq!(limited.content["truncated"].as_bool(), Some(true));
-    }
-
     #[tokio::test]
     async fn search_reaches_explicitly_named_ignored_directories() {
         // The measured failure: the agent asked about a package under
@@ -5504,10 +5350,12 @@ mod tests {
 
     #[tokio::test]
     async fn bash_output_accumulator_is_bounded_and_reports_omissions() {
-        let dir = tempfile::tempdir().unwrap();
         #[cfg(windows)]
-        let command = "[Console]::Out.Write(('x' * 600000) -join '')";
-        #[cfg(not(windows))]
+        if !posix_default_shell_available() {
+            eprintln!("git-bash is not installed; skipping the bounded output test");
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
         let command = "head -c 600000 /dev/zero | tr '\\0' 'x'";
         let shell_id = shell::catalog(None)
             .effective

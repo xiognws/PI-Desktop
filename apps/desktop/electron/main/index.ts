@@ -20,6 +20,7 @@ import {
   testNetworkProxy,
 } from "./network-proxy";
 import { installInsecureEndpointNotice } from "./network-notice";
+import { bundledGitDiagnostic, installBundledPath } from "./bundled-git";
 import {
   APP_VERSION,
   IPC,
@@ -226,6 +227,20 @@ installMainProcessErrorHandlers({
     });
   },
 });
+
+/**
+ * Every child this app spawns should prefer the commands it ships (ADR 0475):
+ * the MinGit tree holds git plus the shell coreutils, and host-core prepends
+ * the same directory for its own Bash tool. Do this before any provider,
+ * plugin or host process is created, so both halves of a session resolve the
+ * same binaries; builds without the bundle leave PATH untouched.
+ */
+installBundledPath();
+// A bundle directory without its git is a damaged package, not a build that
+// ships no bundle: PATH already leads with it, so the machine's git is used
+// without anything saying so. Name it in the log the moment boot notices.
+const bundledGitProblem = bundledGitDiagnostic();
+if (bundledGitProblem) logger.app("runtime", "warn", bundledGitProblem);
 
 /**
  * In-app model providers (WorkBuddy and any future one): the app owns their

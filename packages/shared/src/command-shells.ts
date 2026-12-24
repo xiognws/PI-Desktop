@@ -107,7 +107,22 @@ export function isCommandShellCatalog(value: unknown): value is CommandShellCata
   );
 }
 
-/** Defaults preserve the host's native shell on Windows and POSIX Bash elsewhere. */
+/**
+ * Display order for the settings dropdown: the default shell first.
+ *
+ * The host catalog's own order also encodes fallback priority, so this sorts a
+ * copy — callers must never reorder the catalog itself. Stable sort preserves
+ * the remaining choices' relative order (ADR 0406 / ADR 0458).
+ */
+export function orderCommandShellChoicesForDisplay<
+  T extends { isDefault: boolean },
+>(choices: readonly T[]): T[] {
+  return [...choices].sort(
+    (a, b) => Number(b.isDefault) - Number(a.isDefault),
+  );
+}
+
+/** Defaults to Git Bash on Windows and POSIX Bash elsewhere (ADR 0406). */
 export function defaultCommandShellForPlatform(platform: string): CommandShellId {
-  return platform === "win32" ? "windows-powershell" : "bash";
+  return platform === "win32" ? "git-bash" : "bash";
 }
