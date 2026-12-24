@@ -2398,9 +2398,8 @@
 /* Where this conversation runs — machine, project, branch — in a quiet row
    under the shell. It is orientation, not a control surface, so it keeps the
    muted text colour and never competes with the toolbar above it.
-   One left-aligned line: the hint (when enabled) and the location items sit
-   in the same flex line, and the location items never split into a second
-   column or align to the right edge. */
+   The hint sits at the left edge; the location and the git half share the
+   right end of the same line. */
 .composer-environment {
   display: flex;
   min-width: 0;
@@ -2423,17 +2422,18 @@
   gap: 14px;
 }
 
-/* Location items follow the hint on the same line and stay left-aligned. */
-.composer-environment-location {
+/* The location and the git half keep the right edge in every switch state. */
+.composer-environment-right {
   flex: 0 1 auto;
   min-width: 0;
-  justify-content: flex-start;
+  justify-content: flex-end;
   gap: 10px;
+  margin-left: auto;
 }
 
-/* The hint stays at the start of the line; the location items follow it. */
+/* The hint takes the slack between the left edge and the right-aligned group. */
 .composer-environment-hints {
-  flex: 0 1 auto;
+  flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
 }
