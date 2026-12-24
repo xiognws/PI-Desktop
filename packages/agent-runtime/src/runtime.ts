@@ -40,6 +40,7 @@ import {
   keepsWithOrchestrator,
   smartEscalationReason,
   toolFailureIsEnvironment,
+  type SmartEscalationPolicy,
 } from "./smart-mode.js";
 import { restoreHostedSearchReplay } from "./hosted-search-replay.js";
 import { requestExtensionUi } from "./extensions/ui-request.js";
@@ -1103,6 +1104,13 @@ export type AgentRuntimeOptions = {
       afterBudgetUsed: number;
     };
   };
+  /**
+   * Smart mode: escalation policy for `Task` children running on the
+   * delegation default model. The strong half they hand over to is the
+   * session's escalation provider when one is configured, otherwise the
+   * session's own model.
+   */
+  delegationEscalationPolicy?: SmartEscalationPolicy;
 };
 
 export type AgentRuntimeDiagnostic = {
@@ -1154,6 +1162,8 @@ export type RuntimeMatchConfig = {
       afterBudgetUsed: number;
     };
   };
+  /** Smart mode: escalation policy handed to `Task` children (see AgentRuntimeOptions). */
+  delegationEscalationPolicy?: SmartEscalationPolicy;
 };
 
 /**
@@ -1876,6 +1886,8 @@ export class DesktopAgentRuntime {
   private smartTurn?: { tier: "main" | "sub"; reason: string };
   /** Smart mode: the strong half a stuck cheap turn continues on. */
   private escalation?: AgentRuntimeOptions["escalation"];
+  /** Smart mode: escalation policy handed to `Task` children. */
+  private delegationEscalationPolicy?: SmartEscalationPolicy;
   /** Product persona line; operational parts are recomposed per smart tier. */
   private personaPrompt: string;
   /** Smart mode: delegation failures in the current orchestrating turn. */
@@ -2205,6 +2217,7 @@ export class DesktopAgentRuntime {
     this.delegationDefaultModel = opts.delegationDefaultModel;
     this.smartTurn = opts.smartTurn;
     this.escalation = opts.escalation;
+    this.delegationEscalationPolicy = opts.delegationEscalationPolicy;
     this.subagentOverrideProviders = {};
     if (!isCommandShellOption(opts.commandShell) || !opts.commandShell.available) {
       throw Object.assign(new Error("active command shell is invalid or unavailable"), {
@@ -3167,6 +3180,7 @@ export class DesktopAgentRuntime {
     smartTurn?: { tier: "main" | "sub"; reason: string };
     delegationDefaultModel?: string;
     escalation?: AgentRuntimeOptions["escalation"];
+    delegationEscalationPolicy?: SmartEscalationPolicy;
   }): void {
     if (this.disposed) throw new Error("runtime disposed");
     if (this.getStatus().isRunning) throw new Error("cannot update smart mode during an active turn");
@@ -3174,6 +3188,7 @@ export class DesktopAgentRuntime {
     this.smartTurn = input.smartTurn;
     this.delegationDefaultModel = input.delegationDefaultModel;
     this.escalation = input.escalation;
+    this.delegationEscalationPolicy = input.delegationEscalationPolicy;
     if (before !== safeJson([this.smartTurn ?? null, this.delegationDefaultModel ?? null])) {
       this.refreshBaseSystemPrompt();
       this.setAgentSystemPrompt(this.composeSystemPrompt());
@@ -3598,6 +3613,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
       ["subagentProviders", safeJson(this.subagentProviders) === safeJson(config.subagentProviders ?? {})],
       ["subagentModelKeys", safeJson([...this.subagentModelKeys].sort()) === safeJson([...new Set(config.subagentModelKeys ?? [])].sort())],
       ["delegationDefaultModel", (this.delegationDefaultModel ?? "") === (config.delegationDefaultModel ?? "")],
+      ["delegationEscalationPolicy", safeJson(this.delegationEscalationPolicy ?? null) === safeJson(config.delegationEscalationPolicy ?? null)],
       ["trustedExtensions", trustedExtensionIds(this.trustedExtensionSpecs) === trustedExtensionIds(config.trustedExtensions ?? [])],
       ["expert", (this.expert?.generation ?? "") === (config.expert?.generation ?? "") && (this.expert?.version ?? "") === (config.expert?.version ?? "")],
       ["skillReview", safeJson(this.skillReviewPolicy) === safeJson(config.skillReview ?? {})],
@@ -6169,6 +6185,14 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
             provider,
             infiniteProviderRetry: this.infiniteProviderRetry,
             thinkingLevel,
+            ...(this.delegationEscalationPolicy
+              ? {
+                  escalation: {
+                    provider: this.escalation?.provider ?? this.provider,
+                    policy: this.delegationEscalationPolicy,
+                  },
+                }
+              : {}),
             ...(thinkingOverride !== undefined ? { thinkingOverride: thinkingOverride as SubagentThinkingLevel } : {}),
             fallbackModels: fallbacks.slice(lastFallback + 1).map((pin) => ({
               key: subagentModelKey(pin),

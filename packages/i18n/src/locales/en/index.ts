@@ -298,6 +298,7 @@ export const en = {
     renameTask: "Rename task",
     sessionRunning: "Working",
     sessionDelegatingCount: "{{count}} subagents",
+    sessionSubagents: "Subagents running",
     sessionBackground: "Background job",
     sessionQueued: "Prompts queued",
     sessionPlanApproval: "Waiting for plan approval",

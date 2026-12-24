@@ -113,7 +113,13 @@ export const SidebarSessionRow = memo(function SidebarSessionRow({
     ? t(STATUS_LABEL_KEYS[status], { defaultValue: STATUS_LABEL_FALLBACKS[status] })
     : undefined;
   const dotLabels = {
-    backgroundRunning: t("nav.sessionRunning", { defaultValue: "Background work running" }),
+    backgroundRunning: t("nav.sessionBackground", { defaultValue: "Background job" }),
+    delegatingSubagents: view.activeSubagents > 0
+      ? t("nav.sessionDelegatingCount", {
+          defaultValue: "{{count}} subagents",
+          count: view.activeSubagents,
+        })
+      : t("nav.sessionSubagents", { defaultValue: "Subagents running" }),
     draftSession: t("nav.sessionSelected", { defaultValue: "Draft" }),
     finishedUnread: t("nav.sessionCompleted", { defaultValue: "Finished — unread" }),
     needsInput: t("nav.sessionNeedsInput", { defaultValue: "Needs your input" }),

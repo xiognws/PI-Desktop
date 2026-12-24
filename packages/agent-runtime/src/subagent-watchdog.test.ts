@@ -1,0 +1,161 @@
+import { createServer, type ServerResponse } from "node:http";
+import { afterEach, describe, expect, it } from "vitest";
+import type { AgentTool } from "@earendil-works/pi-agent-core";
+import type { AgentEventEnvelope } from "@pi-desktop/shared";
+import { Type } from "typebox";
+import { SubagentRun, type SubagentRunOptions } from "./subagent.js";
+import type { RuntimeProviderConfig } from "./provider-binding.js";
+
+type Request = { model: string; messages: Array<{ role: string; content: unknown; tool_call_id?: string; tool_calls?: Array<{ id: string }> }> };
+const cleanups: Array<() => Promise<void>> = [];
+afterEach(async () => { for (const cleanup of cleanups.splice(0)) await cleanup(); });
+
+function answer(res: ServerResponse, model: string, tool = false) {
+  const delta = tool
+    ? { role: "assistant", tool_calls: [{ index: 0, id: `call-${Math.random()}`, type: "function", function: { name: "Edit", arguments: "{}" } }] }
+    : { role: "assistant", content: "Completed with retained work." };
+  const base = { id: "fixture", object: "chat.completion.chunk", created: 1, model };
+  res.writeHead(200, { "content-type": "text/event-stream" });
+  res.write(`data: ${JSON.stringify({ ...base, choices: [{ index: 0, delta, finish_reason: null }] })}\n\n`);
+  res.write(`data: ${JSON.stringify({ ...base, choices: [{ index: 0, delta: {}, finish_reason: tool ? "tool_calls" : "stop" }], usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 } })}\n\n`);
+  res.end("data: [DONE]\n\n");
+}
+
+async function fixture(options: {
+  /** Never answer requests for these models; the socket stays open. */
+  hang?: string[];
+  /** Requests answered with a tool call, bounded per model so runs terminate. */
+  toolRounds?: Partial<Record<string, number>>;
+  toolFails?: boolean;
+  onRequest?: (request: Request) => void;
+} = {}) {
+  const requests: Request[] = [];
+  const remaining = new Map(Object.entries(options.toolRounds ?? {}).map(([model, rounds]) => [model, rounds ?? 0]));
+  let toolCalls = 0;
+  const server = createServer(async (req, res) => {
+    let raw = "";
+    for await (const part of req) raw += part;
+    const request = JSON.parse(raw) as Request;
+    requests.push(request);
+    options.onRequest?.(request);
+    if ((options.hang ?? []).includes(request.model)) return; // keep the socket open, never answer
+    const left = remaining.get(request.model) ?? 0;
+    if (left > 0) {
+      remaining.set(request.model, left - 1);
+      answer(res, request.model, true);
+      return;
+    }
+    answer(res, request.model);
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  cleanups.push(() => new Promise<void>((resolve, reject) => {
+    server.closeAllConnections();
+    server.close((error) => error ? reject(error) : resolve());
+  }));
+  const address = server.address();
+  if (!address || typeof address === "string") throw new Error("missing fixture address");
+  const provider = (modelId: string): RuntimeProviderConfig => ({
+    id: modelId, name: modelId, modelId,
+    baseUrl: `http://127.0.0.1:${address.port}/v1`,
+    apiKey: `fixture-${modelId}`, authKind: "api_key_and_base_url", apiStyle: "openai-chat",
+    supportsReasoning: false, supportedThinkingLevels: ["off"],
+  });
+  const events: AgentEventEnvelope[] = [];
+  const tool: AgentTool = {
+    name: "Edit", label: "Edit", description: "Fails on purpose.", parameters: Type.Object({}),
+    execute: async () => {
+      toolCalls += 1;
+      if (options.toolFails) throw new Error("boom");
+      return { content: [{ type: "text", text: "Saved" }], details: {} };
+    },
+  };
+  const run = (overrides: Partial<SubagentRunOptions> = {}) => new SubagentRun({
+    definition: { name: "worker", description: "Fixture", tools: ["Edit"], prompt: "Finish.", source: "user" },
+    sessionId: "s", parentToolCallId: "task", task: "Finish the work.", systemPrompt: "Finish the work.",
+    provider: provider("primary"), thinkingLevel: "off", tools: [tool],
+    onEvent: (event) => events.push(event), ...overrides,
+  }).run();
+  return { run, provider, requests, events, toolCalls: () => toolCalls };
+}
+
+describe("subagent idle watchdog", () => {
+  it("settles a hung provider request as failed instead of running forever", async () => {
+    const f = await fixture({ hang: ["primary"] });
+    // Generous enough to cover the first request's lazy adapter import, still
+    // far below the production default.
+    const result = await f.run({ idleWatchdogMs: 1_500 });
+    expect(result.status).toBe("failed");
+    expect(result.error?.code).toBe("SUBAGENT_IDLE_TIMEOUT");
+    // The parent reads the safe canned message for this code, not the
+    // watchdog's own wording (see `safeDelegationFailure`).
+    expect(result.error?.message).toContain("idle timeout");
+    expect(result.reportKind).toBe("diagnostic");
+    expect(f.requests).toHaveLength(1);
+  });
+
+  it("does not fire while the run keeps making progress", async () => {
+    const f = await fixture({ toolRounds: { primary: 2 } });
+    const result = await f.run({ idleWatchdogMs: 250 });
+    expect(result.status).toBe("completed");
+    expect(result.error).toBeUndefined();
+    expect(f.requests.every((request) => request.model === "primary")).toBe(true);
+  });
+});
+
+describe("subagent escalation fallback", () => {
+  const policy = { afterToolErrors: 3, afterTotalToolErrors: 3, afterSteps: 0, afterBudgetUsed: 0 };
+
+  it("hands a stuck tool-error loop to the strong half and completes there", async () => {
+    const f = await fixture({ toolRounds: { primary: 3 }, toolFails: true });
+    const changes: Array<{ modelId: string; key: string }> = [];
+    const result = await f.run({
+      escalation: { provider: f.provider("strong"), policy },
+      onModelChange: (provider, _level, key) => changes.push({ modelId: provider.modelId, key }),
+    });
+    expect(result.status).toBe("completed");
+    expect(result.report).toBe("Completed with retained work.");
+    expect(result.error).toBeUndefined();
+    expect(result.modelId).toBe("strong");
+    expect(changes).toEqual([{ modelId: "strong", key: "escalation" }]);
+    const models = f.requests.map((request) => request.model);
+    expect(models[0]).toBe("primary");
+    expect(models.at(-1)).toBe("strong");
+    expect(models.filter((model) => model === "primary").length).toBe(3);
+  });
+
+  it("stays on the delegation model while tool errors stay under the policy", async () => {
+    const f = await fixture({ toolRounds: { primary: 2 } });
+    const changes: string[] = [];
+    const result = await f.run({
+      escalation: { provider: f.provider("strong"), policy },
+      onModelChange: (_provider, _level, key) => changes.push(key),
+    });
+    expect(result.status).toBe("completed");
+    expect(changes).toEqual([]);
+    expect(f.requests.every((request) => request.model === "primary")).toBe(true);
+  });
+
+  it("escalates once per run even when the strong half keeps calling tools", async () => {
+    const f = await fixture({ toolRounds: { primary: 3, strong: 2 }, toolFails: true });
+    const changes: string[] = [];
+    const result = await f.run({
+      escalation: { provider: f.provider("strong"), policy },
+      onModelChange: (_provider, _level, key) => changes.push(key),
+    });
+    expect(changes).toEqual(["escalation"]);
+    expect(result.status).toBe("completed");
+    expect(result.modelId).toBe("strong");
+    const models = f.requests.map((request) => request.model);
+    expect(models.filter((model) => model === "primary").length).toBe(3);
+    expect(models.at(-1)).toBe("strong");
+  });
+
+  it("does not escalate without an escalation binding", async () => {
+    const f = await fixture({ toolRounds: { primary: 3 }, toolFails: true });
+    const changes: string[] = [];
+    const result = await f.run({ onModelChange: (_p, _l, key) => changes.push(key) });
+    expect(changes).toEqual([]);
+    expect(result.status).toBe("completed");
+    expect(f.requests.every((request) => request.model === "primary")).toBe(true);
+  });
+});

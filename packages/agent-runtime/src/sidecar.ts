@@ -184,6 +184,13 @@ type RuntimeParams = {
       afterBudgetUsed: number;
     };
   };
+  /** Smart mode: escalation policy handed to `Task` children (ADR 0089). */
+  delegationEscalationPolicy?: {
+    afterToolErrors: number;
+    afterTotalToolErrors: number;
+    afterSteps: number;
+    afterBudgetUsed: number;
+  };
   scratchDir?: string;
   /** Per-session visualization directory; omitted for remote sessions. */
   visualizationsDir?: string;
@@ -351,6 +358,9 @@ async function runtimeFor(
             },
           }
         : {}),
+      ...(params.delegationEscalationPolicy
+        ? { delegationEscalationPolicy: params.delegationEscalationPolicy }
+        : {}),
     });
     return reusable;
   }
@@ -418,6 +428,9 @@ async function runtimeFor(
             provider: withVendorAuth(sessionId, params.escalation.provider),
           },
         }
+      : {}),
+    ...(params.delegationEscalationPolicy
+      ? { delegationEscalationPolicy: params.delegationEscalationPolicy }
       : {}),
     projectPath: params.projectPath,
     remoteWorkspace: params.remoteWorkspace,
