@@ -305,8 +305,8 @@ describe("checkpoint admission through the runtime (#3099)", () => {
     const details = checkpoint.details as { retainedTailShrunk?: boolean; contextTokens: number };
     expect(details.retainedTailShrunk).toBe(true);
     const limits = contextBudgetLimitsFor({ contextWindow: 32_000, maxTokens: 4_096 });
-    expect(automaticCompactionThresholdFor(limits)).toBe(14_400);
-    expect(details.contextTokens).toBeLessThan(14_400);
+    expect(automaticCompactionThresholdFor(limits)).toBe(12_000);
+    expect(details.contextTokens).toBeLessThan(12_000);
     expect(checkpoint.summary).toContain("handoff");
     const tail = checkpoint.retainedTail as Array<{ content: string }>;
     // The newest retained request is kept whole; older ones gave way.

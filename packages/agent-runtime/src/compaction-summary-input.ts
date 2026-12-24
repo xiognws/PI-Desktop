@@ -58,10 +58,16 @@ const REDUCED_TOOL_RESULT_SUFFIX = "\n\n[... tool output truncated for the summa
  */
 export const COMPACTION_SUMMARY_PROMPT_SAFETY_TOKENS = 2_048;
 /**
- * Upper bound on the summary requests one checkpoint may issue. A range needing
- * more than this is not a compaction any more; it falls back.
+ * Upper bound on the summary requests one checkpoint may issue on the target
+ * path (see COMPACTION_SUMMARY_CHUNK_TARGET_SHARE). A range that needs
+ * more than this is planned again at the full request budget
+ * (COMPACTION_SUMMARY_COVERAGE_MAX_CHUNKS) rather than dropped.
  */
-export const COMPACTION_SUMMARY_MAX_CHUNKS = 16;
+export const COMPACTION_SUMMARY_MAX_CHUNKS = 8;
+/**
+ * Coverage ceiling for a split summary, kept at the pre-change bound.
+ */
+export const COMPACTION_SUMMARY_COVERAGE_MAX_CHUNKS = 16;
 /**
  * Share of a chunk's budget the planner fills. A chunk is sized from
  * `estimateTokens`, while the request carries pi's serialized form — per-message
@@ -69,6 +75,12 @@ export const COMPACTION_SUMMARY_MAX_CHUNKS = 16;
  * keeps every planned request inside the window it was planned for.
  */
 export const COMPACTION_SUMMARY_CHUNK_MARGIN = 0.9;
+/**
+ * Share of the request budget one chunk of a split summary targets.
+ * A quarter of the budget keeps every request small and bounds the
+ * target path at one half window of prompt per checkpoint.
+ */
+export const COMPACTION_SUMMARY_CHUNK_TARGET_SHARE = 0.25;
 /** Appended when a single message alone exceeds one chunk's budget. */
 export const SUMMARY_CHUNK_TRUNCATION_MARKER =
   "\n\n[message truncated: the summary request budget could not carry it whole]";
@@ -294,11 +306,50 @@ export function compactionSummaryReserveTokens(input: {
  * message larger than the budget is truncated rather than dropped, so no message
  * ever leaves the summary's scope.
  */
+export function planSummaryChunks(
+  input: CompactionSummaryInput,
+  options: { summaryInputLimit: number; reserveTokens: number },
+): AgentMessage[][] | undefined {
+  const range = [
+    ...input.messagesToSummarize,
+    ...(input.isSplitTurn ? input.turnPrefixMessages : []),
+  ];
+  if (range.length === 0) return undefined;
+  const costs = range.map((message) => Math.max(1, Math.ceil(estimateChunkMessageTokens(message))));
+  const fullBudget = Math.max(
+    1,
+    Math.floor(
+      (options.summaryInputLimit - Math.max(0, options.reserveTokens)) *
+        COMPACTION_SUMMARY_CHUNK_MARGIN,
+    ),
+  );
+  // One request is cheaper than any split.
+  if (costs.reduce((sum, cost) => sum + cost, 0) <= fullBudget) return [range];
+  const targetBudget = Math.max(
+    1,
+    Math.floor(fullBudget * COMPACTION_SUMMARY_CHUNK_TARGET_SHARE),
+  );
+  const targeted = planSummaryChunksAtBudget(
+    range,
+    costs,
+    targetBudget,
+    COMPACTION_SUMMARY_MAX_CHUNKS,
+    false,
+  );
+  if (targeted) return targeted;
+  // The cheaper plan cannot cover: fall back to full budget.
+  return planSummaryChunksAtBudget(
+    range,
+    costs,
+    fullBudget,
+    COMPACTION_SUMMARY_COVERAGE_MAX_CHUNKS,
+    true,
+  );
+}
+
 /**
  * Largest character budget that keeps a truncated message inside the chunk's
- * token budget. Plain ASCII keeps the chars/3.5 cap; a CJK-bearing message is
- * cut further by binary search so the truncated text still meets the same
- * CJK-aware estimate the guard and the planner use (issue #2364).
+ * token budget.
  */
 function chunkTruncationChars(message: AgentMessage, budgetTokens: number): number {
   const asciiCap = Math.floor(budgetTokens * ESTIMATED_TEXT_CHARS_PER_TOKEN);
@@ -317,51 +368,43 @@ function chunkTruncationChars(message: AgentMessage, budgetTokens: number): numb
   }
   return lo;
 }
-
-export function planSummaryChunks(
-  input: CompactionSummaryInput,
-  options: { summaryInputLimit: number; reserveTokens: number },
+/**
+ * Pack range into contiguous chunks of at most budgetTokens.
+ */
+function planSummaryChunksAtBudget(
+  range: AgentMessage[],
+  costs: number[],
+  budgetTokens: number,
+  maxChunks: number,
+  truncateOversized: boolean,
 ): AgentMessage[][] | undefined {
-  const range = [
-    ...input.messagesToSummarize,
-    ...(input.isSplitTurn ? input.turnPrefixMessages : []),
-  ];
-  // Splitting history cannot make room for a carried summary that already
-  // fills the window. Never manufacture a one-token chunk in that case.
-  if (range.length === 0 || options.reserveTokens >= options.summaryInputLimit) return undefined;
-  const budget = Math.max(
-    1,
-    Math.floor(
-      (options.summaryInputLimit - Math.max(0, options.reserveTokens)) *
-        COMPACTION_SUMMARY_CHUNK_MARGIN,
-    ),
-  );
   const chunks: AgentMessage[][] = [];
   let current: AgentMessage[] = [];
   let tokens = 0;
-  for (const message of range) {
-    const cost = Math.max(1, estimateChunkMessageTokens(message));
-    if (current.length > 0 && tokens + cost > budget) {
+  for (const [index, message] of range.entries()) {
+    const cost = costs[index] ?? 1;
+    if (cost > budgetTokens && !truncateOversized) return undefined;
+    const fit = Math.min(cost, budgetTokens);
+    if (current.length > 0 && tokens + fit > budgetTokens) {
       chunks.push(current);
-      if (chunks.length >= COMPACTION_SUMMARY_MAX_CHUNKS) return undefined;
+      if (chunks.length >= maxChunks) return undefined;
       current = [];
       tokens = 0;
     }
     current.push(
-      cost > budget
+      cost > budgetTokens
         ? truncateMessageText(
             message,
-            chunkTruncationChars(message, budget),
+            chunkTruncationChars(message, budgetTokens),
             SUMMARY_CHUNK_TRUNCATION_MARKER,
           )
         : message,
     );
-    tokens += Math.min(cost, budget);
+    tokens += fit;
   }
   if (current.length > 0) chunks.push(current);
   return chunks.length > 0 ? chunks : undefined;
 }
-
 /**
  * Sum the provider usage of the requests that produced one summary. pi reports
  * one usage object per request and a chunked summary spends several, so the

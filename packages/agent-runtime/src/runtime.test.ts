@@ -9054,6 +9054,14 @@ describe("DesktopAgentRuntime per-turn context protection", () => {
       hardLimit: 224_000,
       requestHeadroom: 32_000,
     });
+    // The soft trigger sits at half of the safe budget, so a 195k context
+    // compacts before the request is built; the compaction itself is not what
+    // this test covers, so it succeeds silently and the mocked budget keeps
+    // reporting the pre-compaction occupancy, which lands the request in the
+    // reminder's first tier.
+    const runCompaction = vi
+      .spyOn(runtime as any, "runCompaction")
+      .mockResolvedValue(true);
     const model = (runtime as any).model;
     const before = requestTranscript(model, normalizeContext({ messages: [...(runtime as any).agent.state.messages] }));
 
@@ -9065,6 +9073,7 @@ describe("DesktopAgentRuntime per-turn context protection", () => {
     expect(after.messages[0]).toEqual(before.messages[0]);
     expect(JSON.stringify(after.messages[0])).not.toContain("<context_budget>");
     expect(JSON.stringify(after.messages.at(-1))).toContain("<context_budget>");
+    expect(runCompaction).toHaveBeenCalledOnce();
     await runtime.dispose();
   });
 
@@ -9076,6 +9085,9 @@ describe("DesktopAgentRuntime per-turn context protection", () => {
       hardLimit: 224_000,
       requestHeadroom: 32_000,
     });
+    // Same regime as the collapsed-prefix test: the trigger compacts first,
+    // silently, and the reminder tier still claims on the mocked occupancy.
+    vi.spyOn(runtime as any, "runCompaction").mockResolvedValue(true);
 
     const reminded = await prepareRuntimeModelRequest(runtime, nextTurn);
 
@@ -9094,22 +9106,15 @@ describe("DesktopAgentRuntime per-turn context protection", () => {
     const runtime = createRuntime({ onEvent });
     const prepareNextTurn = (turn: unknown) => prepareRuntimeModelRequest(runtime, turn);
     const handleAgentEvent = (runtime as any).handleAgentEvent.bind(runtime);
-    vi.spyOn(runtime as any, "contextBudget")
-      .mockReturnValueOnce({
-        tokens: 195_000,
-        hardLimit: 224_000,
-        requestHeadroom: 32_000,
-      })
-      .mockReturnValueOnce({
-        tokens: 198_000,
-        hardLimit: 224_000,
-        requestHeadroom: 32_000,
-      })
-      .mockReturnValue({
-        tokens: 100_000,
-        hardLimit: 224_000,
-        requestHeadroom: 32_000,
-      });
+    // The soft threshold is half of the safe budget (112k of 224k). Turns below
+    // it run without compaction or a reminder — the remaining 114k is too far
+    // from the limit for a reminder tier — and crossing it compacts.
+    let tokens = 100_000;
+    vi.spyOn(runtime as any, "contextBudget").mockImplementation(() => ({
+      tokens,
+      hardLimit: 224_000,
+      requestHeadroom: 32_000,
+    }));
     const runCompaction = vi
       .spyOn(runtime as any, "runCompaction")
       .mockResolvedValue(true);
@@ -9117,38 +9122,22 @@ describe("DesktopAgentRuntime per-turn context protection", () => {
     await handleAgentEvent({ type: "turn_end", message: assistant, toolResults: [toolResult] });
     const below = await prepareNextTurn(nextTurn);
     await handleAgentEvent({ type: "turn_end", message: assistant, toolResults: [toolResult] });
+    tokens = 110_000;
     const stillBelow = await prepareNextTurn(nextTurn);
     await handleAgentEvent({ type: "turn_end", message: assistant, toolResults: [toolResult] });
 
-    // 29k left is inside the first reminder tier but still below the 90%
-    // compaction trigger, so the model can close out before host compaction.
-    // The default model folds system updates into the leading system message,
-    // so the reminder rides at the tail as a request-only user message.
+    expect(runCompaction).not.toHaveBeenCalled();
     expect(below.context.systemPrompt).not.toContain("<context_budget>");
-    expect(below.context.messages.at(-1)).toMatchObject({
-      role: "user",
-      content: [{ type: "text", text: expect.stringContaining("<context_budget>") }],
-    });
-    expect(JSON.stringify(below.context.messages.at(-1))).toContain("new_context");
-    expect(stillBelow.context.messages.at(-1)?.role).not.toBe("user");
+    expect(JSON.stringify(below.context.messages)).not.toContain("<context_budget>");
+    expect(stillBelow.context.systemPrompt).not.toContain("<context_budget>");
+    expect(JSON.stringify(stillBelow.context.messages)).not.toContain("<context_budget>");
     // The prompt baseline stays unchanged and nothing lands in agent state.
     expect((runtime as any).agent.state.systemPrompt).not.toContain(
       "<context_budget>",
     );
     expect(JSON.stringify((runtime as any).agent.state.messages)).not.toContain("<context_budget>");
-    expect(runCompaction).not.toHaveBeenCalled();
 
-    vi.spyOn(runtime as any, "contextBudget")
-      .mockReturnValueOnce({
-        tokens: 225_000,
-        hardLimit: 224_000,
-        requestHeadroom: 32_000,
-      })
-      .mockReturnValue({
-        tokens: 40_000,
-        hardLimit: 224_000,
-        requestHeadroom: 32_000,
-      });
+    tokens = 195_000;
     const hard = await prepareNextTurn(nextTurn);
 
     expect(hard.context.systemPrompt).not.toContain("<context_budget>");

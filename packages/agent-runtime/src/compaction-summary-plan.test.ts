@@ -78,7 +78,9 @@ describe("planCompactionSummary (ADR 0282, ADR 0302, #3099)", () => {
   it("counts unowned XML against the prompt instead of silently discarding it", () => {
     const appendix = `<read-files>\n${Array.from({ length: 4_000 }, (_, i) => `src/file-${i}.ts`).join("\n")}\n</read-files>`;
     const input = preparation([{ role: "user", content: "continue", timestamp: 1 }], `## Goal\nShip it.\n\n${appendix}`);
-    expect(plan(input, { hardLimit: 10_000, requestHeadroom: 4_000 }).kind).toBe("over_budget");
+    // The appendix no longer tips the checkpoint into a refusal: it is carried
+    // by a chunked plan and reaches the summary like the rest of the range.
+    expect(plan(input, { hardLimit: 10_000, requestHeadroom: 4_000 }).kind).toBe("chunked");
   });
 
   it("reserves the bounded summary, not the legacy output allowance, for its output", () => {

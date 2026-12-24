@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { AssistantMessage, Model } from "@earendil-works/pi-ai";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import {
+  AUTO_COMPACTION_SMALL_WINDOW_FLOOR_RATIO,
   AUTO_COMPACTION_TRIGGER_RATIO,
   automaticCompactionThresholdFor,
   COMPACTION_MAX_KEEP_RECENT_TOKENS,
@@ -25,6 +26,7 @@ describe("contextBudgetFor", () => {
         hardLimit: 224_000,
         requestHeadroom: 32_000,
         keepRecentTokens: 44_800,
+        window: 256_000,
       });
   });
   it("derives an early automatic trigger while preserving the hard guard", () => {
@@ -34,10 +36,22 @@ describe("contextBudgetFor", () => {
     });
     const trigger = automaticCompactionThresholdFor(limits);
 
-    expect(AUTO_COMPACTION_TRIGGER_RATIO).toBe(0.9);
-    expect(trigger).toBe(201_600);
+    expect(AUTO_COMPACTION_TRIGGER_RATIO).toBe(0.5);
+    // A 256K window sits under the small-window ceiling, so the floor ratio
+    // applies instead of the plain trigger share.
+    expect(AUTO_COMPACTION_SMALL_WINDOW_FLOOR_RATIO).toBe(0.75);
+    expect(trigger).toBe(168_000);
     expect(trigger).toBeLessThan(limits.hardLimit);
     expect(automaticCompactionThresholdFor({ hardLimit: 1 })).toBe(1);
+  });
+
+  it("uses the plain trigger share once the window clears the small-window ceiling", () => {
+    const limits = contextBudgetLimitsFor({
+      contextWindow: 1_048_576,
+      maxTokens: 64_000,
+    });
+    expect(limits.window).toBe(1_048_576);
+    expect(automaticCompactionThresholdFor(limits)).toBe(492_288);
   });
 
   it("clamps the retained tail for a small model context window", () => {
@@ -48,6 +62,7 @@ describe("contextBudgetFor", () => {
         hardLimit: 16_000,
         requestHeadroom: 16_000,
         keepRecentTokens: 8_000,
+        window: 32_000,
       });
   });
 
@@ -59,6 +74,7 @@ describe("contextBudgetFor", () => {
         hardLimit: 47_616,
         requestHeadroom: 16_384,
         keepRecentTokens: 9_523,
+        window: 64_000,
       });
   });
 

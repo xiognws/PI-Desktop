@@ -8,6 +8,7 @@ import {
   addSummaryUsage,
   compactionSummaryInputLimit,
   COMPACTION_REDUCED_TOOL_RESULT_CHARS,
+  COMPACTION_SUMMARY_COVERAGE_MAX_CHUNKS,
   COMPACTION_SUMMARY_MAX_CHUNKS,
   COMPACTION_SUMMARY_MAX_RETRIES,
   COMPACTION_SUMMARY_PROMPT_SAFETY_TOKENS,
@@ -318,10 +319,29 @@ describe("planSummaryChunks", () => {
     );
   });
 
-  it("refuses a range that would need more requests than the bound allows", () => {
+  it("falls back to the full request budget when the targeted split cannot cover", () => {
     const tiny = { summaryInputLimit: 100, reserveTokens: 0 };
+    // Every message exceeds the quarter-budget target share, so the targeted
+    // plan gives up and the coverage plan carries each message whole.
     const messages = Array.from({ length: COMPACTION_SUMMARY_MAX_CHUNKS + 4 }, (_, index) =>
       user(`request ${index} ${"x".repeat(200)}`),
+    );
+
+    const chunks = planSummaryChunks(input(messages), tiny);
+    expect(chunks).toHaveLength(messages.length);
+    for (const [index, chunk] of chunks!.entries()) {
+      expect(chunk).toHaveLength(1);
+      expect((chunk[0] as { content: unknown }).content).toEqual(
+        (messages[index] as { content: unknown }).content,
+      );
+    }
+  });
+
+  it("still refuses a range that even the coverage bound cannot hold", () => {
+    const tiny = { summaryInputLimit: 100, reserveTokens: 0 };
+    const messages = Array.from(
+      { length: COMPACTION_SUMMARY_COVERAGE_MAX_CHUNKS + 4 },
+      (_, index) => user(`request ${index} ${"x".repeat(200)}`),
     );
 
     expect(planSummaryChunks(input(messages), tiny)).toBeUndefined();
