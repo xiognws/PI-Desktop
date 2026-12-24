@@ -233,7 +233,11 @@ installMainProcessErrorHandlers({
  * once here — after `logger`, which it logs through — so the IPC surface and the
  * boot sequence share one supervisor.
  */
-const inAppProviders = createInAppProviderSupervisor({ getHost, logger });
+const inAppProviders = createInAppProviderSupervisor({
+  getHost,
+  logger,
+  onCatalogChanged: () => sendToRenderer(IPC.event.inAppProvidersChanged, {}),
+});
 
 const persistenceOutbox = new PersistenceOutbox(dataDir, (level, message, data) => {
   logger.app("persistence", level, message, { data });
