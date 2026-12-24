@@ -762,7 +762,9 @@ async function audit(entry) {
 //      .gitattributes 的内建换行归一化，都要复刻一遍。自己算出来的状态
 //      迟早和 git 对不上——而「和 git 对不上」正是这个功能的全部价值所在。
 //   ② 插件进程跑在宿主给的最小环境里（child-process-env.ts 只放行 PATH 等少量
-//      变量），git 就在 PATH 上，spawn 得到；状态也因此跟着用户的 git 版本走。
+//      变量，外加 `PI_DESKTOP_BUNDLED_GIT` 指向应用自带的 git）。有内置 git 就用
+//      内置的——它一定存在，且和宿主自己跑 worktree 用的是同一个版本（ADR 0458）；
+//      构建里没带 bundle 时退回 PATH 上的系统 git，行为与以前一致。
 //
 // 边界：
 //   · 徽标与差异只读；只有本地 Changes 面板的独立通道能修改暂存区和创建提交。GIT_OPTIONAL_LOCKS=0 让
@@ -794,6 +796,40 @@ const GIT_FALLBACK_BINARIES = [
   "C:\\Program Files\\Git\\cmd\\git.exe",
   "C:\\Program Files\\Git\\bin\\git.exe",
 ];
+
+/**
+ * 应用自己带的 git（ADR 0458），排在所有候选之前。
+ *
+ * 宿主把 `PI_DESKTOP_BUNDLED_GIT` 写进插件进程的白名单 env（见
+ * `electron/main/child-process-env.ts`），指向 `resources/minigit/usr/bin/git.exe`。
+ * 同一个 `usr/bin` 里还有 `git-remote-https.exe` 等 exec-path 帮助程序，所以子进程
+ * 的 PATH 也要把它前置——否则内置 git 能跑本地命令，却在 HTTPS 传输上失败。
+ * 构建里没带 bundle 时变量不存在，这里返回 null，候选列表与以前完全一样。
+ */
+function bundledGitBinary() {
+  const bundled = process.env.PI_DESKTOP_BUNDLED_GIT;
+  if (typeof bundled !== "string" || bundled.length === 0) return null;
+  // 变量存在不等于文件还在：杀软隔离、半途拷贝、用户手动删 bundle 都会留下
+  // 一个指向空气的路径。此时退回系统 git，比让每次 git 调用都 ENOENT 更好。
+  try {
+    return require("node:fs").existsSync(bundled) ? bundled : null;
+  } catch {
+    return null;
+  }
+}
+
+/** 内置 git 的目录；非内置 git 或无 bundle 时为 null。 */
+function bundledGitBinDir(binary) {
+  const bundled = bundledGitBinary();
+  if (!bundled || binary !== bundled) return null;
+  const at = Math.max(bundled.lastIndexOf("/"), bundled.lastIndexOf("\\"));
+  return at > 0 ? bundled.slice(0, at) : null;
+}
+
+/** PATH 的分隔符：Windows 是 `;`，其余是 `:`。 */
+function pathDelimiter() {
+  return process.platform === "win32" ? ";" : ":";
+}
 
 /** 状态严重度：目录汇总时取子树里最值得注意的那个（冲突 > 新增 > 删除 > …）。 */
 const GIT_STATUS_RANK = {
@@ -831,6 +867,7 @@ function runGit(rootPath, binary, args, { maxBytes, timeoutMs = GIT_TIMEOUT_MS, 
   if (signal?.aborted) {
     return Promise.resolve({ code: -1, stdout: Buffer.alloc(0), truncated: false, timedOut: false, aborted: true, stderr: "" });
   }
+  const binDir = bundledGitBinDir(binary);
   return new Promise((resolve, reject) => {
     let child;
     try {
@@ -841,6 +878,9 @@ function runGit(rootPath, binary, args, { maxBytes, timeoutMs = GIT_TIMEOUT_MS, 
         env: {
           // Never inherit an alternate index, work tree, git-dir, config or executable override.
           ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^GIT_/i.test(k))),
+          // 内置 git 与它的 exec-path 帮助程序同在 `usr/bin`：把它前置，HTTPS
+          // 传输才找得到 `git-remote-https.exe`。系统 git 不受影响。
+          ...(binDir ? { PATH: `${binDir}${pathDelimiter()}${process.env.PATH ?? ""}` } : {}),
           GIT_NO_REPLACE_OBJECTS: "1",
           GIT_NO_LAZY_FETCH: "1",
           GIT_ALLOW_PROTOCOL: "",
@@ -928,13 +968,15 @@ function runGit(rootPath, binary, args, { maxBytes, timeoutMs = GIT_TIMEOUT_MS, 
 }
 
 /**
- * 跑一条 git 命令。第一次用 PATH 里的 `git`；ENOENT 就按常见安装位置挨个试，
- * 找到就记住（每个插件进程一次）。
+ * 跑一条 git 命令。第一次先试应用自带的 git（`PI_DESKTOP_BUNDLED_GIT`），再试
+ * PATH 里的 `git`；ENOENT 就按常见安装位置挨个试，找到就记住（每个插件进程一次）。
  */
 async function runGitCommand(rootPath, args, options = {}) {
   // An absolute executable also avoids Windows searching the repository for git.exe.
   const executable = process.platform === "win32" ? "git.exe" : "git";
+  const bundled = bundledGitBinary();
   const candidates = gitBinary ? [gitBinary] : [...new Set([
+    ...(bundled ? [bundled] : []),
     ...(process.env.PATH || "").split(path.delimiter).filter(dir => path.isAbsolute(dir) && path.relative(rootPath, dir) !== "" && !isInside(rootPath, dir)).map(dir => path.join(dir, executable)),
     ...GIT_FALLBACK_BINARIES.filter(file => path.isAbsolute(file)),
   ])];

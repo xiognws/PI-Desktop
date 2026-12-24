@@ -11,11 +11,14 @@
 //!   repositories;
 //! - variables that redirect git to another repository or index are removed.
 
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
 
 use tokio::process::Command;
+
+use crate::tools::shell;
 
 #[cfg(windows)]
 const NULL_HOOKS_PATH: &str = "NUL";
@@ -65,6 +68,37 @@ impl GitError {
     }
 }
 
+/// The git this process runs: the app's bundle when there is one, the system
+/// `git` otherwise.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ResolvedGit {
+    pub program: PathBuf,
+    /// The bundled `usr/bin`, whose `git-remote-https` and friends are the
+    /// exec-path helpers git looks up for transport subcommands.
+    pub bundled_bin_dir: Option<PathBuf>,
+}
+
+/// Resolve git: the app's own bundle first, the system git as the fallback.
+///
+/// `bundled` is the value of [`shell::BUNDLED_GIT_ENV`] as Electron exported
+/// it, and `bundled_bin_dir` the directory that has to accompany it (see
+/// [`shell::bundled_git_bin_dir`]). A variable that points at nothing usable is
+/// treated as absent rather than as an error: a half-copied installation must
+/// still reach the system git, and a stale export must not turn every worktree
+/// call into a failure.
+pub fn resolve_git(bundled: Option<&OsStr>, bundled_bin_dir: Option<PathBuf>) -> ResolvedGit {
+    match bundled.map(PathBuf::from).filter(|path| path.is_file()) {
+        Some(program) => ResolvedGit {
+            program,
+            bundled_bin_dir,
+        },
+        None => ResolvedGit {
+            program: PathBuf::from("git"),
+            bundled_bin_dir: None,
+        },
+    }
+}
+
 /// Raw result of a git command that is allowed to exit non-zero.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GitOutput {
@@ -83,28 +117,64 @@ impl GitOutput {
 pub struct GitRunner {
     program: PathBuf,
     path_env: Option<String>,
+    /// Overrides the inherited PATH wholesale (tests point it at a sentinel).
+    path_override: Option<String>,
+    /// Directory of the bundled git, so its exec-path helpers are findable.
+    bundled_bin_dir: Option<PathBuf>,
     timeout: Duration,
 }
 
 impl Default for GitRunner {
     fn default() -> Self {
-        Self {
-            program: PathBuf::from("git"),
-            // GUI launches lack the terminal PATH; use the login PATH the Bash
-            // tool already uses (D181) so the same git is found.
-            path_env: crate::tools::shell::user_login_path().map(str::to_string),
-            timeout: DEFAULT_TIMEOUT,
-        }
+        Self::new()
     }
 }
 
 impl GitRunner {
+    /// Build the runner from the environment Electron exported.
+    ///
+    /// The login PATH the Bash tool already uses (D181) gives this process the
+    /// PATH a terminal would — GUI launches lack it — and the bundled git, when
+    /// the app shipped one, is promoted ahead of whatever that PATH resolves
+    /// `git` to (ADR 0458).
+    pub fn new() -> Self {
+        let bundled = std::env::var_os(shell::BUNDLED_GIT_ENV).map(PathBuf::from);
+        let resolved = resolve_git(
+            bundled.as_deref().map(Path::as_os_str),
+            bundled.as_deref().and_then(shell::bundled_git_bin_dir),
+        );
+        Self {
+            program: resolved.program,
+            // GUI launches lack the terminal PATH; use the login PATH the Bash
+            // tool already uses (D181) so the same git is found.
+            path_env: shell::user_login_path().map(str::to_string),
+            path_override: None,
+            bundled_bin_dir: resolved.bundled_bin_dir,
+            timeout: DEFAULT_TIMEOUT,
+        }
+    }
+
     #[cfg(test)]
     pub fn with_program(program: impl Into<PathBuf>) -> Self {
         Self {
             program: program.into(),
-            ..Self::default()
+            ..Self::new()
         }
+    }
+
+    /// Replace the child PATH, so tests can observe what the command exports.
+    #[cfg(test)]
+    pub fn with_path_env(mut self, path: impl Into<String>) -> Self {
+        self.path_override = Some(path.into());
+        self
+    }
+
+    /// State the bundled git's directory directly, so a test need not export
+    /// the variable Electron would have set.
+    #[cfg(test)]
+    pub fn with_bundled_bin_dir(mut self, dir: Option<PathBuf>) -> Self {
+        self.bundled_bin_dir = dir;
+        self
     }
 
     /// Run git in `dir` and return stdout; a non-zero exit is an error.
@@ -231,7 +301,16 @@ impl GitRunner {
             .env("GIT_OPTIONAL_LOCKS", "0")
             // Stable, parseable messages regardless of the user's locale.
             .env("LC_ALL", "C");
-        if let Some(path) = self.path_env.as_deref() {
+        // A bundled git keeps `git-remote-https` and the other exec-path
+        // helpers beside its executable, so its directory has to lead the
+        // child PATH; without it an HTTPS fetch fails on a machine whose
+        // system PATH happens to find nothing.
+        let base_path = self.path_override.clone().or_else(|| self.path_env.clone());
+        let path = match self.bundled_bin_dir.as_deref() {
+            Some(dir) => Some(shell::prepend_path(base_path.as_deref(), dir)),
+            None => base_path,
+        };
+        if let Some(path) = path {
             command.env("PATH", path);
         }
         command
@@ -265,6 +344,9 @@ pub fn parse_version(text: &str) -> Option<(u32, u32)> {
 mod tests {
     use super::*;
     use crate::session_worktrees::test_support::init_repo;
+
+    /// Serializes the one test that writes the process environment.
+    static ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
     #[test]
     fn parses_release_vendor_and_windows_versions() {
@@ -369,5 +451,74 @@ mod tests {
         assert!(args.contains(&format!("core.hooksPath={NULL_HOOKS_PATH}")));
         assert!(args.contains(&"core.fsmonitor=false".to_string()));
         assert!(args.contains(&"safe.bareRepository=explicit".to_string()));
+    }
+
+    /// A file that exists, standing in for the git Electron exported.
+    fn bundled_git_file(dir: &Path) -> PathBuf {
+        let path = dir.join(if cfg!(windows) { "git.exe" } else { "git" });
+        std::fs::write(&path, b"").unwrap();
+        path
+    }
+
+    #[test]
+    fn a_bundled_git_is_used_and_its_directory_leads_the_child_path() {
+        let dir = tempfile::tempdir().unwrap();
+        let bundled = bundled_git_file(dir.path());
+        let bin_dir = bundled.parent().map(Path::to_path_buf);
+        let resolved = resolve_git(Some(bundled.as_os_str()), bin_dir.clone());
+        assert_eq!(resolved.program, bundled);
+        assert_eq!(resolved.bundled_bin_dir, bin_dir);
+
+        let runner = GitRunner::with_program(resolved.program)
+            .with_path_env("BASE")
+            .with_bundled_bin_dir(resolved.bundled_bin_dir);
+        let command = runner.command(Location::WorkTree(Path::new(".")), &["status"]);
+        let path = command
+            .as_std()
+            .get_envs()
+            .find(|(key, _)| *key == std::ffi::OsStr::new("PATH"))
+            .and_then(|(_, value)| value.map(OsStr::to_os_string))
+            .expect("PATH is exported");
+        assert_eq!(
+            PathBuf::from(path),
+            PathBuf::from(shell::prepend_path(Some("BASE"), dir.path()))
+        );
+    }
+
+    #[test]
+    fn without_the_variable_git_is_resolved_from_path() {
+        let resolved = resolve_git(None, None);
+        assert_eq!(resolved.program, PathBuf::from("git"));
+        assert_eq!(resolved.bundled_bin_dir, None);
+    }
+
+    #[test]
+    fn a_variable_pointing_at_nothing_falls_back_instead_of_failing() {
+        let dir = tempfile::tempdir().unwrap();
+        let missing = dir.path().join("git.exe");
+        let resolved = resolve_git(Some(missing.as_os_str()), Some(dir.path().to_path_buf()));
+        assert_eq!(resolved.program, PathBuf::from("git"));
+        assert_eq!(resolved.bundled_bin_dir, None);
+    }
+
+    #[test]
+    fn the_bundle_directory_is_only_exported_for_the_bundled_git() {
+        let dir = tempfile::tempdir().unwrap();
+        let bundled = bundled_git_file(dir.path());
+        // `bundled_git_bin_dir` reads the variable itself, so the test sets it
+        // the way Electron does and restores the previous value afterwards.
+        let previous = std::env::var_os(shell::BUNDLED_GIT_ENV);
+        // SAFETY: no other test in this binary reads this variable concurrently;
+        // the one that does is serialized by the global env lock above.
+        let _guard = ENV_LOCK.lock().unwrap_or_else(|error| error.into_inner());
+        unsafe { std::env::set_var(shell::BUNDLED_GIT_ENV, &bundled) };
+        let dir_of_bundle = shell::bundled_git_bin_dir(&bundled);
+        let dir_of_other = shell::bundled_git_bin_dir(Path::new("git"));
+        match previous {
+            Some(value) => unsafe { std::env::set_var(shell::BUNDLED_GIT_ENV, value) },
+            None => unsafe { std::env::remove_var(shell::BUNDLED_GIT_ENV) },
+        }
+        assert_eq!(dir_of_bundle, bundled.parent().map(Path::to_path_buf));
+        assert_eq!(dir_of_other, None);
     }
 }

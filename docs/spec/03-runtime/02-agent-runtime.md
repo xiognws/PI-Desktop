@@ -1882,8 +1882,8 @@ directory tree. Calls use `Read.offset/limit`, `Glob.path/limit`, and
 `Grep.path/include/outputMode/headLimit`; `filesWithMatches` or `count` avoids
 unneeded content. Workspace-relative paths remain the portable default, with a
 bounded command in the active shell only when native tools are insufficient.
-Grep uses a system `rg` when one is installed and an in-process searcher
-otherwise; the agent calls Grep rather than shelling out to `rg`. Bash must
+Grep runs entirely in process with no external `rg` dependency (ADR 0470); the
+agent calls Grep rather than shelling out to `rg`. Bash must
 still not assume `rg` is present. The agent must not repeat a search whose
 answer is already in context.
 

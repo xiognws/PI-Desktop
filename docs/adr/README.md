@@ -473,3 +473,9 @@ git history.
 | 0405 | [Run a conversation on a model pair (smart mode)](0405-smart-mode-model-pair.md) | Accepted |
 | 0455 | [The launch mark is the only boot surface](0455-the-launch-mark-is-the-only-boot-surface.md) | Accepted |
 | provider-host-tls-override | [Self-signed provider certificates and host-scoped TLS override](provider-host-tls-override.md) | Accepted |
+| 0406 | [Windows defaults to Git Bash](0406-windows-default-git-bash.md) | Accepted |
+| 0456 | [Retire the inherited PowerShell default](0456-retire-the-inherited-powershell-default.md) | Accepted |
+| 0457 | [One-shot shell by default](0457-one-shot-shell-by-default.md) | Accepted |
+| 0458 | [Ship a minimal bash](0458-ship-a-minimal-bash.md) | Accepted |
+| 0470 | [Grep runs in process](0470-grep-runs-in-process.md) | Accepted |
+| 0475 | [Prefer the bundled git](0475-prefer-the-bundled-git.md) | Accepted |

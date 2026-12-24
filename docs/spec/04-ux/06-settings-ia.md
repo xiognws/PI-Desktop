@@ -533,8 +533,9 @@ Card order is **Session defaults → Sessions → Self-improvement review → Ex
 - The **Command shell** row in Session defaults uses the host-discovered catalog of native
   PowerShell 5.1, PowerShell 7, cmd, Git Bash, and Bash with IDs
   `windows-powershell`, `windows-pwsh`, `cmd`, `git-bash`, and
-  `bash` where supported. The selected `defaultCommandShell` persists across
-  restart; writes reject unavailable or wrong-platform IDs. If a persisted
+  `bash` where supported. On Windows the menu lists the default choice first
+  (`git-bash` by default; ADR 0406), while the persisted `defaultCommandShell`
+  survives restart; writes reject unavailable or wrong-platform IDs. If a persisted
   choice later becomes unavailable, the first available platform shell is used
   and the fallback state is shown. When the selected shell is available, the
   selector is the only configured-state indicator; status text is reserved for

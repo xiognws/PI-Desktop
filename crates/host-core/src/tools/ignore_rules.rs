@@ -167,49 +167,6 @@ pub fn configure_walker(walker: &mut WalkBuilder, ignore_root: &Path, scoped: bo
     });
 }
 
-/// Extra `rg` arguments implementing the same layers. `.env.*` is left to the
-/// post-filter (`is_sensitive_path`) because an rg include glob would switch
-/// the whole run into whitelist mode.
-pub fn rg_args(ignore_root: &Path, scoped: bool) -> Vec<String> {
-    let mut args = Vec::new();
-    for name in SENSITIVE_FILE_NAMES {
-        args.push("--glob".into());
-        args.push(format!("!{name}"));
-    }
-    for suffix in SENSITIVE_SUFFIXES {
-        args.push("--glob".into());
-        args.push(format!("!*{suffix}"));
-    }
-    args.push("--glob".into());
-    args.push("!.git/objects".into());
-    if scoped {
-        return args;
-    }
-    for dir in DEFAULT_IGNORE_DIRS {
-        args.push("--glob".into());
-        args.push(format!("!{dir}"));
-    }
-    for file in DEFAULT_IGNORE_FILES {
-        args.push("--glob".into());
-        args.push(format!("!{file}"));
-    }
-    for suffix in DEFAULT_IGNORE_FILE_SUFFIXES {
-        args.push("--glob".into());
-        args.push(format!("!*{suffix}"));
-    }
-    for file in [
-        workspace_ignore_file(ignore_root),
-        user_global_ignore_file(),
-    ]
-    .into_iter()
-    .flatten()
-    {
-        args.push("--ignore-file".into());
-        args.push(file.to_string_lossy().into_owned());
-    }
-    args
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -250,17 +207,5 @@ mod tests {
         assert!(is_sensitive_path(Path::new("/ws/.git/objects/ab/cdef")));
         assert!(!is_sensitive_path(Path::new("/ws/.git/HEAD")));
         assert!(!is_sensitive_path(Path::new("/ws/src/objects/index.ts")));
-    }
-
-    #[test]
-    fn rg_args_keep_only_denylist_when_scoped() {
-        let scoped = rg_args(Path::new("/nonexistent"), true);
-        assert!(scoped.contains(&"!*.pem".to_string()));
-        assert!(scoped.contains(&"!.npmrc".to_string()));
-        assert!(!scoped.contains(&"!node_modules".to_string()));
-        let unscoped = rg_args(Path::new("/nonexistent"), false);
-        assert!(unscoped.contains(&"!node_modules".to_string()));
-        assert!(unscoped.contains(&"!*.log".to_string()));
-        assert!(unscoped.contains(&"!.npmrc".to_string()));
     }
 }
