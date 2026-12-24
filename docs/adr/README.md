@@ -471,3 +471,7 @@ git history.
 | global-context-strategies | [One global context strategy, host-owned correctness](global-context-strategies.md) | Implemented candidate |
 | session-experts-and-task-slots | [Session Experts, Orthogonal Base Modes, and Exclusive Host Task Slots](session-experts-and-task-slots.md) | Accepted (#3008) |
 | smart-mode-model-pair | [Run a conversation on a model pair (smart mode)](0405-smart-mode-model-pair.md) | Accepted |
+| 0382 | [Ship a pinned Python runtime for Office and file work](0382-bundled-python-runtime.md) | Accepted |
+| 0417 | [Local small model for high-frequency narrow judgements](0417-local-small-model-minimind-for-judgements.md) | Accepted (related 0012, 0415; P0 runs `qwen3-1.7b` in-process via `crates/llama-sys`) |
+| 0442 | [Packages omit the local-inference runtime by default](0442-packages-omit-the-local-inference-runtime.md) | Accepted (amends the packaging clause of ADR 0417) |
+| 0466 | [The llama runtime binds its Win32 calls behind `cfg(windows)`](0466-llama-binds-win32-behind-cfg.md) | Accepted |
