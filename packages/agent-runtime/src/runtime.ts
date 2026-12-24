@@ -483,6 +483,21 @@ function promptImages(input: RuntimePrompt): RuntimePromptAttachment[] {
 }
 
 /**
+ * Image attachments already read by the built-in local OCR (`hydrateAttachmentHistory`
+ * replaces the bytes with the reading). The text takes the image's place in the
+ * prompt; no picture is sent.
+ */
+function promptReadImages(input: RuntimePrompt): RuntimePromptAttachment[] {
+  return (input.attachments ?? []).filter(
+    (attachment) =>
+      attachment.kind === "image" &&
+      attachment.data === undefined &&
+      typeof attachment.text === "string" &&
+      attachment.text.length > 0,
+  );
+}
+
+/**
  * The prompt the model receives. An image the user placed between words carries
  * the `@path` the Composer serialized, so it becomes a block at that position
  * instead of following every text block (the pre-placement behavior, which is
@@ -492,17 +507,26 @@ function promptContent(input: string | RuntimePrompt): UserMessage["content"] {
   if (typeof input === "string") return input;
   const text = promptText(input);
   const images = promptImages(input);
-  if (!images.length) return text;
-  const { parts, trailing } = splitInlineContent(text, images);
+  const readImages = promptReadImages(input);
+  if (!images.length && !readImages.length) return text;
+  const { parts, trailing } = splitInlineContent(text, [...images, ...readImages]);
   const blocks: Array<{ type: "text"; text: string } | ImageContent> = parts.flatMap(
     (part): Array<{ type: "text"; text: string } | ImageContent> =>
       part.kind === "text"
         ? part.text
           ? [{ type: "text" as const, text: part.text }]
           : []
-        : [promptImageBlock(part.attachment)],
+        : typeof part.attachment.data === "string" && part.attachment.data.length > 0
+          ? [promptImageBlock(part.attachment)]
+          : [{ type: "text" as const, text: part.attachment.text! }],
   );
-  blocks.push(...trailing.map(promptImageBlock));
+  blocks.push(
+    ...trailing.map((attachment): { type: "text"; text: string } | ImageContent =>
+      typeof attachment.data === "string" && attachment.data.length > 0
+        ? promptImageBlock(attachment)
+        : { type: "text" as const, text: attachment.text! },
+    ),
+  );
   return blocks;
 }
 
@@ -5087,6 +5111,13 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
       settleBatch: (message) => this.batchPlanner.settleBatch(message),
       provider: () => this.provider,
       ...(this.jevApiKey ? { jevApiKey: this.jevApiKey } : {}),
+      // A script's `image()` output is read by the built-in local OCR first,
+      // like every other image that enters a model context.
+      imageFirst: {
+        vision: visionFromModelConfig(this.provider.modelConfig),
+        read: ({ data, mimeType }) =>
+          this.host.call<{ text?: string }>("image.ocr", { data, mimeType }),
+      },
     });
     return {
       ...tool,

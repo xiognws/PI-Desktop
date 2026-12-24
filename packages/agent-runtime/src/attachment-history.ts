@@ -14,6 +14,8 @@ import {
   type MessageAttachment,
   type UiMessage,
 } from "@pi-desktop/shared";
+import { readImageFirst, type ImageFirstReadingReader } from "./image-first-reading.js";
+import { ocrRestoredToolResult } from "./tool-result-content.js";
 
 type ResolvedAttachment = {
   attachment: MessageAttachment;
@@ -34,6 +36,12 @@ export type AttachmentHistoryContext = {
    * The newest attachments are considered first; older ones use the safe path fallback.
    */
   maxInlinedImageBytes?: number;
+  /**
+   * The built-in local reader (`image.ocr`). When present, an inlined image is
+   * read locally first: its OCR text replaces the picture, and a failed reading
+   * leaves the picture for vision exactly as before local OCR existed.
+   */
+  readImageOcr?: ImageFirstReadingReader;
 };
 
 function pathInside(root: string, candidate: string): boolean {
@@ -212,6 +220,32 @@ export async function hydrateAttachmentHistory(
     }
   }
 
+  // A restored image is read by the built-in local OCR first, like every other
+  // image that enters a model context. The reading replaces the picture; a
+  // failed one leaves the image for vision. `canInline` requires a vision
+  // model, so a failed reading always falls back to the picture.
+  if (params.readImageOcr) {
+    for (const resolved of resolvedHistory) {
+      if (!resolved) continue;
+      for (const item of resolved) {
+        const data = item.attachment.data;
+        if (!item.inlined || typeof data !== "string") continue;
+        const reading = await readImageFirst(
+          { data, ...(item.attachment.mimeType ? { mimeType: item.attachment.mimeType } : {}) },
+          params.supportsVision,
+          item.attachment.name?.trim() || item.attachment.mimeType || "image",
+          params.readImageOcr,
+        );
+        if (reading.kind !== "text") continue;
+        // The reading replaces the picture: drop the bytes and keep the text,
+        // and skip the path fallback the picture would otherwise get.
+        item.attachment = { ...item.attachment, data: undefined, text: reading.text };
+        item.inlined = false;
+        item.canonicalPath = undefined;
+      }
+    }
+  }
+
   const fallbackTasks: Promise<void>[] = [];
   for (const resolved of resolvedHistory) {
     if (!resolved) continue;
@@ -232,11 +266,32 @@ export async function hydrateAttachmentHistory(
       );
     }
   }
+
+  // A restored tool result's image blocks are read by the built-in local OCR
+  // first, the same rule live tool results follow. A failed reading leaves the
+  // image in the row, so the sync restore path still falls back to vision.
+  const toolRowOcr = new Map<number, unknown>();
+  if (params.readImageOcr) {
+    await Promise.all(
+      history.map(async (message, index) => {
+        if (message.role !== "tool" || message.toolResult === undefined) return;
+        const rewritten = await ocrRestoredToolResult(
+          message.toolResult,
+          params.supportsVision,
+          params.readImageOcr!,
+        );
+        if (rewritten !== message.toolResult) toolRowOcr.set(index, rewritten);
+      }),
+    );
+  }
   await Promise.all(fallbackTasks);
 
   return history.map((message, index) => {
     const resolved = resolvedHistory[index];
-    if (!resolved) return message;
+    const toolResult = toolRowOcr.get(index);
+    if (!resolved) {
+      return toolResult === undefined ? message : { ...message, toolResult };
+    }
     const fallbackPaths = resolved
       .filter(
         (item) =>
@@ -257,6 +312,7 @@ export async function hydrateAttachmentHistory(
       ...message,
       content,
       attachments: resolved.map((item) => item.attachment),
+      ...(toolResult === undefined ? {} : { toolResult }),
     };
   });
 }

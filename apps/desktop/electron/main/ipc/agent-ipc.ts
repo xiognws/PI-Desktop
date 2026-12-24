@@ -247,9 +247,22 @@ export function registerAgentIpc({
       const turn = { sessionId: req.sessionId, turnId: req.expectedTurnId };
       const skill = mcpExpansion ? null : await expandSteeringSkills(req.content, composerCommandService, session, context.remoteWorkspace, turnSkillSources, turn);
       const steerContent = mcpExpansion?.expanded ?? skill?.expanded ?? req.content;
-      const prepared = await preparePromptAttachments(
+      const preparedAttachments = await preparePromptAttachments(
         dataDir, req.sessionId, localProjectPath, req.attachments ?? [],
         context.supportsVision, steerContent,
+      );
+      // Steer is a model context too: every image is read by the built-in
+      // local OCR first, exactly as a prompt is. A failed reading keeps the
+      // picture for vision, so the turn is never lost to the local engine.
+      const preparedImages = await preparePromptImageAttachments(
+        steerContent,
+        preparedAttachments,
+        (data, mimeType) => ocrImageBytesCached(data, mimeType),
+      );
+      const prepared = preparedImages.visibleAttachments;
+      const ocredSteerContent = appendPromptFallbackPaths(
+        preparedImages.content,
+        prepared,
       );
       const queuedMessageIds = agentHostBridge?.queue.list(req.sessionId).flatMap(({ userMessageId }) =>
         userMessageId ? [{ id: userMessageId }] : [],
@@ -280,7 +293,7 @@ export function registerAgentIpc({
       const message: UiMessage = {
         id: messageId,
         role: "user",
-        content: steerContent,
+        content: ocredSteerContent,
         ...(skill ? { command: skill.command, skillMentions: skill.skillMentions } : {}),
         ...(mcpExpansion ? { command: mcpExpansion.command } : {}),
         status: "complete",
@@ -295,7 +308,7 @@ export function registerAgentIpc({
       try {
         result = await sidecar.call<{ accepted: boolean; turnId: string }>("agent.steer", {
           sessionId: req.sessionId, expectedTurnId: req.expectedTurnId, message,
-          content: appendPromptFallbackPaths(steerContent, prepared),
+          content: ocredSteerContent,
           ...(mcpExpansion ? { mcpServerIds: mcpExpansion.mcpServerIds, mcpToolNames: mcpExpansion.mcpToolNames } : {}),
           attachments: prepared.filter((attachment) => attachment.inlineData || attachment.message.lineRange).map((attachment) => ({
             path: attachment.message.ref, name: attachment.message.name, kind: attachment.message.kind,
