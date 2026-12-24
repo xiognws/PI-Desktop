@@ -470,4 +470,6 @@ git history.
 | stateful-sharded-pr-review | [Stateful incremental and sharded automated PR reviews](stateful-sharded-pr-review.md) | Accepted |
 | global-context-strategies | [One global context strategy, host-owned correctness](global-context-strategies.md) | Implemented candidate |
 | session-experts-and-task-slots | [Session Experts, Orthogonal Base Modes, and Exclusive Host Task Slots](session-experts-and-task-slots.md) | Accepted (#3008) |
-| smart-mode-model-pair | [Run a conversation on a model pair (smart mode)](0405-smart-mode-model-pair.md) | Accepted |
+| 0405 | [Run a conversation on a model pair (smart mode)](0405-smart-mode-model-pair.md) | Accepted |
+| 0455 | [The launch mark is the only boot surface](0455-the-launch-mark-is-the-only-boot-surface.md) | Accepted |
+| provider-host-tls-override | [Self-signed provider certificates and host-scoped TLS override](provider-host-tls-override.md) | Accepted |
