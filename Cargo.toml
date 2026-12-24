@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/host-core", "crates/native-text"]
+members = ["crates/host-core", "crates/llama-sys", "crates/native-text"]
 resolver = "2"
 
 [workspace.package]
