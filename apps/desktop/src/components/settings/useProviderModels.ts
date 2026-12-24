@@ -7,7 +7,7 @@
  * where the list originated through `source`.
  */
 import { useEffect, useRef, useState } from "react";
-import type { ModelInfo, ProviderPublic } from "@pi-desktop/shared";
+import type { ModelInfo, ProviderPublic, ProxyRouteInfo } from "@pi-desktop/shared";
 import { api } from "../../lib/api";
 
 /** Where the returned list came from, as reported by the host. */
@@ -18,6 +18,8 @@ export type ProviderModelsState = {
   models: ModelInfo[];
   /** Message from the failed live call; cached rows stay visible alongside it. */
   error?: string;
+  /** Route a failed probe took, reported only when nothing answered. */
+  proxy?: ProxyRouteInfo;
   source?: ProviderModelsSource;
   /**
    * The base URL the service actually answered on, when a sweep resolved one.
@@ -158,6 +160,7 @@ export function useProviderModels(
         ...(result.discoveryStyle ? { discoveryStyle: result.discoveryStyle } : {}),
         ...(result.apiStyleHint ? { apiStyleHint: result.apiStyleHint } : {}),
         ...(result.evidence ? { evidence: result.evidence } : {}),
+        ...(result.proxy ? { proxy: result.proxy } : {}),
       };
       if (result.models.length > 0) {
         setState({

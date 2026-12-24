@@ -16,6 +16,10 @@ import {
   type DiscoveryAttempt,
 } from "../provider-endpoint-probe";
 import {
+  chromiumProxyResolver,
+  proxyRouteForFailure,
+} from "../proxy-decision";
+import {
   catalogModelConfigFor,
   modelInfoFromModelsDev,
   modelConfigFromModelsDev,
@@ -253,21 +257,24 @@ export function registerProviderIpc({
     const secret = await host.call<{ value?: string }>("providers.getSecret", { id });
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 8000);
+    /*
+      The same request builder and the same resolved endpoint discovery
+      uses, so "the list loaded" and "the connection test passed" can never
+      describe two different endpoints: one URL rule, one auth rule, one
+      wire style, for a real at-least-once check. The URL is probed after
+      effective-base-URL resolution (#1687) — a saved operation suffix like
+      `/messages` must not send the test to `<endpoint>/messages/models`
+      while the list on the same page loads from `<endpoint>/models`.
+      Resolved outside the try so the failure path can name the very URL that
+      was attempted, not just the configured endpoint.
+    */
+    const profile = inferEndpointProfile({
+      baseUrl,
+      apiStyle: normalizeApiStyle(detail.provider?.apiStyle),
+      explicitApiStyle: true,
+    });
+    const probeUrl = profile?.effectiveBaseUrl ?? baseUrl;
     try {
-      /*
-        The same request builder and the same resolved endpoint discovery
-        uses, so "the list loaded" and "the connection test passed" can never
-        describe two different endpoints: one URL rule, one auth rule, one
-        wire style, for a real at-least-once check. The URL is probed after
-        effective-base-URL resolution (#1687) — a saved operation suffix like
-        `/messages` must not send the test to `<endpoint>/messages/models`
-        while the list on the same page loads from `<endpoint>/models`.
-      */
-      const profile = inferEndpointProfile({
-        baseUrl,
-        apiStyle: normalizeApiStyle(detail.provider?.apiStyle),
-        explicitApiStyle: true,
-      });
       const probe = await probeProviderEndpoint({
         baseUrl: profile?.effectiveBaseUrl ?? baseUrl,
         apiKey: secret.value,
@@ -298,11 +305,21 @@ export function registerProviderIpc({
       if (typeof status === "number") {
         return { ok: false, network: "failed", status };
       }
+      /*
+        No HTTP status means nothing answered, so the route the request took is
+        part of the failure and is reported with it. A status would mean a
+        server answered, and then the proxy is not the story.
+      */
+      const route = await proxyRouteForFailure(
+        probeUrl,
+        chromiumProxyResolver,
+      );
       return {
         ok: false,
         network: "failed",
         errorCode: ErrorCodes.TIMEOUT,
         message: e instanceof Error ? e.message : String(e),
+        ...(route ? { proxy: route } : {}),
       };
     } finally {
       clearTimeout(timer);
@@ -690,6 +707,20 @@ export function registerProviderIpc({
         }
       }
 
+      /*
+        A probe failure is only diagnosable when the user can see which way the
+        request left: one `ERR_CONNECTION_CLOSED` covers a dead endpoint and a
+        system proxy that refused it. The route is asked of the resolver that
+        routed the request, so it can never describe another path, and only on
+        the failure path — a probe that answered never pays for it.
+      */
+      const discoveryProxy = discoveryError
+        ? await proxyRouteForFailure(
+            profile?.effectiveBaseUrl ?? baseUrl,
+            chromiumProxyResolver,
+          )
+        : undefined;
+
       // The endpoint published nothing usable (no /models route, an auth error,
       // or an empty list). The catalog is the fallback, not the primary source.
       // The list is the service's own published set, so a key that can call an
@@ -709,6 +740,7 @@ export function registerProviderIpc({
           source: "catalog" as const,
           ...resolution,
           ...(discoveryError ? { error: discoveryError } : {}),
+          ...(discoveryProxy ? { proxy: discoveryProxy } : {}),
         };
       }
 
@@ -718,7 +750,11 @@ export function registerProviderIpc({
       const fallback = fallbackModelId
         ? [decorate({ modelId: fallbackModelId, displayName: fallbackModelId })]
         : [];
-      return { models: withConfiguredBindings(fallback), source: "fallback", ...resolution, error: discoveryError };
+      return {
+        models: withConfiguredBindings(fallback),
+        source: "fallback", ...resolution, error: discoveryError,
+        ...(discoveryProxy ? { proxy: discoveryProxy } : {}),
+      };
     },
   );
 

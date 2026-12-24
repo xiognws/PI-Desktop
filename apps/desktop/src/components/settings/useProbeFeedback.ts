@@ -29,7 +29,7 @@ export type ProbeOutcome = {
 export function probeOutcome(
   discovery: Pick<
     ProviderModelsState,
-    "status" | "models" | "error" | "source"
+    "status" | "models" | "error" | "source" | "proxy"
   >,
   namedService: boolean,
   t: TFunction,
@@ -46,7 +46,10 @@ export function probeOutcome(
         variant: "info",
       };
     }
-    return { message: modelsFetchErrorText(discovery.error, t), variant: "error" };
+    return {
+      message: modelsFetchErrorText(discovery.error, t, discovery.proxy),
+      variant: "error",
+    };
   }
   return {
     message: t(

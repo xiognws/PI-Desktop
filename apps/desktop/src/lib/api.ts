@@ -177,6 +177,7 @@ import type {
   BrowserCookieImportRequest,
   BrowserCookieImportResult,
   BrowserCookieImportStatus,
+  ProxyRouteInfo,
 } from "@pi-desktop/shared";
 import {
   defaultCommandShellForPlatform,
@@ -1264,6 +1265,8 @@ export const api = {
       discoveryStyle?: string;
       apiStyleHint?: string;
       evidence?: string;
+      /** Route the request took, reported only when nothing answered. */
+      proxy?: ProxyRouteInfo;
     }>(IPC.invoke.providersListModels, input),
   /**
    * Look one hand-typed model id up in the local models.dev snapshot.
