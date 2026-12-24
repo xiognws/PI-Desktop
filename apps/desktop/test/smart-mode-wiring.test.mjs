@@ -14,7 +14,7 @@ import test from "node:test";
 
 const read = (path) => readFile(new URL(path, import.meta.url), "utf8");
 
-const [launch, ipc, router, picker, list, hook, composer, settingsIpc, sidecar, runtime] = await Promise.all([
+const [launch, ipc, router, picker, list, hook, composer, settingsIpc, sidecar, runtime, composerModelModule] = await Promise.all([
   read("../electron/main/runtime/session-launch.ts"),
   read("../electron/main/ipc/agent-ipc.ts"),
   read("../electron/main/runtime/smart-routing.ts"),
@@ -25,6 +25,7 @@ const [launch, ipc, router, picker, list, hook, composer, settingsIpc, sidecar, 
   read("../electron/main/ipc/settings-ipc.ts"),
   read("../../../packages/agent-runtime/src/sidecar.ts"),
   read("../../../packages/agent-runtime/src/runtime.ts"),
+  read("../src/features/chat/composer/model.ts"),
 ]);
 
 test("a turn's tier is decided before the session model is resolved", () => {
@@ -103,8 +104,18 @@ test("smart mode is on by default, and a session that picked one model stays off
   assert.match(launch, /session\.smartMode = snapshotFromTemplate\(settingsPair\);/);
   // The stored opt-out marker is a decision: the settings pair must not overrule it.
   assert.match(launch, /!isSmartModeOptedOut\(session\.smartMode\)/);
-  // And the chip reads a real pair, not merely "not null".
-  assert.match(composer, /normalizeSmartSnapshot\(activeSession\?\.smartMode/);
+  // And the chip reads a real pair, not merely "not null". The pair resolves
+  // through the composer helper: a session's snapshot wins, and a draft with no
+  // session falls back to `draftConfiguration.smartMode` so the chip reflects a
+  // smart pick immediately, before `session.create` returns.
+  assert.match(
+    composer,
+    /const smartPairActive = composerSmartModeActive\(activeSession, draftConfiguration\);/,
+  );
+  assert.match(
+    composerModelModule,
+    /if \(activeSession\) return normalizeSmartSnapshot\(activeSession\.smartMode \?\? null\) !== null;\s*\n\s*return normalizeSmartSnapshot\(draftConfiguration\?\.smartMode \?\? null\) !== null;/,
+  );
 });
 
 test("the worker half becomes a delegation key, so the orchestrator delegates", () => {
