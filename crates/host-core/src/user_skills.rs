@@ -1639,7 +1639,10 @@ impl UserSkillRegistry {
             .unwrap_or(record.name.clone());
         let description = match input.description.as_deref() {
             Some(value) if value.trim().is_empty() => None,
-            Some(value) => Some(clip(value, MAX_DESCRIPTION_CHARS)),
+            Some(value) => {
+                archive_fs::check_description(value)?;
+                Some(clip(value, MAX_DESCRIPTION_CHARS))
+            }
             None => record.description.clone(),
         };
         let body = input.body.unwrap_or(old_body);
@@ -1835,6 +1838,15 @@ impl UserSkillRegistry {
             copied.push(path);
         }
         self.set_enabled(&source.id, false, Some(scope), source_project)?;
+        self.links.set(
+            scope,
+            &source.id,
+            source_project,
+            SkillLink {
+                into: target.id.clone(),
+                at: chrono::Utc::now().timestamp_millis(),
+            },
+        )?;
         Ok(AbsorbOutcome {
             absorbed: self.find(&source.id, Some(scope), source_project)?,
             into: self.find(&target.id, Some(scope), target.project_path.as_deref())?,

@@ -75,12 +75,12 @@ describe("SKILL_REVIEW_PROMPT", () => {
 });
 
 describe("the review history and memory surface", () => {
-  it("has no memory tool on this host, and still says Nothing to save", () => {
-    // This host has no structured memory store, so the review prompt must not
-    // advertise a `memory` tool that would be denied at runtime.
-    expect(REVIEW_MEMORY_BLOCK).toBe("");
+  it("explains the structured memory writer without requiring a write", () => {
+    expect(REVIEW_MEMORY_BLOCK).toContain("action `remember`");
+    expect(REVIEW_MEMORY_BLOCK).toContain("Search before writing");
+    expect(REVIEW_MEMORY_BLOCK).toContain("Nothing to save");
     expect(SKILL_REVIEW_PROMPT).toContain("Nothing to save");
-    expect(SKILL_REVIEW_TOOL_NOTE).not.toContain("memory");
+    expect(SKILL_REVIEW_TOOL_NOTE).toContain("memory");
   });
 
   it("keeps the end of a long session and always keeps the newest message", () => {
@@ -115,7 +115,20 @@ describe("the review tool surface", () => {
     }
     expect(REVIEW_TOOL_ALLOWLIST).toContain("skill_manage");
     expect(REVIEW_TOOL_ALLOWLIST).toContain("Skill");
-    expect(REVIEW_TOOL_ALLOWLIST).not.toContain("memory");
+    expect(REVIEW_TOOL_ALLOWLIST).toContain("memory");
+  });
+
+  it("keeps the actual memory writer callable and excludes unrelated tools", async () => {
+    const calls: unknown[] = [];
+    const memory = {
+      name: "memory",
+      execute: async (input: unknown) => { calls.push(input); return "stored"; },
+    };
+    const tools = reviewToolsFrom([memory, { name: "Bash", execute: memory.execute }]);
+    expect(tools).toEqual([memory]);
+    expect(tools[0]).toBe(memory);
+    await expect(tools[0]!.execute({ action: "remember", body: "Prefer concise replies" })).resolves.toBe("stored");
+    expect(calls).toEqual([{ action: "remember", body: "Prefer concise replies" }]);
   });
 
   it("keeps read-only inspection available", () => {
@@ -158,12 +171,17 @@ describe("reviewActionFromCall", () => {
 
   it("counts a memory write, never a memory read", () => {
     // The preview is part of the action: Hermes prints "memory: <preview>" and a
-    // bare target tells a reader nothing about what was written.
+    // bare target tells a reader nothing about what was written. The structured
+    // tool passes title/body rather than content, so both shapes count.
     expect(reviewActionFromCall("memory", { target: "user", content: "prefers terse" })).toEqual({
       kind: "memory",
       subject: "user",
       preview: "prefers terse",
     });
+    expect(
+      reviewActionFromCall("memory", { action: "remember", scope: "project", kind: "preference", title: "Use pnpm", body: "prefer pnpm" }),
+    ).toEqual({ kind: "memory", subject: "memory", preview: "prefer pnpm" });
+    expect(reviewActionFromCall("memory", { action: "search", query: "pnpm" })).toBeUndefined();
     expect(reviewActionFromCall("memory", { target: "memory" })).toBeUndefined();
     expect(reviewActionFromCall("memory", {})).toBeUndefined();
   });
@@ -251,7 +269,7 @@ describe("reviewToolsFrom", () => {
 
   it("keeps the allowlist and drops everything that could touch the workspace", () => {
     const names = reviewToolsFrom(declared).map((tool) => tool.name);
-    expect(names).toEqual(["Read", "Skill", "skill_manage", "Grep", "Glob"]);
+    expect(names).toEqual(["Read", "Skill", "skill_manage", "memory", "Grep", "Glob"]);
     expect(names).not.toContain("Write");
     expect(names).not.toContain("Bash");
     expect(names).not.toContain("BrowserPreview");

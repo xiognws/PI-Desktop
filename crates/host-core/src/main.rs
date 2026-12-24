@@ -1,3 +1,35 @@
+/// Return from the calling test when this environment cannot follow directory
+/// links. The tests that need a link to resolve still run unchanged wherever
+/// the filesystem is real; where a command sandbox breaks link resolution,
+/// they say so instead of reporting a product failure.
+#[cfg(test)]
+macro_rules! skip_without_dir_links {
+    () => {
+        if !$crate::session_worktrees::test_support::dir_links_supported() {
+            eprintln!(
+                "skipping {}: directory links cannot be followed in this environment",
+                module_path!()
+            );
+            return;
+        }
+    };
+}
+
+/// Return from the calling test when this environment cannot remove a
+/// non-empty directory tree with `std::fs::remove_dir_all`.
+#[cfg(test)]
+macro_rules! skip_without_recursive_removal {
+    () => {
+        if !$crate::session_worktrees::test_support::recursive_removal_supported() {
+            eprintln!(
+                "skipping {}: recursive directory removal is blocked in this environment",
+                module_path!()
+            );
+            return;
+        }
+    };
+}
+
 mod activation;
 mod agent_capabilities;
 mod artifacts;

@@ -25,12 +25,8 @@ import type { SubagentDefinition } from "@pi-desktop/shared";
 
 /** Tool the review may call, and what each one is for. */
 export const REVIEW_SKILL_TOOLS = ["Skill", "skill_manage"] as const;
-/**
- * This host has no structured memory tool, so the review's lessons land in the
- * skill library itself. Kept as an exported empty list so allowlist consumers
- * stay shape-compatible.
- */
-export const REVIEW_MEMORY_TOOLS = [] as const;
+/** Structured facts use the same memory writer as foreground turns. */
+export const REVIEW_MEMORY_TOOLS = ["memory"] as const;
 /**
  * Read-only file tools. Denying them starves the loop: the model naturally inspects
  * a skill's references before rewriting them, and Hermes measured a denial storm
@@ -280,7 +276,7 @@ export function reviewHistoryTail<T extends { role: string; content?: unknown }>
 
 /** Appended by the caller so the model knows the ceiling before it plans. */
 export const SKILL_REVIEW_TOOL_NOTE =
-  `You can only call ${REVIEW_SKILL_TOOLS.join(", ")} and ` +
+  `You can only call ${[...REVIEW_SKILL_TOOLS, ...REVIEW_MEMORY_TOOLS].join(", ")} and ` +
   `${REVIEW_READONLY_TOOLS.join(", ")} here. Other tools are denied at runtime — do not attempt them.`;
 
 /**
@@ -388,7 +384,11 @@ export function reviewActionFromCall(toolName: string, args: unknown): ReviewAct
     typeof record[key] === "string" ? (record[key] as string).trim() : "";
   if (toolName === "memory") {
     const target = text("target") || "memory";
-    const body = text("content") || text("old_text") || text("text");
+    // The structured tool takes `title` + `body` (remember/update); older
+    // Hermes-shaped callers used content/text. Accept both, but do not treat
+    // a read (no text payload) as a write.
+    const body =
+      text("body") || text("content") || text("old_text") || text("text") || text("title");
     // A read of the store is not an action; only a write with something in it.
     return body ? { kind: "memory", subject: target, preview: clipPreview(body) } : undefined;
   }
