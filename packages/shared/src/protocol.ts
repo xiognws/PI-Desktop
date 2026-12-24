@@ -537,6 +537,12 @@ export const IPC = {
     commandPaletteSearch: "pi-desktop/commandPalette/search",
     commandPaletteExecute: "pi-desktop/commandPalette/execute",
     logOpenFolder: "pi-desktop/log/openFolder",
+    /** Python runtime selection: what the app runs now, what it can run, and the user's pick. */
+    pythonStatus: "pi-desktop/python/status",
+    pythonScan: "pi-desktop/python/scan",
+    pythonChoose: "pi-desktop/python/choose",
+    pythonSetPath: "pi-desktop/python/setPath",
+    pythonCapabilities: "pi-desktop/python/capabilities",
     devtoolsToggle: "pi-desktop/devtools/toggle",
     composerDropPluginFile: "pi-desktop/composer/dropPluginFile",
     composerPickFiles: "pi-desktop/composer/pickFiles",

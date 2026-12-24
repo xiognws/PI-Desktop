@@ -12,6 +12,8 @@ import type { SessionSkillScopes } from "../runtime/session-skill-scopes";
 import { registerAgentIpc } from "./agent-ipc";
 import { registerAppIpc } from "./app-ipc";
 import { registerDiagnosticsIpc } from "./diagnostics-ipc";
+import { registerPythonIpc } from "./python-ipc";
+import { hostUnavailable } from "./host-unavailable";
 import { registerMarketIpc } from "./market-ipc";
 import { registerMcpIpc } from "./mcp-ipc";
 import { registerMemoryIpc } from "./memory-ipc";
@@ -677,6 +679,17 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     stripWinLongPrefix,
     isDeveloperMode,
     getMainWindow,
+  });
+
+  // Settings → System → Python: which interpreter the app runs.
+  registerPythonIpc({
+    registrar,
+    dataDir,
+    callHost: async (method, params) => {
+      const currentHost = getHost();
+      if (!currentHost) throw hostUnavailable();
+      return await currentHost.call(method, params);
+    },
   });
 
   const invokeInternal = async (channel: string, args: readonly unknown[] = []) => {
