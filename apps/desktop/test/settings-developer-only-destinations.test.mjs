@@ -1,8 +1,8 @@
 /**
  * Developer-only settings destinations are retained in development builds
- * but omitted from packaged builds. Cloud sync and Remote Hosts are hidden
- * in every build. Navigation, search, and stale-page handling must honor the
- * same visibility rules.
+ * but omitted from packaged builds. Cloud sync, Remote Hosts, and Live Voice
+ * are hidden in every build. Navigation, search, and stale-page handling must
+ * honor the same visibility rules.
  */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -51,12 +51,12 @@ const settingsPrimitives = readFileSync(
 const identity = (key) => key;
 const developerOnlyIds = SETTINGS_NAV.filter(entry => entry.developerOnly === true).map(entry => entry.id);
 
-test("Live Voice is reachable in every build without developer mode", () => {
+test("Live Voice is hidden from settings in every build", () => {
   for (const developerMode of [false, true]) {
     for (const includeDevelopmentOnly of [false, true]) {
-      assert.ok(visibleSettingsNav(developerMode, includeDevelopmentOnly)
-        .some((entry) => entry.id === "voice"));
-      assert.equal(isSettingsDestinationHidden("voice", developerMode, includeDevelopmentOnly), false);
+      assert.equal(visibleSettingsNav(developerMode, includeDevelopmentOnly)
+        .some((entry) => entry.id === "voice"), false);
+      assert.equal(isSettingsDestinationHidden("voice", developerMode, includeDevelopmentOnly), true);
       for (const query of [
         "liveVoice.title",
         "liveVoice.enable",
@@ -65,17 +65,13 @@ test("Live Voice is reachable in every build without developer mode", () => {
         "liveVoice.adapters.gemini-live.title",
         "liveVoice.adapters.openai-realtime.title",
       ]) {
-        assert.ok(searchSettings(query, identity, { developerMode, includeDevelopmentOnly })
-          .some((hit) => hit.tab === "voice"));
+        assert.equal(searchSettings(query, identity, { developerMode, includeDevelopmentOnly })
+          .some((hit) => hit.tab === "voice"), false);
       }
     }
   }
-  // Voice is a regular Preferences destination now: no Experimental badge on
-  // the rail row or the page title.
-  assert.equal(
-    SETTINGS_NAV.find((entry) => entry.id === "voice")?.experimentalBadgeKey,
-    undefined,
-  );
+  assert.equal(SETTINGS_NAV.find((entry) => entry.id === "voice")?.hidden, true);
+  assert.equal(resolveSettingsTab("voice"), "agent");
 });
 
 test("Cloud sync is hidden from settings in every build", () => {
@@ -135,9 +131,10 @@ test("developer mode retains the developer-only destinations in development", ()
     SETTINGS_NAV.filter((entry) => entry.developerOnly === true)
       .every((entry) => entry.experimentalBadgeKey),
   );
-  // Cloud sync and Remote Hosts stay hidden in development builds too.
+  // Cloud sync, Remote Hosts, and Live Voice stay hidden in development builds too.
   assert.equal(off.includes("sync"), false);
   assert.equal(off.includes("remoteHosts"), false);
+  assert.equal(off.includes("voice"), false);
 });
 
 test("packaged builds hide developer-only and retired destinations", () => {
@@ -146,7 +143,7 @@ test("packaged builds hide developer-only and retired destinations", () => {
     assert.equal(packaged.includes(id), false);
     assert.equal(isSettingsDestinationHidden(id, true, false), true);
   }
-  for (const id of ["sync", "remoteHosts"]) {
+  for (const id of ["sync", "remoteHosts", "voice"]) {
     assert.equal(packaged.includes(id), false);
     assert.equal(isSettingsDestinationHidden(id, true, false), true);
     assert.equal(isSettingsDestinationHidden(id, false, false), true);
@@ -163,9 +160,10 @@ test("a destination id retired by the D684 split still opens a page", () => {
   assert.equal(resolveSettingsTab("nonsense"), DEFAULT_SETTINGS_TAB);
   assert.equal(DEFAULT_SETTINGS_TAB, SETTINGS_NAV[0].id);
   // Visible ids and developer-gated ids resolve unchanged; retired hidden
-  // destinations fall back to System so no stale tab lands on a dead page.
+  // destinations fall back to a live page so no stale tab lands on a dead page.
+  const hiddenFallbacks = { sync: "system", remoteHosts: "system", voice: "agent" };
   for (const entry of SETTINGS_NAV) {
-    assert.equal(resolveSettingsTab(entry.id), entry.hidden ? "system" : entry.id);
+    assert.equal(resolveSettingsTab(entry.id), entry.hidden ? hiddenFallbacks[entry.id] : entry.id);
   }
 });
 
@@ -184,6 +182,11 @@ test("settings search mirrors developer and packaged visibility", () => {
     assert.equal(
       searchSettings("remotehosts", identity, options)
         .some((hit) => hit.tab === "remoteHosts"),
+      false,
+    );
+    assert.equal(
+      searchSettings("liveVoice.enable", identity, options)
+        .some((hit) => hit.tab === "voice"),
       false,
     );
   }

@@ -52,6 +52,7 @@ const RETIRED_SETTINGS_TABS: Record<string, SettingsTabId> = {
   modes: "behavior",
   sync: "system",
   remoteHosts: "system",
+  voice: "agent",
 };
 
 export type SettingsNavEntry = {
@@ -174,6 +175,7 @@ export const SETTINGS_NAV: SettingsNavEntry[] = [
     labelKey: "liveVoice.title",
     titleKey: "liveVoice.title",
     group: "preferences",
+    hidden: true,
     keywordKeys: [
       "liveVoice.title",
       "liveVoice.description",
