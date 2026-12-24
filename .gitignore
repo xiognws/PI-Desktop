@@ -4,6 +4,10 @@ node_modules/
 
 # Build
 dist/
+# The bundled pi.thinkrail plugin requires its vendored yaml build output at
+# runtime, and the global `dist/` rule above would leave those files out of a
+# clean clone.
+!apps/desktop/resources/plugins/pi.thinkrail/lib/vendor/yaml/dist/
 out/
 build/
 docs/.vitepress/cache/
