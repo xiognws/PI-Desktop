@@ -480,6 +480,15 @@ to later refresh and inference; the vendor picker does not collect them.
   transcript message-id lookup through the indexed message identities,
   independent of history page boundaries. A missing session returns
   `{ contains: false }`; missing or empty arguments are `INVALID_PARAMS`.
+- `session.readToolResult({ sessionId, callId, offset?, limit? }) -> { callId,
+  toolName?, status?, chars, offset, nextOffset, truncated, text }` — pages one
+  stored tool result from the session's canonical transcript by its session-scoped
+  `callId`. `offset` is a Unicode-character offset (default 0); `limit` defaults
+  to 8,000 and caps at 200,000 characters. Missing or empty `sessionId` /
+  `callId` return `1002 INVALID_ARGUMENT`; unknown session `1007
+  SESSION_NOT_FOUND`; unknown call or offset past end `1002 CALL_NOT_FOUND` /
+  `OFFSET_PAST_END`; a recorded call with no result body `1002
+  CALL_HAS_NO_RESULT`; transcript I/O failure `1000 READBACK_UNAVAILABLE`.
 - `session.delete` — for an isolated session, also removes its worktree and
   branch (discarding unmerged work)
 - `session.getScratchPath({ sessionId })` — resolve the scratch path (D114)

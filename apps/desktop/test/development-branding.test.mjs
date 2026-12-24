@@ -47,7 +47,14 @@ test("Windows runtime registers the canonical native application identity", () =
   assert.match(installationSource, /app\.setName\(APP_NAME\)/);
   assert.match(
     installationSource,
-    /process\.platform === "win32"[\s\S]*app\.setAppUserModelId\(APP_ID\)/,
+    /process\.platform === "win32"[\s\S]*app\.setAppUserModelId\(isDevelopmentBuild \? `\$\{APP_ID\}\.dev` : APP_ID\)/,
+  );
+});
+
+test("Windows development does not register the packaged AppUserModelID", () => {
+  assert.match(
+    installationSource,
+    /app\.setAppUserModelId\(isDevelopmentBuild \? `\$\{APP_ID\}\.dev` : APP_ID\)/,
   );
 });
 

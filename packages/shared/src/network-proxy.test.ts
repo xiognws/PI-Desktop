@@ -5,6 +5,7 @@ import {
   DEFAULT_NETWORK_PROXY_BYPASS,
   envProxyBypass,
   normalizeNetworkProxy,
+  parseProxyDecision,
   parseProxyUrl,
   proxyEnvAssignments,
   proxyHasCredentials,
@@ -354,6 +355,64 @@ describe("resolveCustomProxyUrl", () => {
     expect(resolved).toEqual({
       url: "socks5://127.0.0.1:1080",
       fromDraft: false,
+    });
+  });
+});
+
+describe("parseProxyDecision", () => {
+  it("reads a direct route as no proxy involved", () => {
+    expect(parseProxyDecision("DIRECT")).toEqual({ mode: "direct" });
+    expect(parseProxyDecision("  direct  ")).toEqual({ mode: "direct" });
+  });
+
+  it("reads the proxy scheme and server the request went to", () => {
+    expect(parseProxyDecision("PROXY 127.0.0.1:7897")).toEqual({
+      mode: "proxy",
+      scheme: "proxy",
+      server: "127.0.0.1:7897",
+    });
+    expect(parseProxyDecision("SOCKS5 127.0.0.1:1080")).toEqual({
+      mode: "proxy",
+      scheme: "socks5",
+      server: "127.0.0.1:1080",
+    });
+  });
+
+  it("keeps the entry the request would have used, not the failover list", () => {
+    expect(parseProxyDecision("PROXY a.example:8080; SOCKS5 b.example:1080")).toEqual({
+      mode: "proxy",
+      scheme: "proxy",
+      server: "a.example:8080",
+    });
+    // A PAC list ending in DIRECT still went through the first entry.
+    expect(parseProxyDecision("PROXY a.example:8080; DIRECT")).toEqual({
+      mode: "proxy",
+      scheme: "proxy",
+      server: "a.example:8080",
+    });
+  });
+
+  it("never carries credentials a resolver echoed in the entry", () => {
+    const route = parseProxyDecision("PROXY user:pass@127.0.0.1:7897");
+    expect(route).toEqual({
+      mode: "proxy",
+      scheme: "proxy",
+      server: "127.0.0.1:7897",
+    });
+    expect(JSON.stringify(route)).not.toContain("pass");
+  });
+
+  it("degrades to unknown instead of naming a route it cannot read", () => {
+    expect(parseProxyDecision("")).toEqual({ mode: "unknown" });
+    expect(parseProxyDecision(undefined)).toEqual({ mode: "unknown" });
+    expect(parseProxyDecision("   ")).toEqual({ mode: "unknown" });
+    expect(parseProxyDecision("PROXY")).toEqual({ mode: "unknown" });
+    expect(parseProxyDecision("PROXY @")).toEqual({ mode: "unknown" });
+    // A lone marker is stripped; the host:port behind it is still a real route.
+    expect(parseProxyDecision("PROXY @127.0.0.1:7897")).toEqual({
+      mode: "proxy",
+      scheme: "proxy",
+      server: "127.0.0.1:7897",
     });
   });
 });

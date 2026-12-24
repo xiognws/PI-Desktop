@@ -41,6 +41,17 @@ const INHERITED_ENV_KEYS = [
 ] as const;
 
 /**
+ * Host variables that describe *this installation* rather than the user's
+ * session. A plugin that needs a program the app itself ships has to be able to
+ * find it: `PI_DESKTOP_BUNDLED_GIT` names the git in the app's own MinGit tree
+ * (ADR 0458), which is what `pi.file-manager` probes before a system git. It
+ * leaks nothing — the path is a constant of the installation, not a secret —
+ * and its absence is meaningful: a build without the bundle leaves it unset and
+ * the plugin falls back to the system git exactly as before.
+ */
+const INSTALLATION_ENV_KEYS = ["PI_DESKTOP_BUNDLED_GIT"] as const;
+
+/**
  * The host variables that may cross into a plugin-owned child process.
  *
  * A variable the host does not have stays absent rather than being written as
@@ -50,7 +61,7 @@ const INHERITED_ENV_KEYS = [
  */
 export function minimalChildEnv(): Record<string, string> {
   const env: Record<string, string> = {};
-  for (const key of INHERITED_ENV_KEYS) {
+  for (const key of [...INHERITED_ENV_KEYS, ...INSTALLATION_ENV_KEYS]) {
     const value = process.env[key];
     if (value) env[key] = value;
   }

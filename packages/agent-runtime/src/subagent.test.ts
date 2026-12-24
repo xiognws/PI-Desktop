@@ -232,7 +232,10 @@ describe("SubagentRun event forwarding", () => {
     const { run } = createRun({ thinkingLevel: "omit" });
 
     expect(run.agent.state.thinkingLevel).toBe("off");
-    expect(run.agent.streamFunction.toString()).toContain(
+    // The agent's streamFn dispatches on the run's current binding, so the
+    // omit-thinking wrapper is reached through `currentBinding`.
+    const dispatch = (run as unknown as { currentBinding: { streamFn: () => unknown } }).currentBinding;
+    expect(dispatch.streamFn.toString()).toContain(
       "models.stream(omitThinkingModel, requestContext, retryOptions)",
     );
   });

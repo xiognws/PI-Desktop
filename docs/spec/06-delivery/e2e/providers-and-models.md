@@ -836,7 +836,9 @@ Desktop model-only changes use E2E-MODEL-active-request-switch.
   label while the probe is in flight, and then shows rows. 3) Click Fetch list
   again. Confirm it keeps the current rows on screen and replaces them with the
   live answer. 4) Take the service offline and click Fetch list; confirm the
-  classified error reaches the toast and the previous rows remain. 5) Restore the
+  classified error reaches the toast and the previous rows remain, including the
+  proxy and server the request left through when the route is a proxy, and
+  naming no proxy at all when the route is direct. 5) Restore the
   service, click Fetch list, and confirm the live list returns. 6) Repeat in
   the vendor-account editor.
 - **Expected**: The header action probes the service immediately, including
@@ -848,8 +850,13 @@ Desktop model-only changes use E2E-MODEL-active-request-switch.
   pair, including when the revoked ID has a published catalog record. The right
   chosen pane retains both saved bindings and their overrides; refresh does not
   delete configuration. A manual/offline fallback still exposes configured IDs.
+- **Route annotation regression**: With the OS proxy pointing at a relay that
+  refuses the provider host, a failed Fetch list must read as a network error that
+  names the proxy and port it left through; the same failure on a direct route
+  names no proxy, and a 401/404/429 answer never carries the clause.
 - **Specs linked**: `03-runtime/13-model-catalog-and-selection.md`,
-  `04-ux/06-settings-ia.md`, `04-ux/08-component-spec.md`
+  `04-ux/06-settings-ia.md`, `04-ux/08-component-spec.md`,
+  `03-runtime/07-process-model.md`
 - **Acceptance**: B (multi-model provider configuration)
 - **Milestone**: M2
 - **Status**: Unit-covered (discovery hook + picker source contract); rendered

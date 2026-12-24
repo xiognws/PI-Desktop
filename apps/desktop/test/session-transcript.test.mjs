@@ -383,3 +383,19 @@ test("a durable-only new user row stays ahead of a live streaming tail (D317)", 
     ["keep", "prompt", "answer"],
   );
 });
+
+test("a resumed tool call is not rendered twice when its durable and live rows use different ids", () => {
+  const durable = [
+    message("prompt", { role: "user", content: "run it" }),
+    message("durable-tool", { role: "tool", toolCallId: "call-1", content: "result" }),
+  ];
+  const live = [
+    message("prompt", { role: "user", content: "run it" }),
+    message("call-1", { role: "tool", toolCallId: "call-1", content: "result" }),
+  ];
+
+  assert.deepEqual(
+    mergeLiveSessionMessages(durable, live).map((row) => row.id),
+    ["prompt", "durable-tool"],
+  );
+});

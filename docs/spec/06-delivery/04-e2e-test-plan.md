@@ -5,8 +5,8 @@
 - Document every user-visible and protocol-visible behavior that MVP must verify.
 - Provide a scenario catalog that maps to acceptance criteria (A–H) and milestones (M1–M6).
 - Serve as the traceability backbone: scenario ID ↔ acceptance criterion ↔ spec.
-- Define the required E2E gate for code-bearing task candidates containing the
-  latest `origin/main`, before the pull request; do not merge into local `main`.
+- Define the required E2E gate for code-bearing task candidates based on local
+  `main`, and on merged local `main` before pushing local `main` to `origin/main`.
 - Keep validation evidence tied to the commit the gate ran on, plus any later
   commit that changes the landed executable content.
 
@@ -121,19 +121,19 @@ Each scenario is documented in this format:
 ## E2E Main Integration Validation
 
 Every code-bearing change must pass the E2E suites relevant to its regression
-surface on a candidate that already contains the latest `origin/main`, before
-the request branch is pushed and the pull request is opened. Code-bearing
-changes include Renderer, Electron Main, Preload, Agent Runtime, Rust
-host-core, sessions, transcripts, plans, plugins, MCP, permissions,
-provider/model runtime, persistence, process lifecycle, packaging/runtime
-startup, and build or CI behavior that affects application execution.
-Documentation-only changes are exempt when they do not alter executable
-behavior.
+surface on a task candidate based on current local `main`, and on merged local
+`main` before local `main` is pushed to `origin/main`. Code-bearing changes
+include Renderer, Electron Main, Preload, Agent Runtime, Rust host-core,
+sessions, transcripts, plans, plugins, MCP, permissions, provider/model
+runtime, persistence, process lifecycle, packaging/runtime startup, and build
+or CI behavior that affects application execution. Documentation-only changes
+are exempt when they do not alter executable behavior.
 
-Run the selected suites from the request worktree after `pnpm check:pr-base`
-passes. An E2E run on a branch that is behind `origin/main` is exploratory and
-does not satisfy this gate. Do not merge the task into local `main` to create
-the candidate.
+Run task-candidate suites from the request worktree against the current local
+`main` base. Before pushing local `main`, merge the task branch into local
+`main` and rerun affected suites if merged content differs from the tested
+candidate. An E2E run on a branch stale relative to local `main` is exploratory
+and does not satisfy this gate.
 
 ### E2E environment reuse
 

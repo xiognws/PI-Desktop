@@ -4,6 +4,7 @@ import type { AssistantMessage } from "@earendil-works/pi-ai";
 export type ToolExecutionSpec = { mode: "parallel" | "sequential"; file?: true };
 export const TOOL_EXECUTION_SPECS: Readonly<Record<string, ToolExecutionSpec>> = {
   Read: { mode: "parallel", file: true },
+  ReadToolResult: { mode: "parallel" },
   Glob: { mode: "parallel", file: true },
   Grep: { mode: "parallel", file: true },
   Write: { mode: "parallel", file: true },

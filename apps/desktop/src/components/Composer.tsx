@@ -21,7 +21,6 @@ import {
   isLocalEngineBaseUrl,
   keybindingDisplayParts,
   normalizeLargePasteThreshold,
-  normalizeSmartSnapshot,
   resolveKeybinding,
   smartTemplateFromSettings,
   snapshotFromTemplate,
@@ -52,6 +51,7 @@ import { useComposerExpertState } from "../features/experts/useComposerExpertSta
 import {
   COMPOSER_MAX_VISIBLE_ROWS,
   COMPOSER_MIN_HEIGHT_PX,
+  composerSmartModeActive,
   cssPixels,
   isPermissionMode,
   isThinkingLevel,
@@ -516,7 +516,9 @@ export function Composer({
   const smartTemplate = smartTemplateFromSettings(settings);
   // A snapshot the user opted out of is stored as `{ enabled: false }`, so "not
   // null" is not the test: only a real pair counts as an active smart session.
-  const smartPairActive = normalizeSmartSnapshot(activeSession?.smartMode ?? null) !== null;
+  // Without an active session the new-task draft is the only carrier of the
+  // pick, matching the thinking/permission/fast fallbacks.
+  const smartPairActive = composerSmartModeActive(activeSession, draftConfiguration);
   const providerLabelOf = (id: string) => {
     const candidate = providers.find((entry) => entry.id === id);
     return candidate ? providerDisplayName(candidate) : "";

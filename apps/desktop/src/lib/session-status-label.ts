@@ -115,3 +115,41 @@ export function sessionStatusLabel({
   if (fromDot) return fromDot;
   return status ? BY_STATUS[status] : null;
 }
+
+export interface SessionActivityLabelsInput {
+  /** The row's primary trailing word; activity labels that repeat it are skipped. */
+  trailingStatus: SessionStatusLabelText | null;
+  background: boolean;
+  activeSubagents: number;
+}
+
+/**
+ * Independent activity words for the work still running beside the session's
+ * primary state.
+ *
+ * The dot and primary word can only say one thing at a time, so a live turn
+ * ("Working") or a delegation ("N subagents") would otherwise hide the other
+ * concurrent activity. In smart mode a main turn, background Bash tasks, and
+ * delegated subagents regularly overlap, and each one is worth naming on its
+ * own. The primary word keeps its slot; these fill in whatever it did not say.
+ */
+export function sessionActivityLabels({
+  trailingStatus,
+  background,
+  activeSubagents,
+}: SessionActivityLabelsInput): SessionStatusLabelText[] {
+  const labels: SessionStatusLabelText[] = [];
+  const primaryKey = trailingStatus?.key;
+  if (activeSubagents > 0 && primaryKey !== "nav.sessionDelegatingCount") {
+    labels.push({
+      key: "nav.sessionDelegatingCount",
+      fallback: `${activeSubagents} subagent${activeSubagents === 1 ? "" : "s"}`,
+      tone: "brand",
+      values: { count: activeSubagents },
+    });
+  }
+  if (background && primaryKey !== BACKGROUND_LABEL.key) {
+    labels.push(BACKGROUND_LABEL);
+  }
+  return labels;
+}

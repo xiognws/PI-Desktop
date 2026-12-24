@@ -33,6 +33,7 @@ import {
   probeImageDimensions,
   SVG_MIME_TYPE,
   MAX_INLINE_IMAGE_BYTES,
+  MAX_OCR_IMAGE_BYTES,
   type AgentPromptAttachment,
   type MessageAttachment,
 } from "@pi-desktop/shared";
@@ -83,6 +84,8 @@ export type PreparedPromptAttachment = {
   message: MessageAttachment;
   fallbackPath: string;
   inlineData?: string;
+  /** Bytes for local OCR when the image is not inlined for the provider. */
+  ocrData?: string;
 };
 
 function pathInside(root: string, candidate: string): boolean {
@@ -317,6 +320,11 @@ export async function preparePromptAttachments(
     const read = supportsVision && size <= MAX_INLINE_IMAGE_BYTES
       ? await readFile(source.absolute)
       : undefined;
+    // Local OCR reads every image within its own bound, including the ones a
+    // non-vision provider would only receive as a path and the images past the
+    // provider's inline transport limit.
+    const ocrBytes = read ??
+      (size <= MAX_OCR_IMAGE_BYTES ? await readFile(source.absolute) : undefined);
     // A provider rejects an image past its pixel limit even when the bytes are
     // small; it takes the `@path` fallback instead of poisoning history (#1913).
     const bytes = read && !imageExceedsInlineDimensions(probeImageDimensions(read))
@@ -326,8 +334,8 @@ export async function preparePromptAttachments(
     const ref =
       source.root === "attachment" && attachment.path.trim().startsWith("attachments/")
         ? attachment.path.trim()
-        : read
-          ? ensureAttachmentBlob(dataRoot, read)
+        : ocrBytes
+          ? ensureAttachmentBlob(dataRoot, ocrBytes)
           : await ensureAttachmentBlobFromFile(dataRoot, source.absolute);
     // The user's own position for this image: the draft named its path between
     // words, so the text stays in the prompt and the transcript renders the
@@ -355,7 +363,9 @@ export async function preparePromptAttachments(
       fallbackPath,
       ...(bytes
         ? { inlineData: bytes.toString("base64") }
-        : {}),
+        : ocrBytes
+          ? { ocrData: ocrBytes.toString("base64") }
+          : {}),
     });
   }
   return prepared;

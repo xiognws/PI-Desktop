@@ -11,8 +11,9 @@
  * transcripts, the same way background sessions are.
  */
 
-import type { UiMessage } from "@pi-desktop/shared";
+import type { SubagentLiveSummary, UiMessage } from "@pi-desktop/shared";
 
+import { isSubagentRunning } from "../../../lib/subagent-live";
 import { liveSubagentAgentCounts } from "../../../lib/subagent-liveness";
 import { collectDelegationStatuses } from "../../../lib/subagent-topology";
 
@@ -112,4 +113,41 @@ export function delegatingCountsFromTranscripts(
 ): DelegatingSessionCounts {
   const counts = runningSubagentsBySession(transcripts, isTurnLive);
   return counts.size === 0 ? EMPTY_DELEGATING_COUNTS : counts;
+}
+
+/** Running subagents in one scheduler snapshot. */
+export function runningSubagentCount(
+  subagents: readonly SubagentLiveSummary[],
+): number {
+  let running = 0;
+  for (const item of subagents) {
+    if (isSubagentRunning(item)) running += 1;
+  }
+  return running;
+}
+
+/**
+ * Fold the sidecar scheduler's live snapshots into the transcript-derived
+ * counts. The scheduler registry is the runtime's own liveness truth, so it
+ * stays valid after the parent turn ends — exactly the window where the
+ * transcript mapper must reconstruct leftover `running` Task nodes as
+ * `aborted` (turnLive=false) and would otherwise report zero. The transcript
+ * pass keeps covering sessions the renderer has not received a snapshot for
+ * yet, so a session whose store entry is simply absent is never downgraded.
+ */
+export function mergeLiveDelegatingCounts(
+  transcriptCounts: DelegatingSessionCounts,
+  liveBySession: Readonly<Record<string, readonly SubagentLiveSummary[]>>,
+): DelegatingSessionCounts {
+  let merged: Map<string, number> | undefined;
+  for (const [sessionId, subagents] of Object.entries(liveBySession)) {
+    const live = runningSubagentCount(subagents);
+    const fromTranscript = transcriptCounts.get(sessionId) ?? 0;
+    if (live > fromTranscript) {
+      merged ??= new Map(transcriptCounts);
+      merged.set(sessionId, live);
+    }
+  }
+  if (!merged) return transcriptCounts;
+  return merged.size === 0 ? EMPTY_DELEGATING_COUNTS : merged;
 }

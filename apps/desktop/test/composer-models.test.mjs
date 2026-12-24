@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import { smartTemplateFromSettings, snapshotFromTemplate } from "@pi-desktop/shared";
 import {
   composerModelBadges,
   composerModelBinding,
@@ -9,7 +10,10 @@ import {
   composerModelsForProvider,
   sameComposerModelId,
 } from "../src/lib/composer-models.ts";
-import { thinkingProviderForModel } from "../src/features/chat/composer/model.ts";
+import {
+  composerSmartModeActive,
+  thinkingProviderForModel,
+} from "../src/features/chat/composer/model.ts";
 
 const binding = (id) => ({
   id,
@@ -424,4 +428,54 @@ test("unlisted configured models leave the menu without deleting bindings or cha
   assert.deepEqual(composerModelsForProvider({ id: "relay", defaultModelId: "beta" }, [
     { ...model("beta"), discoveryState: "unlisted" },
   ]), []);
+});
+
+// A new task has no session until `session.create` returns, so the smart pick
+// lives on `draftConfiguration.smartMode` until then. The chip and the model
+// menu row must reflect it immediately, exactly as the thinking/permission/
+// fast derivations already do.
+test("the chip follows the draft's smart pick before a session exists", () => {
+  const template = smartTemplateFromSettings({
+    smartModeMainProviderId: "strong",
+    smartModeMainModelId: "strong-1",
+    smartModeSubProviderId: "cheap",
+    smartModeSubModelId: "cheap-1",
+  });
+  assert.ok(template);
+  const smartMode = snapshotFromTemplate(template);
+
+  // New task: the pick the composer stores for the draft activates the mode.
+  assert.equal(
+    composerSmartModeActive(null, { modelId: "strong-1", smartMode }),
+    true,
+    "draft smart pick must activate the chip without an active session",
+  );
+  assert.equal(
+    composerSmartModeActive(undefined, { smartMode }),
+    true,
+    "an undefined active session still falls back to the draft",
+  );
+
+  // A session that left the mode does not resurrect from an older draft.
+  assert.equal(composerSmartModeActive({ smartMode: null }, { smartMode }), false);
+  assert.equal(composerSmartModeActive({ smartMode: undefined }, { smartMode }), false);
+
+  // A session with a real pair stays on regardless of the draft.
+  assert.equal(composerSmartModeActive({ smartMode }, { smartMode: null }), true);
+  assert.equal(composerSmartModeActive({ smartMode }, null), true);
+
+  // No session and no draft pick: ordinary model mode.
+  assert.equal(composerSmartModeActive(null, { modelId: "strong-1" }), false);
+  assert.equal(composerSmartModeActive(null, null), false);
+  assert.equal(composerSmartModeActive(null, undefined), false);
+
+  // Half a pair is not a mode, on either side of the fallback.
+  assert.equal(
+    composerSmartModeActive(null, { smartMode: { main: template.main } }),
+    false,
+  );
+  assert.equal(
+    composerSmartModeActive({ smartMode: { sub: template.sub } }, { smartMode }),
+    false,
+  );
 });

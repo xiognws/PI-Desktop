@@ -2,6 +2,13 @@ use super::*;
 use crate::agent_capabilities::test_support;
 use tempfile::tempdir;
 
+#[path = "tests_curator.rs"]
+mod curator;
+#[path = "tests_lifecycle.rs"]
+mod lifecycle;
+#[path = "tests_usage.rs"]
+mod usage;
+
 fn input(name: &str, level: &str, project_path: Option<&str>) -> UserSkillInput {
     UserSkillInput {
         name: Some(name.into()),

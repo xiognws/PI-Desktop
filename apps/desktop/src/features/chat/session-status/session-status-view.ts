@@ -25,6 +25,7 @@ import {
   type SidebarSessionStatus,
 } from "../../../lib/sidebar-session-status";
 import {
+  sessionActivityLabels,
   sessionStatusLabel,
   type SessionStatusLabelText,
 } from "../../../lib/session-status-label";
@@ -58,6 +59,8 @@ export interface SessionStatusView {
   leadDot: boolean;
   /** Trailing text (state name in words), null when the row says nothing. */
   trailingStatus: SessionStatusLabelText | null;
+  /** Concurrent activity words the primary trailing word does not already say. */
+  activityLabels: SessionStatusLabelText[];
   activeSubagents: number;
   /** Raw signals this view was derived from, for row-specific overrides. */
   signals: SessionStatusSignals;
@@ -92,12 +95,18 @@ export function deriveSessionStatusView(
     status,
     activeSubagents: input.activeSubagents,
   });
+  const activityLabels = sessionActivityLabels({
+    trailingStatus,
+    background: input.background,
+    activeSubagents: input.activeSubagents,
+  });
   return {
     status,
     dot,
     newDot,
     leadDot,
     trailingStatus,
+    activityLabels,
     activeSubagents: input.activeSubagents,
     signals: input,
   };

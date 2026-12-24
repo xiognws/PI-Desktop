@@ -88,8 +88,12 @@ const REQUIRED_ANCHORS = [
     anyOf: ["electron main must remain a thin orchestrator", "electron main stays a thin orchestrator"],
   },
   {
-    id: "no-local-main-before-e2e",
-    anyOf: ["merge task → local main"],
+    id: "merge-task-into-local-main",
+    anyOf: ["merge the task branch into local `main`", "merge task branch into local `main`"],
+  },
+  {
+    id: "push-from-local-main",
+    anyOf: ["push local `main` to `origin/main`", "push from local `main` to `origin/main`"],
   },
   {
     id: "pr-contains-latest-main",

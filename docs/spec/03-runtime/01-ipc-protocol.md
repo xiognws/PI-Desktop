@@ -1021,10 +1021,12 @@ and a shown notification restores/shows and focuses the window before emitting
 task notification contract. Native delivery is best-effort; the durable
 inbox remains authoritative when the OS suppresses a banner. On Windows,
 Electron Main registers `net.aiuo.pi-desktop` as the process AppUserModelID
-before readiness and before any window is created. The ID matches the NSIS
-package identity so notification attribution, notification settings, taskbar
-grouping, and installed shortcuts resolve to `PI-Desktop`, never the stock
-Electron host.
+before readiness and before any window is created in packaged builds, and the
+development-only `net.aiuo.pi-desktop.dev` in development builds. The packaged
+ID matches the packaged application identity so notification attribution,
+notification settings, taskbar grouping, and installed shortcuts resolve to
+`PI-Desktop`, never the stock Electron host, while development shortcuts cannot
+claim the packaged taskbar identity.
 
 Task native objects are retained by durable notification id, with at most one
 live object per id. Replayed `showNative` requests do not create a second

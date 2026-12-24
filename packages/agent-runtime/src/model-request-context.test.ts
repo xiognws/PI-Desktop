@@ -58,6 +58,18 @@ describe("final selected-model context", () => {
       code: "CONTEXT_COMPACTION_FAILED", retriable: false, details: { origin: "local" },
     });
   });
+  it("defers to a supplied trigger instead of the raw context threshold", async () => {
+    const f = fixture();
+    let allow = false;
+    await prepareModelRequestContext({ ...f.preparation, trigger: () => allow });
+    expect(f.compactions()).toBe(0);
+    allow = true;
+    await prepareModelRequestContext({
+      ...f.preparation,
+      trigger: budget => budget.tokens >= 0 && allow,
+    });
+    expect(f.compactions()).toBe(1);
+  });
   it("stops below the hard limit before steering is polled when compaction fails", async () => {
     const f = fixture();
     await expect(prepareModelRequestContext({ ...f.preparation,

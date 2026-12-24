@@ -120,7 +120,10 @@ test("sidebar terminal outcomes are lifecycle-backed and notification-backed", (
 });
 
 test("task and interactive native notifications keep separate visibility rules", () => {
-  assert.match(mainSource, /app\.setAppUserModelId\(APP_ID\)/);
+  assert.match(
+    mainSource,
+    /app\.setAppUserModelId\(isDevelopmentBuild \? `\$\{APP_ID\}\.dev` : APP_ID\)/,
+  );
   assert.match(mainSource, /mainWindow\.isFocused\(\)/);
   assert.match(mainSource, /SystemNotification\.isSupported\(\)/);
   assert.match(mainSource, /new SystemNotification/);

@@ -37,6 +37,7 @@ import { formatSkillToolContent, type LoadedSkillDocument } from "../skill-docum
 import { currentSystemProxyRelayUrl } from "../network-proxy";
 import type { ExpertServices } from "../experts";
 import { clearActiveBackgroundSubagents, recordActiveBackgroundSubagents } from "./background-subagent-registry";
+import { registerReadToolResultTool } from "./read-tool-result-local-tool";
 
 export type SidecarRuntimeDependencies = {
   runtimeState: RuntimeState;
@@ -682,6 +683,7 @@ export function createSidecarRuntime({
     onGrant: grant => publishComputerGrant(grant),
     log: (message, data) => logger.app("runtime", "warn", message, data),
   }));
+  registerReadToolResultTool(s, () => runtimeState.host);
   s.setLocalTool("BrowserPreview", async ({ args, sessionId }) => {
     const raw = String((args as { path?: unknown })?.path ?? "").trim();
     if (!raw) {

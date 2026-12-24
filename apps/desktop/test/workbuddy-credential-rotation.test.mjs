@@ -22,7 +22,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { createRequire } from "node:module";
 
@@ -139,4 +139,35 @@ test("no credential at all still says so, and names where it looked", async () =
   const files = scratch();
   const store = storeFor(files);
   await assert.rejects(() => store.resolve(), /no signed-in WorkBuddy account found/u);
+});
+
+test("WorkBuddy 5.13+ auth in ~/.workbuddy/auth outranks the legacy CodeBuddyExtension copy", () => {
+  // WorkBuddy 5.13 moved its desktop login state to ~/.workbuddy/auth and left
+  // the CodeBuddyExtension file behind as a stale copy. Reading the old file
+  // first made the gateway report a live session as dead.
+  const variant = { ...VARIANT, env: "WORKBUDDY_TEST_UNSET_AUTH_FILE" };
+  const store = new core.WorkBuddyCredentialStore({
+    variant,
+    refresh: async () => {
+      throw new Error("refresh must not be called while reading candidates");
+    },
+  });
+
+  const candidates = store.resolveDesktopCandidates();
+  assert.equal(candidates[0], join(homedir(), ".workbuddy", "auth", "workbuddy-desktop.info"));
+  assert.ok(candidates.length > 1, "legacy locations stay as fallbacks for older WorkBuddy builds");
+  assert.equal(new Set(candidates).size, candidates.length, "candidates are deduplicated");
+});
+
+test("WorkBuddy AI keeps its own filename under the new auth directory", () => {
+  const ai = core.WORKBUDDY_VARIANTS.find((variant) => variant.id === "workbuddy-ai");
+  assert.ok(ai !== undefined);
+  const store = new core.WorkBuddyCredentialStore({
+    variant: { ...ai, env: "WORKBUDDY_TEST_UNSET_AI_AUTH_FILE" },
+    refresh: async () => {
+      throw new Error("refresh must not be called while reading candidates");
+    },
+  });
+
+  assert.equal(store.resolveDesktopCandidates()[0], join(homedir(), ".workbuddy", "auth", ai.desktopFilename));
 });

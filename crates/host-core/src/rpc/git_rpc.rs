@@ -230,11 +230,11 @@ async fn commit(
         } else {
             String::new()
         };
+        let named = format!("{}{tail}", named.join(", "));
         return Ok(refused(format!(
-            "the index also holds {} file(s) this review does not cover ({}); \
+            "the index also holds {} file(s) this review does not cover ({named}); \
              commit or unstage them first",
             outside.len(),
-            format!("{}{tail}", named.join(", "))
         )));
     }
 

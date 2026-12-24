@@ -8,6 +8,12 @@
 export const MAX_INLINE_IMAGE_BYTES = 10_000_000;
 
 /**
+ * Maximum raw image size local OCR will read. Local OCR never sends bytes to a
+ * provider, so this stays separate from the inline transport bound.
+ */
+export const MAX_OCR_IMAGE_BYTES = 30_000_000;
+
+/**
  * Maximum aggregate raw image bytes inlined into V8 memory during history restoration.
  * Bounds total base64 memory footprint to protect against sidecar heap exhaustion (#1077).
  */

@@ -49,6 +49,7 @@ function harness({
   busyPorts = [],
   fetchImpl,
   log,
+  onCatalogChanged,
 } = {}) {
   const calls = [];
   const spawned = [];
@@ -146,6 +147,7 @@ function harness({
     readApiKey: async () => API_KEY,
     fetchImpl: fetchImpl ?? builtFetchImpl,
     log: log ?? (() => {}),
+    ...(onCatalogChanged === undefined ? {} : { onCatalogChanged }),
     healthPollMs: 1,
     healthTimeoutMs: healthy ? 200 : 5,
     // The cold-start retry is one more attempt per failed gateway; tests drive it
@@ -213,13 +215,63 @@ function harnessWithLogs() {
   };
 }
 
-test("a disabled provider starts nothing and writes nothing", async () => {
+test("a disabled provider starts nothing and writes no provider fields", async () => {
   const { supervisor, calls, spawned } = harness({
     settings: { inAppProvider: { workbuddy: { enabled: false } } },
   });
   await supervisor.start();
   assert.deepEqual(spawned, []);
-  assert.deepEqual(calls, []);
+  assert.ok(
+    calls.every((call) => call.method === "providers.list"),
+    "boot may look up the row to disable it, but must not publish one",
+  );
+});
+
+test("a disabled provider disables a row the previous run left enabled", async () => {
+  let changed = 0;
+  const rows = [{ id: "row-1", vendorKey: inAppProviderVendorKey("workbuddy"), enabled: true }];
+  const { supervisor, spawned, providerRows } = harness({
+    settings: { inAppProvider: { workbuddy: { enabled: false } } },
+    rows,
+    onCatalogChanged: () => {
+      changed += 1;
+    },
+  });
+
+  await supervisor.start();
+
+  assert.deepEqual(spawned, []);
+  assert.equal(providerRows[0].enabled, false);
+  assert.equal(changed, 1, "the renderer is told so its model picker drops the stale row");
+});
+
+test("switching a gateway off disables its row and switching it on re-enables it", async () => {
+  let changed = 0;
+  const rows = [{ id: "row-1", vendorKey: inAppProviderVendorKey("workbuddy"), enabled: true }];
+  const { supervisor, calls, providerRows } = harness({
+    rows,
+    onCatalogChanged: () => {
+      changed += 1;
+    },
+  });
+  await supervisor.start();
+  const beforeOff = changed;
+
+  await supervisor.setEnabled("workbuddy", false);
+  assert.equal(providerRows[0].enabled, false);
+  assert.equal(
+    calls.filter((call) => call.method === "providers.update").at(-1).params.enabled,
+    false,
+  );
+  assert.equal(changed, beforeOff + 1);
+
+  await supervisor.setEnabled("workbuddy", true);
+  assert.equal(providerRows[0].enabled, true);
+  assert.equal(
+    calls.filter((call) => call.method === "providers.update").at(-1).params.enabled,
+    true,
+  );
+  assert.ok(changed > beforeOff + 1);
 });
 
 test("a healthy gateway registers the provider row exactly once", async () => {
@@ -791,6 +843,27 @@ test("credits reads are logged with decision fields and repeated verdicts are co
   const unknownLog = supervisorLogs(creditLogs).at(-1);
   assert.equal(unknownLog.providerId, "nope");
   assert.equal(unknownLog.reason, "unavailable");
+});
+
+test("provider-row changes flow from main to the renderer model list", () => {
+  const protocol = read("../../../packages/shared/src/protocol.ts");
+  assert.match(protocol, /inAppProvidersChanged: "pi-desktop\/in-app-providers\/event\/changed"/);
+
+  const mainIndex = read("../electron/main/index.ts");
+  assert.match(
+    mainIndex,
+    /onCatalogChanged: \(\) => sendToRenderer\(IPC\.event\.inAppProvidersChanged, \{\}\)/,
+  );
+
+  const apiSource = read("../src/lib/api.ts");
+  assert.match(apiSource, /onInAppProvidersChanged: \(listener: \(\) => void\) =>/);
+
+  const shell = read("../src/features/app/useAppShellRuntime.tsx");
+  assert.match(shell, /refreshProviderList/);
+  assert.match(shell, /api\.onInAppProvidersChanged\(refresh\)/);
+
+  const card = read("../src/components/settings/InAppProviderCard.tsx");
+  assert.match(card, /refreshProviderList\(\)/);
 });
 
 test("main and renderer agree on the channel names", () => {

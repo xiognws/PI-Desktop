@@ -19,6 +19,7 @@ import {
   type ModelBinding,
   type OAuthVendor,
   type ProviderPublic,
+  type ProxyRouteInfo,
 } from "@pi-desktop/shared";
 import { api } from "../../lib/api";
 import { useAppStore } from "../../stores/app-store";
@@ -26,6 +27,7 @@ import { pairsToRecord, recordToPairs } from "../extensions/KeyValueRows";
 import { OverlayBackdrop, Button, Field, HelpIcon, Input, portalOverlay } from "../ui";
 import { ProviderHeadersEditor } from "./ProviderHeadersEditor";
 import { useProviderModels } from "./useProviderModels";
+import { proxyRouteHint } from "./models-fetch-error-copy";
 import { ModelSelectionPanes, useModelSelection } from "./ModelSelectionPanes";
 import { ProviderConnectionFields } from "./ProviderConnectionFields";
 import { useProbeFeedback } from "./useProbeFeedback";
@@ -331,18 +333,23 @@ export function ProviderSetupDialog({
         ok?: boolean;
         message?: string;
         status?: number;
+        proxy?: ProxyRouteInfo;
       };
       if (result?.ok) {
         showToast(t("settings.testOk"), { variant: "success" });
         return;
       }
-      showToast(
+      const reason =
         result?.message ||
-          (result?.status
-            ? t("settings.testFailedStatus", { status: result.status })
-            : t("settings.testFailed")),
-        { variant: "error" },
-      );
+        (result?.status
+          ? t("settings.testFailedStatus", { status: result.status })
+          : t("settings.testFailed"));
+      /*
+        The route only travels with a failure that got no answer at all: when a
+        server answered with a status, the status is the explanation.
+      */
+      const route = result?.status ? null : proxyRouteHint(result?.proxy, t);
+      showToast(route ? `${reason} · ${route}` : reason, { variant: "error" });
     } catch (cause) {
       showToast(cause instanceof Error ? cause.message : String(cause), {
         variant: "error",

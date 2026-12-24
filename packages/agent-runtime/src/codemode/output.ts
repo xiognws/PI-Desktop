@@ -5,8 +5,10 @@
  */
 import type { ImageContent, TextContent } from "@earendil-works/pi-ai";
 import type { CodemodeOutputItem, CodemodeResult } from "@earendil-works/pi-codemode";
+import { readImageFirst, type ImageFirstReadingReader } from "../image-first-reading.js";
 import { CODEMODE_CHARS_PER_TOKEN } from "./limits.js";
 import type { NestedCallRecord } from "./nested-calls.js";
+
 
 type Item = TextContent | ImageContent;
 
@@ -24,14 +26,33 @@ function valueText(value: unknown): string {
  * because providers join adjacent text blocks without a separator. Console
  * lines follow the rest in one `<console_output>` block.
  */
-function layout(output: readonly CodemodeOutputItem[]): Item[] {
+async function layout(
+  output: readonly CodemodeOutputItem[],
+  vision: boolean,
+  read: ImageFirstReadingReader | undefined,
+): Promise<Item[]> {
   const total = output.filter((item) => item.type === "text" && !item.console).length;
   const items: Item[] = [];
   const consoleLines: string[] = [];
   let index = 0;
   for (const item of output) {
     if (item.type === "image") {
-      items.push({ type: "image", data: item.data, mimeType: item.mimeType });
+      // A script's `image(dataUrl)` output is read by the built-in local OCR
+      // first, like every other image that enters a model context. Without a
+      // reader (a session that has no local engine) the picture goes through
+      // exactly as before.
+      const reading = read
+        ? await readImageFirst(
+            { data: item.data, mimeType: item.mimeType },
+            vision,
+            item.mimeType,
+            read,
+          )
+        : vision
+          ? { kind: "image" as const }
+          : { kind: "none" as const };
+      if (reading.kind === "text") items.push({ type: "text", text: reading.text });
+      else if (reading.kind === "image") items.push({ type: "image", data: item.data, mimeType: item.mimeType });
     } else if (item.console) {
       consoleLines.push(item.text);
     } else {
@@ -101,15 +122,16 @@ function errorHead(result: Extract<CodemodeResult, { ok: false }>): string {
   }
 }
 
-export function formatScriptResult(
+export async function formatScriptResult(
   result: CodemodeResult,
   calls: readonly NestedCallRecord[],
   maxOutputTokens: number,
   wallMs: number,
-): { content: Item[]; truncated: boolean } {
+  imageFirst: { vision: boolean; read?: ImageFirstReadingReader },
+): Promise<{ content: Item[]; truncated: boolean }> {
   const output = [...result.output];
   if (result.ok && result.value !== undefined) output.push({ type: "text", text: valueText(result.value) });
-  const items = layout(output);
+  const items = await layout(output, imageFirst.vision, imageFirst.read);
   if (!result.ok) items.push({ type: "text", text: `Script error:\n${errorHead(result)}\n\n${callSummary(calls)}` });
   const bounded = truncate(joinText(items), maxOutputTokens);
   const header = `${result.ok ? "Script completed" : "Script failed"}\nWall time ${(wallMs / 1000).toFixed(1)} seconds\nOutput:\n`;

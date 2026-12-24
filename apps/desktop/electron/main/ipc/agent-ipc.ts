@@ -14,7 +14,7 @@ import { toSidecarModeDefinition } from "../runtime/mode-sidecar-definition";
 import { goalPromptMode, goalStartRequested } from "../runtime/goal-start";
 import { expandSlashInvocation, visionFromModelConfig, type ComposerTemplate } from "@pi-desktop/agent-runtime";
 import { appendPromptFallbackPaths, durableUserMessageId, preparePromptAttachments, type PreparedPromptAttachment } from "../prompt-attachments";
-import { prepareImagePrompt } from "../image-prompt";
+import { preparePromptImageAttachments } from "../image-prompt";
 import { ocrImageBytesCached } from "../image-ocr-cache.ts";
 import { resolveSessionReferences } from "../session-references";
 import { resolvePromptAgentMentions } from "../agent-mentions";
@@ -247,9 +247,22 @@ export function registerAgentIpc({
       const turn = { sessionId: req.sessionId, turnId: req.expectedTurnId };
       const skill = mcpExpansion ? null : await expandSteeringSkills(req.content, composerCommandService, session, context.remoteWorkspace, turnSkillSources, turn);
       const steerContent = mcpExpansion?.expanded ?? skill?.expanded ?? req.content;
-      const prepared = await preparePromptAttachments(
+      const preparedAttachments = await preparePromptAttachments(
         dataDir, req.sessionId, localProjectPath, req.attachments ?? [],
         context.supportsVision, steerContent,
+      );
+      // Steer is a model context too: every image is read by the built-in
+      // local OCR first, exactly as a prompt is. A failed reading keeps the
+      // picture for vision, so the turn is never lost to the local engine.
+      const preparedImages = await preparePromptImageAttachments(
+        steerContent,
+        preparedAttachments,
+        (data, mimeType) => ocrImageBytesCached(data, mimeType),
+      );
+      const prepared = preparedImages.visibleAttachments;
+      const ocredSteerContent = appendPromptFallbackPaths(
+        preparedImages.content,
+        prepared,
       );
       const queuedMessageIds = agentHostBridge?.queue.list(req.sessionId).flatMap(({ userMessageId }) =>
         userMessageId ? [{ id: userMessageId }] : [],
@@ -280,7 +293,7 @@ export function registerAgentIpc({
       const message: UiMessage = {
         id: messageId,
         role: "user",
-        content: steerContent,
+        content: ocredSteerContent,
         ...(skill ? { command: skill.command, skillMentions: skill.skillMentions } : {}),
         ...(mcpExpansion ? { command: mcpExpansion.command } : {}),
         status: "complete",
@@ -295,7 +308,7 @@ export function registerAgentIpc({
       try {
         result = await sidecar.call<{ accepted: boolean; turnId: string }>("agent.steer", {
           sessionId: req.sessionId, expectedTurnId: req.expectedTurnId, message,
-          content: appendPromptFallbackPaths(steerContent, prepared),
+          content: ocredSteerContent,
           ...(mcpExpansion ? { mcpServerIds: mcpExpansion.mcpServerIds, mcpToolNames: mcpExpansion.mcpToolNames } : {}),
           attachments: prepared.filter((attachment) => attachment.inlineData || attachment.message.lineRange).map((attachment) => ({
             path: attachment.message.ref, name: attachment.message.name, kind: attachment.message.kind,
@@ -727,48 +740,19 @@ export function registerAgentIpc({
           : undefined,
       content: req.content,
     });
-    const modelContent = sessionMessage?.content ?? appendPromptFallbackPaths(promptContent, preparedAttachments);
-
     // One preparation for both consumers: the durable user message and the
     // model prompt must say the same thing. Without this, the transcript keeps
     // the raw `@path` while the provider receives OCR text.
-    const inlineAttachments = preparedAttachments
-      .filter(
-        (attachment): attachment is PreparedPromptAttachment & { inlineData: string } =>
-          typeof attachment.inlineData === "string",
-      )
-      .map((attachment) => ({
-        path: attachment.message.ref,
-        name: attachment.message.name,
-        kind: attachment.message.kind,
-        mimeType: attachment.message.mimeType,
-        size: attachment.message.size,
-        data: attachment.inlineData,
-        ...(attachment.message.inlinePath
-          ? { inlinePath: attachment.message.inlinePath }
-          : {}),
-      }));
-    const preparedImagePrompt = await prepareImagePrompt(
-      { content: modelContent, attachments: inlineAttachments, supportsVision },
+    const baseContent = sessionMessage?.content ?? promptContent;
+    const preparedImages = await preparePromptImageAttachments(
+      baseContent,
+      preparedAttachments,
       (data, mimeType) => ocrImageBytesCached(data, mimeType),
     );
-    const ocredContent =
-      typeof preparedImagePrompt.params.content === "string"
-        ? preparedImagePrompt.params.content
-        : modelContent;
-    const ocredInlineAttachments = Array.isArray(preparedImagePrompt.params.attachments)
-      ? preparedImagePrompt.params.attachments as typeof inlineAttachments
-      : inlineAttachments;
-    const keptInlineRefs = new Set(
-      ocredInlineAttachments
-        .map((item) => (item && typeof item === "object" && "path" in item ? String(item.path) : ""))
-        .filter(Boolean),
-    );
-    // An image whose bytes were read locally no longer travels as an attachment:
-    // neither in the durable transcript chip nor in the provider request.
-    const visibleAttachments = preparedAttachments.filter(
-      (attachment) => !attachment.inlineData || keptInlineRefs.has(attachment.message.ref),
-    );
+    const ocredContent = sessionMessage
+      ? preparedImages.content
+      : appendPromptFallbackPaths(preparedImages.content, preparedImages.visibleAttachments);
+    const visibleAttachments = preparedImages.visibleAttachments;
 
     let userMessageId = durableUserMessageId(
       req.messageId,

@@ -21,6 +21,8 @@ await build({
         delegatingSessionsFromTranscripts,
         delegatingCountsFromTranscripts,
         overlayActiveTranscript,
+        mergeLiveDelegatingCounts,
+        runningSubagentCount,
         EMPTY_DELEGATING_SESSIONS,
         EMPTY_DELEGATING_COUNTS,
       } from "./src/features/chat/delegation/delegating-sessions";
@@ -39,6 +41,8 @@ const {
   delegatingSessionsFromTranscripts,
   delegatingCountsFromTranscripts,
   overlayActiveTranscript,
+  mergeLiveDelegatingCounts,
+  runningSubagentCount,
   EMPTY_DELEGATING_SESSIONS,
   EMPTY_DELEGATING_COUNTS,
 } = require(bundlePath);
@@ -245,4 +249,79 @@ test("a freshly dispatched worker with no tool row yet still trusts the Task", (
     "s-a": [taskMessage("d1", "success", "running"), lifecycleRow("d1", "running")],
   };
   assert.equal(delegatingCountsFromTranscripts(transcripts, () => true).get("s-a"), 1);
+});
+
+function liveSubagent(delegationId, status) {
+  return {
+    delegationId,
+    sessionId: "s-a",
+    agentName: "reviewer",
+    status,
+    turns: 1,
+    toolCalls: 2,
+    startedAt: 0,
+  };
+}
+
+test("the scheduler snapshot counts only running subagents", () => {
+  assert.equal(
+    runningSubagentCount([
+      liveSubagent("d1", "running"),
+      liveSubagent("d2", "running"),
+      liveSubagent("d3", "completed"),
+      liveSubagent("d4", "aborted"),
+      liveSubagent("d5", "failed"),
+    ]),
+    2,
+  );
+  assert.equal(runningSubagentCount([]), 0);
+});
+
+test("a live scheduler snapshot revives the count after the parent turn ends", () => {
+  // The transcript mapper must reconstruct leftover running Task nodes as
+  // aborted once the turn is no longer live, so the transcript pass alone
+  // reports nothing; the sidecar registry is the liveness truth in that
+  // window and must keep the "N subagents" state lit.
+  const transcripts = {
+    "s-a": [taskMessage("d1", "success", "running"), lifecycleRow("d1", "running")],
+  };
+  assert.equal(
+    delegatingCountsFromTranscripts(transcripts, () => false),
+    EMPTY_DELEGATING_COUNTS,
+    "precondition: the transcript pass drops a settled turn's leftovers",
+  );
+  const merged = mergeLiveDelegatingCounts(
+    delegatingCountsFromTranscripts(transcripts, () => false),
+    { "s-a": [liveSubagent("d1", "running"), liveSubagent("d2", "running")] },
+  );
+  assert.equal(merged.get("s-a"), 2);
+});
+
+test("the live fold never downgrades the transcript reduction", () => {
+  const transcripts = {
+    "s-a": [
+      taskMessage("d1", "success", "running"),
+      lifecycleRow("d1", "running"),
+      taskMessage("d2", "success", "running"),
+      lifecycleRow("d2", "running"),
+    ],
+  };
+  const counts = delegatingCountsFromTranscripts(transcripts, () => true);
+  const merged = mergeLiveDelegatingCounts(counts, {
+    "s-a": [liveSubagent("d1", "running")],
+  });
+  assert.equal(merged.get("s-a"), 2, "a thinner snapshot must not shrink the count");
+});
+
+test("sessions without a scheduler snapshot keep their transcript count", () => {
+  const transcripts = {
+    "s-a": [taskMessage("d1", "success", "running"), lifecycleRow("d1", "running")],
+  };
+  const counts = delegatingCountsFromTranscripts(transcripts, () => true);
+  assert.equal(mergeLiveDelegatingCounts(counts, {}).get("s-a"), 1);
+  assert.equal(
+    mergeLiveDelegatingCounts(counts, { "s-b": [liveSubagent("d9", "completed")] }),
+    counts,
+    "no live claim means the transcript map passes through unchanged",
+  );
 });

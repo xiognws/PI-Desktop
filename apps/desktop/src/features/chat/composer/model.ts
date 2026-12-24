@@ -10,6 +10,7 @@ import type {
 import {
   BUILTIN_MODE_IDS,
   isSessionThinkingLevel,
+  normalizeSmartSnapshot,
   PERMISSION_MODES,
   sessionThinkingMenuLevels,
 } from "@pi-desktop/shared";
@@ -84,6 +85,23 @@ export function isPermissionMode(value: unknown): value is PermissionMode {
     typeof value === "string" &&
     PERMISSION_MODES.includes(value as PermissionMode)
   );
+}
+
+/**
+ * Resolve the smart pair the composer chip and menu row highlight.
+ *
+ * A conversation with a session reads its own snapshot. The new-task draft has
+ * no session yet, so the smart pick kept on `draftConfiguration.smartMode` is
+ * the only signal the chip has: reading only `activeSession.smartMode` left
+ * the chip on the model name until `session.create` returned, while the
+ * thinking/permission/fast derivations already fall back to the draft.
+ */
+export function composerSmartModeActive(
+  activeSession: { smartMode?: unknown } | null | undefined,
+  draftConfiguration: { smartMode?: unknown } | null | undefined,
+): boolean {
+  if (activeSession) return normalizeSmartSnapshot(activeSession.smartMode ?? null) !== null;
+  return normalizeSmartSnapshot(draftConfiguration?.smartMode ?? null) !== null;
 }
 
 /**

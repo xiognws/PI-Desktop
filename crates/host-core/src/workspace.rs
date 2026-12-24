@@ -216,6 +216,33 @@ const MAX_DANGLING_LINK_HOPS: usize = 32;
 /// write follows the link and creates its target wherever it points. Instead
 /// the link target is read and resolution restarts from it so the caller's
 /// containment check sees the real destination.
+#[cfg(windows)]
+fn respell_existing_ancestor(normalized: &Path) -> PathBuf {
+    // Walk up to the deepest existing ancestor and canonicalize it. That
+    // re-spells 8.3 short-name components the way `simple_canonicalize` spells
+    // the root; a nonexistent tail is re-appended verbatim.
+    let mut existing = normalized.to_path_buf();
+    let mut tail: Vec<std::ffi::OsString> = Vec::new();
+    while existing.symlink_metadata().is_err() {
+        match (existing.parent(), existing.file_name()) {
+            (Some(parent), Some(name)) => {
+                tail.push(name.to_os_string());
+                existing = parent.to_path_buf();
+            }
+            _ => return normalized.to_path_buf(),
+        }
+    }
+    match simple_canonicalize(&existing) {
+        Ok(mut spelled) => {
+            for part in tail.iter().rev() {
+                spelled.push(part);
+            }
+            spelled
+        }
+        Err(_) => normalized.to_path_buf(),
+    }
+}
+
 fn resolve_with_existing_ancestor(normalized: PathBuf) -> Result<PathBuf, String> {
     let mut current = normalized;
     for _ in 0..MAX_DANGLING_LINK_HOPS {
@@ -279,7 +306,17 @@ pub fn resolve_in_workspace(workspace_root: &Path, input: &str) -> Result<PathBu
         root.join(input)
     };
 
-    let normalized = normalize_lexical(&candidate);
+    let mut normalized = normalize_lexical(&candidate);
+    // An absolute candidate may spell an ancestor with 8.3 short names
+    // (`ADMINI~1`) while the canonicalized root spells it out. Lexical
+    // containment would falsely refuse, so re-spell the deepest existing
+    // ancestor through the same canonicalization the root went through
+    // before the containment check. The symlink-aware resolution below
+    // still runs and re-checks containment.
+    #[cfg(windows)]
+    if Path::new(input).is_absolute() {
+        normalized = respell_existing_ancestor(&normalized);
+    }
     if !path_is_within(&root, &normalized) {
         return Err("PATH_OUTSIDE_WORKSPACE".into());
     }

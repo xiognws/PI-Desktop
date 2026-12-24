@@ -55,3 +55,26 @@ test("other HTTP statuses keep the code; unknown errors keep a short detail", ()
   assert.equal(describeModelsFetchError("").kind, "unknown");
   assert.equal(describeModelsFetchError().kind, "unknown");
 });
+
+test("Chromium net:: codes classify as the transport failure they are", () => {
+  // The underscores defeat the `\b`-anchored names, so without an explicit rule
+  // the real Electron failure lands in the generic copy and cannot be acted on.
+  const closed = describeModelsFetchError("net::ERR_CONNECTION_CLOSED");
+  assert.equal(closed.kind, "network");
+  assert.equal(closed.summaryKey, "errors.NETWORK_ERROR");
+  assert.equal(describeModelsFetchError("net::ERR_CONNECTION_RESET").kind, "network");
+  assert.equal(describeModelsFetchError("net::ERR_NAME_NOT_RESOLVED").kind, "network");
+  assert.equal(describeModelsFetchError("net::ERR_EMPTY_RESPONSE").kind, "network");
+  assert.equal(describeModelsFetchError("net::ERR_TIMED_OUT").kind, "timeout");
+
+  // A status in the message still wins: a server answered, this is not a route.
+  assert.equal(
+    describeModelsFetchError("Failed to fetch models (404) net::ERR_HTTP_RESPONSE_CODE_FAILURE").kind,
+    "notFound",
+  );
+  // Plain prose that merely mentions an error code word is untouched.
+  assert.equal(
+    describeModelsFetchError("provider unavailable: upstream reset").kind,
+    "unknown",
+  );
+});

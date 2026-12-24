@@ -133,24 +133,27 @@ test("every catalog can say all of it", async () => {
   }
 });
 
-test("the row mounts the hint on the left and moves the location beside the branch", async () => {
+test("the row keeps the hint on the left and the location and git info on the right", async () => {
   const bar = await readApp("src/features/chat/composer/ComposerEnvironmentBar.tsx");
-  // One switch decides the left slot, so the row keeps one height in both
-  // states and the transcript above never moves.
+  // One switch decides the hint's presence, so the row keeps one height in
+  // both states and the transcript above never moves.
   assert.match(bar, /const hintsEnabled = useAppStore\(\(s\) => waitingHintsEnabled\(s\.settings\)\)/);
   assert.match(
     bar,
     /\{hintsEnabled \? \(\s*<div className="composer-environment-group composer-environment-hints">\s*<WaitingHints \/>/,
   );
-  // The same location element is rendered right, before the branch, while the
-  // hint holds the left slot.
-  assert.match(bar, /\{hintsEnabled \? location : null\}/);
+  // The location, branch and totals sit in one right-aligned group.
+  assert.match(
+    bar,
+    /<div className="composer-environment-group composer-environment-right">\s*\{location\}/,
+  );
+  assert.doesNotMatch(bar, /composer-environment-location/);
   // The hint row above the input is gone: Composer no longer mounts it.
   const composer = await readApp("src/components/Composer.tsx");
   assert.doesNotMatch(composer, /WaitingHints/);
 });
 
-test("the row's first frame keeps the hint in the left slot and the location on the right", async (t) => {
+test("the row's first frame puts the hint left and the location on the right end", async (t) => {
   const { createElement } = await import("react");
   const { slotSsr } = await import("./helpers/slot-ssr.mjs");
   const ssr = await slotSsr(t);
@@ -160,8 +163,14 @@ test("the row's first frame keeps the hint in the left slot and the location on 
   // Server rendering reads the store's initial state, where the switch is on
   // (absent means on), so the default frame is the one to read.
   const html = ssr.render(createElement(ComposerEnvironmentBar));
-  const [left, right = ""] = html.split("composer-environment-right");
-  assert.match(left, /composer-environment-hints"><span class="composer-waiting-hint"/);
-  assert.doesNotMatch(left, />Local</);
-  assert.match(right, />Local</);
+  const hintIndex = html.indexOf("composer-waiting-hint");
+  const rightIndex = html.indexOf("composer-environment-right");
+  assert.ok(hintIndex >= 0, html);
+  assert.ok(rightIndex > hintIndex, html);
+  assert.match(html, /composer-environment-right[^>]*>.*>Local</);
+  // The hint takes the slack on the left; the right group hugs the right edge.
+  const css = await readApp("src/styles/composer.css");
+  assert.match(css, /\.composer-environment-hints\s*\{[^}]*flex:\s*1 1 auto/);
+  assert.match(css, /\.composer-environment-right\s*\{[^}]*justify-content:\s*flex-end/);
+  assert.match(css, /\.composer-environment-right\s*\{[^}]*margin-left:\s*auto/);
 });

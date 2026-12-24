@@ -134,10 +134,12 @@ Codex as a visual reference. The identity contract is deliberately small:
   Development launches use a generated branded host bundle because AppKit
   reads this identity from the host bundle rather than Electron runtime APIs.
 - On Windows, Electron Main registers the canonical `net.aiuo.pi-desktop`
-  AppUserModelID before readiness. The runtime ID, packaged executable name,
-  and NSIS shortcut identity stay aligned so native notifications,
-  notification settings, and taskbar groups identify the app as `PI-Desktop`
-  rather than Electron.
+  AppUserModelID before readiness in packaged builds and the development-only
+  `net.aiuo.pi-desktop.dev` in development builds. The runtime ID, packaged
+  executable name, and packaged shortcut identity stay aligned so native
+  notifications, notification settings, and taskbar groups identify the app as
+  `PI-Desktop` rather than Electron, and development Electron shortcuts cannot
+  replace the packaged taskbar icon or label.
 - The empty-home hero uses a 100px `HomeMascotLogo` GIF: an eight-frame waving
   mascot compiled from the supplied light and dark action sets, with a short
   idle hold on the first frame. CSS selects the pair from

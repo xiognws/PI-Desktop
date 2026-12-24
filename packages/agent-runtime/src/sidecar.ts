@@ -184,6 +184,13 @@ type RuntimeParams = {
       afterBudgetUsed: number;
     };
   };
+  /** Smart mode: escalation policy handed to `Task` children (ADR 0089). */
+  delegationEscalationPolicy?: {
+    afterToolErrors: number;
+    afterTotalToolErrors: number;
+    afterSteps: number;
+    afterBudgetUsed: number;
+  };
   scratchDir?: string;
   /** Per-session visualization directory; omitted for remote sessions. */
   visualizationsDir?: string;
@@ -351,6 +358,9 @@ async function runtimeFor(
             },
           }
         : {}),
+      ...(params.delegationEscalationPolicy
+        ? { delegationEscalationPolicy: params.delegationEscalationPolicy }
+        : {}),
     });
     return reusable;
   }
@@ -365,6 +375,11 @@ async function runtimeFor(
       projectPath: params.remoteWorkspace ? undefined : params.projectPath,
       attachmentsDir: params.attachmentsDir,
       supportsVision: visionFromModelConfig(params.provider.modelConfig),
+      // A restored image is read by the built-in local OCR first, like every
+      // other image that enters a model context. The engine lives in the
+      // embedding host; `image.ocr` is the same call tool results use.
+      readImageOcr: ({ data, mimeType }) =>
+        hostProxy.call<{ text?: string }>("image.ocr", { data, mimeType }),
     },
   });
   admission?.check();
@@ -418,6 +433,9 @@ async function runtimeFor(
             provider: withVendorAuth(sessionId, params.escalation.provider),
           },
         }
+      : {}),
+    ...(params.delegationEscalationPolicy
+      ? { delegationEscalationPolicy: params.delegationEscalationPolicy }
       : {}),
     projectPath: params.projectPath,
     remoteWorkspace: params.remoteWorkspace,

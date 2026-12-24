@@ -177,6 +177,7 @@ import type {
   BrowserCookieImportRequest,
   BrowserCookieImportResult,
   BrowserCookieImportStatus,
+  ProxyRouteInfo,
 } from "@pi-desktop/shared";
 import {
   defaultCommandShellForPlatform,
@@ -1018,6 +1019,22 @@ export const api = {
     }),
   openProjectFolder: (path: string) =>
     invoke<{ ok: boolean; path: string }>(IPC.invoke.projectOpenFolder, path),
+  /** Turns the previous run left unfinished, or null when there is nothing. */
+  startupResumePending: () =>
+    invoke<{ takenAt: number; clean: boolean; sessions: Array<{ sessionId: string; turnId: string }> } | null>(
+      IPC.invoke.startupResumePending,
+    ),
+  /** The resume ran or was dismissed — the offer must not repeat.
+   *
+   * With sessionIds only those are cleared from the journal, so failed or
+   * untouched candidates are offered again on the next start; without them the
+   * whole offer is cleared (the legacy shape).
+   */
+  acknowledgeStartupResume: (sessionIds?: string[]) =>
+    invoke<{ ok: boolean }>(
+      IPC.invoke.startupResumeAcknowledge,
+      sessionIds && sessionIds.length > 0 ? { sessionIds } : undefined,
+    ),
   renameSession: (id: string, title: string) =>
     invoke<{ ok: boolean }>(IPC.invoke.sessionRename, id, title),
   /** Ask the host for a first-prompt title; it refuses a renamed session. */
@@ -1264,6 +1281,8 @@ export const api = {
       discoveryStyle?: string;
       apiStyleHint?: string;
       evidence?: string;
+      /** Route the request took, reported only when nothing answered. */
+      proxy?: ProxyRouteInfo;
     }>(IPC.invoke.providersListModels, input),
   /**
    * Look one hand-typed model id up in the local models.dev snapshot.
@@ -2423,5 +2442,9 @@ export const api = {
   onPluginLauncherShown: (listener: () => void) => {
     if (!window.piDesktop?.on) return () => undefined;
     return window.piDesktop.on(IPC.event.pluginLauncherShown, () => listener());
+  },
+  onInAppProvidersChanged: (listener: () => void) => {
+    if (!window.piDesktop?.on) return () => undefined;
+    return window.piDesktop.on(IPC.event.inAppProvidersChanged, () => listener());
   },
 };

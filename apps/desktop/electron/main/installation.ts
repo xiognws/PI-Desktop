@@ -19,7 +19,11 @@ ignoreBrokenStdio();
 installMainProcessErrorHandlers();
 export const isDevelopmentBuild = process.env.PI_DESKTOP_DEV === "1" || !app.isPackaged;
 app.setName(APP_NAME);
-if (process.platform === "win32") app.setAppUserModelId(APP_ID);
+if (process.platform === "win32") {
+  // The development Electron host auto-creates notification shortcuts under its
+  // own AppUserModelID; keep them from claiming the packaged taskbar identity.
+  app.setAppUserModelId(isDevelopmentBuild ? `${APP_ID}.dev` : APP_ID);
+}
 // A managed restart inherits the root published for children, not an explicit
 // profile override. Dropped before anything reads the override below.
 if (process.argv.includes("--pi-managed-storage")) delete process.env.PI_DESKTOP_DATA_DIR;

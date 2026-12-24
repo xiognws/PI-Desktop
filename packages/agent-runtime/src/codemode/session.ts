@@ -9,6 +9,7 @@ import type { AgentTool, ToolCallHooks } from "@earendil-works/pi-agent-core";
 import type { Api, AssistantMessage, Model } from "@earendil-works/pi-ai";
 import type { AgentEventEnvelope, MessageUsage } from "@pi-desktop/shared";
 import type { RuntimeProviderConfig } from "../provider-binding.js";
+import type { ImageFirstReadingReader } from "../image-first-reading.js";
 import { CODEMODE_TOOL_NAME } from "./limits.js";
 import { NestedToolRunner, type NestedToolHost } from "./nested-calls.js";
 import { createRuntimeModelHost } from "./runtime-models.js";
@@ -31,6 +32,8 @@ export type SessionCodemodeBindings = {
   settleBatch(message: AssistantMessage): void;
   provider(): RuntimeProviderConfig;
   jevApiKey?: string;
+  /** Built-in local OCR (`image.ocr`) and whether the model can see; script images follow the same image-first decision. */
+  imageFirst?: { vision: boolean; read?: ImageFirstReadingReader };
 };
 
 const ZERO_USAGE = {
@@ -88,5 +91,6 @@ export function createSessionCodemodeTool(bindings: SessionCodemodeBindings): Ag
       turnId: bindings.turnId,
       emitUsage: bindings.emitUsage,
     }),
+    ...(bindings.imageFirst ? { imageFirst: bindings.imageFirst } : {}),
   });
 }

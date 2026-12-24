@@ -1,0 +1,4 @@
+# Bundled MinGit payload: byte-for-byte upstream artefacts. Git must not
+# normalise line endings — fstab's mount table and the certificate bundles are
+# consumed by msys-2.0.dll at runtime, not by the source tooling (ADR 0458).
+apps/desktop/resources/minigit/** -text

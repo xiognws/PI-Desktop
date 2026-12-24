@@ -1015,6 +1015,25 @@
   min-height: 28px;
 }
 
+/*
+ * Remaining gateway credit sits beside the model picker as quiet metadata: it
+ * belongs to the selected model's account, not to the composer controls.
+ */
+.composer-credits-chip {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  min-height: 24px;
+  padding: 0 8px;
+  border-radius: var(--radius-full);
+  background: var(--ds-bg-chip);
+  color: var(--ds-text-secondary);
+  font-size: var(--text-xs);
+  line-height: var(--leading-compact);
+  white-space: nowrap;
+  cursor: default;
+}
+
 .btn.composer-plan-revision {
   height: 28px;
   flex: 0 0 auto;
@@ -2378,12 +2397,15 @@
 
 /* Where this conversation runs — machine, project, branch — in a quiet row
    under the shell. It is orientation, not a control surface, so it keeps the
-   muted text colour and never competes with the toolbar above it. */
+   muted text colour and never competes with the toolbar above it.
+   The hint sits at the left edge; the location and the git half share the
+   right end of the same line. */
 .composer-environment {
   display: flex;
   min-width: 0;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-start;
+  flex-wrap: nowrap;
   gap: 14px;
   overflow: hidden;
   padding: 6px 8px 0;
@@ -2400,19 +2422,60 @@
   gap: 14px;
 }
 
+/* The location and the git half keep the right edge in every switch state. */
 .composer-environment-right {
   flex: 0 1 auto;
   min-width: 0;
   justify-content: flex-end;
   gap: 10px;
+  margin-left: auto;
 }
 
-/* The hint owns the left slot while the setting is on; it takes the slack so
-   the location and the git half keep their room and the tip ellipsizes. */
+/* The hint takes the slack between the left edge and the right-aligned group. */
 .composer-environment-hints {
   flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
+}
+
+.composer-waiting-hint {
+  display: inline-flex;
+  min-width: 0;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  color: var(--ds-text-muted);
+  font-size: var(--text-xs);
+  line-height: var(--leading-normal);
+}
+
+.composer-waiting-hint > svg {
+  flex: 0 0 auto;
+  opacity: 0.75;
+}
+
+.composer-waiting-hint-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  animation: composer-waiting-hint-in var(--motion-duration-normal) var(--motion-ease-out);
+}
+
+@keyframes composer-waiting-hint-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .composer-waiting-hint-text {
+    animation: none;
+  }
 }
 
 .composer-environment-item {

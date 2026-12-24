@@ -13,6 +13,14 @@ import {
 
 const roots: string[] = [];
 
+// realpathSync.native expands Windows 8.3 short path segments (the form
+// os.tmpdir() returns), matching the canonical form the SDK's async realpath
+// comparisons use. A short-path fixture makes the SDK's home-directory
+// comparison miss and every project look untrusted.
+function tmpRoot(prefix: string): string {
+  return realpathSync.native(mkdtempSync(join(tmpdir(), prefix)));
+}
+
 beforeEach(() => {
   vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("Network forbidden in native fixtures"));
 });
@@ -23,7 +31,7 @@ afterEach(() => {
 });
 
 function fixture(options: { newline?: boolean } = {}) {
-  const root = mkdtempSync(join(tmpdir(), "pi-desktop-native-"));
+  const root = tmpRoot("pi-desktop-native-");
   roots.push(root);
   const agentDir = join(root, "agent");
   const sessionRoot = join(agentDir, "sessions");
@@ -692,7 +700,7 @@ describe("native continuation review regressions", () => {
 
 describe("native fork children", () => {
   function forkFixture() {
-    const root = mkdtempSync(join(tmpdir(), "pi-desktop-native-fork-"));
+    const root = tmpRoot("pi-desktop-native-fork-");
     roots.push(root);
     const agentDir = join(root, "agent");
     const sessionRoot = join(agentDir, "sessions");
@@ -908,7 +916,7 @@ describe("native fork children", () => {
   });
 
   it("returns the whole child transcript and leaves general detail paging alone", async () => {
-    const root = mkdtempSync(join(tmpdir(), "pi-desktop-native-longfork-"));
+    const root = tmpRoot("pi-desktop-native-longfork-");
     roots.push(root);
     const agentDir = join(root, "agent");
     const sessionRoot = join(agentDir, "sessions");
@@ -950,7 +958,7 @@ describe("native fork children", () => {
   });
 
   it("normalizes the child cwd from the SDK header instead of the raw parent string", async () => {
-    const root = mkdtempSync(join(tmpdir(), "pi-desktop-native-cwdfork-"));
+    const root = tmpRoot("pi-desktop-native-cwdfork-");
     roots.push(root);
     const agentDir = join(root, "agent");
     const sessionRoot = join(agentDir, "sessions");

@@ -2487,6 +2487,7 @@ function workbuddyOwnAuthPath() {
   return (0, import_node_path5.join)((0, import_dsh_home_paths3.resolveDshHome)(), WORKBUDDY_AUTH_FILENAME);
 }
 var DESKTOP_AUTH_RELATIVE_PATH = ["CodeBuddyExtension", "Data", "Public", "auth", "workbuddy-desktop.info"];
+var WORKBUDDY_HOME_AUTH_RELATIVE_PATH = [".workbuddy", "auth", "workbuddy-desktop.info"];
 function isWsl() {
   if (process.platform !== "linux") return false;
   if (process.env["WSL_DISTRO_NAME"] !== void 0 || process.env["WSL_INTEROP"] !== void 0) return true;
@@ -2500,11 +2501,14 @@ function windowsPathForWsl(value) {
   if (drivePath === null) return void 0;
   return (0, import_node_path5.join)("/mnt", drivePath[1].toLowerCase(), ...drivePath[2].split(/[\\/]+/u));
 }
-function wslDesktopAuthCandidates(home) {
-  const profile = windowsPathForWsl(process.env["USERPROFILE"]) ?? (0, import_node_path5.join)("/mnt/c/Users", (0, import_node_path5.basename)(home));
+function wslWindowsProfile(home) {
+  return windowsPathForWsl(process.env["USERPROFILE"]) ?? (0, import_node_path5.join)("/mnt/c/Users", (0, import_node_path5.basename)(home));
+}
+function wslDesktopAuthCandidates(profile) {
   const localAppData = windowsPathForWsl(process.env["LOCALAPPDATA"]) ?? (0, import_node_path5.join)(profile, "AppData", "Local");
   const roamingAppData = windowsPathForWsl(process.env["APPDATA"]) ?? (0, import_node_path5.join)(profile, "AppData", "Roaming");
   return [
+    (0, import_node_path5.join)(profile, ...WORKBUDDY_HOME_AUTH_RELATIVE_PATH),
     (0, import_node_path5.join)(localAppData, ...DESKTOP_AUTH_RELATIVE_PATH),
     (0, import_node_path5.join)(roamingAppData, ...DESKTOP_AUTH_RELATIVE_PATH)
   ];
@@ -2512,10 +2516,14 @@ function wslDesktopAuthCandidates(home) {
 function defaultDesktopAuthCandidates() {
   const home = (0, import_node_os3.homedir)();
   if (process.platform === "darwin") {
-    return [(0, import_node_path5.join)(home, "Library", "Application Support", "CodeBuddyExtension", "Data", "Public", "auth", "workbuddy-desktop.info")];
+    return [
+      (0, import_node_path5.join)(home, ...WORKBUDDY_HOME_AUTH_RELATIVE_PATH),
+      (0, import_node_path5.join)(home, "Library", "Application Support", "CodeBuddyExtension", "Data", "Public", "auth", "workbuddy-desktop.info")
+    ];
   }
   if (process.platform === "win32") {
     return [
+      (0, import_node_path5.join)(home, ...WORKBUDDY_HOME_AUTH_RELATIVE_PATH),
       (0, import_node_path5.join)(home, "AppData", "Local", "CodeBuddyExtension", "Data", "Public", "auth", "workbuddy-desktop.info"),
       (0, import_node_path5.join)(home, "AppData", "Roaming", "CodeBuddyExtension", "Data", "Public", "auth", "workbuddy-desktop.info")
     ];
@@ -2524,10 +2532,13 @@ function defaultDesktopAuthCandidates() {
     const configHome = xdgBase("XDG_CONFIG_HOME", (0, import_node_path5.join)(home, ".config"));
     const dataHome = xdgBase("XDG_DATA_HOME", (0, import_node_path5.join)(home, ".local", "share"));
     const linux = dedupeCandidates([
+      (0, import_node_path5.join)(home, ...WORKBUDDY_HOME_AUTH_RELATIVE_PATH),
       (0, import_node_path5.join)(configHome, ...DESKTOP_AUTH_RELATIVE_PATH),
       (0, import_node_path5.join)(dataHome, ...DESKTOP_AUTH_RELATIVE_PATH)
     ]);
-    return isWsl() ? dedupeCandidates([...wslDesktopAuthCandidates(home), ...linux]) : linux;
+    if (!isWsl()) return linux;
+    const wsl = wslDesktopAuthCandidates(wslWindowsProfile(home));
+    return dedupeCandidates([wsl[0], linux[0], ...wsl.slice(1), ...linux.slice(1)]);
   }
   return [];
 }

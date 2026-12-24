@@ -27,6 +27,14 @@ pub const CMD_ID: &str = "cmd";
 pub const GIT_BASH_ID: &str = "git-bash";
 pub const BASH_ID: &str = "bash";
 
+/// Environment variable naming the app-bundled bash (ADR 0458). Electron sets
+/// it from the MinGit tree it ships; it is absent when a build has no bundle.
+pub const BUNDLED_BASH_ENV: &str = "PI_DESKTOP_BUNDLED_BASH";
+
+/// Environment variable naming the app-bundled git (ADR 0475). Same tree as
+/// bash: `<resources>/minigit/usr/bin/git.exe`.
+pub const BUNDLED_GIT_ENV: &str = "PI_DESKTOP_BUNDLED_GIT";
+
 pub const SHELL_MISSING_GUIDANCE: &str =
     "No usable command shell was found. Install or enable a supported shell and try again.";
 
@@ -88,7 +96,7 @@ pub fn current_platform() -> ShellPlatform {
 
 pub fn default_shell_id() -> &'static str {
     match current_platform() {
-        ShellPlatform::Windows => WINDOWS_POWERSHELL_ID,
+        ShellPlatform::Windows => GIT_BASH_ID,
         ShellPlatform::Unix => BASH_ID,
     }
 }
@@ -283,7 +291,7 @@ pub fn build_invocation_for_platform(
 
 fn default_for_platform(platform: ShellPlatform) -> &'static str {
     match platform {
-        ShellPlatform::Windows => WINDOWS_POWERSHELL_ID,
+        ShellPlatform::Windows => GIT_BASH_ID,
         ShellPlatform::Unix => BASH_ID,
     }
 }
@@ -296,7 +304,7 @@ fn choices_for_platform(platform: ShellPlatform) -> Vec<ShellOption> {
                 label: "Windows PowerShell".into(),
                 dialect: "powershell".into(),
                 available: false,
-                is_default: true,
+                is_default: false,
             },
             ShellOption {
                 id: PWSH_ID.into(),
@@ -317,7 +325,9 @@ fn choices_for_platform(platform: ShellPlatform) -> Vec<ShellOption> {
                 label: "Git Bash".into(),
                 dialect: "posix".into(),
                 available: false,
-                is_default: false,
+                // Git Bash is the Windows default: one command language on
+                // every platform, and the dialect the reference agent uses.
+                is_default: true,
             },
         ],
         ShellPlatform::Unix => vec![ShellOption {
@@ -330,6 +340,61 @@ fn choices_for_platform(platform: ShellPlatform) -> Vec<ShellOption> {
     }
 }
 
+/// Return the directory whose coreutils must accompany a bundled bash.
+///
+/// The app ships bash plus coreutils in the same `usr/bin` directory. When
+/// Electron exports a bundled bash it does not change the child's PATH, so
+/// without this a command like `cat` fails with "command not found" on a
+/// machine with no system Git (ADR 0458). Only the app's own bundle qualifies:
+/// a user's system Git Bash already has its tools on PATH.
+pub fn bundled_bash_bin_dir(program: &Path) -> Option<PathBuf> {
+    bundled_bin_dir(BUNDLED_BASH_ENV, program)
+}
+
+/// Return the directory whose helpers must accompany a bundled `git`.
+///
+/// git resolves its subcommands (`git-remote-https`, `git-upload-pack`, …)
+/// from its exec-path, and the bundle keeps those next to `git.exe` in
+/// `usr/bin` rather than at a compiled-in location. Prepending that directory
+/// to a child's PATH is what makes an HTTPS clone from the bundled git work on
+/// a machine with no system git. Like [`bundled_bash_bin_dir`], only the app's
+/// own bundle qualifies.
+pub fn bundled_git_bin_dir(git: &Path) -> Option<PathBuf> {
+    bundled_bin_dir(BUNDLED_GIT_ENV, git)
+}
+
+/// Shared body of the two bundled-binary lookups: the directory to prepend is
+/// the parent of the bundled executable, and only the app's own bundle (the one
+/// named by `var`) qualifies.
+fn bundled_bin_dir(var: &str, program: &Path) -> Option<PathBuf> {
+    let value = env::var_os(var)?;
+    let bundled = PathBuf::from(value);
+    if program == bundled {
+        bundled.parent().map(Path::to_path_buf)
+    } else {
+        None
+    }
+}
+
+/// Prepend `dir` to a PATH value using the platform separator. `None`/empty
+/// base means inherit; the caller only sets the env when this returns Some.
+pub fn prepend_path(base: Option<&str>, dir: &Path) -> String {
+    const SEP: char = if cfg!(windows) { ';' } else { ':' };
+    let extra = dir.to_string_lossy();
+    match base {
+        Some(existing) if !existing.is_empty() => format!("{extra}{SEP}{existing}"),
+        _ => extra.into_owned(),
+    }
+}
+
+/// Locate a bundled bash from the environment Electron provides. Pure seam so
+/// the precedence test does not depend on the host's PATH. The bundled shell
+/// wins over a system Git Bash: a self-contained install must not depend on what
+/// happens to be installed (ADR 0458).
+fn bundled_bash_from_env(value: Option<&std::ffi::OsStr>) -> Option<PathBuf> {
+    value.map(PathBuf::from).filter(|path| is_executable(path))
+}
+
 fn find_bash() -> Result<PathBuf, String> {
     if let Some(overridden) = env::var_os("PI_DESKTOP_BASH") {
         let path = PathBuf::from(&overridden);
@@ -340,6 +405,9 @@ fn find_bash() -> Result<PathBuf, String> {
             "PI_DESKTOP_BASH points to '{}', which is not an executable file",
             path.display()
         ));
+    }
+    if let Some(bundled) = bundled_bash_from_env(env::var_os(BUNDLED_BASH_ENV).as_deref()) {
+        return Ok(bundled);
     }
     platform_bash().ok_or_else(|| SHELL_MISSING_GUIDANCE.to_string())
 }
@@ -525,52 +593,6 @@ fn probe_user_login_path() -> Option<String> {
     (!path.is_empty()).then(|| path.to_string())
 }
 
-/// Locate a user-installed program the way a login shell would: process PATH
-/// first, then the Unix login PATH probe. Windows stays on the host PATH.
-/// Used by Grep to prefer a system `rg` without assuming it exists.
-pub fn find_user_program(name: &str) -> Option<PathBuf> {
-    for candidate in program_names(name) {
-        if let Some(path) = search_path(&candidate, |_| true) {
-            return Some(path);
-        }
-    }
-    #[cfg(unix)]
-    if let Some(login) = user_login_path() {
-        for candidate in program_names(name) {
-            if let Some(path) = search_in_path_value(&candidate, login) {
-                return Some(path);
-            }
-        }
-    }
-    None
-}
-
-fn program_names(name: &str) -> Vec<String> {
-    #[cfg(windows)]
-    {
-        if Path::new(name)
-            .extension()
-            .is_some_and(|ext| ext.eq_ignore_ascii_case(OsStr::new("exe")))
-        {
-            vec![name.to_string()]
-        } else {
-            vec![format!("{name}.exe"), name.to_string()]
-        }
-    }
-    #[cfg(not(windows))]
-    {
-        vec![name.to_string()]
-    }
-}
-
-#[cfg(unix)]
-fn search_in_path_value(name: &str, path_var: &str) -> Option<PathBuf> {
-    env::split_paths(path_var)
-        .filter(|dir| !dir.as_os_str().is_empty())
-        .map(|dir| dir.join(name))
-        .find(|path| is_executable(path))
-}
-
 fn search_path(name: &str, accept: impl Fn(&Path) -> bool) -> Option<PathBuf> {
     let path_var = env::var_os("PATH")?;
     env::split_paths(&path_var)
@@ -655,6 +677,39 @@ mod tests {
     use super::*;
 
     #[test]
+    fn bundled_bash_prefers_a_real_executable_and_rejects_a_stale_path() {
+        // A path Electron hands us is trusted only after it still exists:
+        // an uninstalled or half-copied bundle must not shadow system bash.
+        let exec = env::current_exe().expect("test binary path");
+        assert_eq!(
+            bundled_bash_from_env(Some(exec.as_os_str())).as_deref(),
+            Some(exec.as_path())
+        );
+        let stale = exec.with_file_name("no-such-bundled-bash-executable");
+        assert_eq!(bundled_bash_from_env(Some(stale.as_os_str())), None);
+        assert_eq!(bundled_bash_from_env(None), None);
+    }
+
+    #[test]
+    fn bundled_bash_bin_dir_only_matches_the_exported_bundle() {
+        // The coreutils directory is prepended to PATH only for the exact
+        // binary Electron exported. A user's system git-bash must not be
+        // rewritten (its tools are already on PATH).
+        let exec = env::current_exe().expect("test binary path");
+        if env::var_os(BUNDLED_BASH_ENV).is_none() {
+            assert_eq!(bundled_bash_bin_dir(&exec), None);
+        }
+        let dir = Path::new("C:/app/minigit/usr/bin");
+        let sep = if cfg!(windows) { ';' } else { ':' };
+        assert_eq!(
+            prepend_path(Some("BASE"), dir),
+            format!("C:/app/minigit/usr/bin{sep}BASE")
+        );
+        assert_eq!(prepend_path(None, dir), "C:/app/minigit/usr/bin");
+        assert_eq!(prepend_path(Some(""), dir), "C:/app/minigit/usr/bin");
+    }
+
+    #[test]
     fn catalog_defaults_and_fallback_are_platform_specific() {
         let unix = catalog_for_platform(ShellPlatform::Unix, None, |_| true);
         assert_eq!(unix.configured_id, BASH_ID);
@@ -666,14 +721,36 @@ mod tests {
         assert_eq!(unix.choices.len(), 1);
 
         let windows = catalog_for_platform(ShellPlatform::Windows, None, |_| true);
-        assert_eq!(windows.configured_id, WINDOWS_POWERSHELL_ID);
+        // Windows defaults to Git Bash (the dialect the reference agent runs),
+        // with PowerShell kept as an explicit choice.
+        assert_eq!(windows.configured_id, GIT_BASH_ID);
+        assert_eq!(
+            windows.effective.as_ref().map(|option| option.id.as_str()),
+            Some(GIT_BASH_ID)
+        );
         assert_eq!(windows.choices.len(), 4);
         assert_eq!(windows.choices[0].label, "Windows PowerShell");
-        assert!(windows.choices[0].is_default);
+        assert!(!windows.choices[0].is_default);
         assert_eq!(windows.choices[1].id, PWSH_ID);
         assert_eq!(windows.choices[1].label, "PowerShell 7");
         assert_eq!(windows.choices[1].dialect, "powershell");
         assert!(!windows.choices[1].is_default);
+        assert_eq!(windows.choices[3].id, GIT_BASH_ID);
+        assert!(
+            windows.choices[3].is_default,
+            "Git Bash carries the default marker on Windows"
+        );
+
+        // A machine without Git Bash still runs: the configured id stays (so
+        // the UI can report fallback) and the first available choice - Windows
+        // PowerShell - takes over.
+        let no_bash = catalog_for_platform(ShellPlatform::Windows, None, |id| id != GIT_BASH_ID);
+        assert_eq!(no_bash.configured_id, GIT_BASH_ID);
+        assert_eq!(
+            no_bash.effective.as_ref().map(|option| option.id.as_str()),
+            Some(WINDOWS_POWERSHELL_ID)
+        );
+        assert!(no_bash.fallback);
 
         // The fallback follows catalog order, so PowerShell 7 — placed directly
         // after the in-box 5.1 entry — is the first available choice once 5.1 is

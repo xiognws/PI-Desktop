@@ -25,6 +25,8 @@ export type InAppProviderSupervisorDeps = {
   logger: Pick<Logger, "app">;
   /** Overrides the built gateway entry; tests never use this. */
   entry?: string;
+  /** Told after the provider rows this supervisor backs change. */
+  onCatalogChanged?: () => void;
 };
 
 /**
@@ -53,6 +55,7 @@ export function createInAppProviderSupervisor({
   getHost,
   logger,
   entry,
+  onCatalogChanged,
 }: InAppProviderSupervisorDeps): InAppProviders {
   const log = (level: "info" | "warn" | "error", message: string, data?: Record<string, unknown>) => {
     logger.app("provider", level, message, data ? { data } : undefined);
@@ -74,6 +77,7 @@ export function createInAppProviderSupervisor({
     },
     readApiKey: (provider) => readOrCreateApiKey(provider),
     log,
+    ...(onCatalogChanged === undefined ? {} : { onCatalogChanged }),
   });
 }
 

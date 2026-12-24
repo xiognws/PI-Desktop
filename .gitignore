@@ -35,6 +35,8 @@ apps/*/dist-bundle/
 *.key
 !scripts/e2e/fixtures/certificates/localhost-cert.pem
 !scripts/e2e/fixtures/certificates/localhost-key.pem
+!apps/desktop/resources/minigit/usr/ssl/cert.pem
+!apps/desktop/resources/minigit/usr/share/gnupg/sks-keyservers.netCA.pem
 
 # IDE / OS
 .DS_Store

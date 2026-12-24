@@ -409,3 +409,37 @@ export function redactProxyUrl(raw: string): string {
     password: parsed.value.password ? "***" : "",
   });
 }
+
+/**
+ * Where one request actually went, as decided by the network stack.
+ *
+ * Chromium's `resolveProxy` answers with a semicolon-separated failover list
+ * (`PROXY h:p; PROXY h2:p2`, `SOCKS5 h:p`, `DIRECT`). The user only ever needs
+ * the entry the request would have used, so that is the only thing kept here —
+ * and never the userinfo a malformed entry could carry, since the answer is
+ * shown in the renderer and can reach a log.
+ */
+export type ProxyRouteInfo = {
+  mode: "direct" | "proxy" | "unknown";
+  scheme?: string;
+  server?: string;
+};
+
+/** One `SCHEME host:port` entry of a resolution list. */
+const PROXY_ROUTE_ENTRY_RE = /^([A-Za-z][A-Za-z0-9_.+-]*)\s+(\S+)$/;
+
+export function parseProxyDecision(raw: string | undefined): ProxyRouteInfo {
+  for (const part of (raw ?? "").split(";")) {
+    const entry = part.trim();
+    if (!entry) continue;
+    if (entry.toUpperCase() === "DIRECT") return { mode: "direct" };
+    const match = PROXY_ROUTE_ENTRY_RE.exec(entry);
+    if (!match) continue;
+    // Anything after a `@` is a credential the resolver should not have
+    // echoed; keep only the host:port the user can act on.
+    const server = match[2].slice(match[2].lastIndexOf("@") + 1);
+    if (!server) continue;
+    return { mode: "proxy", scheme: match[1].toLowerCase(), server };
+  }
+  return { mode: "unknown" };
+}

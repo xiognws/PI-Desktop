@@ -1,6 +1,8 @@
 # ADR 0209: PowerShell 7 as a selectable Windows command shell
 
-- Status: Accepted (issue #151, merged in #191)
+- Status: Accepted (issue #151, merged in #191); the Windows default noted
+  below is superseded by ADR 0406 (Git Bash default) and ADR 0456 (retire the
+  inherited PowerShell default); PowerShell 7 remains a selectable entry
 - Date: 2026-09-10
 - Decision: D381
 - Amends: ADR 0054 §1 (Windows catalog table and Windows catalog list)

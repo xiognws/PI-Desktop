@@ -1,5 +1,9 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
-import { isRecord } from "./agent-messages.js";
+import {
+  ESTIMATED_TEXT_CHARS_PER_TOKEN,
+  estimateTokens,
+} from "./pi-runtime-estimates.js";
+import { isRecord, truncateMessageText } from "./agent-messages.js";
 
 /**
  * `details` marker for a tail holding the real recent window rather than the
@@ -21,6 +25,29 @@ const RETAINED_TAIL_ROLES = new Set(["user", "assistant", "toolResult"]);
 
 /** Assistant stop reasons pi drops from the rebuilt model context. */
 const DROPPED_STOP_REASONS = new Set(["error", "aborted", "deferred"]);
+
+function messageTokens(message: AgentMessage): number {
+  return Math.max(1, Math.ceil(estimateTokens(message)));
+}
+
+/**
+ * Bound one message to a token budget by truncating its text blocks. Tool calls
+ * and tool results keep their identity, so a truncated message is still a
+ * provider-valid message.
+ */
+export function truncateMessageToTail(
+  message: AgentMessage,
+  maxTokens: number,
+): AgentMessage {
+  return truncateMessageText(
+    message,
+    Math.max(
+      64,
+      Math.floor(Math.max(1, maxTokens) * ESTIMATED_TEXT_CHARS_PER_TOKEN),
+    ),
+    CHECKPOINT_TRUNCATION_MARKER,
+  );
+}
 
 /** Content blocks of a message, whatever shape its role uses. */
 function contentBlocks(message: AgentMessage): unknown[] {
@@ -92,4 +119,114 @@ export function replayRetainedTail(value: unknown): AgentMessage[] | undefined {
       : ({ ...message, timestamp: 0 } as AgentMessage);
   });
   return pruneOrphanToolResults(messages.filter(isReplayableAssistant));
+}
+
+function findLatestUserIndex(messages: AgentMessage[]): number {
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const message = messages[index];
+    if (message?.role === "user" && isRetainedTailMessage(message)) return index;
+  }
+  return -1;
+}
+
+/**
+ * Strip the tool calls of an assistant message. Only the last-resort single
+ * message needs this: an assistant whose results are not retained cannot keep
+ * the calls they answer, or the provider rejects the context.
+ */
+export function stripDanglingToolCalls(message: AgentMessage): AgentMessage {
+  const blocks = contentBlocks(message);
+  if (
+    message.role !== "assistant" ||
+    blocks.length === 0 ||
+    !blocks.some((block) => isRecord(block) && block.type === "toolCall")
+  ) {
+    return message;
+  }
+  const content = blocks.filter(
+    (block) => !(isRecord(block) && block.type === "toolCall"),
+  );
+  return { ...message, content } as AgentMessage;
+}
+/**
+ * The message a last-resort tail carries. A provider accepts neither a tool
+ * result nor an unanswered tool call on its own, so this is a user message or
+ * assistant text; latestUserGoal decides which one comes first.
+ */
+function soleReplayableMessage(
+  messages: AgentMessage[],
+  options: { latestUserGoal?: boolean },
+): AgentMessage | undefined {
+  const roles: AgentMessage["role"][] = options.latestUserGoal
+    ? ["user", "assistant"]
+    : ["assistant", "user"];
+  for (const role of roles) {
+    for (let index = messages.length - 1; index >= 0; index -= 1) {
+      const message = messages[index]!;
+      if (message.role !== role || !isReplayableAssistant(message)) continue;
+      return role === "assistant" ? stripDanglingToolCalls(message) : message;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * The newest contiguous run of messages that fits maxTokens.
+ *
+ * Always retains the newest replayable message, truncating it when one message
+ * alone exceeds the budget, so a fallback can never install an empty tail.
+ * With latestUserGoal (an active_turn fallback) the active task's user
+ * message is kept as well, ahead of the window, because the point of the tail is
+ * that the provider can continue the turn it was in the middle of.
+ */
+export function selectRecentTail(
+  messages: AgentMessage[],
+  maxTokens: number,
+  options: { latestUserGoal?: boolean } = {},
+): AgentMessage[] {
+  const budget = Math.max(1, Math.floor(maxTokens));
+  let start = messages.length;
+  let tokens = 0;
+  while (start > 0) {
+    const candidate = messages[start - 1]!;
+    if (!isRetainedTailMessage(candidate) || !isReplayableAssistant(candidate)) {
+      start -= 1;
+      continue;
+    }
+    const cost = messageTokens(candidate);
+    // The newest message is always kept; every older one has to fit.
+    if (tokens + cost > budget && start < messages.length) break;
+    tokens += cost;
+    start -= 1;
+  }
+
+  let window = messages
+    .slice(start)
+    .filter(isRetainedTailMessage)
+    .filter(isReplayableAssistant);
+  if (options.latestUserGoal && !window.some((message) => message.role === "user")) {
+    const latestUserIndex = findLatestUserIndex(messages);
+    if (latestUserIndex >= 0) {
+      window = [
+        truncateMessageToTail(
+          messages[latestUserIndex]!,
+          Math.floor(budget / 2),
+        ),
+        ...window,
+      ];
+    }
+  }
+  const tail = pruneOrphanToolResults(
+    window.map((message) =>
+      messageTokens(message) > budget
+        ? truncateMessageToTail(message, budget)
+        : message,
+    ),
+  );
+  if (tail.length > 0) return tail;
+  // A truncated window can prune down to nothing when its only message was a
+  // tool result whose call fell outside the budget. The checkpoint still has to
+  // restore something the provider accepts, so keep one message of its own.
+  const solo = soleReplayableMessage(messages, options);
+  return solo ? [truncateMessageToTail(solo, budget)] : [];
 }

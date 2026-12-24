@@ -12,15 +12,14 @@ import { ComposerBranchMenu } from "./ComposerBranchMenu";
 import { WaitingHints } from "./WaitingHints";
 
 /**
- * Where this conversation runs, in a quiet row under the composer: the
- * machine and project on the left, the branch and the working tree's line
- * totals on the right, the way an editor names its buffer's surroundings.
+ * Where this conversation runs, in a quiet row under the composer: the hint
+ * sits at the left edge, while the machine and project plus the branch and the
+ * working tree's line totals are right-aligned, the way an editor names its
+ * buffer's surroundings.
  *
- * The left slot only holds the location while the hint line is switched off.
- * With the switch on (the default) the hint is resident there and the
- * location joins the branch and totals on the right, so the row carries the
- * same height in every state and the transcript above never moves when a turn
- * starts or settles.
+ * The hint owns the left slot only while the switch is on. The location, branch
+ * and totals share the right end in every state, so the row carries the same
+ * height and the transcript above never moves when a turn starts or settles.
  *
  * The totals are git's own — staged and unstaged tracked changes against HEAD,
  * read through the same diff collector the Work Panel uses. Untracked files
@@ -140,39 +139,35 @@ export function ComposerEnvironmentBar() {
         <div className="composer-environment-group composer-environment-hints">
           <WaitingHints />
         </div>
-      ) : (
-        <div className="composer-environment-group">{location}</div>
-      )}
-      {hintsEnabled || branch || stats ? (
-        <div className="composer-environment-group composer-environment-right">
-          {hintsEnabled ? location : null}
-          {branch ? (
-            remote || !activeSessionId ? (
-              <span className="composer-environment-item" title={t("composerEnvironment.branchTitle")}>
-                <IconBranch size={12} aria-hidden />
-                <span className="composer-environment-text">{branch}</span>
-              </span>
-            ) : (
-              // The branch is clickable only where the host can act on it: a
-              // local checkout with a session to resolve it from.
-              <ComposerBranchMenu sessionId={activeSessionId} branch={branch} onSwitched={afterBranchSwitch} />
-            )
-          ) : null}
-          {stats ? (
-            <span
-              className="composer-environment-counts"
-              title={t("composerEnvironment.changedFiles", { files: stats.files })}
-              aria-label={t("chat.reviewChangeCounts", {
-                additions: stats.additions,
-                deletions: stats.deletions,
-              })}
-            >
-              <span className="composer-environment-add">+{stats.additions}</span>
-              <span className="composer-environment-del">−{stats.deletions}</span>
-            </span>
-          ) : null}
-        </div>
       ) : null}
+      <div className="composer-environment-group composer-environment-right">
+        {location}
+        {branch ? (
+          remote || !activeSessionId ? (
+            <span className="composer-environment-item" title={t("composerEnvironment.branchTitle")}>
+              <IconBranch size={12} aria-hidden />
+              <span className="composer-environment-text">{branch}</span>
+            </span>
+          ) : (
+            // The branch is clickable only where the host can act on it: a
+            // local checkout with a session to resolve it from.
+            <ComposerBranchMenu sessionId={activeSessionId} branch={branch} onSwitched={afterBranchSwitch} />
+          )
+        ) : null}
+        {stats ? (
+          <span
+            className="composer-environment-counts"
+            title={t("composerEnvironment.changedFiles", { files: stats.files })}
+            aria-label={t("chat.reviewChangeCounts", {
+              additions: stats.additions,
+              deletions: stats.deletions,
+            })}
+          >
+            <span className="composer-environment-add">+{stats.additions}</span>
+            <span className="composer-environment-del">−{stats.deletions}</span>
+          </span>
+        ) : null}
+      </div>
     </div>
   );
 }

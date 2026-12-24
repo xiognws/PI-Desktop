@@ -20,6 +20,7 @@ import {
   testNetworkProxy,
 } from "./network-proxy";
 import { installInsecureEndpointNotice } from "./network-notice";
+import { bundledGitDiagnostic, installBundledPath } from "./bundled-git";
 import {
   APP_VERSION,
   IPC,
@@ -98,6 +99,7 @@ import { createLauncher } from "./bootstrap/launcher";
 import { createWorkPanelRuntime } from "./bootstrap/work-panel";
 import { createCloseBehaviorRuntime } from "./bootstrap/close-behavior";
 import { registerShutdownHandlers } from "./bootstrap/shutdown";
+import { createStartupResumeTracker } from "./runtime/startup-resume";
 import { stripWinLongPrefix } from "./path-utils";
 
 // Native resize streams can pause briefly while the pointer crosses a display
@@ -227,12 +229,30 @@ installMainProcessErrorHandlers({
 });
 
 /**
+ * Every child this app spawns should prefer the commands it ships (ADR 0475):
+ * the MinGit tree holds git plus the shell coreutils, and host-core prepends
+ * the same directory for its own Bash tool. Do this before any provider,
+ * plugin or host process is created, so both halves of a session resolve the
+ * same binaries; builds without the bundle leave PATH untouched.
+ */
+installBundledPath();
+// A bundle directory without its git is a damaged package, not a build that
+// ships no bundle: PATH already leads with it, so the machine's git is used
+// without anything saying so. Name it in the log the moment boot notices.
+const bundledGitProblem = bundledGitDiagnostic();
+if (bundledGitProblem) logger.app("runtime", "warn", bundledGitProblem);
+
+/**
  * In-app model providers (WorkBuddy and any future one): the app owns their
  * loopback gateway, the provider row pointing at it and its loopback key. Built
  * once here — after `logger`, which it logs through — so the IPC surface and the
  * boot sequence share one supervisor.
  */
-const inAppProviders = createInAppProviderSupervisor({ getHost, logger });
+const inAppProviders = createInAppProviderSupervisor({
+  getHost,
+  logger,
+  onCatalogChanged: () => sendToRenderer(IPC.event.inAppProvidersChanged, {}),
+});
 
 const persistenceOutbox = new PersistenceOutbox(dataDir, (level, message, data) => {
   logger.app("persistence", level, message, { data });
@@ -647,6 +667,17 @@ const {
 
 /** sessionId → open host turn id, for turn bookkeeping across agent events. */
 const activeTurns = new Map<string, string>();
+/**
+ * Remembers the live turns on disk, so the next start can resume what a quit —
+ * or a crash — left unfinished. Reads the previous run's snapshot on
+ * construction, before anything overwrites it.
+ */
+const startupResume = createStartupResumeTracker({
+  dataDir,
+  liveSessions: () =>
+    [...activeTurns.entries()].map(([sessionId, turnId]) => ({ sessionId, turnId })),
+  log: (message, data) => logger.app("lifecycle", "info", message, data ? { data } : undefined),
+});
 /** Host-verified completion turns whose first settled reply may be silent. */
 const completionNoticeTurns = new Set<string>();
 /** Plan submission turns end without a task-complete notification. */
@@ -1108,6 +1139,7 @@ function registerIpc() {
     dataDir,
     activeTurns,
     completionNoticeTurns,
+    startupResume,
     getTurnFinalization: (id: string, turn: string) => sessionCoordination.turnFinalizations.get(sessionCoordination.planSubmissionTurnKey(id, turn)),
     isTurnDispatchable,
     sessionProjects,
@@ -1309,6 +1341,9 @@ registerApplicationStartup({
   },
 });
 
+// Sampling starts with the process: a crash an hour in must still leave the
+// turns that were live a moment before it.
+startupResume.start();
 registerShutdownHandlers({
   hasSingleInstanceLock,
   state: shutdownState,
@@ -1316,6 +1351,7 @@ registerShutdownHandlers({
   getSidecar,
   getMcpControl: () => mainState.mcpControl,
   activeTurns,
+  startupResume,
   persistenceOutbox,
   inflightCheckpointer,
   flushEventPersistence: eventPersistence.flush,

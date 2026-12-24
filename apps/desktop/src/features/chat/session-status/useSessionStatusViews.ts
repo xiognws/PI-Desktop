@@ -3,20 +3,26 @@
  * through the facade in `session-status-view.ts`. Sidebar renders from one
  * `SessionStatusView` per session instead of reassembling the state inline.
  *
- * Subagent counts come from `delegatingCountsFromTranscripts`, fed by the
+ * Subagent counts start from `delegatingCountsFromTranscripts`, fed by the
  * authoritative `runningSessions` liveness signal (see isTurnLive), so opening
  * a session and marking its completion notification read can no longer flip
- * its row between "waiting for subagent" and "stopped".
+ * its row between "waiting for subagent" and "stopped". The sidecar
+ * scheduler's live snapshots (`live-subagents-store`) are folded on top: they
+ * stay valid after the parent turn ends, where the transcript mapper must
+ * count leftover Task nodes as aborted, so a background delegation still shows
+ * "N subagents" instead of silently dropping to idle.
  */
-import { useMemo } from "react";
+import { useEffect, useMemo } from "react";
 import { headAsk } from "../../../lib/pending-asks";
 import { useAppStore } from "../../../stores/app-store";
 import {
   delegatingCountsFromTranscripts,
+  mergeLiveDelegatingCounts,
   overlayActiveTranscript,
 } from "../delegation/delegating-sessions";
 import { useBackgroundSessions } from "../background-tasks/useBackgroundSessions";
 import { useStalledSessions } from "../turn-liveness/useStalledSessions";
+import { ensureLiveSubagentsSubscribed, useLiveSubagentsStore } from "../subagents/live-subagents-store";
 import {
   deriveSessionStatusView,
   isTurnLive,
@@ -40,12 +46,20 @@ export function useSessionStatusViews(): SessionStatusViews {
   const page = useAppStore((s) => s.page);
   const background = useBackgroundSessions();
   const stalled = useStalledSessions();
+  const liveSubagents = useLiveSubagentsStore((s) => s.bySession);
+
+  useEffect(() => {
+    ensureLiveSubagentsSubscribed();
+  }, []);
 
   return useMemo(() => {
     const transcripts = overlayActiveTranscript(retained, activeSessionId, messages);
-    const delegating = delegatingCountsFromTranscripts(
-      transcripts,
-      (sessionId) => isTurnLive(sessionId, runningSessions),
+    const delegating = mergeLiveDelegatingCounts(
+      delegatingCountsFromTranscripts(
+        transcripts,
+        (sessionId) => isTurnLive(sessionId, runningSessions),
+      ),
+      liveSubagents,
     );
     const selectedId = selectingSessionId ?? activeSessionId;
     const views = new Map<string, SessionStatusView>();
@@ -85,5 +99,6 @@ export function useSessionStatusViews(): SessionStatusViews {
     page,
     background,
     stalled,
+    liveSubagents,
   ]);
 }

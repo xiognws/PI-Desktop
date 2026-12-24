@@ -207,7 +207,7 @@ function controlledStrategy(strategy: ContextStrategy) {
       if (method === "contextStrategy.write") writes.push(params);
       return { history: "original", revision: "", values: {} } as Result;
     },
-  }, "fixture", (messages) => ({ tokens: messages.length * 100, hardLimit: 200, keepRecentTokens: 60, requestHeadroom: 100 }));
+  }, "fixture", (messages) => ({ tokens: messages.length * 100, hardLimit: 200, keepRecentTokens: 60, requestHeadroom: 100, window: 1000 }));
   coordinator.register(spec, strategy, { on: () => {}, registerTool: () => {} });
   const activate = () => coordinator.activate(new Map([[spec.id, true]]), lifecycle);
   const projectRequest = () => coordinator.project({ ...input, messages: [...input.messages] });
@@ -706,7 +706,7 @@ it("dispatches a small edit to long text without spaces", async () => {
   useReasoningResponses(run.base);
   Object.assign(run.base.provider, { modelConfig: {
     source: "generic", name: "Fixture", baseUrl: run.base.provider.baseUrl, reasoning: true, input: ["text"],
-    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, contextWindow: 100_000, maxTokens: 8_192,
+    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, contextWindow: 1_048_576, maxTokens: 8_192,
   } });
   const runtime = await run.start();
   await runtime.prompt("x".repeat(200_000));

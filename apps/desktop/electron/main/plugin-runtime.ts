@@ -1755,6 +1755,7 @@ export class PluginRuntime {
   getComposerTransforms(pluginId?: string): PluginComposerTransformMeta[] {
     const locale = this.services.getLocale?.();
     const result: PluginComposerTransformMeta[] = [];
+    const seenTitles = new Set<string>();
     const candidates = pluginId
       ? [this.loaded.get(pluginId)].filter((plugin): plugin is LoadedPlugin => Boolean(plugin))
       : [...this.loaded.values()];
@@ -1762,11 +1763,16 @@ export class PluginRuntime {
       if (loaded.disposing || !loaded.permissions.has("composer.transform")) continue;
       const transforms = loaded.manifest.contributes?.composerTransforms ?? [];
       for (const transform of transforms) {
+        const title = resolvePluginLocalizedString(transform.title, locale, transform.id);
+        // Two plugins can contribute the same user-facing action. Keep the
+        // first one so the toolbar does not show duplicate buttons.
+        if (seenTitles.has(title)) continue;
+        seenTitles.add(title);
         result.push({
           pluginId: loaded.manifest.id,
           pluginName: loaded.manifest.name,
           id: transform.id,
-          title: resolvePluginLocalizedString(transform.title, locale, transform.id),
+          title,
           undoTitle: resolvePluginLocalizedString(
             transform.undoTitle,
             locale,

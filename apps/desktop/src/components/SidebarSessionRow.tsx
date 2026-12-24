@@ -108,12 +108,18 @@ export const SidebarSessionRow = memo(function SidebarSessionRow({
   const { t, i18n } = useTranslation();
   const actions = useContext(RowActions);
   if (!actions) throw new Error("Sidebar session row requires a row provider");
-  const { status, dot, leadDot, trailingStatus } = view;
+  const { status, dot, leadDot, trailingStatus, activityLabels } = view;
   const statusLabel = status
     ? t(STATUS_LABEL_KEYS[status], { defaultValue: STATUS_LABEL_FALLBACKS[status] })
     : undefined;
   const dotLabels = {
-    backgroundRunning: t("nav.sessionRunning", { defaultValue: "Background work running" }),
+    backgroundRunning: t("nav.sessionBackground", { defaultValue: "Background job" }),
+    delegatingSubagents: view.activeSubagents > 0
+      ? t("nav.sessionDelegatingCount", {
+          defaultValue: "{{count}} subagents",
+          count: view.activeSubagents,
+        })
+      : t("nav.sessionSubagents", { defaultValue: "Subagents running" }),
     draftSession: t("nav.sessionSelected", { defaultValue: "Draft" }),
     finishedUnread: t("nav.sessionCompleted", { defaultValue: "Finished — unread" }),
     needsInput: t("nav.sessionNeedsInput", { defaultValue: "Needs your input" }),
@@ -191,6 +197,16 @@ export const SidebarSessionRow = memo(function SidebarSessionRow({
             tone={trailingStatus.tone}
           />
         ) : null}
+        {activityLabels.map((label) => (
+          <SessionStatusLabel
+            key={label.key}
+            text={t(label.key, {
+              defaultValue: label.fallback,
+              ...label.values,
+            })}
+            tone={label.tone}
+          />
+        ))}
         {owningProject !== undefined && (
           <span className="thread-item-project" title={recentProject ? owningProject : undefined}>{owningProject}</span>
         )}

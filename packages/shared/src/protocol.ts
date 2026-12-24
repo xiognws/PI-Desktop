@@ -1,5 +1,5 @@
 export const PROTOCOL_VERSION = 11 as const;
-export const SCHEMA_VERSION = 47 as const;
+export const SCHEMA_VERSION = 48 as const;
 export const APP_ID = "net.aiuo.pi-desktop";
 /** Installation identity used for userData paths and compatibility. */
 export const APP_NAME = "PI-Desktop";
@@ -250,6 +250,10 @@ export const IPC = {
     sessionReplaceMessages: "pi-desktop/session/replaceMessages",
     sessionGetScratchPath: "pi-desktop/session/getScratchPath",
     sessionOpenScratchPath: "pi-desktop/session/openScratchPath",
+    /** Turns the previous run left unfinished, for a startup resume. */
+    startupResumePending: "pi-desktop/startup/resume/pending",
+    /** The resume ran or was dismissed — never offer it twice. */
+    startupResumeAcknowledge: "pi-desktop/startup/resume/acknowledge",
     projectOpenFolder: "pi-desktop/project/openFolder",
     settingsGet: "pi-desktop/settings/get",
     settingsSet: "pi-desktop/settings/set",
@@ -625,6 +629,8 @@ export const IPC = {
     hostStatus: "pi-desktop/app/event/hostStatus",
     toast: "pi-desktop/app/event/toast",
     providerContextChanged: "pi-desktop/provider/event/contextChanged",
+    /** The provider rows an in-app gateway backs changed (published, updated or switched off). */
+    inAppProvidersChanged: "pi-desktop/in-app-providers/event/changed",
     /**
      * The first plaintext hop to an endpoint the user typed, sent once and only
      * until the shell records `networkPolicy.insecureNoticeAcknowledged`. The

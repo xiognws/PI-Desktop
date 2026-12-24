@@ -74,6 +74,27 @@ export function describeModelsFetchError(raw?: string): ModelsFetchErrorView {
   ) {
     return { kind: "timeout", summaryKey: "errors.TIMEOUT" };
   }
+  /*
+    Chromium reports a transport failure as `net::ERR_…`. Those codes contain
+    underscores, so the `\b`-anchored names below cannot match inside them: an
+    Electron failure such as `net::ERR_CONNECTION_CLOSED` would fall through to
+    the generic copy and stay undiagnosable. Every one of these codes means the
+    same thing for the user — no HTTP response was received — except a timeout.
+  */
+  const netCode = /\bnet::(ERR_[A-Z0-9_]+)/i.exec(text)?.[1] ?? "";
+  if (netCode) {
+    if (netCode.includes("TIMED_OUT")) {
+      return { kind: "timeout", summaryKey: "errors.TIMEOUT" };
+    }
+    // The code itself is the short, actionable part of this failure, so it is
+    // kept as the remainder instead of being replaced by the localized summary.
+    return {
+      kind: "network",
+      summaryKey: "errors.NETWORK_ERROR",
+      detail: sanitizeDetail(text),
+    };
+  }
+
   if (
     /\b(failed to fetch|fetch failed|network(?:\s*error)?|ENOTFOUND|ECONNREFUSED|ECONNRESET|ERR_CONNECTION|CERT_|SSL)\b/i.test(
       text,

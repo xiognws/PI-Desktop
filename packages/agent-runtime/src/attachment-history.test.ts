@@ -1,12 +1,16 @@
 import { describe, expect, it } from "vitest";
 import { hydrateAttachmentHistory } from "./attachment-history.js";
 import type { UiMessage } from "@pi-desktop/shared";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import os from "node:os";
 
 async function withTempDir(run: (path: string) => Promise<void>): Promise<void> {
-  const path = await mkdtemp(join(os.tmpdir(), "test-attachment-history-"));
+  // `os.tmpdir()` can be an 8.3 short path on Windows (`ADMINI~1`), while the
+  // async `realpath` the implementation uses expands it to the long form. A
+  // fixture that keeps the short form then compares unequal to the canonical
+  // path the output carries, even though both name the same file.
+  const path = await realpath(await mkdtemp(join(os.tmpdir(), "test-attachment-history-")));
   try {
     await run(path);
   } finally {

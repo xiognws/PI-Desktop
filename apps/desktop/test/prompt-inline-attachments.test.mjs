@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, symlink, truncate, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
@@ -76,9 +76,57 @@ test("an image the prompt does not name inline keeps the trailing position", asy
   );
   assert.equal(prepared.message.inlinePath, undefined);
   assert.equal(prepared.inlineData, undefined);
+  assert.equal(prepared.ocrData, png.toString("base64"));
   const text = appendPromptFallbackPaths("look at this", [prepared]);
   assert.ok(text.startsWith("look at this"));
   assert.ok(text.includes(path));
+});
+
+test("a vision-inlined image does not duplicate its bytes for OCR", async (t) => {
+  const { data, path } = await fixture(t);
+  const attachment = { path, name: "pasted-a.png", kind: "image", mimeType: "image/png" };
+  const [prepared] = await preparePromptAttachments(
+    data,
+    sessionId,
+    undefined,
+    [attachment],
+    true,
+    "look at this",
+  );
+  assert.equal(prepared.inlineData, png.toString("base64"));
+  assert.equal(prepared.ocrData, undefined);
+});
+
+test("a non-vision image above the inline bound still provides OCR bytes", async (t) => {
+  const { data, path } = await fixture(t);
+  await truncate(path, 12_000_000);
+  const attachment = { path, name: "pasted-a.png", kind: "image", mimeType: "image/png" };
+  const [prepared] = await preparePromptAttachments(
+    data,
+    sessionId,
+    undefined,
+    [attachment],
+    false,
+    "look at this",
+  );
+  assert.equal(prepared.inlineData, undefined);
+  assert.ok(prepared.ocrData);
+});
+
+test("an image above the 30 MB OCR bound provides no OCR bytes", async (t) => {
+  const { data, path } = await fixture(t);
+  await truncate(path, 30_000_001);
+  const attachment = { path, name: "pasted-a.png", kind: "image", mimeType: "image/png" };
+  const [prepared] = await preparePromptAttachments(
+    data,
+    sessionId,
+    undefined,
+    [attachment],
+    false,
+    "look at this",
+  );
+  assert.equal(prepared.inlineData, undefined);
+  assert.equal(prepared.ocrData, undefined);
 });
 
 test("a replayed copy still travels for the path the prompt names", async (t) => {

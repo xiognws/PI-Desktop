@@ -38,6 +38,13 @@ describe("pluginSkillsPrompt", () => {
     expect(prompt).not.toContain("Short line.\n\n");
     expect(prompt.split("\n").filter((line) => line.startsWith("- "))).toHaveLength(1);
   });
+
+  it("tells the model a context-only message is not a task", () => {
+    const prompt = pluginSkillsPrompt(skills) ?? "";
+    expect(prompt).toContain(
+      "A message that merely states a policy, preference, or background context is not a task",
+    );
+  });
 });
 
 it("gives skill IDs collision-free section names and stable catalog ordering", () => {
