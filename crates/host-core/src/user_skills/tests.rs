@@ -80,6 +80,7 @@ fn disabled_project_skill_shadows_global_skill() {
         size_bytes: 1,
         created_at: String::new(),
         updated_at: String::new(),
+        ..Default::default()
     };
     let mut project = global.clone();
     project.level = Some("project".into());
@@ -252,6 +253,7 @@ fn record(id: &str, name: &str) -> UserSkillRecord {
         size_bytes: 0,
         created_at: String::new(),
         updated_at: String::new(),
+        ..Default::default()
     }
 }
 

@@ -5473,6 +5473,154 @@ pub(crate) async fn handle_request(
                 .map_err(skill_err)?;
             Ok(json!({ "skill": skill }))
         }
+        "skills.archived" => {
+            // What the maintenance pass moved out of one library. Same shape as
+            // `skills.list`, no body; no `level` means the global library.
+            let (level, project_path) = parse_capability_query(&params)?;
+            let mut st = state.lock().await;
+            let skills = st
+                .user_skills
+                .archived(level, project_path.as_deref())
+                .map_err(skill_err)?;
+            Ok(json!({ "skills": skills }))
+        }
+        // Library consolidation. Only provably redundant files are deleted (an
+        // empty reference, a byte-identical twin); everything that needs a
+        // judgement is reported instead, so an unattended run cannot lose a
+        // lesson a person wanted. `dryRun` is the same pass with the deletes
+        // skipped, which is how a caller previews before trusting it.
+        "skills.tidy" => {
+            let level = params
+                .get("level")
+                .and_then(Value::as_str)
+                .map(|value| CapabilityLevel::parse(Some(value)))
+                .transpose()
+                .map_err(|error| rpc_err(1002, error.to_string(), "INVALID_PARAMS"))?
+                .unwrap_or(CapabilityLevel::Global);
+            let project_path = params.get("projectPath").and_then(Value::as_str);
+            let mut policy = crate::user_skills::tidy::SkillTidyPolicy::default();
+            let overrides = params.get("policy").unwrap_or(&params);
+            if let Some(value) = overrides.get("dryRun").and_then(Value::as_bool) {
+                policy.dry_run = value;
+            }
+            if let Some(value) = overrides
+                .get("dropEmptyReferences")
+                .and_then(Value::as_bool)
+            {
+                policy.drop_empty_references = value;
+            }
+            if let Some(value) = overrides
+                .get("dropDuplicateReferences")
+                .and_then(Value::as_bool)
+            {
+                policy.drop_duplicate_references = value;
+            }
+            if let Some(value) = overrides.get("maxDocumentChars").and_then(Value::as_u64) {
+                policy.max_document_chars = value as usize;
+            }
+            let root = crate::agent_capabilities::capability_dir(level, project_path, "skills")
+                .map_err(skill_err)?;
+            let report =
+                crate::user_skills::tidy::tidy_library(&root, &policy).map_err(skill_err)?;
+            Ok(json!({ "report": report, "root": root.to_string_lossy() }))
+        }
+        "skills.recordUse" => {
+            // The model loaded a document; the library counts it. A built-in or
+            // plugin skill is not in this library, so `recorded: false` is a
+            // normal answer, not a failure — the load itself already succeeded.
+            let id = require_id(&params)?;
+            let project_path = params.get("projectPath").and_then(Value::as_str);
+            let mut st = state.lock().await;
+            match st
+                .user_skills
+                .record_use(&id, project_path)
+                .map_err(skill_err)?
+            {
+                Some((skill, usage)) => Ok(json!({
+                    "recorded": true,
+                    "skill": skill,
+                    "useCount": usage.use_count,
+                    "lastUsedAt": usage.last_used_at,
+                })),
+                None => Ok(json!({ "recorded": false })),
+            }
+        }
+        "skills.setPinned" => {
+            let id = require_id(&params)?;
+            let pinned = params
+                .get("pinned")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            let level = params
+                .get("level")
+                .and_then(Value::as_str)
+                .map(|value| CapabilityLevel::parse(Some(value)))
+                .transpose()
+                .map_err(|error| rpc_err(1002, error.to_string(), "INVALID_PARAMS"))?;
+            let project_path = params.get("projectPath").and_then(Value::as_str);
+            let mut st = state.lock().await;
+            match st
+                .user_skills
+                .set_pinned(&id, pinned, level, project_path)
+                .map_err(skill_err)?
+            {
+                Some(skill) => Ok(json!({ "skill": skill })),
+                None => Ok(json!({ "skill": null })),
+            }
+        }
+        "skills.curate" => {
+            // Maintenance, not deletion: a dry run reports what it would retire,
+            // and the acting call only flips the same activation flag the row's
+            // toggle writes. Defaults are dry-run so an accidental call cannot
+            // switch a library off.
+            let project_path = params.get("projectPath").and_then(Value::as_str);
+            let dry_run = params
+                .get("dryRun")
+                .and_then(Value::as_bool)
+                .unwrap_or(true);
+            let mut policy = crate::user_skills::curator::CuratorPolicy::default();
+            if let Some(value) = params.get("staleAfterDays").and_then(Value::as_i64) {
+                policy.stale_after_days = value;
+            }
+            if let Some(value) = params.get("archiveAfterDays").and_then(Value::as_i64) {
+                policy.archive_after_days = value;
+            }
+            let mut st = state.lock().await;
+            let report = st
+                .user_skills
+                .curate(project_path, policy, dry_run)
+                .map_err(skill_err)?;
+            // The global library's directory, for callers that must copy the
+            // documents before a pass moves them (the desktop curator snapshots
+            // the library first). Same shape `skills.tidy` answers with: the
+            // report, plus where it came from. A project library lives in the
+            // project and is not reported here; the automatic pass never
+            // curates one.
+            let root =
+                crate::agent_capabilities::capability_dir(CapabilityLevel::Global, None, "skills")
+                    .map_err(skill_err)?;
+            Ok(json!({ "report": report, "root": root.to_string_lossy() }))
+        }
+        "skills.restore" => {
+            // The way back from a curation pass: the document was moved into
+            // `<root>/.archive/`, so undo is the same move in reverse. The host
+            // refuses an id the archive does not hold and a destination that is
+            // already occupied instead of guessing which document was meant.
+            let id = require_id(&params)?;
+            let level = params
+                .get("level")
+                .and_then(Value::as_str)
+                .map(|value| CapabilityLevel::parse(Some(value)))
+                .transpose()
+                .map_err(|error| rpc_err(1002, error.to_string(), "INVALID_PARAMS"))?;
+            let project_path = params.get("projectPath").and_then(Value::as_str);
+            let mut st = state.lock().await;
+            let skill = st
+                .user_skills
+                .restore(&id, level, project_path)
+                .map_err(skill_err)?;
+            Ok(json!({ "skill": skill }))
+        }
 
         "agents.list" => {
             let mut st = state.lock().await;

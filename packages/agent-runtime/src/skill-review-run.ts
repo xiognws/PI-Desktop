@@ -217,10 +217,21 @@ Before you answer, check one thing: did this session contain a complete reusable
 Finish by saying what you changed, in one line per action. If the library needs nothing, say 'Nothing to save.'`;
 
 /**
- * Empty on this host: there is no structured memory store for the review to
- * write to, so every durable lesson is embedded in a skill instead.
+ * The memory half of the review's write path (ADR 0377 + 0393): the host now
+ * carries the structured memory store, so a fact, preference, decision or
+ * pitfall that is not a procedure has somewhere durable to go besides a skill.
  */
-export const REVIEW_MEMORY_BLOCK = "";
+export const REVIEW_MEMORY_BLOCK = `
+
+Then decide whether anything belongs in memory instead of, or in addition to, a skill. They are different stores and one fact goes to exactly one of them:
+  — A procedure — steps still true next month — is a skill. The \`memory\` tool refuses a step-like body on purpose; do not fight it.
+  — Memory is a single fact, preference, decision or pitfall that applies beyond this one task.
+Store it with \`memory\` action \`remember\`, choosing:
+  — kind — \`fact\` (how this environment is), \`preference\` (how this user wants things done), \`decision\` (a choice and its reason), \`pitfall\` (a trap that cost time).
+  — scope — \`global\` for this machine and this user, \`project\` for this repository, \`session\` for what is only true for this conversation.
+Search before writing (\`memory\` action \`search\`): a near-duplicate that restates an existing note is worse than no note, because recall then spends a slot on both. Correct a note that is wrong with \`update\`; retract one that is no longer true with \`forget\`.
+Do not store what the conversation already shows and the repository already says: file contents, command output, or a restatement of an AGENTS.md rule.
+Finish by saying what you changed, in one line per action. If neither the library nor memory needs anything, say 'Nothing to save.'`;
 
 /**
  * Characters of session history the review fork may read.
