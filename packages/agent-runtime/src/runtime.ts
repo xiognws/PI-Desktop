@@ -32,6 +32,15 @@ import { planWorkspaceRequiredResult } from "./plan-workspace-error.js";
 import { accountModelStream } from "./request-usage.js";
 import { IdleCacheWarming } from "./idle-cache-warming.js";
 import { modeToolDenial, retainModeToolDeclaration, withModeExecutionGuard } from "./mode-tool-access.js";
+import {
+  DELEGATION_GATE_FALLBACK_FAILURES,
+  SMART_ORCHESTRATOR,
+  SMART_ORCHESTRATOR_SECTION,
+  delegationRefusal,
+  keepsWithOrchestrator,
+  smartEscalationReason,
+  toolFailureIsEnvironment,
+} from "./smart-mode.js";
 import { restoreHostedSearchReplay } from "./hosted-search-replay.js";
 import { requestExtensionUi } from "./extensions/ui-request.js";
 import { waitForOperation } from "./extensions/operation.js";
@@ -1841,7 +1850,7 @@ export class DesktopAgentRuntime {
   private onModelBindings?: AgentRuntimeOptions["onModelBindings"];
   private onDiagnostic: (diagnostic: AgentRuntimeDiagnostic) => void;
   private streamSink: StreamCoalescer;
-  private baseSystemPrompt: string;
+  private baseSystemPrompt = "";
   private customSystemPrompt?: CustomSystemPrompt;
   private planningState: PlanningState;
   private pendingPlanId?: string;
@@ -1863,6 +1872,21 @@ export class DesktopAgentRuntime {
   private subagentProviders: Record<string, RuntimeProviderConfig>;
   private subagentModelKeys: Set<string>;
   private delegationDefaultModel?: string;
+  /** Smart mode: which tier this turn was routed to, and why. */
+  private smartTurn?: { tier: "main" | "sub"; reason: string };
+  /** Smart mode: the strong half a stuck cheap turn continues on. */
+  private escalation?: AgentRuntimeOptions["escalation"];
+  /** Product persona line; operational parts are recomposed per smart tier. */
+  private personaPrompt: string;
+  /** Smart mode: delegation failures in the current orchestrating turn. */
+  private delegationFailures = 0;
+  /** Smart mode: tool failures the escalation brakes count for this turn. */
+  private consecutiveToolErrors = 0;
+  private totalToolErrors = 0;
+  private smartTurnSteps = 0;
+  private smartEscalated = false;
+  /** Calls refused by the delegation gate: not the tool's failure. */
+  private readonly delegationGateRefusals = new Set<string>();
   /** On-demand Task.model grants; never mixed into launch opt-in matching. */
   private subagentOverrideProviders: Record<string, RuntimeProviderConfig>;
   /**
@@ -2179,6 +2203,8 @@ export class DesktopAgentRuntime {
     this.subagentProviders = opts.subagentProviders ?? {};
     this.subagentModelKeys = new Set(opts.subagentModelKeys ?? []);
     this.delegationDefaultModel = opts.delegationDefaultModel;
+    this.smartTurn = opts.smartTurn;
+    this.escalation = opts.escalation;
     this.subagentOverrideProviders = {};
     if (!isCommandShellOption(opts.commandShell) || !opts.commandShell.available) {
       throw Object.assign(new Error("active command shell is invalid or unavailable"), {
@@ -2227,61 +2253,15 @@ export class DesktopAgentRuntime {
     // install complete history, and never replace native in-flight state.
     if (!this.archivedHistory) this.delegationChains.hydrateMissing(rebuildChainsFromTranscript(this.transcriptHistory));
     for (const record of this.runningDelegations()) record.resumeTranscript = this.transcriptHistory;
-    // Parts: [0] is the product persona; [1:] are operational rules a custom
-    // SYSTEM.md must not remove (tool guidance, delegation, scratch, skills).
-    const defaultSystemPromptParts = [
-      DEFAULT_RUNTIME_SYSTEM_PROMPT,
-      // Workflow rules.
-      "Complete the requested work and relevant checks without expanding scope. Preserve unrelated user changes. Resolve recoverable blockers yourself.",
-      BACKGROUND_WORKFLOW,
-      // Visibility rules.
-      "Before each tool batch, briefly state its purpose. Keep the user informed during long work. The final response must state the outcome, verification, and remaining blockers. Never claim actions or checks you did not perform.",
-      // File-reference formatting.
-      "File references: when citing a real local file, use a Markdown link with a short label and the exact absolute path as its target, e.g. [file.ts](/workspace/src/file.ts:42). Add only a starting line (:line or :line:column) when useful; do not use ranges or GitHub #L anchors. Wrap destinations containing spaces in angle brackets. Do not wrap links in backticks or use file://, vscode://, or https:// for local files. Link only to existing files in the accessible workspace; mention unavailable or other-repository files as code text. A link shows as a file chip; to display an image in the chat instead, put ! before the link and leave out the line, e.g. ![login page](/workspace/shots/login.png). Images display only as PNG, JPEG, GIF, WebP, SVG, BMP, ICO, or AVIF files of at most 5 MB in the workspace or the session scratch directory, so save or copy them there first; https image URLs display too. Show an image when the user asks about or to see one; otherwise only when seeing it helps, next to the text it illustrates.",
-      // Delegation steering (ADR 0089).
-      ...(this.subagents.length
-        ? [
-            `## Delegation
-Do the work yourself by default. Delegate only bounded, independent tasks with a clear benefit over direct execution.
-No recursive delegation, duplicate work, or agent debates.
-If the user names an expert, use that exact role. Copy only the user's exact relevant words into Task.userRequest; put your additions in Task.task. Do not substitute a role or add conflicting instructions. If the role is unavailable or the relevant text is unclear, tell the user or ask for clarification.
-Allow at most one optional review pass unless the user requests more. Fix and retest concrete, in-scope defects without restarting broad reviews.
-Do not invent objections or turn speculative risks into blockers. Stop when the requested work is complete and relevant checks pass, or report a genuine blocker.`,
-            ...(this.subagentModelSummary()
-              ? [this.subagentModelSummary()!]
-              : []),
-          ]
-        : []),
-      // Editing workflow.
-      `Editing workflow: inside the advertised workspace, use Edit for small, uniquely anchored changes and Write for new files or intentional whole-file rewrites. Never modify the same path concurrently. Do not use shell apply_patch, git apply, patch, or hand-edited unified-diff files. On failure, diagnose the cause, refresh content or anchors with Read or a complete tool-provided reveal when needed, and correct the payload before retrying. After three failed edit attempts on the same path in one user turn, stop editing that path, report the exact error, and continue unblocked work. For an authorized worktree outside the advertised workspace, use a guarded, deterministic Bash edit that aborts on unexpected content, then verify the diff.`,
-      // Shell dialect and scratch variable are selected by host-core.
-      commandShellGuidance(this.commandShell),
-      // Session scratch directory (D114).
-      ...(this.scratchDir
-        ? [
-            `Store ad-hoc temporary and intermediate files in the session scratch directory using ${shellScratchVariable(this.commandShell)}. Workspace writes must be task-related project files or required toolchain outputs. Scratch persists across turns and is deleted with the session.`,
-          ]
-        : []),
-      // Inline visualizations (ADR gen-ui-inline-visualization).
-      ...(this.visualizationsDir
-        ? [
-            `Visualization directory (absolute paths only, .html fragments only; see the ${GEN_UI_SKILL_ID} skill): \`${this.visualizationsDir}\``,
-          ]
-        : []),
-      // Isolated session (ADR 0329).
-      ...(this.workspaceRoot ? [isolatedWorkspaceGuidance()] : []),
-    ];
     // A custom SYSTEM.md replaces only the product persona line, never the
     // operational rules in the default parts: tool guidance, delegation
     // steering and scratch mechanics keep the desktop working (issue #542).
-    this.baseSystemPrompt = [
-      (
-        opts.customSystemPrompt?.replace ??
-        opts.systemPrompt ??
-        DEFAULT_RUNTIME_SYSTEM_PROMPT
-      ).trim(),
-      ...defaultSystemPromptParts.slice(1),
-    ].join("\n\n");
+    this.personaPrompt = (
+      opts.customSystemPrompt?.replace ??
+      opts.systemPrompt ??
+      DEFAULT_RUNTIME_SYSTEM_PROMPT
+    ).trim();
+    this.refreshBaseSystemPrompt();
     this.refreshToolDeclarationPolicy();
     this.restoreDeferredToolsFromContext();
     const tools = this.declaredTools();
@@ -2795,6 +2775,8 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
   }
 
   private prepareModelRequest(context: AgentContext, signal?: AbortSignal): AgentLoopTurnUpdate {
+    this.smartTurnSteps += 1;
+    this.maybeEscalateSmartTurn();
     const binding = this.modelSwitch.begin(() => this.currentModelBinding());
     try {
       return this.prepareBoundModelRequest(binding, context, signal);
@@ -3152,6 +3134,143 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     return out;
   }
 
+  /** Whether this turn is the pair's orchestrating half (ADR 0405). */
+  private smartOrchestratorTurn(): boolean {
+    return this.effectiveToolMode() === "agent" && this.smartTurn?.tier === "main";
+  }
+
+  /** Whether the split is enforceable: orchestrating turn plus a resolved worker. */
+  private delegateMechanical(): boolean {
+    return this.smartOrchestratorTurn() && Boolean(this.delegationDefaultModel?.trim());
+  }
+
+  /** The gate stays closed until two consecutive delegations fail. */
+  private delegationGateActive(): boolean {
+    return this.delegateMechanical() && this.delegationFailures < DELEGATION_GATE_FALLBACK_FAILURES;
+  }
+
+  /** Update smart-mode inputs for the next turn without rebuilding the runtime. */
+  setSmartMode(input: {
+    smartTurn?: { tier: "main" | "sub"; reason: string };
+    delegationDefaultModel?: string;
+    escalation?: AgentRuntimeOptions["escalation"];
+  }): void {
+    if (this.disposed) throw new Error("runtime disposed");
+    if (this.getStatus().isRunning) throw new Error("cannot update smart mode during an active turn");
+    const before = safeJson([this.smartTurn ?? null, this.delegationDefaultModel ?? null]);
+    this.smartTurn = input.smartTurn;
+    this.delegationDefaultModel = input.delegationDefaultModel;
+    this.escalation = input.escalation;
+    if (before !== safeJson([this.smartTurn ?? null, this.delegationDefaultModel ?? null])) {
+      this.refreshBaseSystemPrompt();
+      this.setAgentSystemPrompt(this.composeSystemPrompt());
+    }
+  }
+
+  /** Hand a stuck cheap turn to the strong half; runs once per turn. */
+  private maybeEscalateSmartTurn(): void {
+    if (this.smartTurn?.tier !== "sub" || !this.escalation || this.smartEscalated) return;
+    const reason = smartEscalationReason(this.escalation.policy, {
+      consecutiveToolErrors: this.consecutiveToolErrors,
+      totalToolErrors: this.totalToolErrors,
+      steps: this.smartTurnSteps,
+    });
+    if (!reason) return;
+    const binding = requestModelBinding(
+      this.escalation.provider,
+      this.thinkingLevel,
+      this.fastMode,
+    );
+    this.modelSwitch.escalate(binding);
+    this.smartEscalated = true;
+    this.consecutiveToolErrors = 0;
+    this.totalToolErrors = 0;
+    process.stderr.write(
+      `[agent-runtime] smart-mode turn escalated session=${this.sessionId} turn=${this.turnId} from=${this.provider.id}/${this.provider.modelId} to=${binding.provider.id}/${binding.model.id} reason=${reason} step=${this.smartTurnSteps}\n`,
+    );
+  }
+
+  /** Track delegation failures and model-quality tool errors for smart mode. */
+  private observeSmartToolEnd(
+    toolCallId: string,
+    toolName: string | undefined,
+    isError: boolean,
+    result: unknown,
+  ): void {
+    const refused = this.delegationGateRefusals.delete(toolCallId);
+    if (refused || !toolName) return;
+    if (this.delegateMechanical() && toolName.toLowerCase().startsWith("task")) {
+      this.delegationFailures = isError ? this.delegationFailures + 1 : 0;
+    }
+    if (this.smartTurn?.tier !== "sub" || !this.escalation) return;
+    if (isError) {
+      if (!toolFailureIsEnvironment(result)) {
+        this.consecutiveToolErrors += 1;
+        this.totalToolErrors += 1;
+      }
+      return;
+    }
+    this.consecutiveToolErrors = 0;
+  }
+
+  private refreshBaseSystemPrompt(): void {
+    this.baseSystemPrompt = this.composeBaseSystemPrompt();
+  }
+
+  /** Operational rules; the delegation paragraph follows the smart tier. */
+  private composeBaseSystemPrompt(): string {
+    const delegation = this.subagents.length
+      ? [
+          this.smartOrchestratorTurn()
+            ? `## Delegation
+This session runs a Smart-mode model pair, and this turn is the orchestrating half. Do not do the mechanical work yourself: dispatch it with Task and omit model, which runs the delegate on the pair's worker.
+No recursive delegation, duplicate work, or agent debates.
+If the user names an expert, use that exact role. Copy only the user's exact relevant words into Task.userRequest; put your additions in Task.task. Do not substitute a role or add conflicting instructions. If the role is unavailable or the relevant text is unclear, tell the user or ask for clarification.
+Allow at most one optional review pass unless the user requests more. Fix and retest concrete, in-scope defects without restarting broad reviews.
+Do not invent objections or turn speculative risks into blockers. Stop when the requested work is complete and relevant checks pass, or report a genuine blocker.`
+            : `## Delegation
+Do the work yourself by default. Delegate only bounded, independent tasks with a clear benefit over direct execution.
+No recursive delegation, duplicate work, or agent debates.
+If the user names an expert, use that exact role. Copy only the user's exact relevant words into Task.userRequest; put your additions in Task.task. Do not substitute a role or add conflicting instructions. If the role is unavailable or the relevant text is unclear, tell the user or ask for clarification.
+Allow at most one optional review pass unless the user requests more. Fix and retest concrete, in-scope defects without restarting broad reviews.
+Do not invent objections or turn speculative risks into blockers. Stop when the requested work is complete and relevant checks pass, or report a genuine blocker.`,
+          ...(this.subagentModelSummary()
+            ? [this.subagentModelSummary()!]
+            : []),
+        ]
+      : [];
+    return [
+      this.personaPrompt,
+      // Workflow rules.
+      "Complete the requested work and relevant checks without expanding scope. Preserve unrelated user changes. Resolve recoverable blockers yourself.",
+      BACKGROUND_WORKFLOW,
+      // Visibility rules.
+      "Before each tool batch, briefly state its purpose. Keep the user informed during long work. The final response must state the outcome, verification, and remaining blockers. Never claim actions or checks you did not perform.",
+      // File-reference formatting.
+      "File references: when citing a real local file, use a Markdown link with a short label and the exact absolute path as its target, e.g. [file.ts](/workspace/src/file.ts:42). Add only a starting line (:line or :line:column) when useful; do not use ranges or GitHub #L anchors. Wrap destinations containing spaces in angle brackets. Do not wrap links in backticks or use file://, vscode://, or https:// for local files. Link only to existing files in the accessible workspace; mention unavailable or other-repository files as code text. A link shows as a file chip; to display an image in the chat instead, put ! before the link and leave out the line, e.g. ![login page](/workspace/shots/login.png). Images display only as PNG, JPEG, GIF, WebP, SVG, BMP, ICO, or AVIF files of at most 5 MB in the workspace or the session scratch directory, so save or copy them there first; https image URLs display too. Show an image when the user asks about or to see one; otherwise only when seeing it helps, next to the text it illustrates.",
+      // Delegation steering (ADR 0089 / 0405).
+      ...delegation,
+      // Editing workflow.
+      `Editing workflow: inside the advertised workspace, use Edit for small, uniquely anchored changes and Write for new files or intentional whole-file rewrites. Never modify the same path concurrently. Do not use shell apply_patch, git apply, patch, or hand-edited unified-diff files. On failure, diagnose the cause, refresh content or anchors with Read or a complete tool-provided reveal when needed, and correct the payload before retrying. After three failed edit attempts on the same path in one user turn, stop editing that path, report the exact error, and continue unblocked work. For an authorized worktree outside the advertised workspace, use a guarded, deterministic Bash edit that aborts on unexpected content, then verify the diff.`,
+      // Shell dialect and scratch variable are selected by host-core.
+      commandShellGuidance(this.commandShell),
+      // Session scratch directory (D114).
+      ...(this.scratchDir
+        ? [
+            `Store ad-hoc temporary and intermediate files in the session scratch directory using ${shellScratchVariable(this.commandShell)}. Workspace writes must be task-related project files or required toolchain outputs. Scratch persists across turns and is deleted with the session.`,
+          ]
+        : []),
+      // Inline visualizations (ADR gen-ui-inline-visualization).
+      ...(this.visualizationsDir
+        ? [
+            `Visualization directory (absolute paths only, .html fragments only; see the ${GEN_UI_SKILL_ID} skill): \`${this.visualizationsDir}\``,
+          ]
+        : []),
+      // Isolated session (ADR 0329).
+      ...(this.workspaceRoot ? [isolatedWorkspaceGuidance()] : []),
+    ].join("\n\n");
+  }
+
   private composeSystemPrompt(): string {
     const projectPrompt = projectInstructionsPrompt(this.projectInstructions);
     const memoryPrompt = projectMemoryPrompt(this.projectMemory);
@@ -3176,6 +3295,9 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
         ] : []),
       ].join("\n\n"), this.planTaskActive && this.mode !== "plan" ? undefined : this.modeState.instructions()),
       ...this.sessionInstructions.get(this.effectiveToolMode()),
+      ...(this.smartOrchestratorTurn()
+        ? { [SMART_ORCHESTRATOR_SECTION]: SMART_ORCHESTRATOR }
+        : {}),
     };
     const composed = Object.values(this.composedSections).filter(Boolean).join("\n\n");
     this.composedSystemPrompt = composed;
@@ -3317,6 +3439,17 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     if (!transition) {
       if (!this.isToolAllowedInMode(context.toolCall.name)) {
         return { block: true, reason: modeToolDenial(context.toolCall.name, this.effectiveToolMode()) };
+      }
+      // Smart mode's split, enforced rather than requested: the orchestrating
+      // half may not run the worker's tools itself. The refusal is a tool
+      // result, so the model reads it inside the turn.
+      if (
+        this.delegationGateActive() &&
+        !keepsWithOrchestrator(context.toolCall.name) &&
+        !MODE_TRANSITION_TOOL_NAMES.has(context.toolCall.name)
+      ) {
+        this.delegationGateRefusals.add(context.toolCall.id);
+        return { block: true, reason: delegationRefusal(context.toolCall.name) };
       }
       const blocked = await this.extensionToolCall(context);
       if (blocked?.block) return blocked;
@@ -5648,11 +5781,14 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
         return `- ${definition.name} (tools: ${subagentToolsLabel(definition)}): ${definition.description} Default model: ${defaultModel}`;
       })
       .join("\n");
+    const orchestrator = this.smartOrchestratorTurn();
     return {
       name: SUBAGENT_TOOL_NAME,
       label: "Task",
       description: [
-        "Start one subagent in the background and return immediately. Agent mode delivers its final report automatically after this turn ends.\n\nPrefer doing the work yourself. Only delegate when it saves significant context or enables genuine parallelism — not for tasks you can finish in a few tool calls.",
+        orchestrator
+          ? "Start one subagent in the background and return immediately. Agent mode delivers its final report automatically after this turn ends.\n\nSmart mode: this turn is the pair's orchestrating half. Dispatch the mechanical work with Task — omit `model` to run on the pair's worker — instead of using worker tools yourself; the harness refuses those tools on this half."
+          : "Start one subagent in the background and return immediately. Agent mode delivers its final report automatically after this turn ends.\n\nPrefer doing the work yourself. Only delegate when it saves significant context or enables genuine parallelism — not for tasks you can finish in a few tool calls.",
         "Use it only when the work is genuinely separable and substantial: parallel exploration of independent directions that each need many tool calls (one Task per direction in the same assistant message), a large multi-file implementation with a complete spec (fixer), an adversarial read-only review of a non-trivial change you already finished (code-reviewer), or a wide search whose raw output would fill this context (explorer, test-runner). A single file lookup or a small edit does not warrant delegation.",
         "Do not delegate what you can finish in a couple of tool calls, and do not delegate anything that needs the user — a subagent cannot ask a question or propose a plan on your behalf.",
         ...(this.availableSubagentModelKeys().length
@@ -9106,6 +9242,12 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
           const activeTool = this.activeToolCalls.get(event.toolCallId);
           this.activeToolCalls.delete(event.toolCallId);
           this.bashYieldCalls.delete(event.toolCallId);
+          this.observeSmartToolEnd(
+            event.toolCallId,
+            activeTool?.toolName ?? (event as { toolName?: string }).toolName,
+            event.isError,
+            event.result,
+          );
           if (
             this.activeToolCalls.size === 0 &&
             !this.disposed &&
@@ -9423,6 +9565,13 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     // Self-improvement work must never delay a user-facing turn.
     this.skillReviewAbort?.abort();
     this.turnToolCalls = 0;
+    this.delegationFailures = 0;
+    this.consecutiveToolErrors = 0;
+    this.totalToolErrors = 0;
+    this.smartTurnSteps = 0;
+    this.smartEscalated = false;
+    this.delegationGateRefusals.clear();
+    this.modelSwitch.clearEscalation();
     const turnId = durableTurnId?.trim() || randomUUID();
     this.invalidateCacheWarming();
     this.cacheWarmingTurnId = typeof input === "string" ||

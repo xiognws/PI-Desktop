@@ -11,6 +11,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import type { Logger } from "../logger";
+import { providerRowListsModel } from "./smart-worker-key.ts";
 
 /**
  * Smart mode on the main-process side: which tier a turn runs on, and the two
@@ -121,8 +122,7 @@ export function providerCanServe(
   if (!row) return false;
   if (row.enabled === false) return false;
   if (!row.baseUrl || !row.baseUrl.trim()) return false;
-  const listed = (row.models ?? []).some((model) => model.id === modelId);
-  if (!listed && row.defaultModelId !== modelId) return false;
+  if (!providerRowListsModel(row, modelId)) return false;
   if (row.authKind === "none") return true;
   return row.hasSecret === true || row.hasOauth === true;
 }

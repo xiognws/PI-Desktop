@@ -29,6 +29,8 @@ export type ProviderRowLike = {
   vendorKey?: string;
   enabled?: boolean;
   authKind?: string;
+  defaultModelId?: string | null;
+  models?: ReadonlyArray<{ id: string }>;
 };
 
 export type WorkerKeyResult =
@@ -39,8 +41,25 @@ export type WorkerKeyRefusal =
   | "no-provider-row"
   | "key-owned-by-another-row"
   | "provider-disabled"
+  | "model-not-listed"
   | "no-secret"
   | "no-binding";
+
+/**
+ * Whether a provider row knows the model. Rows that discover their models at
+ * runtime carry no static list, so an empty list is not a refusal. Routing and
+ * the worker-key resolver both read this, so they never disagree about whether
+ * the worker half is usable.
+ */
+export function providerRowListsModel(
+  row: { defaultModelId?: string | null; models?: ReadonlyArray<{ id: string }> },
+  modelId: string,
+): boolean {
+  if (row.defaultModelId === modelId) return true;
+  const models = row.models ?? [];
+  if (models.length === 0) return true;
+  return models.some((model) => model.id === modelId);
+}
 
 export type WorkerKeyDeps<Row extends ProviderRowLike, Entry = Record<string, unknown>> = {
   rows: readonly Row[];
@@ -102,6 +121,9 @@ export async function ensureWorkerKey<Row extends ProviderRowLike, Entry = Recor
   // user never pointed at this model, so the pair goes without a default.
   if (existing?.id) return { ok: false, reason: "key-owned-by-another-row" };
   if (row.enabled === false) return { ok: false, reason: "provider-disabled" };
+  if (!providerRowListsModel(row, half.modelId)) {
+    return { ok: false, reason: "model-not-listed" };
+  }
 
   const isVendorAccount = row.authKind === OAUTH_AUTH_KIND;
   let apiKey = "";
