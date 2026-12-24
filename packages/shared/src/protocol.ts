@@ -250,6 +250,10 @@ export const IPC = {
     sessionReplaceMessages: "pi-desktop/session/replaceMessages",
     sessionGetScratchPath: "pi-desktop/session/getScratchPath",
     sessionOpenScratchPath: "pi-desktop/session/openScratchPath",
+    /** Turns the previous run left unfinished, for a startup resume. */
+    startupResumePending: "pi-desktop/startup/resume/pending",
+    /** The resume ran or was dismissed — never offer it twice. */
+    startupResumeAcknowledge: "pi-desktop/startup/resume/acknowledge",
     projectOpenFolder: "pi-desktop/project/openFolder",
     settingsGet: "pi-desktop/settings/get",
     settingsSet: "pi-desktop/settings/set",

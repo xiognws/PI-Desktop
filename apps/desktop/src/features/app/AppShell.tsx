@@ -16,6 +16,7 @@ import {
 } from "../../components/icons";
 import { LifecycleConfirmationDialog } from "../../components/LifecycleConfirmationDialog";
 import { ProjectCreateDialog } from "../../components/ProjectCreateDialog";
+import { ResumeBanner } from "../../components/ResumeBanner";
 import { SearchDialog } from "../../components/SearchDialog";
 import { Sidebar } from "../../components/Sidebar";
 import { StartupRecovery } from "../../components/StartupRecovery";
@@ -345,6 +346,7 @@ export function AppShell() {
         <AppOverlayHost active={ready} />
         <SearchDialog open={searchOpen} onClose={() => setSearchOpen(false)} />
         <ToastHost anchorElement={toastAnchor} />
+        <ResumeBanner />
         <LiveVoiceStatusHost />
         <PluginRendererHost />
         <ExtensionPromptHost />

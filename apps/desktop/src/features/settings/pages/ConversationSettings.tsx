@@ -49,6 +49,20 @@ export function ConversationSettings({
             }
           />
         </SettingsRow>
+        <SettingsRow
+          title={t("settings.resumeInterruptedTurns")}
+          description={t("settings.resumeInterruptedTurnsDesc")}
+        >
+          <SettingsToggle
+            checked={settings.resumeInterruptedTurnsOnStart !== false}
+            label={t("settings.resumeInterruptedTurns")}
+            onChange={() =>
+              void saveSettings({
+                resumeInterruptedTurnsOnStart: !(settings.resumeInterruptedTurnsOnStart !== false),
+              })
+            }
+          />
+        </SettingsRow>
         <SettingsRow title={t("settings.subagentStyle")} description={t("settings.subagentStyleDesc")}>
           <SettingsMenuSelect label={t("settings.subagentStyle")} value={resolveSubagentStyle(settings)}
             options={[

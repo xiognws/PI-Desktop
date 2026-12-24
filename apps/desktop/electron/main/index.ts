@@ -98,6 +98,7 @@ import { createLauncher } from "./bootstrap/launcher";
 import { createWorkPanelRuntime } from "./bootstrap/work-panel";
 import { createCloseBehaviorRuntime } from "./bootstrap/close-behavior";
 import { registerShutdownHandlers } from "./bootstrap/shutdown";
+import { createStartupResumeTracker } from "./runtime/startup-resume";
 import { stripWinLongPrefix } from "./path-utils";
 
 // Native resize streams can pause briefly while the pointer crosses a display
@@ -647,6 +648,17 @@ const {
 
 /** sessionId → open host turn id, for turn bookkeeping across agent events. */
 const activeTurns = new Map<string, string>();
+/**
+ * Remembers the live turns on disk, so the next start can resume what a quit —
+ * or a crash — left unfinished. Reads the previous run's snapshot on
+ * construction, before anything overwrites it.
+ */
+const startupResume = createStartupResumeTracker({
+  dataDir,
+  liveSessions: () =>
+    [...activeTurns.entries()].map(([sessionId, turnId]) => ({ sessionId, turnId })),
+  log: (message, data) => logger.app("lifecycle", "info", message, data ? { data } : undefined),
+});
 /** Host-verified completion turns whose first settled reply may be silent. */
 const completionNoticeTurns = new Set<string>();
 /** Plan submission turns end without a task-complete notification. */
@@ -1108,6 +1120,7 @@ function registerIpc() {
     dataDir,
     activeTurns,
     completionNoticeTurns,
+    startupResume,
     getTurnFinalization: (id: string, turn: string) => sessionCoordination.turnFinalizations.get(sessionCoordination.planSubmissionTurnKey(id, turn)),
     isTurnDispatchable,
     sessionProjects,
@@ -1309,6 +1322,9 @@ registerApplicationStartup({
   },
 });
 
+// Sampling starts with the process: a crash an hour in must still leave the
+// turns that were live a moment before it.
+startupResume.start();
 registerShutdownHandlers({
   hasSingleInstanceLock,
   state: shutdownState,
@@ -1316,6 +1332,7 @@ registerShutdownHandlers({
   getSidecar,
   getMcpControl: () => mainState.mcpControl,
   activeTurns,
+  startupResume,
   persistenceOutbox,
   inflightCheckpointer,
   flushEventPersistence: eventPersistence.flush,

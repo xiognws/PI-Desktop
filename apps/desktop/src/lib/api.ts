@@ -1018,6 +1018,22 @@ export const api = {
     }),
   openProjectFolder: (path: string) =>
     invoke<{ ok: boolean; path: string }>(IPC.invoke.projectOpenFolder, path),
+  /** Turns the previous run left unfinished, or null when there is nothing. */
+  startupResumePending: () =>
+    invoke<{ takenAt: number; clean: boolean; sessions: Array<{ sessionId: string; turnId: string }> } | null>(
+      IPC.invoke.startupResumePending,
+    ),
+  /** The resume ran or was dismissed — the offer must not repeat.
+   *
+   * With sessionIds only those are cleared from the journal, so failed or
+   * untouched candidates are offered again on the next start; without them the
+   * whole offer is cleared (the legacy shape).
+   */
+  acknowledgeStartupResume: (sessionIds?: string[]) =>
+    invoke<{ ok: boolean }>(
+      IPC.invoke.startupResumeAcknowledge,
+      sessionIds && sessionIds.length > 0 ? { sessionIds } : undefined,
+    ),
   renameSession: (id: string, title: string) =>
     invoke<{ ok: boolean }>(IPC.invoke.sessionRename, id, title),
   /** Ask the host for a first-prompt title; it refuses a renamed session. */

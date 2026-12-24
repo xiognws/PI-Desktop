@@ -99,7 +99,14 @@ export function createTranscriptSlice({
       if (!canEdit()) return;
       const prepared = await prepareTranscriptAction({ get, set }, runtime, messageId);
       const state = get();
-      if (!prepared || state.activeSessionId !== prepared.activeSessionId || state.isRunning) return;
+      // Per-session guard: another session may be running while this one is
+      // idle (e.g. while the startup resume queue is replaying other turns).
+      if (
+        !prepared ||
+        !state.activeSessionId ||
+        state.activeSessionId !== prepared.activeSessionId ||
+        state.runningSessions[state.activeSessionId] === true
+      ) return;
       const index = state.messages.findIndex((message) => message.id === messageId);
       if (index < 0) return;
       const target = state.messages[index];
