@@ -78,6 +78,7 @@ mod task_slot;
 mod test_temp;
 mod todos;
 mod tool_budget;
+mod tool_result_readback;
 mod tools;
 mod transcripts;
 mod turn_permissions;
