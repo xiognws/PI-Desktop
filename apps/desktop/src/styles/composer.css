@@ -2378,12 +2378,16 @@
 
 /* Where this conversation runs — machine, project, branch — in a quiet row
    under the shell. It is orientation, not a control surface, so it keeps the
-   muted text colour and never competes with the toolbar above it. */
+   muted text colour and never competes with the toolbar above it.
+   One left-aligned line: the hint (when enabled) and the location items sit
+   in the same flex line, and the location items never split into a second
+   column or align to the right edge. */
 .composer-environment {
   display: flex;
   min-width: 0;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-start;
+  flex-wrap: nowrap;
   gap: 14px;
   overflow: hidden;
   padding: 6px 8px 0;
@@ -2400,19 +2404,59 @@
   gap: 14px;
 }
 
-.composer-environment-right {
+/* Location items follow the hint on the same line and stay left-aligned. */
+.composer-environment-location {
   flex: 0 1 auto;
   min-width: 0;
-  justify-content: flex-end;
+  justify-content: flex-start;
   gap: 10px;
 }
 
-/* The hint owns the left slot while the setting is on; it takes the slack so
-   the location and the git half keep their room and the tip ellipsizes. */
+/* The hint stays at the start of the line; the location items follow it. */
 .composer-environment-hints {
-  flex: 1 1 auto;
+  flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
+}
+
+.composer-waiting-hint {
+  display: inline-flex;
+  min-width: 0;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  color: var(--ds-text-muted);
+  font-size: var(--text-xs);
+  line-height: var(--leading-normal);
+}
+
+.composer-waiting-hint > svg {
+  flex: 0 0 auto;
+  opacity: 0.75;
+}
+
+.composer-waiting-hint-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  animation: composer-waiting-hint-in var(--motion-duration-normal) var(--motion-ease-out);
+}
+
+@keyframes composer-waiting-hint-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .composer-waiting-hint-text {
+    animation: none;
+  }
 }
 
 .composer-environment-item {

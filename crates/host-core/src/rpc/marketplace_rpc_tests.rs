@@ -494,8 +494,18 @@ async fn market_cancel_disconnects_a_stalled_http_download_for_the_matching_id()
         timeout(DEADLINE, mirror.read(&mut byte))
             .await
             .expect("matching cancel should disconnect the HTTP client")
-            .unwrap(),
-        0
+            // Windows answers the abortive disconnect with CONNECTION_RESET
+            // instead of a clean EOF; both prove the socket is closed.
+            .map(|read| assert_eq!(read, 0, "expected a clean disconnect"))
+            .or_else(|error| {
+                if error.kind() == std::io::ErrorKind::ConnectionReset {
+                    Ok(())
+                } else {
+                    Err(error)
+                }
+            })
+            .expect("matching cancel should disconnect the HTTP client"),
+        ()
     );
     let error = timeout(DEADLINE, install)
         .await

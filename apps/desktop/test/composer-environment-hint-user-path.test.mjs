@@ -150,24 +150,23 @@ app.whenReady().then(async () => {
     assert.ok(line, output.slice(-6000));
     const { on, off, back } = JSON.parse(line.slice("ENVIRONMENT_ROW_PROBE ".length));
 
-    // Switch on: hint on the left, location and branch together on the right.
+    // Switch on: hint first, location items following in one left-aligned line.
     assert.equal(on.groups.length, 2, JSON.stringify(on));
     assert.match(on.groups[0].className, /composer-environment-hints/);
     assert.equal(on.groups[0].hint, true);
     assert.doesNotMatch(on.groups[0].text, /Local/);
-    assert.match(on.groups[1].className, /composer-environment-right/);
+    assert.match(on.groups[1].className, /composer-environment-location/);
     assert.match(on.groups[1].text, /Local/);
     assert.match(on.groups[1].text, /repo/);
     assert.match(on.groups[1].text, /main/);
 
-    // Switch off: no hint, location back on the left, only the git half right.
-    assert.equal(off.groups.length, 2, JSON.stringify(off));
+    // Switch off: no hint; location stays in the same left-aligned group.
+    assert.equal(off.groups.length, 1, JSON.stringify(off));
     assert.equal(off.groups[0].hint, false);
-    assert.equal(off.groups[1].hint, false);
+    assert.match(off.groups[0].className, /composer-environment-location/);
     assert.match(off.groups[0].text, /Local/);
     assert.match(off.groups[0].text, /repo/);
-    assert.doesNotMatch(off.groups[1].text, /Local/);
-    assert.match(off.groups[1].text, /main/);
+    assert.match(off.groups[0].text, /main/);
 
     const { rotation } = JSON.parse(line.slice("ENVIRONMENT_ROW_PROBE ".length));
 

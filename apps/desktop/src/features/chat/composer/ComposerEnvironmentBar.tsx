@@ -140,39 +140,35 @@ export function ComposerEnvironmentBar() {
         <div className="composer-environment-group composer-environment-hints">
           <WaitingHints />
         </div>
-      ) : (
-        <div className="composer-environment-group">{location}</div>
-      )}
-      {hintsEnabled || branch || stats ? (
-        <div className="composer-environment-group composer-environment-right">
-          {hintsEnabled ? location : null}
-          {branch ? (
-            remote || !activeSessionId ? (
-              <span className="composer-environment-item" title={t("composerEnvironment.branchTitle")}>
-                <IconBranch size={12} aria-hidden />
-                <span className="composer-environment-text">{branch}</span>
-              </span>
-            ) : (
-              // The branch is clickable only where the host can act on it: a
-              // local checkout with a session to resolve it from.
-              <ComposerBranchMenu sessionId={activeSessionId} branch={branch} onSwitched={afterBranchSwitch} />
-            )
-          ) : null}
-          {stats ? (
-            <span
-              className="composer-environment-counts"
-              title={t("composerEnvironment.changedFiles", { files: stats.files })}
-              aria-label={t("chat.reviewChangeCounts", {
-                additions: stats.additions,
-                deletions: stats.deletions,
-              })}
-            >
-              <span className="composer-environment-add">+{stats.additions}</span>
-              <span className="composer-environment-del">−{stats.deletions}</span>
-            </span>
-          ) : null}
-        </div>
       ) : null}
+      <div className="composer-environment-group composer-environment-location">
+        {location}
+        {branch ? (
+          remote || !activeSessionId ? (
+            <span className="composer-environment-item" title={t("composerEnvironment.branchTitle")}>
+              <IconBranch size={12} aria-hidden />
+              <span className="composer-environment-text">{branch}</span>
+            </span>
+          ) : (
+            // The branch is clickable only where the host can act on it: a
+            // local checkout with a session to resolve it from.
+            <ComposerBranchMenu sessionId={activeSessionId} branch={branch} onSwitched={afterBranchSwitch} />
+          )
+        ) : null}
+        {stats ? (
+          <span
+            className="composer-environment-counts"
+            title={t("composerEnvironment.changedFiles", { files: stats.files })}
+            aria-label={t("chat.reviewChangeCounts", {
+              additions: stats.additions,
+              deletions: stats.deletions,
+            })}
+          >
+            <span className="composer-environment-add">+{stats.additions}</span>
+            <span className="composer-environment-del">−{stats.deletions}</span>
+          </span>
+        ) : null}
+      </div>
     </div>
   );
 }
