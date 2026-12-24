@@ -306,6 +306,11 @@ export type AppSettings = {
    */
   inlineVisualizations?: boolean;
   /**
+   * Resume the turns the previous run left running at startup. On unless
+   * explicitly disabled: the queue runs on its own; off only offers it.
+   */
+  resumeInterruptedTurnsOnStart?: boolean;
+  /**
    * Subagent presentation; see `SubagentStyle`. An absent or unknown value
    * reads as `transcript` and a stored legacy `bar` reads as `rows`; reading
    * never persists either result.

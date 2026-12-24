@@ -36,6 +36,8 @@ import { registerScheduledIpc } from "./scheduled-ipc";
 import { sessionForFiles } from "../remote/workspace-file-scope";
 import { registerSessionIpc } from "./session-ipc";
 import { registerSettingsIpc } from "./settings-ipc";
+import { registerStartupIpc } from "./startup-ipc";
+import type { StartupResumeTracker } from "../runtime/startup-resume";
 import { registerSidebarCollaborationIpc } from "./sidebar-collaboration-ipc";
 import { registerStorageIpc } from "../storage/ipc";
 import { registerBrowserCookiesIpc } from "../browser-cookies/ipc";
@@ -99,6 +101,8 @@ export type RegisterIpcDependencies = {
   /** Host activation plus the inline-visualization switch, for runtime consumers. */
   runtimeDisabledBuiltinSkills: () => Promise<string[]>;
   completionNoticeTurns: Set<string>;
+  /** Writes the running-turn snapshot the next start resumes from. */
+  startupResume: StartupResumeTracker;
   /** The Skill sources each admitted turn published (ADR remote-project-skills). */
   skillScopes: SessionSkillScopes;
   /** Mode definition catalog and staged run coordination (ADR mode-definitions). */
@@ -149,6 +153,7 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     dataDir,
     activeTurns,
     completionNoticeTurns,
+    startupResume,
     isTurnDispatchable,
     sessionProjects,
     skillScopes,
@@ -353,6 +358,7 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
       skillScopes.revoke(sessionId);
     },
   });
+  registerStartupIpc({ registrar, startupResume });
   registerSettingsIpc({
     registrar,
     sendToRenderer,

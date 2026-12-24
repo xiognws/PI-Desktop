@@ -2124,6 +2124,8 @@ sklm: {
     subagentStyleRows: "单条式",
     inlineVisualizations: "聊天内嵌可视化",
     inlineVisualizationsDesc: "在对话中显示智能体写入会话可视化目录的交互式 HTML 卡片。默认关闭：不向模型提供可视化目录，同时隐藏 visualize 技能，历史引用行也不再显示。",
+    resumeInterruptedTurns: "启动时继续未完成的会话",
+    resumeInterruptedTurnsDesc: "退出或崩溃后，继续关闭时仍在运行的会话。开启时启动后自动逐个恢复；关闭时只提示，由你决定是否继续。",
     preventScreenSleep: "阻止屏幕休眠",
     preventScreenSleepDesc: "应用运行时保持屏幕常亮，跨平台使用系统电源管理接口。",
     windowTranslucency: "窗口透明效果",
@@ -3820,6 +3822,12 @@ sklm: {
     title: "Pi Workspace 无法启动",
     body: "界面进程在启动时反复崩溃，已停止自动重试。日志文件夹中有详细信息；若问题持续，请将日志反馈给我们。",
     openLogs: "打开日志文件夹",
+  },
+  startupResume: {
+    title: "有未完成的任务",
+    message: "关闭时有 {{n}} 个会话仍在运行，继续后逐个恢复。",
+    resumeNow: "立即继续",
+    dismiss: "忽略",
   },
 } satisfies EnglishCatalog;
 

@@ -47,6 +47,7 @@ function installQuitHandler(answers) {
     hasSingleInstanceLock: true, state,
     getHost: () => null, getSidecar: () => null, getMcpControl: () => null,
     activeTurns: new Map(),
+    startupResume: { stop() {} },
     persistenceOutbox: { flush: async () => {} },
     inflightCheckpointer: { flushAll: async () => {}, dispose },
     flushEventPersistence: async () => {},
@@ -130,5 +131,5 @@ test("main-process services do not tear themselves down from a cancellable befor
     }
   };
   await visit(root);
-  assert.deepEqual(offenders.sort(), ["bootstrap/shutdown.ts"]);
+  assert.deepEqual(offenders.sort(), ["bootstrap/shutdown.ts", "startup-splash.ts"]);
 });

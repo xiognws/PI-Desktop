@@ -241,6 +241,12 @@ export function mergeLiveSessionMessages(
   }
 
   const used = new Set<string>();
+  // A tool row can reach the merge under two ids: the durable row is keyed by
+  // its message record id while the live row is minted under the tool call id
+  // (tool_start/tool_end). A non-empty toolCallId is a second identity key so
+  // the same call is not rendered twice; blank values never match.
+  const toolCallIdentity = (message: UiMessage) =>
+    message.role === "tool" && message.toolCallId ? message.toolCallId : "";
   // An optimistic prompt whose reconcile event was missed survives with its
   // temporary UUID id, so id-based merging can replay it next to the durable
   // echo (#1308). Content alone is not identity: only collapse an attachment-
@@ -278,12 +284,24 @@ export function mergeLiveSessionMessages(
     collapsedOptimisticIds.add(optimistic.id);
   }
   const merged: UiMessage[] = [];
+  // A durable tool row and the live twin that was still in flight when the
+  // durable read arrived can carry different ids for the same call; the call
+  // id is their identity, so the second copy is dropped. This is what lets a
+  // resumed turn (retry from the last assistant message) rebuild its live
+  // rows without duplicating the tool row already on disk.
+  const usedToolCallIds = new Set<string>();
   const push = (message: UiMessage) => {
     if (used.has(message.id)) return;
     if (collapsedOptimisticIds.has(message.id)) {
       used.add(message.id);
       return;
     }
+    const toolCallId = toolCallIdentity(message);
+    if (toolCallId && usedToolCallIds.has(toolCallId)) {
+      used.add(message.id);
+      return;
+    }
+    if (toolCallId) usedToolCallIds.add(toolCallId);
     used.add(message.id);
     merged.push(message);
   };

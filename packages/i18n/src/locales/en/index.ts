@@ -2151,6 +2151,8 @@ sklm: {
     subagentStyleRows: "Single rows",
     inlineVisualizations: "Inline visualizations",
     inlineVisualizationsDesc: "Show the interactive HTML cards the agent writes into the session's visualization directory. Off by default: the prompt advertises no visualization directory, the visualize skill is withheld, and existing reference lines stay hidden.",
+    resumeInterruptedTurns: "Resume unfinished sessions on startup",
+    resumeInterruptedTurnsDesc: "After a quit or a crash, resume the turns that were still running when the app closed. When on, resumed turns start automatically one at a time at startup; when off, the app only offers to resume them and waits for your answer.",
     preventScreenSleep: "Prevent screen sleep",
     preventScreenSleepDesc: "Keep the display awake while the app is running. Uses system power management APIs on all platforms.",
     windowTranslucency: "Translucent window",
@@ -3898,6 +3900,12 @@ importConfirm: "Imported extensions run inside the agent process with the same a
     title: "Pi Workspace could not start",
     body: "The interface kept crashing on startup, so automatic retries were stopped. The log folder has the details; if this keeps happening, please share the logs with us.",
     openLogs: "Open log folder",
+  },
+  startupResume: {
+    title: "Unfinished work",
+    message: "{{n}} turns were still running when the app closed. Resuming runs them one at a time.",
+    resumeNow: "Resume now",
+    dismiss: "Not now",
   },
 } as const;
 
