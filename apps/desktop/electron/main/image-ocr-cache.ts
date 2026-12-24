@@ -10,6 +10,7 @@
 import { createHash } from "node:crypto";
 import { readFile, stat } from "node:fs/promises";
 
+import { MAX_OCR_IMAGE_BYTES } from "@pi-desktop/shared";
 import { ocrImageBytes } from "./image-ocr.ts";
 
 export type ImageOcrState = "working" | "ready" | "failed";
@@ -32,7 +33,6 @@ function publish(sessionId: string, path: string, state: ImageOcrState): void {
 const MAX_ENTRIES = 32;
 /** A paste of many screenshots must not spawn one engine per file. */
 const PREWARM_CONCURRENCY = 2;
-const MAX_PREWARM_BYTES = 10_000_000;
 
 const cache = new Map<string, string>();
 const inFlight = new Map<string, Promise<string>>();
@@ -104,7 +104,7 @@ export function prewarmImageOcrFiles(
     queue.push(async () => {
       try {
         const info = await stat(path);
-        if (!info.isFile() || info.size > MAX_PREWARM_BYTES) return;
+        if (!info.isFile() || info.size > MAX_OCR_IMAGE_BYTES) return;
         publish(sessionId, path, "working");
         const bytes = await readFile(path);
         await ocrImageBytesCached(bytes.toString("base64"), mime || "image/png", read);

@@ -1,3 +1,5 @@
+import type { PreparedPromptAttachment } from "./prompt-attachments";
+
 /**
  * Turn-local image policy: every image is read by local OCR first, and the model
  * only sees the extracted text. A vision model is used when the user says in
@@ -124,5 +126,64 @@ export async function prepareImagePrompt(
     ocrCount: ocred.size,
     failedCount,
     visionRetry: false,
+  };
+}
+
+export type PreparedPromptImages = {
+  content: string;
+  visibleAttachments: PreparedPromptAttachment[];
+  ocrCount: number;
+  failedCount: number;
+  visionRetry: boolean;
+};
+
+/**
+ * Apply the image policy to prepared prompt attachments. Every image carrying
+ * bytes for OCR is read locally, whether or not the provider supports vision;
+ * the image chip is dropped only when its OCR text replaced it.
+ */
+export async function preparePromptImageAttachments(
+  content: string,
+  attachments: readonly PreparedPromptAttachment[],
+  read: OcrReader,
+): Promise<PreparedPromptImages> {
+  const candidates = attachments.flatMap((attachment) => {
+    const data = attachment.inlineData ?? attachment.ocrData;
+    if (typeof data !== "string") return [];
+    return [{
+      path: attachment.message.ref,
+      name: attachment.message.name,
+      kind: attachment.message.kind,
+      mimeType: attachment.message.mimeType,
+      size: attachment.message.size,
+      data,
+      ...(attachment.message.inlinePath
+        ? { inlinePath: attachment.message.inlinePath }
+        : {}),
+    }];
+  });
+  const prepared = await prepareImagePrompt(
+    { content, attachments: candidates },
+    read,
+  );
+  const kept = new Set(
+    (Array.isArray(prepared.params.attachments)
+      ? prepared.params.attachments as typeof candidates
+      : candidates)
+      .map((item) => (item && typeof item === "object" && "path" in item ? String(item.path) : ""))
+      .filter(Boolean),
+  );
+  return {
+    content: typeof prepared.params.content === "string"
+      ? prepared.params.content
+      : content,
+    visibleAttachments: attachments.filter(
+      (attachment) =>
+        (attachment.inlineData === undefined && attachment.ocrData === undefined) ||
+        kept.has(attachment.message.ref),
+    ),
+    ocrCount: prepared.ocrCount,
+    failedCount: prepared.failedCount,
+    visionRetry: prepared.visionRetry,
   };
 }

@@ -14,6 +14,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 register(pathToFileURL(join(here, "..", "..", "test", "helpers", "ts-import-hooks.mjs")));
 const {
   prepareImagePrompt,
+  preparePromptImageAttachments,
   stripVisionRetry,
   wantsVisionRetry,
 } = await import("../main/image-prompt.ts");
@@ -102,4 +103,65 @@ test("text-only prompts are untouched", async () => {
   const result = await prepareImagePrompt(params, async () => ({ text: "x" }));
   assert.deepEqual(result.params, params);
   assert.equal(result.ocrCount, 0);
+});
+
+test("a non-vision image is still read locally and its chip is dropped", async () => {
+  const imageAttachment = {
+    message: {
+      kind: "image",
+      name: "shot.png",
+      ref: "attachments/abc",
+      mimeType: "image/png",
+      size: 5,
+    },
+    fallbackPath: "C:/tmp/shot.png",
+    ocrData: "aGVsbG8=",
+  };
+  const fileAttachment = {
+    message: {
+      kind: "file",
+      name: "notes.txt",
+      ref: "notes.txt",
+      mimeType: "text/plain",
+      size: 3,
+    },
+    fallbackPath: "notes.txt",
+  };
+  const result = await preparePromptImageAttachments(
+    "是这个错",
+    [imageAttachment, fileAttachment],
+    async () => ({ text: "TypeError: x is undefined" }),
+  );
+  assert.equal(result.ocrCount, 1);
+  assert.equal(result.failedCount, 0);
+  assert.equal(
+    result.content,
+    "是这个错\n\n[Local OCR: shot.png]\nTypeError: x is undefined",
+  );
+  assert.deepEqual(result.visibleAttachments, [fileAttachment]);
+});
+
+test("a failed non-vision read keeps the image attachment for the path fallback", async () => {
+  const imageAttachment = {
+    message: {
+      kind: "image",
+      name: "shot.png",
+      ref: "attachments/abc",
+      mimeType: "image/png",
+      size: 5,
+    },
+    fallbackPath: "C:/tmp/shot.png",
+    ocrData: "aGVsbG8=",
+  };
+  const result = await preparePromptImageAttachments(
+    "是什么",
+    [imageAttachment],
+    async () => {
+      throw new Error("engine missing");
+    },
+  );
+  assert.equal(result.ocrCount, 0);
+  assert.equal(result.failedCount, 1);
+  assert.equal(result.content, "是什么");
+  assert.deepEqual(result.visibleAttachments, [imageAttachment]);
 });

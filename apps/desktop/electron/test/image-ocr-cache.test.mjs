@@ -4,7 +4,7 @@
  * no cached failures, and no stale text after the file changes.
  */
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, truncateSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { register } from "node:module";
 import { tmpdir } from "node:os";
@@ -108,6 +108,27 @@ test("non-images are ignored by prewarm", async () => {
   );
   await new Promise((resolve) => setTimeout(resolve, 20));
   assert.equal(calls, 0);
+});
+
+test("prewarm skips images above the 30 MB OCR bound", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "pi-ocr-large-"));
+  const file = join(dir, "huge.png");
+  writeFileSync(file, "");
+  truncateSync(file, 30_000_001);
+  let calls = 0;
+  try {
+    prewarmImageOcrFiles(
+      [{ path: file, kind: "image", mimeType: "image/png" }],
+      async () => {
+        calls += 1;
+        return { text: "should not happen" };
+      },
+    );
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal(calls, 0);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test("a prewarm failure leaves the send path free to retry", async () => {

@@ -12,7 +12,9 @@ profile, session, and skill:
 
 1. The attachment's bytes are read by the bundled local engine (Windows:
    `resources/ocr/rusto.exe` with the three PP-OCRv6 Tiny model files under
-   `resources/ocr/models/`). The original image is used at 1x; no upscaling.
+   `resources/ocr/models/`). Images up to 30 MB (`MAX_OCR_IMAGE_BYTES`) are
+   read locally, independent of the provider's 10 MB inline transport bound.
+   The original image is used at 1x; no upscaling.
 2. Successful OCR replaces that attachment in the model prompt with a
    `[Local OCR: <name>]` text block. An inline `@path` token is replaced in
    place; otherwise the block is appended after the user's words. The image
@@ -57,7 +59,7 @@ Exception contract:
 | Many images at once | At most two engine processes run; the rest wait in a bounded queue |
 | File replaced at the same path | New bytes produce a new hash; stale OCR cannot be reused |
 | Attachment removed before send | The cached entry expires from a 32-entry LRU; no transcript or prompt changes |
-| Oversized image (>10 MB), missing path | Prewarm skips the file; non-vision models keep the existing text-reference path |
+| Oversized image (>30 MB), missing path | Prewarm skips the file; send-time OCR also skips, and non-vision models keep the existing text-reference path |
 | User says the OCR was wrong | The vision-retry phrase wins; cached OCR is ignored and the image block is kept |
 
 The window shows a compact badge on each image chip while prewarming:
