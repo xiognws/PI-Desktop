@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api } from "../../lib/api";
 import { useAppStore } from "../../stores/app-store";
-import type { InAppProviderSurface } from "../../lib/in-app-credits";
+import { refreshInAppProviderSurfaces, type InAppProviderSurface } from "../../lib/in-app-credits";
 import { inAppProviderAdvice } from "../../lib/in-app-provider-advice";
 import { Badge, SettingsToggle } from "../../components/ui";
 import { SettingsCard, SettingsRow } from "../../features/settings/primitives";
@@ -50,6 +50,9 @@ export function InAppProviderCard() {
           enabled,
         });
         setProviders(result.providers ?? []);
+        // The composer credit chip keys off the registered provider row, which
+        // changes when the gateway starts or stops here.
+        refreshInAppProviderSurfaces();
       } catch (cause) {
         showToast(cause instanceof Error ? cause.message : String(cause), {
           variant: "error",

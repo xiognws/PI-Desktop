@@ -52,6 +52,53 @@ export const CREDITS_POLL_INTERVAL_MS = 60_000;
 /** The minimum an in-app surface has to say for the polling decision. */
 export type InAppPollSurface = { providerId: string | null };
 
+/** The parts of a surface the composer balance chip reads. */
+export type CreditsChipSurface = InAppPollSurface & {
+  running: boolean;
+  creditsPath?: string;
+};
+
+export type CreditsChipView = {
+  total: number;
+  accounts: readonly { name: string; remain: number; size: number }[];
+};
+
+/**
+ * The balance the composer chip may show for the selected model's provider.
+ *
+ * A balance belongs to the built-in gateway account, so the chip exists only
+ * while the selected model is served by a running gateway row that exposes a
+ * credit route of its own. Another provider, a stopped gateway, an unmetered
+ * plan, a failed read and a zero balance all render nothing.
+ */
+export function creditsChipView(input: {
+  providerId?: string;
+  surface?: CreditsChipSurface;
+  result?: {
+    ok: boolean;
+    credits?: {
+      free?: boolean;
+      total: number;
+      accounts: readonly { name: string; remain: number; size: number }[];
+    };
+  } | null;
+}): CreditsChipView | null {
+  const surface = input.surface;
+  if (!surface || !input.providerId || surface.providerId !== input.providerId) return null;
+  if (!surface.running || !surface.creditsPath) return null;
+  const result = input.result;
+  if (!result?.ok || !result.credits) return null;
+  const { free, total, accounts } = result.credits;
+  if (creditsVisibility({ hasCreditsPath: true, free, total }) !== "show") return null;
+  return { total, accounts };
+}
+
+/** Whole credit amounts stay bare; fractions keep at most two decimals. */
+export function formatCreditsAmount(amount: number): string {
+  if (Number.isInteger(amount)) return String(amount);
+  return String(Math.round(amount * 100) / 100);
+}
+
 /**
  * Whether a balance should be polled right now.
  *

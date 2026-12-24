@@ -266,6 +266,7 @@ export function useInAppProviderSurfaces(): InAppProviderSurface[] {
  */
 export function refreshInAppProviderSurfaces(): void {
   surfaces = null;
+  surfaceRetries = 0;
   for (const listener of surfaceListeners) listener();
   loadSurfaces(true);
 }

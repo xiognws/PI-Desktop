@@ -32,6 +32,7 @@ import type { ComposerTaskKind } from "./task-chip";
 import { LiveVoiceControls } from "../../voice/live/LiveVoiceControls";
 import { ComputerUseIndicator } from "../../computer-use/ComputerUseIndicator";
 import { ComposerModelPicker } from "./ComposerModelPicker";
+import { InAppCreditsChip } from "./InAppCreditsChip";
 import type { useComposerModelMenu } from "./hooks/useComposerModelMenu";
 import { useLiveSubagentsPassive, useLiveSubagentsStore } from "../subagents/live-subagents-store";
 
@@ -247,6 +248,7 @@ export function ComposerToolbar({
         {localToolsAllowed ? <ComposerControlSlots side="right" /> : null}
         {contextUsage ? <ContextUsageInspector {...contextUsage} /> : null}
         <ModelSwitchIndicator sessionId={workSessionId} />
+        <InAppCreditsChip providerId={providerId} runActive={runActive} />
         <ComposerModelPicker
           t={t}
           controller={modelMenu}
