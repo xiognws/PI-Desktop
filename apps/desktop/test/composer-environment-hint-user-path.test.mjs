@@ -1,12 +1,12 @@
 /**
- * The composer's bottom row keeps one height while the hint is resident, and
- * the switch moves the location between the left slot and the git side.
+ * The composer's bottom row keeps one height while the hint is resident, puts
+ * the hint at the left edge, and keeps the location and git items right-aligned.
  *
  * Renders the real `ComposerEnvironmentBar` in an Electron window against the
- * real store, flips `settings.waitingHints`, and reads the rendered groups back:
- * with the switch on the hint owns the left slot and Local / project / branch
- * share the right; with it off the hint is gone and the location is back on
- * the left, the way the row looked before the hint moved into it.
+ * real store, flips `settings.waitingHints`, and reads the rendered groups and
+ * their boxes back: with the switch on the hint owns the left slot and Local /
+ * project / branch share the right end; with it off the hint is gone and the
+ * location and git items still hug the right edge.
  */
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
@@ -31,6 +31,7 @@ import { initReactI18next } from "react-i18next";
 import { catalogs, flattenCatalog } from "@pi-workspace/i18n";
 import { ComposerEnvironmentBar } from "../../apps/desktop/src/features/chat/composer/ComposerEnvironmentBar";
 import { useAppStore } from "../../apps/desktop/src/stores/app-store";
+import "../../apps/desktop/src/styles/composer.css";
 
 window.piDesktop = {
   platform: "win32",
@@ -55,6 +56,11 @@ useAppStore.setState({
 const rootNode = createRoot(document.getElementById("root"));
 flushSync(() => rootNode.render(React.createElement(ComposerEnvironmentBar)));
 
+function boxOf(element) {
+  const rect = element.getBoundingClientRect();
+  return { left: rect.left, right: rect.right };
+}
+
 function row() {
   const bar = document.querySelector('[data-testid="composer-environment"]');
   if (!bar) throw new Error("environment row did not render");
@@ -62,15 +68,27 @@ function row() {
     className: group.className,
     text: group.textContent.trim(),
     hint: !!group.querySelector(".composer-waiting-hint"),
+    box: boxOf(group),
   }));
-  return { groups };
+  const hintElement = bar.querySelector(".composer-waiting-hint");
+  return {
+    bar: boxOf(bar),
+    groups,
+    hintBox: hintElement ? boxOf(hintElement) : null,
+  };
 }
 
+const nextFrame = () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+
 window.environmentRowProbe = async () => {
+  await document.fonts?.ready;
+  await nextFrame();
   const on = row();
   flushSync(() => useAppStore.setState({ settings: { waitingHints: false } }));
+  await nextFrame();
   const off = row();
   flushSync(() => useAppStore.setState({ settings: { waitingHints: true } }));
+  await nextFrame();
   const back = row();
   return { on, off, back };
 };
@@ -109,7 +127,7 @@ test("the hint holds the row's left slot only while its switch is on", {
       nodePaths: [join(root, "apps/desktop/node_modules")],
     });
     await writeFile(join(temp, "index.html"),
-      '<!doctype html><meta charset="utf-8"><div id="root"></div><script type="module" src="renderer.js"></script>');
+      '<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="renderer.css"><div id="root"></div><script type="module" src="renderer.js"></script>');
     await writeFile(join(temp, "main.cjs"), `
 const { app, BrowserWindow } = require("electron");
 const path = require("node:path");
@@ -150,23 +168,31 @@ app.whenReady().then(async () => {
     assert.ok(line, output.slice(-6000));
     const { on, off, back } = JSON.parse(line.slice("ENVIRONMENT_ROW_PROBE ".length));
 
-    // Switch on: hint first, location items following in one left-aligned line.
+    // Switch on: hint left, location and git items right-aligned.
     assert.equal(on.groups.length, 2, JSON.stringify(on));
     assert.match(on.groups[0].className, /composer-environment-hints/);
     assert.equal(on.groups[0].hint, true);
     assert.doesNotMatch(on.groups[0].text, /Local/);
-    assert.match(on.groups[1].className, /composer-environment-location/);
+    assert.match(on.groups[1].className, /composer-environment-right/);
     assert.match(on.groups[1].text, /Local/);
     assert.match(on.groups[1].text, /repo/);
     assert.match(on.groups[1].text, /main/);
+    // The hint starts at the row's left edge, the right group hugs its right edge.
+    assert.ok(on.hintBox, JSON.stringify(on));
+    assert.ok(on.hintBox.left - on.bar.left <= 12, JSON.stringify(on));
+    assert.ok(on.hintBox.right <= on.groups[1].box.left + 1, JSON.stringify(on));
+    assert.ok(on.bar.right - on.groups[1].box.right <= 12, JSON.stringify(on));
+    assert.ok(on.groups[1].box.left > on.bar.left + 200, JSON.stringify(on));
 
-    // Switch off: no hint; location stays in the same left-aligned group.
+    // Switch off: no hint; location and git items still hug the right edge.
     assert.equal(off.groups.length, 1, JSON.stringify(off));
     assert.equal(off.groups[0].hint, false);
-    assert.match(off.groups[0].className, /composer-environment-location/);
+    assert.match(off.groups[0].className, /composer-environment-right/);
     assert.match(off.groups[0].text, /Local/);
     assert.match(off.groups[0].text, /repo/);
     assert.match(off.groups[0].text, /main/);
+    assert.ok(off.bar.right - off.groups[0].box.right <= 12, JSON.stringify(off));
+    assert.ok(off.groups[0].box.left > off.bar.left + 200, JSON.stringify(off));
 
     const { rotation } = JSON.parse(line.slice("ENVIRONMENT_ROW_PROBE ".length));
 
