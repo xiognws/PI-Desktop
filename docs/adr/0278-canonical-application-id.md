@@ -17,8 +17,9 @@ must equal `CFBundleIdentifier`.
 
 1. The canonical application ID is **`net.aiuo.pi-desktop`**, used as `APP_ID`,
    electron-builder `appId`, macOS `CFBundleIdentifier`, the unsigned-helper bundle
-   ID, and the Windows AppUserModelID, with `net.aiuo.pi-desktop.dev` on development
-   macOS hosts.
+   ID, and the Windows AppUserModelID. Development hosts use the
+   `net.aiuo.pi-desktop.dev` variant (macOS bundle identifier and Windows
+   AppUserModelID) so they never own the packaged identity.
 2. NSIS and AppUserModelID follow the same ID, so existing `com.pi-desktop.app`
    installs become a new identity.
 3. Unsigned GitHub macOS packs do not re-sign the outer bundle, because an `afterPack`
@@ -31,6 +32,9 @@ must equal `CFBundleIdentifier`.
   Developer ID with the product bundle ID.
 - Windows upgrades from a `com.pi-desktop.app` install appear as a new product
   identity, possibly with a parallel shortcut.
+- On Windows, development Electron runs create notification shortcuts under their
+  own `.dev` AppUserModelID, so they cannot replace the packaged app's taskbar icon
+  or label with the stock Electron host identity.
 
 ## Alternatives
 
