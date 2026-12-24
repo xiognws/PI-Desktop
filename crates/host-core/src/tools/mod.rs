@@ -31,6 +31,8 @@ pub(crate) use bash_launch::spawn_bash_runner;
 use bash_launch::tool_bash;
 #[cfg(test)]
 mod file_lease_tests;
+#[cfg(test)]
+mod native_text_tests;
 mod grep_rg;
 pub mod hashline;
 pub mod ignore_rules;
@@ -1113,7 +1115,9 @@ impl<R: BufRead> LineReader<R> {
         if buf.last() == Some(&b'\r') {
             buf.pop();
         }
-        let text = String::from_utf8_lossy(&buf).into_owned();
+        // A child that never chose an encoding writes the ANSI code page, and a
+        // per-line lossy decode answered one replacement character per byte.
+        let text = native_text::decode_native_text(&buf);
         let (text, char_clipped) = clip_chars(text, max_chars);
         Ok(Some(ScannedLine {
             text,
@@ -2705,35 +2709,34 @@ struct CapturedOutput {
 impl CapturedOutput {
     fn push(&mut self, bytes: &[u8]) -> String {
         let decoded = self.decoder.push(bytes);
-        self.retain(&decoded);
+        self.retain_bytes(bytes);
         decoded
     }
 
     fn finish(&mut self) -> String {
         let decoded = self.decoder.finish();
-        self.retain(&decoded);
         decoded
     }
 
-    fn retain(&mut self, text: &str) {
-        if text.is_empty() {
+    fn retain_bytes(&mut self, bytes: &[u8]) {
+        if bytes.is_empty() {
             return;
         }
         if self.truncated && self.bytes.len() >= CAPTURE_MAX_BYTES {
-            self.note_omitted(text);
+            self.note_omitted_bytes(bytes);
             return;
         }
 
-        let mut text_end = text.len();
+        let mut byte_end = bytes.len();
         let mut lines = self.retained_lines;
         if lines >= CAPTURE_MAX_LINES {
-            text_end = 0;
+            byte_end = 0;
         } else {
-            for (index, character) in text.char_indices() {
-                if character == '\n' {
+            for (index, &byte) in bytes.iter().enumerate() {
+                if byte == b'\n' {
                     lines += 1;
                     if lines >= CAPTURE_MAX_LINES {
-                        text_end = index + character.len_utf8();
+                        byte_end = index + 1;
                         break;
                     }
                 }
@@ -2741,33 +2744,37 @@ impl CapturedOutput {
         }
 
         let capacity = CAPTURE_MAX_BYTES.saturating_sub(self.bytes.len());
-        let mut byte_end = text_end.min(capacity);
-        while byte_end > 0 && !text.is_char_boundary(byte_end) {
-            byte_end -= 1;
-        }
-        self.bytes
-            .extend_from_slice(text.as_bytes().get(..byte_end).unwrap_or_default());
-        self.retained_lines += text[..byte_end]
-            .bytes()
-            .filter(|byte| *byte == b'\n')
+        byte_end = byte_end.min(capacity);
+
+        self.bytes.extend_from_slice(&bytes[..byte_end]);
+        self.retained_lines += bytes[..byte_end]
+            .iter()
+            .filter(|&&byte| byte == b'\n')
             .count();
 
-        if byte_end < text.len() {
+        if byte_end < bytes.len() {
             self.truncated = true;
-            self.note_omitted(&text[byte_end..]);
+            self.note_omitted_bytes(&bytes[byte_end..]);
         }
     }
 
-    fn note_omitted(&mut self, text: &str) {
-        self.omitted_bytes = self.omitted_bytes.saturating_add(text.len() as u64);
+    fn note_omitted_bytes(&mut self, bytes: &[u8]) {
+        self.omitted_bytes = self.omitted_bytes.saturating_add(bytes.len() as u64);
         self.omitted_lines = self.omitted_lines.saturating_add(
-            text.bytes().filter(|byte| *byte == b'\n').count() as u64
-                + u64::from(!text.is_empty() && !text.ends_with('\n')),
+            bytes.iter().filter(|&&byte| byte == b'\n').count() as u64
+                + u64::from(!bytes.is_empty() && bytes[bytes.len() - 1] != b'\n'),
         );
     }
 
+    fn note_omitted(&mut self, text: &str) {
+        self.note_omitted_bytes(text.as_bytes());
+    }
+
     fn result(&self) -> (String, bool) {
-        let mut text = String::from_utf8_lossy(&self.bytes).to_string();
+        // The whole captured buffer is decoded at once, per line, so a command that
+        // wrote its Chinese in the ANSI code page reads back as Chinese instead of
+        // one replacement character per byte.
+        let mut text = native_text::decode_native_text(&self.bytes);
         if self.truncated {
             text.push_str(&format!(
                 "\n\n[truncated: output exceeded {}KB or {} lines; omitted {} bytes and {} lines]",
