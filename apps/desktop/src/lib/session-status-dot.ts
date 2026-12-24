@@ -20,7 +20,11 @@ import type { SessionDotState } from "@pi-desktop/shared";
 
 /** A label resolver: the component stays i18n-agnostic, callers supply strings. */
 export interface DotLabels {
+  /** A background process (e.g. a Bash command) outlived the turn. */
   backgroundRunning: string;
+  /** The parent turn ended while its subagents keep working — kept distinct
+   * from a passive background process so the tooltip names the right thing. */
+  delegatingSubagents: string;
   draftSession: string;
   finishedUnread: string;
   needsInput: string;
@@ -63,10 +67,10 @@ export const SESSION_DOT_VARIANTS: Record<SessionDotState, DotVariant> = {
   },
   // Dashed accent ring — a parent turn ended while subagents keep working.
   delegating: {
-    ariaLabel: (l) => l.backgroundRunning,
+    ariaLabel: (l) => l.delegatingSubagents,
     className: `${DOT_BASE} session-dot--delegating`,
     role: "status",
-    title: (l) => l.backgroundRunning,
+    title: (l) => l.delegatingSubagents,
   },
   // Hollow muted — a background process outlived the turn.
   background: {

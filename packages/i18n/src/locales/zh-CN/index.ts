@@ -293,6 +293,7 @@ export const zhCN = {
     renameTask: "重命名任务",
     sessionRunning: "进行中",
     sessionDelegatingCount: "{{count}} 个子代理",
+    sessionSubagents: "子代理运行中",
     sessionBackground: "后台任务",
     sessionQueued: "提问排队中",
     sessionPlanApproval: "等待方案批准",

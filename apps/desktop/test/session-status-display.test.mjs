@@ -44,7 +44,8 @@ const { resolveDotState, usesNewDot, SessionStatusDot } = require(bundlePath);
 after(async () => { await rm(temp, { recursive: true, force: true }); });
 
 const labels = {
-  backgroundRunning: "Background work running",
+  backgroundRunning: "Background job",
+  delegatingSubagents: "2 subagents",
   draftSession: "Draft",
   finishedUnread: "Finished — unread",
   needsInput: "Needs your input",
@@ -108,7 +109,7 @@ const cases = [
     signals: { delegating: true },
     expectState: "delegating",
     expectClass: "session-dot--delegating",
-    expectAria: labels.backgroundRunning,
+    expectAria: labels.delegatingSubagents,
     expectNew: true,
   },
   {
