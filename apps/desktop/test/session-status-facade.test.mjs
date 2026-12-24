@@ -71,6 +71,36 @@ test("delegating sessions carry their live subagent count into the label", () =>
   assert.ok(view.trailingStatus.values, "count reaches the trailing label");
 });
 
+test("background work and subagents stay visible while the main turn is running", () => {
+  const view = deriveSessionStatusView(
+    signals({ running: true, background: true, delegating: true, activeSubagents: 1 }),
+  );
+  assert.equal(view.trailingStatus.key, "nav.sessionRunning");
+  assert.deepEqual(
+    view.activityLabels.map((label) => label.key),
+    ["nav.sessionDelegatingCount", "nav.sessionBackground"],
+    "both independent activity words render beside the primary state",
+  );
+  assert.equal(view.activityLabels[0].values?.count, 1);
+});
+
+test("a delegating row still names concurrent background work", () => {
+  const view = deriveSessionStatusView(
+    signals({ background: true, delegating: true, activeSubagents: 2 }),
+  );
+  assert.equal(view.trailingStatus.key, "nav.sessionDelegatingCount");
+  assert.deepEqual(
+    view.activityLabels.map((label) => label.key),
+    ["nav.sessionBackground"],
+  );
+});
+
+test("activity words never repeat the primary trailing word", () => {
+  const view = deriveSessionStatusView(signals({ background: true }));
+  assert.equal(view.trailingStatus.key, "nav.sessionBackground");
+  assert.deepEqual(view.activityLabels, []);
+});
+
 test("isTurnLive reads the authoritative run mirror, never notifications", () => {
   const running = { s1: true, s2: false };
   assert.equal(isTurnLive("s1", running), true);

@@ -178,4 +178,14 @@ test("the row names its state after the title, from the same resolved signals", 
     /text=\{t\(trailingStatus\.key, \{[\s\S]*?\.\.\.trailingStatus\.values[\s\S]*?\}\)\}/,
     "the word goes through i18n with the interpolated subagent count",
   );
+  assert.match(
+    facade,
+    /sessionActivityLabels\(\{[\s\S]*?trailingStatus,[\s\S]*?background:\s*input\.background,[\s\S]*?activeSubagents:\s*input\.activeSubagents/,
+    "the facade derives independent activity words beside the primary state",
+  );
+  assert.match(
+    row,
+    /\{activityLabels\.map\(\(label\) => \([\s\S]*?<SessionStatusLabel[\s\S]*?text=\{t\(label\.key,/,
+    "every concurrent activity word renders through the same label primitive",
+  );
 });
