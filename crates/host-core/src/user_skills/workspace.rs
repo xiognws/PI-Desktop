@@ -239,6 +239,12 @@ impl UserSkillRegistry {
                 source: "imported".into(),
                 created_at: "1970-01-01T00:00:00+00:00".into(),
                 updated_at: "1970-01-01T00:00:00+00:00".into(),
+                // A remote mirror has no local usage, pin or absorb history:
+                // those stores are per-installation and stay behind.
+                last_used_at: None,
+                use_count: 0,
+                pinned: false,
+                absorbed_into: None,
             })
             .collect();
         Ok((merge_active_records(global, project.clone()), project))

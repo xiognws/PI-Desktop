@@ -10,6 +10,7 @@ mod data_relocation;
 mod db;
 mod file_batches;
 mod file_resources;
+mod file_time;
 mod keyboard;
 mod mcp_servers;
 mod memory;

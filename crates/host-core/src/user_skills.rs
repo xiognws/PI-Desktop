@@ -1,3 +1,8 @@
+use self::curator::{CurationReport, CurationState, CuratorPolicy};
+use self::links::{SkillLink, SkillLinkStore};
+use self::origin::{SkillOriginStore, AGENT_AUTHOR};
+use self::pins::SkillPinStore;
+use self::usage::{SkillUsage, SkillUsageStore};
 use crate::activation::ActivationScope;
 use crate::agent_capabilities::{
     capability_dir, capability_id, copy_directory_tree, display_name_candidate, file_timestamp,
@@ -31,7 +36,7 @@ const SKILL_KIND: &str = "skills";
 /// documents and must not erase a built-in preference.
 const BUILTIN_SKILL_KIND: &str = "skill-builtins";
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct UserSkillRecord {
     pub id: String,
@@ -51,6 +56,20 @@ pub struct UserSkillRecord {
     pub size_bytes: u64,
     pub created_at: String,
     pub updated_at: String,
+    /// Last time this document was loaded through the `Skill` tool, epoch ms.
+    /// Absent means never loaded — the one signal a maintenance pass has.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_used_at: Option<i64>,
+    /// Number of loads. Serialized even when zero, so a reader can tell "never
+    /// used" from "this release did not report usage".
+    #[serde(default)]
+    pub use_count: u32,
+    /// Exempt from the maintenance pass (ADR 0387's escape hatch).
+    #[serde(default)]
+    pub pinned: bool,
+    /// The umbrella this document was merged into, when it was (ADR 0389).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub absorbed_into: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -77,6 +96,11 @@ pub struct UserSkillInput {
     /// treated as `<id>.md`. A caller that pre-scanned the candidate can pass
     /// `"dir"` to require the SKILL.md convention.
     pub shape: Option<String>,
+    /// Who wrote this document. `"agent"` marks the skill as the maintenance
+    /// pass's to manage; anything else (and absence) means a person wrote it.
+    /// Read by `create`, ignored by `update` — an origin is recorded once and
+    /// never rewritten by an edit.
+    pub created_by: Option<String>,
 }
 
 /// Result of merging one skill's resources into an umbrella skill.
@@ -124,6 +148,29 @@ impl ImportShape {
 pub struct UserSkillRegistry {
     state: CapabilityState,
     builtins: CapabilityState,
+    /// Loads, not edits: what a maintenance pass needs to tell a skill somebody
+    /// uses from one nobody has ever opened.
+    usage: SkillUsageStore,
+    /// Skills the user asked the maintenance pass to leave alone.
+    pins: SkillPinStore,
+    /// Which documents the agent wrote, so the pass only retires its own.
+    origins: SkillOriginStore,
+    /// Where an absorbed skill went, so a quiet document can explain itself.
+    links: SkillLinkStore,
+}
+
+const ARCHIVE_DIR: &str = ".archive";
+
+/// Does this marker claim "the agent wrote it"?
+///
+/// Only the explicit word counts, and case does not matter: a caller that
+/// capitalized the constant still made the same claim. Everything else — a
+/// missing field, `"user"`, `"imported"`, a typo — reads as "a person wrote
+/// this", which is the side that never archives a document.
+fn agent_authored(created_by: Option<&str>) -> bool {
+    created_by
+        .map(str::trim)
+        .is_some_and(|author| author.eq_ignore_ascii_case(AGENT_AUTHOR))
 }
 
 /// Place a single skill file at `target`, either as a copy or a symlink.
@@ -832,7 +879,289 @@ impl UserSkillRegistry {
         Self {
             state: CapabilityState::new(data_dir, SKILL_KIND),
             builtins: CapabilityState::new(data_dir, BUILTIN_SKILL_KIND),
+            usage: SkillUsageStore::new(data_dir),
+            pins: SkillPinStore::new(data_dir),
+            origins: SkillOriginStore::new(data_dir),
+            links: SkillLinkStore::new(data_dir),
         }
+    }
+
+    /// Pin or unpin one skill, so the maintenance pass leaves it alone.
+    ///
+    /// A pin is stored apart from activation: it says "keep this ready for me",
+    /// not "this one is off", and the two must not overwrite each other.
+    pub fn set_pinned(
+        &mut self,
+        id: &str,
+        pinned: bool,
+        level: Option<CapabilityLevel>,
+        project_path: Option<&str>,
+    ) -> Result<Option<UserSkillRecord>> {
+        let Some(record) = self.find(id, level, project_path)? else {
+            return Ok(None);
+        };
+        let record_level = record
+            .level
+            .as_deref()
+            .map(|value| CapabilityLevel::parse(Some(value)))
+            .transpose()?
+            .unwrap_or(CapabilityLevel::Global);
+        self.pins.set(
+            record_level,
+            &record.id,
+            record.project_path.as_deref().or(project_path),
+            pinned,
+        )?;
+        self.find(
+            &record.id,
+            Some(record_level),
+            record.project_path.as_deref(),
+        )
+    }
+
+    /// Decide which skills stopped earning their place, and — when asked to act —
+    /// move the archivable ones into `<root>/.archive/`.
+    ///
+    /// Archiving moves the document; it does not flip a flag. A skill that is
+    /// still in the library still costs prompt space, which is the one thing
+    /// this pass exists to reclaim. Nothing is deleted and nothing is rewritten:
+    /// [`Self::restore`] puts the same bytes back where they came from.
+    pub fn curate(
+        &mut self,
+        project_path: Option<&str>,
+        policy: CuratorPolicy,
+        dry_run: bool,
+    ) -> Result<CurationReport> {
+        let records = self.active_for(project_path)?;
+        let mut report =
+            crate::user_skills::curator::plan(&records, &self.usage, &self.origins, policy)?;
+        report.dry_run = dry_run;
+        if !dry_run {
+            // The plan classifies; the record carries the path the move needs.
+            // Pairing them by level and id keeps a project document with the
+            // same name as a global one from archiving the wrong file.
+            let doomed: HashSet<(String, String)> = report
+                .entries
+                .iter()
+                .filter(|entry| entry.state == CurationState::Archive)
+                .map(|entry| (entry.level.clone(), entry.id.clone()))
+                .collect();
+            let archivable: Vec<UserSkillRecord> = records
+                .into_iter()
+                .filter(|record| {
+                    record.level.as_deref().is_some_and(|level| {
+                        doomed.contains(&(level.to_string(), record.id.clone()))
+                    })
+                })
+                .collect();
+            for record in archivable {
+                if self.archive_skill(&record)? {
+                    report.archived.push(record.id.clone());
+                }
+            }
+        }
+        Ok(report)
+    }
+
+    /// Move one record's document into the archive of its own library.
+    fn archive_skill(&self, record: &UserSkillRecord) -> Result<bool> {
+        let level = record
+            .level
+            .as_deref()
+            .and_then(|value| CapabilityLevel::parse(Some(value)).ok())
+            .unwrap_or(CapabilityLevel::Global);
+        let root = capability_dir(level, record.project_path.as_deref(), "skills")?;
+        archive_fs::archive_skill_files(&PathBuf::from(&record.path), &root, &record.id)
+    }
+
+    /// What one library's archive holds, in the shape [`Self::list`] returns.
+    ///
+    /// The archive is out of every scan, so without this read the only way back
+    /// from an archival is the RPC itself: a page can offer a restore button
+    /// only for a row it can draw, and the row needs an id the host will honour.
+    /// The id is therefore the archive's own name — `<id>.md` or `<id>/` — not a
+    /// slug of the frontmatter, because that is the key [`Self::restore`] takes.
+    ///
+    /// Entries that cannot be read or parsed are skipped rather than failing the
+    /// call: one broken document in the archive must not hide the rest of it.
+    pub fn archived(
+        &mut self,
+        level: CapabilityLevel,
+        project_path: Option<&str>,
+    ) -> Result<Vec<UserSkillRecord>> {
+        let directory = capability_dir(level, project_path, "skills")?;
+        let owner_project_path = if level == CapabilityLevel::Project {
+            project_path.map(normalize_project_path)
+        } else {
+            None
+        };
+        let mut records = Vec::new();
+        let Ok(entries) = fs::read_dir(archive_fs::archive_dir(&directory)) else {
+            return Ok(records);
+        };
+        for entry in entries.flatten() {
+            let archived = entry.path();
+            // A package is one entry: the directory's name is the id and its
+            // `SKILL.md` is the document, exactly as the archive step left them.
+            let (id, document) = if archived.is_dir() {
+                (
+                    entry.file_name().to_string_lossy().to_string(),
+                    archived.join("SKILL.md"),
+                )
+            } else {
+                let is_markdown = archived
+                    .extension()
+                    .and_then(|extension| extension.to_str())
+                    .is_some_and(|extension| extension.eq_ignore_ascii_case("md"));
+                if !is_markdown {
+                    continue;
+                }
+                (
+                    archived
+                        .file_stem()
+                        .map(|stem| stem.to_string_lossy().to_string())
+                        .unwrap_or_default(),
+                    archived.clone(),
+                )
+            };
+            if !valid_id(&id) {
+                continue;
+            }
+            let Ok(raw) = fs::read_to_string(&document) else {
+                continue;
+            };
+            let (front, body) = parse_front_matter(&raw);
+            // The same rule the live scan applies, so the archive cannot list a
+            // document a restore would then refuse to bring back.
+            if body.trim().is_empty() {
+                continue;
+            }
+            let name = clip(
+                front.get("name").map(String::as_str).unwrap_or(&id),
+                MAX_NAME_CHARS,
+            );
+            if name.is_empty() {
+                continue;
+            }
+            let description = front
+                .get("description")
+                .map(|value| clip(value, MAX_DESCRIPTION_CHARS))
+                .filter(|value| !value.is_empty());
+            let updated_at = file_timestamp(&document);
+            let usage = self.usage.get(level, &id, owner_project_path.as_deref());
+            // Read before the record takes ownership of the id, the same order
+            // the live scan reads them in.
+            let pinned = self
+                .pins
+                .is_pinned(level, &id, owner_project_path.as_deref());
+            let absorbed_into = self
+                .links
+                .get(level, &id, owner_project_path.as_deref())
+                .map(|link| link.into);
+            records.push(UserSkillRecord {
+                id,
+                name,
+                level: Some(level.as_str().to_string()),
+                project_path: owner_project_path.clone(),
+                description,
+                // An archived document is out of the catalog, which is what
+                // "archived" means. A restore is what switches it on, so a row
+                // here never claims the skill is in use.
+                enabled: false,
+                scope: scope_for(level, owner_project_path.as_deref()),
+                source: "imported".into(),
+                path: document.to_string_lossy().to_string(),
+                size_bytes: raw.len() as u64,
+                created_at: updated_at.clone(),
+                updated_at,
+                last_used_at: usage.map(|usage| usage.last_used_at),
+                use_count: usage.map(|usage| usage.use_count).unwrap_or(0),
+                pinned,
+                absorbed_into,
+            });
+        }
+        records.sort_by(|a, b| {
+            a.name
+                .to_lowercase()
+                .cmp(&b.name.to_lowercase())
+                .then(a.id.cmp(&b.id))
+        });
+        Ok(records)
+    }
+
+    /// Bring one archived skill back into the catalog.
+    ///
+    /// The maintenance pass moved the document out of the library rather than
+    /// switching a flag, so undo is that move in reverse — and the skill is
+    /// switched back on in the same breath, because a restore nobody can see is
+    /// not a restore. An id the archive does not hold, and a destination that is
+    /// already occupied, are `SKILL_INVALID` rather than a guess: two documents
+    /// must never fight over one name.
+    pub fn restore(
+        &mut self,
+        id: &str,
+        level: Option<CapabilityLevel>,
+        project_path: Option<&str>,
+    ) -> Result<UserSkillRecord> {
+        let id = id.trim();
+        if !valid_id(id) {
+            bail!("SKILL_INVALID: invalid skill id `{id}`");
+        }
+        let selected = project_path
+            .map(normalize_project_path)
+            .filter(|path| !path.is_empty());
+        // A named level restores in that level only; otherwise the global
+        // library is tried first and the selected project second, the same order
+        // `find` reads them in.
+        let scopes: Vec<(CapabilityLevel, Option<String>)> = match level {
+            Some(level) => {
+                let project = if level == CapabilityLevel::Project {
+                    selected.clone()
+                } else {
+                    None
+                };
+                vec![(level, project)]
+            }
+            None => {
+                let mut scopes = vec![(CapabilityLevel::Global, None)];
+                if let Some(project) = selected.clone() {
+                    scopes.push((CapabilityLevel::Project, Some(project)));
+                }
+                scopes
+            }
+        };
+        let mut restored: Option<(CapabilityLevel, Option<String>)> = None;
+        for (scope, project) in scopes {
+            let root = capability_dir(scope, project.as_deref(), "skills")?;
+            let Some((from, to)) = archive_fs::archived_skill(&root, id) else {
+                continue;
+            };
+            if to.exists() {
+                bail!(
+                    "SKILL_INVALID: cannot restore `{id}`: {} already exists",
+                    to.display()
+                );
+            }
+            move_capability_file(&from, &to)?;
+            // The package's own timestamp is not what the pass reads.
+            let document = if to.is_dir() {
+                to.join("SKILL.md")
+            } else {
+                to.clone()
+            };
+            archive_fs::touch_document(&document);
+            restored = Some((scope, project));
+            break;
+        }
+        let Some((scope, project)) = restored else {
+            bail!("SKILL_INVALID: no archived skill with id `{id}`");
+        };
+        self.state
+            .set_enabled(SKILL_KIND, scope, id, project.as_deref(), true)?;
+        self.list(scope, project.as_deref())?
+            .into_iter()
+            .find(|record| record.id == id)
+            .ok_or_else(|| anyhow::anyhow!("SKILL_INVALID: restored `{id}` was not scanned"))
     }
 
     /// Built-in skill ids switched off by the user. They are global and default
@@ -899,6 +1228,16 @@ impl UserSkillRegistry {
                 .state
                 .enabled(SKILL_KIND, level, &skill.id, effective_project);
             let updated_at = file_timestamp(&path);
+            let usage = self
+                .usage
+                .get(level, &skill.id, owner_project_path.as_deref());
+            let pinned = self
+                .pins
+                .is_pinned(level, &skill.id, owner_project_path.as_deref());
+            let absorbed_into = self
+                .links
+                .get(level, &skill.id, owner_project_path.as_deref())
+                .map(|link| link.into);
             records.push(UserSkillRecord {
                 id: skill.id,
                 name: skill.name,
@@ -912,10 +1251,28 @@ impl UserSkillRegistry {
                 size_bytes: skill.size_bytes,
                 created_at: updated_at.clone(),
                 updated_at,
+                last_used_at: usage.map(|usage| usage.last_used_at),
+                use_count: usage.map(|usage| usage.use_count).unwrap_or(0),
+                pinned,
+                absorbed_into,
             });
         }
-        let ids = records.iter().map(|record| record.id.clone()).collect();
-        self.state.prune(SKILL_KIND, level, project_path, &ids)?;
+        let ids: HashSet<String> = records.iter().map(|record| record.id.clone()).collect();
+        // An archived skill keeps its counters, pin and origin: the restore
+        // must bring it back as the same skill, not as a stranger. Everything
+        // else that vanished from disk loses its state here, so a same-named
+        // successor does not inherit a dead document's counts.
+        let mut known = ids;
+        known.extend(archive_fs::archived_ids(&directory));
+        self.state.prune(SKILL_KIND, level, project_path, &known)?;
+        self.usage
+            .retain(level, owner_project_path.as_deref(), &known)?;
+        self.pins
+            .retain(level, owner_project_path.as_deref(), &known)?;
+        self.origins
+            .retain(level, owner_project_path.as_deref(), &known)?;
+        self.links
+            .retain(level, owner_project_path.as_deref(), &known)?;
         records.sort_by(|a, b| {
             a.name
                 .to_lowercase()
@@ -997,6 +1354,24 @@ impl UserSkillRegistry {
         {
             bail!("SKILL_INVALID: a skill with this name already exists at this level");
         }
+        // A near-duplicate is the expensive kind: `npm-script` beside
+        // `add-npm-script` splits one lesson across two skills, and nothing
+        // notices later because the ids differ. An exact match is caught above;
+        // a token container is caught here. Containment rather than similarity:
+        // `deploy-ios` and `deploy-android` share a token but neither contains
+        // the other, and two variants of a real procedure are a legitimate pair.
+        if let Some(existing) = self
+            .list(level, project_path.as_deref())?
+            .into_iter()
+            .find(|record| archive_fs::skill_ids_overlap(&record.id, &id))
+        {
+            bail!(
+                "SKILL_INVALID: '{name}' overlaps the existing skill '{}' ({}); \
+                 patch that skill instead of creating a second one",
+                existing.id,
+                existing.name
+            );
+        }
         if self.list(level, project_path.as_deref())?.len() >= MAX_SKILLS {
             bail!("SKILL_INVALID: at most {MAX_SKILLS} skills");
         }
@@ -1006,6 +1381,9 @@ impl UserSkillRegistry {
             .filter(|value| !value.trim().is_empty())
             .map(str::to_string)
             .unwrap_or_else(|| default_body(&name));
+        if let Some(description) = input.description.as_deref() {
+            archive_fs::check_description(description)?;
+        }
         let description = input
             .description
             .as_deref()
@@ -1034,6 +1412,21 @@ impl UserSkillRegistry {
         }
         self.find(&id, Some(level), project_path.as_deref())?
             .ok_or_else(|| anyhow::anyhow!("SKILL_INVALID: created skill was not found"))
+            // Only an explicit marker makes the document the pass's: a caller
+            // that says nothing is treated as a person, which is the side that
+            // never loses a file. Recorded after the scan above so the sweep
+            // cannot drop the entry it has just been given. The `.map` shape
+            // keeps the original return expression's error semantics.
+            .map(|record| {
+                if agent_authored(input.created_by.as_deref()) {
+                    let _ = self.origins.record_agent_authored(
+                        level,
+                        &record.id,
+                        record.project_path.as_deref(),
+                    );
+                }
+                record
+            })
     }
 
     /// Import a Markdown skill from an external location. `input.shape` picks
@@ -1488,14 +1881,38 @@ impl UserSkillRegistry {
         let Some(record) = self.find(id, level, project_path)? else {
             return Ok(false);
         };
-        fs::remove_file(&record.path).ok();
-        let level = record
+        let record_level = record
             .level
             .as_deref()
             .map(|value| CapabilityLevel::parse(Some(value)))
             .transpose()?
             .unwrap_or(CapabilityLevel::Global);
-        let _ = self.find(id, Some(level), record.project_path.as_deref())?;
+        let mut roots = vec![capability_dir(CapabilityLevel::Global, None, "skills")?];
+        if record_level == CapabilityLevel::Project {
+            if let Some(project) = record.project_path.as_deref() {
+                if let Ok(dir) = capability_dir(CapabilityLevel::Project, Some(project), "skills") {
+                    roots.push(dir);
+                }
+            }
+        }
+        // The document and the resources beside it are one skill: a directory
+        // skill goes as a package, and the delete refuses anything that does
+        // not resolve inside a skills root (symlinks, junctions, escapes).
+        archive_fs::delete_skill_files(Path::new(&record.path), &roots)?;
+        // The counters belonged to that document. Dropping them here is the
+        // *intentional* delete; the scan's sweep covers files removed on disk.
+        let owner = Some(
+            record
+                .project_path
+                .as_deref()
+                .unwrap_or_else(|| project_path.unwrap_or("")),
+        )
+        .filter(|path| !path.is_empty());
+        self.usage.forget(record_level, &record.id, owner);
+        // The origin belonged to that document too, and a same-named successor
+        // must not inherit "the agent wrote this".
+        self.origins.forget(record_level, &record.id, owner);
+        let _ = self.find(id, Some(record_level), record.project_path.as_deref())?;
         Ok(true)
     }
 
@@ -1559,6 +1976,19 @@ mod package_tests;
 pub(crate) mod workspace;
 #[cfg(test)]
 mod workspace_tests;
+
+mod archive_fs;
+pub mod curator;
+mod learning_ops;
+pub mod links;
+pub mod origin;
+pub mod pins;
+pub mod tidy;
+mod usage;
+
+// The archive protocol and its guards, re-exported so the tests and the
+// maintenance RPC handlers read them as part of the registry's own surface.
+pub(crate) use archive_fs::{archive_dir, archive_skill_files, archived_skill, delete_skill_files};
 
 #[cfg(test)]
 mod tests;

@@ -2976,6 +2976,19 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
         ...(declared.some((tool) => tool.name === "skill_manage")
           ? []
           : [createSkillManageTool(this.host, { projectPath: this.projectPath })]),
+        // The memory half of the loop: the host now carries the structured
+        // store, so a fact, preference, decision or pitfall that is not a
+        // procedure has somewhere durable to go besides a skill. Skipped when
+        // a plugin already declared a `memory` tool, which takes the name.
+        ...(declared.some((tool) => tool.name === "memory")
+          ? []
+          : [
+              createMemoryTool(this.host, {
+                skills: () => this.skillCatalogueForOverlap(),
+                ...(this.projectPath ? { projectPath: this.projectPath } : {}),
+                sessionId: this.sessionId,
+              }),
+            ]),
       ]);
       const reviewTools = review.dedupeSkillLoads(tools);
       if (!review.canReview(reviewTools)) {
