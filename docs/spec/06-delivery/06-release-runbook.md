@@ -26,10 +26,12 @@ and ICNS resource are development-only PI-Desktop values, so AppKit shows
 PI-Desktop in the application menu and uses the canonical icon in the native
 About panel. The runtime also applies `build/icon_1024.png` to the Dock. Stock
 files under `node_modules` are never modified. Windows/Linux development keeps
-the normal electron-vite executable. Windows Main nevertheless registers the
-same `net.aiuo.pi-desktop` AppUserModelID used by the NSIS package before
-Electron readiness, preventing the stock host identity from owning native
-notifications or taskbar groups. The Windows package additionally pins the
+the normal electron-vite executable. On Windows, development builds register
+the development-only `net.aiuo.pi-desktop.dev` AppUserModelID, while packaged
+builds register the canonical `net.aiuo.pi-desktop` before Electron readiness.
+The separate development ID keeps the stock Electron host's auto-created
+notification shortcuts from owning the packaged taskbar icon, label, or
+notification identity. The Windows package additionally pins the
 `PI-Desktop` executable and Start menu shortcut names. The launcher sets
 `PI_DESKTOP_DEV=1` so runtime packaging checks keep update delivery disabled
 and preserve developer workspace defaults despite the branded executable name.

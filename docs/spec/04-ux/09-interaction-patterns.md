@@ -571,8 +571,9 @@ no eligible rows the sidebar does not request the collaboration list.
    platform notification derived from the event kind and session title. The
    separate interactive ask/permission/plan path may alert for a focused
    background session while suppressing the exact visible session. On
-   Windows, the banner is attributed to the canonical PI-Desktop
-   AppUserModelID shared with the NSIS package and taskbar identity. Electron
+   Windows, the banner is attributed to the canonical packaged PI-Desktop
+   AppUserModelID shared with the taskbar identity; development builds use the
+   `.dev` variant so their shortcuts cannot claim that identity. Electron
    retains at most one task-native object per durable id; successful read,
    mark-all-read, and clear actions close the matching objects and retain a
    tombstone against late/replayed delivery.
