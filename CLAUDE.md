@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-Policy-Sync: 2026-11-24.1
+Policy-Sync: 2026-12-23.1
 
 Instructions for Claude Code CLI and Claude Cowork on PI-Desktop.
 
@@ -30,6 +30,22 @@ Reply to the user in the language they used (Chinese request → Chinese answer,
 
 ## Hard rules (do not negotiate)
 
+### Remote and delivery policy (local fork mode)
+
+- `origin` is the user's own fork (`https://github.com/xiognws/PI-Desktop.git`);
+  upstream (`vastsa/PI-Desktop`) is never configured or pushed to.
+- Feature and other development changes still use a dedicated branch and
+  worktree (`1 request = 1 branch + 1 dedicated worktree`).
+- When a task branch is ready to commit or push, merge the task branch into
+  local `main` first, resolve conflicts, and validate the merged result.
+- Commit and push from local `main` to `origin/main` (the fork) when the user
+  asks to publish. Do not push task branches as the delivery path; no PR step.
+- Never push to upstream, never open a PR against upstream, and never create
+  any PR unless the user explicitly asks in that task.
+- PR intake / PR integration E2E sections are upstream-maintainer behavior
+  and NOT applicable in this mode; use task-candidate E2E plus merged
+  local-`main` validation on the fork instead.
+
 ### Worktree isolation
 
 Every request uses:
@@ -38,20 +54,25 @@ Every request uses:
 1 request = 1 branch + 1 dedicated worktree
 ```
 
-- Never develop on `main` or in the primary checkout.
-- Never merge unvalidated task code into local `main`.
+- Never develop directly on `main` (feature code must start in a task worktree);
+  local `main` is the integration and publish surface.
+- Never develop feature code in the primary checkout.
+- Never merge an unvalidated task branch into local `main`.
 - Never reuse, modify, or delete another agent's branch or worktree.
 - Never discard unrelated work in the primary checkout.
-- Resolve conflicts only inside your own task worktree.
+- Resolve task conflicts in the task worktree; integrate completed branches
+  into local `main` in the primary checkout.
 
-Create the worktree from current remote `main`:
+Create the worktree from current local `main`:
 
 ```bash
 git fetch origin main
+git switch main
+git merge --ff-only origin/main
 git worktree add \
   -b <type>/<short-description> \
   <worktree-path> \
-  origin/main
+  main
 cd <worktree-path>
 ```
 
@@ -62,23 +83,21 @@ Branch names: `feat/...`, `fix/...`, `docs/...`, `refactor/...`, `chore/...`.
 ### Delivery order (code-bearing changes)
 
 ```text
-1. branch + worktree from origin/main
+1. branch + worktree from local main
 2. implement in the worktree
 3. targeted static/unit/integration checks
 4. review the full diff
-5. commit
-6. fetch + rebase/refresh against latest origin/main (private branch)
-7. resolve conflicts in the worktree
-8. task-candidate E2E in the same worktree
-9. push branch
-10. open/update PR
-11. PR integration validation
-12. merge into remote main through repository gates
-13. synchronize local main
-14. remove your worktree and merged local branch
+5. commit the task branch
+6. task-candidate E2E in the worktree
+7. merge the task branch into local main
+8. resolve conflicts and run required merged-main validation/E2E
+9. commit local main and push local main to origin/main (when asked to publish)
+10. remove your merged worktree and local branch
 ```
 
-Do **not** insert `merge task → local main` between refresh and task-candidate E2E. The task branch itself is the local integration candidate after incorporating latest `origin/main`. Do not open or update a PR that is behind `origin/main`. Run `pnpm check:pr-base` before opening or updating a PR.
+Do not push the task branch directly to remote instead of merging it into
+local `main`. If a PR is explicitly requested, do not open or update a PR that
+is behind `origin/main`; run `pnpm check:pr-base` in that case.
 
 Record E2E evidence:
 
@@ -288,7 +307,7 @@ Run only checks that match the affected surface. Prefer the narrower authoritati
 | Architecture budgets | see `scripts/check-architecture.mjs` |
 | E2E | `pnpm test:e2e` and targeted `pnpm test:e2e:*` scripts |
 
-E2E exists to validate **executable integration state** (latest applicable `main` + task changes), not merely the branch name `main`. Run required E2E on the task candidate after refreshing against latest `origin/main`.
+E2E exists to validate **executable integration state** (latest applicable `main` + task changes), not merely the branch name `main`. Run task-candidate E2E in the task worktree and rerun affected suites on merged local `main` before pushing it to `origin/main`.
 
 Docs-only changes: review rendered Markdown and `git diff --check`; no runtime tests required.
 
@@ -298,7 +317,7 @@ Docs-only changes: review rendered Markdown and `git diff --check`; no runtime t
 
 Before editing:
 
-1. Confirm you are (or will create) a dedicated worktree — not the primary checkout, not `main`.
+1. Confirm feature work uses a dedicated worktree and branch; local `main` is only for integrating completed task branches and publishing.
 2. Identify observable behavior, persistence, protocol, security, and architecture impact.
 3. Read the relevant spec/ADR and list the validation you will run.
 4. For a linked issue, verify the claim against current code first. For a linked PR, preserve a sound direction; do not force-push contributor branches.
@@ -324,11 +343,11 @@ fix(host-core): preserve session ownership during restart
 docs(spec): clarify plan checkpoint wording
 ```
 
-4. Refresh against latest `origin/main` if preparing a PR candidate.
-5. Run required task-candidate E2E when the change is code-bearing.
+4. Run required task-candidate E2E when the change is code-bearing.
+5. When the user asks to commit/push, merge the completed task branch into local `main`, validate there, then commit and push local `main` to `origin/main`.
 6. Report exactly what ran, what did not, and residual risk.
 
-Do not push, open a PR, or merge unless the user explicitly asks.
+Do not push or open a PR unless the user explicitly asks. Never push to upstream.
 
 ---
 

@@ -122,11 +122,11 @@ After implementation (or alongside it):
   cross-component regression risk makes them necessary.
 - [ ] The smallest necessary targeted local checks passed, or local validation
   was assessed as unnecessary with no separate approval or waiver required.
-- [ ] Relevant E2E suites were selected and passed on a candidate that contains
-  latest `origin/main` before the request branch was pushed and a PR/MR was
-  opened, or before a commit-only delivery was declared complete; required
-  validation needs no separate user request. Documentation-only changes retain
-  their existing exemption.
+- [ ] Relevant E2E suites were selected and passed on the task candidate and
+  on merged local `main` before local `main` was pushed to `origin/main`, or
+  before a commit-only delivery was declared complete; required validation
+  needs no separate user request. Documentation-only changes retain their
+  existing exemption.
 - [ ] Task-candidate E2E used the host development environment already
   provisioned in the primary checkout; no `pnpm install`/`npm install` or
   second dependency/runtime environment was created solely for E2E. Any
@@ -135,11 +135,9 @@ After implementation (or alongside it):
   rerun when the landed executable content changed. Any required suite not run
   is recorded with its reason, alternative validation, and remaining risk;
   delivery remains incomplete until that gate passes.
-- [ ] Hosting-platform E2E jobs that start before the remote merge were observed
-  and reported but do not replace the local `main` gate; a post-merge rerun
-  happened when the landed executable content differs from the commit the gate
-  ran on. Dispatch or rerun follows the hosting platform's or repository
-  workflow's requirements.
+- [ ] When merged local `main` has executable content that differs from the
+  tested task candidate (conflict resolution or landing fixes), the affected
+  suites were rerun on merged local `main` before pushing it to `origin/main`.
 
 ---
 
@@ -154,32 +152,27 @@ After implementation (or alongside it):
 
 ---
 
-## 6. Pull/Merge Request Checklist
+## 6. Integration / Push Checklist
 
 Before marking requested integration complete, apply the R4 delivery scope;
-explicit branch-only or draft-only requests retain their narrower scope:
+explicit commit-only requests retain their narrower scope:
 
-- [ ] Before a PR/MR is opened or updated, `origin/main` is an ancestor of the
-  request head (`pnpm check:pr-base`). A PR behind `origin/main` is not opened.
-- [ ] For a code-bearing change: the relevant E2E gate ran against a candidate
-  that contains latest `origin/main` before the branch push and PR/MR creation,
-  or before a commit-only delivery was declared complete, or its `NOT RUN`
+- [ ] The committed task branch was merged into local `main` first, conflicts
+  were resolved, and unrelated uncommitted work was preserved.
+- [ ] For a code-bearing change: the relevant E2E gate ran on the task candidate
+  and on merged local `main` when its executable content differs; a `NOT RUN`
   limitation is recorded with reason, alternative validation, and remaining risk.
-- [ ] Commit-only delivery did not publish remotely without separate
-  authorization.
-- [ ] For authorized remote delivery: the request branch was pushed, its PR/MR
-  targeted `main` with only this task's changes, and the description documented
-  impacted specs, E2E scenarios, and validation.
-- [ ] For authorized remote delivery: PR self-review, required checks (including
-  the PR-base ancestry gate), and reviews passed; the PR/MR merged into remote
-  `main` using a permitted strategy; local `main` was synchronized with the
-  landed change; when the landed executable content differs from the commit the
-  gate ran on, the affected suites were rerun and recorded.
-- [ ] No direct push to `main`, force-push, discarded unrelated work, or bypassed
-  gate was inferred from the delivery request. Genuine blockers were reported.
-- [ ] Request worktree is removed after merge.
-- [ ] Merged request branch is deleted locally (`git branch -d`).
-- [ ] Any remotely published request branch is deleted after merge.
+- [ ] Commit-only delivery stopped at the task-branch commit without remote
+  publishing.
+- [ ] For authorized remote delivery: local `main` was committed and pushed to
+  `origin/main`; no task branch was pushed as the delivery path and no PR was
+  opened against upstream.
+- [ ] If a PR was explicitly requested, it contained the latest `origin/main`
+  (`pnpm check:pr-base`) and followed the repository PR rules.
+- [ ] No force-push, discarded unrelated work, or bypassed gate was inferred
+  from the delivery request. Genuine blockers were reported.
+- [ ] Request worktree is removed after the branch is merged into local `main`.
+- [ ] Merged task branch is deleted locally (`git branch -d`).
 - [ ] Issue reference is included when applicable (e.g. `Refs #12` or
   `Closes #12`).
 
@@ -187,8 +180,8 @@ explicit branch-only or draft-only requests retain their narrower scope:
 
 ## 6.1 Merge Cleanup Checklist
 
-Run immediately after the request branch is integrated into `main`, whether the
-merge happened remotely via PR/MR or locally in the primary checkout:
+Run immediately after the task branch is merged into local `main` in the primary
+checkout and, when requested, local `main` is pushed to `origin/main`:
 
 - [ ] Expected commits are verified present in local `main`, and remote `main`
   when remote delivery was requested.
@@ -238,15 +231,15 @@ user's delivery scope:
 
 | # | Gate | Source |
 |---|---|---|
-| 1 | Request branch and worktree created from an up-to-date `origin/main`; primary environment reused where safe | [R4 — Request branch + worktree + merge gate](03-ai-development-workflow.md#r4--request-branch--worktree--merge-gate) |
+| 1 | Request branch and worktree created from current local `main`; primary environment reused where safe | [R4 — Request branch + worktree + merge gate](03-ai-development-workflow.md#r4--request-branch--worktree--merge-gate) |
 | 2 | Code/doc implements the planned change | Step 4 of [development loop](03-ai-development-workflow.md#2-development-loop) |
 | 3 | All impacted specs updated | [R1 — Spec-sync](03-ai-development-workflow.md#r1--spec-first--spec-sync) |
 | 4 | E2E scenarios documented (or confirmed not needed) | [R3 — E2E coverage doc](03-ai-development-workflow.md#r3--e2e-coverage-doc) |
-| 5 | Targeted local checks follow the existing risk standard; for a code-bearing change the relevant E2E gate passed on a candidate that contains latest `origin/main` (`pnpm check:pr-base`) before the branch push, the PR/MR, or a commit-only completion (or its `NOT RUN` limitation is recorded); after the remote merge the affected suites were rerun when the landed executable content changed; required tests need no separate user request | Steps 7, 10, and 11 of development loop |
+| 5 | Targeted local checks follow the existing risk standard; for a code-bearing change the relevant E2E gate passed on the task candidate and on merged local `main` before pushing local `main` to `origin/main` (or its `NOT RUN` limitation is recorded); affected suites were rerun when merged executable content changed; required tests need no separate user request | Steps 7, 10, and 11 of development loop |
 | 6 | Change committed with conventional message | [R2 — Commit-per-change](03-ai-development-workflow.md#r2--commit-per-change) |
 | 7 | BOARD updated if milestone deliverable completed | Step 9 of development loop |
 | 8 | No secrets or local data in commit | [§4.4 Never commit](03-ai-development-workflow.md#44-never-commit) |
-| 9 | Requested local/remote `main` integration completed under R4; expected commits verified and merged worktree/branch removed; any requested launch uses integrated `main` | [R4 — Request branch + worktree + merge gate](03-ai-development-workflow.md#r4--request-branch--worktree--merge-gate) |
+| 9 | Task branch merged into local `main` and, when requested, local `main` pushed to `origin/main`; expected commits verified and merged worktree/branch removed; any requested launch uses integrated `main` | [R4 — Request branch + worktree + merge gate](03-ai-development-workflow.md#r4--request-branch--worktree--merge-gate) |
 | 10 | No merged worktree left on disk; `git worktree list` has no stale entry for this request | [§6.1 Merge Cleanup Checklist](#61-merge-cleanup-checklist) |
 | 11 | If a GitHub issue was linked: verified before work; commented in the issue language; closed when conclusive | [R5 — Verify linked GitHub issues](03-ai-development-workflow.md#r5--verify-linked-github-issues-before-work-then-reply-and-close) |
 | 12 | If a GitHub pull request was linked: root-cause bar reviewed; merged only when it actually fixes the problem with a minimal diff; follow-up after merge; contributor work not discarded for nits | [R6 — Land a linked pull request only when it fixes the root cause with a minimal diff](03-ai-development-workflow.md#r6--land-a-linked-pull-request-only-when-it-fixes-the-root-cause-with-a-minimal-diff) |

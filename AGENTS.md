@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Policy-Sync: 2026-11-24.1
+Policy-Sync: 2026-12-23.1
 
 Mandatory rules for AI coding agents working in PI-Desktop.
 
@@ -85,8 +85,32 @@ If a delivery document conflicts with the branch / worktree / integration
 4. update the conflicting document as part of the same change when
    authorized
 
-In particular, do not merge task code into local `main` merely because
-an older document describes local-main E2E integration.
+In particular, an older document describing branch-push or PR delivery
+must be brought into line with the local-`main` integration workflow
+defined here.
+
+---
+
+## 1.1 Remote and Delivery Policy (Local Fork Mode)
+
+This repository runs in **local fork mode**:
+
+- `origin` is the user's own fork (`https://github.com/xiognws/PI-Desktop.git`).
+  The upstream repository (`vastsa/PI-Desktop`) is NOT a configured remote and
+  must never be pushed to.
+- Feature and other development changes still use a dedicated branch and
+  worktree (`1 request = 1 branch + 1 dedicated worktree`).
+- When a task branch is ready to commit or push, merge the task branch into
+  local `main` first, resolve conflicts, and validate the merged result.
+- Commit and push from local `main` to `origin/main` (the fork) when the user
+  asks to publish. Do not push task branches as the delivery path, and do not
+  open a PR against upstream. No PR step.
+- Never push to the upstream repository (`vastsa/PI-Desktop`), never open a
+  PR against upstream, and never create any PR unless the user explicitly asks
+  in that task.
+- Sections below describing PR intake and PR integration E2E describe
+  upstream-maintainer behavior and are NOT applicable in this mode; use
+  task-candidate E2E plus merged local-`main` validation on the fork instead.
 
 ---
 
@@ -203,15 +227,16 @@ Every development request uses:
 1 request = 1 branch + 1 dedicated worktree
 ```
 
-The primary checkout and local `main` are coordination surfaces, not
-development workspaces.
+Feature work happens in a task branch and dedicated worktree. Local `main`
+is the integration and publish surface: completed task branches merge into
+local `main`, and remote delivery pushes local `main` to `origin/main`.
 
 ### Never
 
-* develop directly on `main`
-* develop in the primary checkout
-* merge unvalidated task code into local `main`
-* use local `main` as a temporary integration branch
+* develop directly on `main` (feature code must start in a task worktree)
+* develop feature code in the primary checkout
+* merge an unvalidated task branch into local `main`
+* push a task branch to remote as the delivery path instead of local `main`
 * reuse another task's worktree
 * modify another agent's branch
 * delete another agent's branch or worktree
@@ -219,18 +244,25 @@ development workspaces.
 * include unrelated changes in your task
 * depend on uncommitted work from another worktree
 
-### Start from current `main`
+### Start from current local `main`
 
 ```bash
 git fetch origin main
 
+git switch main
+git merge --ff-only origin/main
+
 git worktree add \
   -b <type>/<short-description> \
   <worktree-path> \
-  origin/main
+  main
 
 cd <worktree-path>
 ```
+
+If local `main` cannot fast-forward because it has local commits, keep them
+and branch from the current local `main`. If the primary checkout is dirty,
+preserve existing uncommitted work and do not discard or stash it.
 
 All implementation, targeted validation, conflict resolution, and
 task-candidate E2E happen inside the task's dedicated worktree.
@@ -270,23 +302,22 @@ back to the primary checkout path, then verify `tsc --version` and
 `electron --version` actually run. Never delete the worktree first and
 leave the shared shims dangling.
 
-### Before candidate validation
+### Merge into local `main` before publishing
 
-Refresh the task against the latest remote `main`.
-
-For a private branch that has not been pushed or shared:
+When a task branch is ready to commit or push:
 
 ```bash
 git fetch origin main
-git rebase origin/main
+
+# in the primary checkout, preserving any unrelated uncommitted work
+git switch main
+git merge --no-ff <type>/<short-description>
 ```
 
-If the branch has already been shared and rewriting history would be
-unsafe, do not force-push merely to rebase. Use a non-destructive
-integration strategy or rely on the PR integration candidate per § 16.
-
-Resolve conflicts inside your own worktree. Never resolve task conflicts
-by modifying the primary checkout.
+Resolve conflicts in the merge, run the relevant checks on the merged
+local `main`, and commit the integration before pushing. The task worktree
+remains the place for implementation and task-candidate E2E; the primary
+checkout is used only to integrate the completed branch into local `main`.
 
 ### Before opening or updating a PR
 
@@ -307,30 +338,22 @@ behind `origin/main`.
 ### Fixed delivery order
 
 ```text
-1. create dedicated branch + worktree from current origin/main
+1. create dedicated branch + worktree from local main
 2. implement in the request worktree
 3. run targeted static/unit/integration checks
 4. review the task diff
-5. commit the task
-6. refresh the task branch against latest origin/main (`pnpm check:pr-base`)
-7. resolve conflicts inside the task worktree
-8. run required task-candidate E2E in the task worktree
-9. push the request branch
-10. open/update the PR/MR
-11. validate the PR integration candidate
-12. merge into remote main through repository gates
-13. synchronize local main
-14. remove the worktree and merged local branch
+5. commit the task branch
+6. merge the task branch into local main
+7. resolve conflicts and run required merged-main validation/E2E
+8. commit local main and push local main to origin/main (when asked to publish)
+9. remove the merged task worktree and local branch
 ```
 
-Do not insert `merge task → local main` between steps 6 and 8. The task
-branch itself becomes the local integration candidate by incorporating
-the latest `origin/main`. Do not open or update a PR that is behind
-`origin/main`.
-
-A task-candidate E2E result is valid only when its tested commit and
-base revision are known. The PR integration gate then protects against
-`main` changing between local candidate validation and final merge.
+Do not push the task branch directly to remote instead of merging it into
+local `main`. A task-candidate E2E result is valid only when its tested
+commit and base revision are known; re-run affected suites on the merged
+local `main` when its executable content differs. If a PR is explicitly
+requested, do not open or update a PR that is behind `origin/main`.
 
 ---
 
@@ -884,21 +907,10 @@ current branch name == main
 
 ### 16.1 Task-candidate E2E
 
-Every code-bearing change runs relevant E2E suites against a candidate
-that contains:
-
-1. the request's commits
-2. the latest `origin/main` incorporated at candidate preparation
-3. all conflict resolutions required to combine them
-
-Normally:
-
-```bash
-git fetch origin main
-git rebase origin/main
-```
-
-then E2E from the same task worktree.
+Every code-bearing change runs relevant E2E suites against a task
+candidate that contains the request's commits and the current local
+`main` base, with all conflict resolutions required to combine them.
+Run task-candidate E2E in the task worktree before integration.
 
 Record:
 
@@ -910,13 +922,14 @@ Result:
 Environment:
 ```
 
-An E2E result applies only to the commit that actually ran. Do not
-modify local `main` to create this candidate.
+An E2E result applies only to the commit that actually ran.
 
-### 16.2 PR integration E2E
+### 16.2 Merged local-`main` E2E
 
-The final landing decision uses PR integration E2E, run against the
-integration candidate defined above.
+Before pushing local `main` to `origin/main`, run the required E2E suites
+against the merged local `main`. If its executable content differs from
+the commit that ran the task-candidate E2E, rerun the affected suites.
+No PR integration step is used in local fork mode.
 
 ---
 
