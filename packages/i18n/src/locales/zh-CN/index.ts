@@ -2387,6 +2387,7 @@ sklm: {
     modelsFetchNotFound: "该地址没有模型列表。",
     providerUnavailable: "所选服务已不可用。",
     modelsFetchInvalidResponse: "服务未返回可用的模型列表。",
+    probeWentThroughProxy: "本次请求经 {{scheme}} 代理 {{server}} 发出。",
     modelsEmptyHint: "填写地址即可获取模型列表。",
     refreshModelCatalog: "更新模型目录",
     refreshingModelCatalog: "正在更新目录…",

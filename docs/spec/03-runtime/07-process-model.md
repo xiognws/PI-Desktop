@@ -99,6 +99,18 @@ continues to fail. Other TLS errors, HTTP responses and cancelled requests do
 not trigger this retry; agent turns and plugin requests are unaffected. See
 [the metadata transport decision](../../adr/provider-metadata-client-certificate-retry.md).
 
+A probe failure that produced **no HTTP status at all** is reported together with
+the route the request actually took. Main resolves the failing URL with
+`session.defaultSession.resolveProxy` — the same decision that routed the bytes,
+so the answer cannot describe another path — under a 500 ms budget, and returns
+it as the optional `proxy` field of the result. The renderer states the scheme and
+server only for network and timeout copy: a direct route, an unresolved route, and
+any failure that carried an HTTP status are reported without it, because a server
+that answered has already explained itself. The route is stated, never blamed. The
+bypass list applies in Custom mode only, so in System mode this is the only place a
+user can see that a probe left through the OS proxy (see
+[ADR 0177](../../adr/0177-user-configurable-outbound-proxy.md)).
+
 Marketplace curl diagnostics prefer UTF-8 and fall back to the active Windows
 ANSI code page before crossing the UTF-8 RPC boundary, so localized Schannel
 errors remain readable instead of becoming replacement characters.

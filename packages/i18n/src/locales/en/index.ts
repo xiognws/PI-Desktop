@@ -2423,6 +2423,7 @@ sklm: {
     modelsFetchNotFound: "This address has no model list.",
     providerUnavailable: "The selected provider is no longer available.",
     modelsFetchInvalidResponse: "The service did not return a model list.",
+    probeWentThroughProxy: "This request left through the {{scheme}} proxy {{server}}.",
     modelsEmptyHint: "Enter a base URL to load models.",
     noModelMatches: "No matching models.",
     customModel: "Custom",
