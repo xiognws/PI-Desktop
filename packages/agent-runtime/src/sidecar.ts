@@ -375,6 +375,11 @@ async function runtimeFor(
       projectPath: params.remoteWorkspace ? undefined : params.projectPath,
       attachmentsDir: params.attachmentsDir,
       supportsVision: visionFromModelConfig(params.provider.modelConfig),
+      // A restored image is read by the built-in local OCR first, like every
+      // other image that enters a model context. The engine lives in the
+      // embedding host; `image.ocr` is the same call tool results use.
+      readImageOcr: ({ data, mimeType }) =>
+        hostProxy.call<{ text?: string }>("image.ocr", { data, mimeType }),
     },
   });
   admission?.check();

@@ -1,3 +1,4 @@
+import { readImageFirst } from "@pi-desktop/agent-runtime";
 import type { PreparedPromptAttachment } from "./prompt-attachments";
 
 /**
@@ -5,8 +6,11 @@ import type { PreparedPromptAttachment } from "./prompt-attachments";
  * only sees the extracted text. A vision model is used when the user says in
  * this session that the reading was wrong.
  *
- * The transformation lives here, above the runtime request in AgentSidecar.call,
- * so a profile, session or skill cannot bypass it.
+ * The OCR-versus-vision decision itself lives once, in
+ * `readImageFirst` (@pi-desktop/agent-runtime); this module applies it to the
+ * prompt payload and owns the complaint-phrase stage and the attachment swap.
+ * It lives above the runtime request in AgentSidecar.call, so a profile,
+ * session or skill cannot bypass it.
  */
 export type ImagePromptParams = Record<string, unknown>;
 
@@ -84,31 +88,38 @@ export async function prepareImagePrompt(
     const label = typeof image.name === "string" && image.name.trim()
       ? image.name.trim()
       : "image";
-    try {
-      const mime = typeof image.mimeType === "string" ? image.mimeType : "image/png";
-      const result = await read(image.data, mime);
-      const text = result.text.trim();
-      if (!text) throw new Error("empty OCR result");
-      const block = `[Local OCR: ${label}]\n${text}`;
-      // An inline attachment names the `@path` text it was placed at; replace
-      // that token in place instead of appending a second copy after the words.
-      const token = typeof image.token === "string" && image.token
-        ? image.token
-        : typeof image.inlinePath === "string"
-          ? image.inlinePath
-          : "";
-      if (token && nextContent.includes(token)) {
-        nextContent = nextContent.replace(token, block);
-      } else {
-        trailing.push(block);
-      }
-      ocred.add(image);
-    } catch {
+    // The prompt ladder never promotes to vision here: a failed reading keeps
+    // the attachment below so the model can still see the picture.
+    const reading = await readImageFirst(
+      {
+        data: image.data,
+        ...(typeof image.mimeType === "string" ? { mimeType: image.mimeType } : {}),
+      },
+      false,
+      label,
+      (input) => read(input.data, input.mimeType),
+    );
+    if (reading.kind !== "text") {
       // OCR is best-effort: keep the original attachment so the model can still
       // read the image. Losing a turn to a local engine failure is worse than
       // an occasional vision fallback.
       failedCount += 1;
+      continue;
     }
+    const block = reading.text;
+    // An inline attachment names the `@path` text it was placed at; replace
+    // that token in place instead of appending a second copy after the words.
+    const token = typeof image.token === "string" && image.token
+      ? image.token
+      : typeof image.inlinePath === "string"
+        ? image.inlinePath
+        : "";
+    if (token && nextContent.includes(token)) {
+      nextContent = nextContent.replace(token, block);
+    } else {
+      trailing.push(block);
+    }
+    ocred.add(image);
   }
 
   if (trailing.length) {
