@@ -275,9 +275,44 @@ node scripts/check-architecture.mjs
 
 ---
 
-## 7. 待你确认
+## 7. 决策（已确认）
 
-1. **Step 2.5 的默认值**：B 侧 kernel 默认 `"node"`（保持 B 现有行为），A 的默认 `"rust"` 不跟随。是否同意？
-2. **R6**：一个大分支一次性迁完，冲突与回滚粒度都集中。是否接受，还是改为每 Step 一个分支？
-3. **Step 5.1 的 ADR 重编号**：A 的 `0413`/`0492` 若与 B 序列冲突，重编号还是保留原号加注来源？
-4. 第 6 节排除的 UI 扩展与 kernel 增强，是否需要在本计划之后排第二轮？
+原 4 个待决项按以下推荐落定，理由附事实依据。
+
+### D1 — kernel 默认值保持 `"node"`
+
+B 侧**完全没有 runtime 分支概念**（`AgentSidecarRuntime`、`runtime === "rust"` 在 B 全树 grep 为空），所以引入 `"node"` 默认不改变任何现有行为，符合 AGENTS.md §3。A 的 `runtime: "rust"` 默认（`agent-sidecar-launch.ts:161`）**不跟随**。
+
+kernel 作为可切换能力引入，默认关闭。这也让 R1（双运行时语义漂移）在默认配置下不暴露给用户。
+
+### D2 — 一个大分支，但按 Step 分 commit
+
+已确认策略。缓解措施是 Step 1–6 各自一个 commit，便于二分定位。R6 记录在案。
+
+### D3 — ADR 保留原号，不重编号
+
+**事实核查结果：不存在冲突。** B 侧 `docs/adr/` 无 `0413`、`0436`、`0492` 三个编号（B 的编号序列到 `0455`，共 444 份 ADR）。三份文档在 A 侧为：
+
+- `0413-autotest-engine-as-executor.md`
+- `0436-the-supervisor-state-is-one-document-host-core-stores.md`
+- `0492-no-unenforced-sandbox-capability.md`
+
+直接按原号迁入，保留来源注记。若后续 B 的序列前进到这些编号，再按当时的实际情况处理。
+
+### D4 — 第二轮范围
+
+第 6 节排除的两块**排为独立的后续计划**，不在本次范围：
+
+- A 独有的 UI 扩展（RadialMenu、SideQuestion、KnowledgePage、ToolsPage、workpanel 终端/问题清单/ReviewCommit、OnboardingChecklist、RewindDialog 等）
+- A 的 kernel/agent 增强（org-roster、stream-rules、compaction-*、turn-token-ledger、rewind、session 文件占用等）
+
+理由：这两块与 M1–M4 无编译依赖，混在一个分支里会让 R6 的集中冲突进一步放大。
+
+### D5 — 开工前必须先确认的前提
+
+用户告知"本地模型已经迁移了"，但核查结果相反：
+
+- B 全树 grep `native_text`、`decode_native_text`、`CHILD_UTF8_ENV` 均为空
+- B 侧不存在 `crates/llama-sys`
+
+即 B 的本地模型能力若存在，走的是与 A 不同的实现路径。**Step 2 开工前需先定位它落在哪**，否则可能与 A 的 `local_inference` 产生第二套本地推理实现。
