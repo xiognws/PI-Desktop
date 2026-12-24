@@ -1020,6 +1020,21 @@ against a live host, and replaying one after the final row would be wrong.
   See provider-config schema for the conservative refresh and consumer rules.
 - `providers.testConnection`
 
+### Local inference
+- `localInference.probe` — availability of the embedded llama.cpp runtime
+  (ADR 0417, ADR 0442). Takes no params, and params a caller does send are
+  ignored. Returns `{ status, defaultModel, runtimeDir, ggufRelPath, detail }`:
+  `status` is `ready` or `runtimeMissing`, `defaultModel` is `qwen3-1.7b`,
+  `runtimeDir` is the bundle-relative `llama` directory the runtime would be
+  loaded from, `ggufRelPath` is `models/Qwen3-1.7B-Q4_K_M.gguf`, and `detail`
+  explains an unavailable runtime (`null` when `ready`)
+- availability only: no completion method exists here, and a missing runtime
+  library answers `status: "runtimeMissing"` instead of a JSON-RPC error, so an
+  install without the runtime bundle still answers
+- embedded local inference stays off unless configured: local models are still
+  reached through an OpenAI-compatible base URL, and a `ready` answer does not
+  move that default
+
 ### Agent capabilities (skills, subagents, MCP servers)
 - `skills.list` / `skills.active` / `skills.read` / `skills.create` /
   `skills.update` / `skills.remove` / `skills.import` /

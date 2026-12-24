@@ -57,7 +57,15 @@ crates/host-core/
  secrets/
  audit/
  util/
+ local_inference/ # embedded local-inference availability probe (ADR 0417)
+crates/llama-sys/ # raw FFI to a bundled llama.cpp runtime (ADR 0417, ADR 0466)
+crates/native-text/ # Windows ANSI code page / UTF-16 text decoding
 ```
+
+`host-core` depends on both crates. `llama-sys` binds its Win32 loading behind
+`cfg(windows)` (ADR 0466), degrades the build with a warning when no llama.cpp
+import library is found, and resolves the DLL at run time; `local_inference`
+asks that runtime for availability and nothing else (ADR 0442).
 
 ## 5. RPC transport
 
