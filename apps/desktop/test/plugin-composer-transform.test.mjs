@@ -105,6 +105,30 @@ test("declared Composer action runs in the plugin process with only draft input"
   assert.equal(audits.some((entry) => entry.api === "composer.transform" && entry.ok), true);
 });
 
+test("keeps one action when two plugins contribute the same title", async (t) => {
+  const { runtime } = makeRuntime(t);
+  const first = writePlugin({
+    id: "demo.enhance-a",
+    permissions: ["composer.transform"],
+    contributes: { composerTransforms: transformContrib },
+    main: "module.exports = { onComposerTransform: (input) => input.text };",
+  });
+  const second = writePlugin({
+    id: "demo.enhance-b",
+    permissions: ["composer.transform"],
+    contributes: { composerTransforms: transformContrib },
+    main: "module.exports = { onComposerTransform: (input) => input.text };",
+  });
+
+  await runtime.loadFromPath(first);
+  await runtime.loadFromPath(second);
+
+  const transforms = runtime.getComposerTransforms();
+  assert.equal(transforms.length, 1);
+  assert.equal(transforms[0].pluginId, "demo.enhance-a");
+  assert.equal(transforms[0].title, "增强提示词");
+});
+
 test("transform invocation requires a grant and rejects undeclared action ids", async (t) => {
   const { runtime } = makeRuntime(t);
   const dir = writePlugin({
