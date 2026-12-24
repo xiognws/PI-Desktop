@@ -51,8 +51,10 @@ export function InAppProviderCard() {
         });
         setProviders(result.providers ?? []);
         // The composer credit chip keys off the registered provider row, which
-        // changes when the gateway starts or stops here.
+        // changes when the gateway starts or stops here. The model picker also
+        // re-reads the provider list, in case the main-process event was dropped.
         refreshInAppProviderSurfaces();
+        void useAppStore.getState().refreshProviderList().catch(() => undefined);
       } catch (cause) {
         showToast(cause instanceof Error ? cause.message : String(cause), {
           variant: "error",

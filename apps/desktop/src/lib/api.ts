@@ -2440,4 +2440,8 @@ export const api = {
     if (!window.piDesktop?.on) return () => undefined;
     return window.piDesktop.on(IPC.event.pluginLauncherShown, () => listener());
   },
+  onInAppProvidersChanged: (listener: () => void) => {
+    if (!window.piDesktop?.on) return () => undefined;
+    return window.piDesktop.on(IPC.event.inAppProvidersChanged, () => listener());
+  },
 };

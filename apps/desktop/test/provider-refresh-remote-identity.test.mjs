@@ -36,3 +36,35 @@ test("an authoritative returned remote summary replaces the retained one", async
   assert.equal(state.sessions[0].capabilities.canStop, false);
   assert.equal(state.sessions[0].projectPath, undefined);
 });
+
+test("refreshProviderList swaps the provider rows without resetting other caches", async t => {
+  let state = { providers: [], providerModels: { keep: ["cached"] }, liveContextWindows: { keep: {} } };
+  const slice = createCatalogSlice({ catalogRuntime: createCatalogRuntime(), get: () => state, set: patch => { state = { ...state, ...(typeof patch === "function" ? patch(state) : patch) }; }, decorateSessions: sessions => sessions });
+  t.mock.method(api, "listProviders", async () => ({ providers: [{ id: "row-1", enabled: false }] }));
+
+  await slice.refreshProviderList();
+
+  assert.deepEqual(state.providers, [{ id: "row-1", enabled: false }]);
+  assert.deepEqual(state.providerModels, { keep: ["cached"] });
+  assert.deepEqual(state.liveContextWindows, { keep: {} });
+});
+
+test("a slower refreshProviderList cannot overwrite a newer answer", async t => {
+  let state = { providers: [] };
+  const slice = createCatalogSlice({ catalogRuntime: createCatalogRuntime(), get: () => state, set: patch => { state = { ...state, ...(typeof patch === "function" ? patch(state) : patch) }; }, decorateSessions: sessions => sessions });
+  let releaseFirst;
+  let calls = 0;
+  t.mock.method(api, "listProviders", () => {
+    calls += 1;
+    if (calls === 1) return new Promise((resolve) => { releaseFirst = resolve; });
+    return Promise.resolve({ providers: [{ id: "new" }] });
+  });
+
+  const first = slice.refreshProviderList();
+  const second = slice.refreshProviderList();
+  releaseFirst({ providers: [{ id: "old" }] });
+  await Promise.all([first, second]);
+
+  assert.equal(calls, 2);
+  assert.deepEqual(state.providers, [{ id: "new" }]);
+});

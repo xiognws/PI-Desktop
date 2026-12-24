@@ -33,6 +33,7 @@ export function createCatalogSlice({
   AppState,
   | "rememberModel"
   | "refreshProviders"
+  | "refreshProviderList"
   | "loadProviderModels"
   | "setLiveContextWindow"
   | "refreshPlugins"
@@ -47,6 +48,7 @@ export function createCatalogSlice({
   | "acknowledgeSessionOutcome"
 > {
   let pluginViewRefresh: object | undefined;
+  let providerListRefresh = 0;
   return {
     rememberModel: (model) => {
       const recentModels = rememberModelInList(get().recentModels, model);
@@ -77,6 +79,14 @@ export function createCatalogSlice({
         onboarding,
       }));
       if (get().ready) get().scanSessionAutoArchive({ runningSessionIds: sessions.runningSessionIds });
+    },
+    refreshProviderList: async () => {
+      const seq = ++providerListRefresh;
+      const generation = catalogRuntime.providerGeneration();
+      const providers = await api.listProviders();
+      if (seq !== providerListRefresh) return;
+      if (generation !== catalogRuntime.providerGeneration()) return;
+      set({ providers: providers.providers });
     },
 
     setLiveContextWindow: (providerId, modelId, contextWindow, metadata, probeStartedAt) => {

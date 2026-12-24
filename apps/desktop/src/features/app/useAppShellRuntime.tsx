@@ -565,6 +565,16 @@ export function useAppShellRuntime() {
     return api.onPluginChanged(() => void useAppStore.getState().refreshPlugins());
   }, [ready]);
 
+  useEffect(() => {
+    if (!ready) return;
+    // In-app gateways publish, rewrite and switch off their provider rows after
+    // boot; the model picker reads them from here. Re-read once on ready as well
+    // so a row changed between the boot refresh and this subscription is caught.
+    const refresh = () => void useAppStore.getState().refreshProviderList();
+    refresh();
+    return api.onInAppProvidersChanged(refresh);
+  }, [ready]);
+
   // Work panel views are filtered by activation scope, so opening a different
   // project changes the list as much as installing a plugin does.
   useEffect(() => {

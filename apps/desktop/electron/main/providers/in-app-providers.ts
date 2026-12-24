@@ -178,6 +178,8 @@ export type InAppProvidersDeps = {
   modelFetchTimeoutMs?: number;
   /** Injected in tests, so the model-list ladder does not wait in real time. */
   modelRetryDelayMs?: number;
+  /** Told after the provider rows this supervisor backs change. */
+  onCatalogChanged?: () => void;
 };
 
 export type InAppProviderStatus = {
@@ -214,6 +216,7 @@ type RuntimeProviderRow = {
   id: string;
   vendorKey?: string;
   baseUrl?: string;
+  enabled?: boolean;
   models?: RuntimeModelBinding[];
 };
 
@@ -509,6 +512,7 @@ export class InAppProviders {
   private readonly modelRetryDelayMs: number | undefined;
   private readonly now: () => number;
   private readonly credits: CreditsCache;
+  private readonly onCatalogChanged: (() => void) | undefined;
 
   constructor(deps: InAppProvidersDeps) {
     this.providers = deps.providers ?? IN_APP_PROVIDERS;
@@ -518,6 +522,7 @@ export class InAppProviders {
     this.readApiKey = deps.readApiKey;
     this.fetchImpl = deps.fetchImpl;
     this.log = deps.log;
+    this.onCatalogChanged = deps.onCatalogChanged;
     this.healthTimeoutMs = deps.healthTimeoutMs ?? 10_000;
     this.healthPollMs = deps.healthPollMs ?? 200;
     this.coldStartSettleMs = deps.coldStartSettleMs ?? 1_500;
@@ -916,6 +921,7 @@ export class InAppProviders {
       // "Off" is a machine-wide answer, so it stops the gateways other instances
       // of the installation are serving too rather than only this instance's.
       await this.stopLocalGateways(provider);
+      await this.syncProviderRowEnabled(provider, false);
       this.log("info", `[in-app] ${provider.id}: switched off in settings`);
       return this.status();
     }
@@ -1102,6 +1108,9 @@ export class InAppProviders {
     this.enabledById.set(provider.id, settings.enabled);
     if (!settings.enabled) {
       this.log("info", `[in-app] ${provider.id}: disabled in settings`);
+      // Keep the host row in step with the persisted switch: a row left enabled
+      // from the previous run would keep offering models that cannot connect.
+      await this.syncProviderRowEnabled(provider, false);
       // A switched-off gateway is not a failed one: nothing to restart.
       return true;
     }
@@ -1233,6 +1242,7 @@ export class InAppProviders {
     options: { refresh?: boolean },
   ): Promise<void> {
     const discovery = await this.fetchModels(provider, port, apiKey);
+    if (this.enabledById.get(provider.id) === false) return;
     const row = await this.upsertProviderRow(provider, port, discovery.models, apiKey, {
       refresh: options.refresh === true,
     });
@@ -1513,6 +1523,7 @@ export class InAppProviders {
     if (!this.serving.has(provider.id) || port === undefined) return;
     const apiKey = await this.readApiKey(provider);
     const discovery = await this.fetchModels(provider, port, apiKey);
+    if (!this.serving.has(provider.id)) return;
     if (discovery.models.length === 0) {
       this.logModelListAnswer(provider, "warn", `[in-app] ${provider.id}: model list still unavailable`, {
         port,
@@ -1644,6 +1655,50 @@ export class InAppProviders {
     }
   }
 
+  private async findProviderRow(provider: InAppProvider): Promise<RuntimeProviderRow | undefined> {
+    const vendorKey = inAppProviderVendorKey(provider.id);
+    const listed = await this.callHost<{ providers: RuntimeProviderRow[] }>("providers.list", {
+      includeDisabled: true,
+    });
+    return (listed.providers ?? []).find((row) => row.vendorKey === vendorKey);
+  }
+
+  /**
+   * Keep the host row's enabled flag in step with the settings switch.
+   *
+   * Disabling stops the gateway and leaves the row in place; without this the
+   * row stayed enabled and the model picker kept offering models that could not
+   * connect. Enabling writes the row back as part of the normal start.
+   */
+  private async syncProviderRowEnabled(
+    provider: InAppProvider,
+    enabled: boolean,
+  ): Promise<void> {
+    try {
+      const existing = await this.findProviderRow(provider);
+      if (!existing) return;
+      if ((existing.enabled !== false) === enabled) return;
+      await this.callHost("providers.update", { id: existing.id, enabled });
+      this.notifyCatalogChanged();
+    } catch (error) {
+      this.log(
+        "warn",
+        `[in-app] ${provider.id}: could not ${enabled ? "enable" : "disable"} the provider row`,
+        { error: describeError(error) },
+      );
+    }
+  }
+
+  private notifyCatalogChanged(): void {
+    try {
+      this.onCatalogChanged?.();
+    } catch (error) {
+      this.log("warn", "[in-app] provider catalog change listener failed", {
+        error: describeError(error),
+      });
+    }
+  }
+
   /**
    * Write the row this gateway backs, or create it.
    *
@@ -1665,10 +1720,7 @@ export class InAppProviders {
     options: { refresh?: boolean } = {},
   ): Promise<{ id: string; models: number }> {
     const vendorKey = inAppProviderVendorKey(provider.id);
-    const listed = await this.callHost<{ providers: RuntimeProviderRow[] }>("providers.list", {
-      includeDisabled: true,
-    });
-    const existing = (listed.providers ?? []).find((row) => row.vendorKey === vendorKey);
+    const existing = await this.findProviderRow(provider);
     const published = models.length > 0;
     const fields: Record<string, unknown> = {
       name: provider.label,
@@ -1684,10 +1736,11 @@ export class InAppProviders {
     };
     const stored = published ? models.length : (existing?.models?.length ?? 0);
     if (existing) {
-      await this.callHost("providers.update", { id: existing.id, ...fields });
+      await this.callHost("providers.update", { id: existing.id, enabled: true, ...fields });
       // `providers.update` keeps the stored credential when no new value is
       // given; the loopback key is ours to (re)assert on every boot.
       await this.callHost("providers.setSecret", { id: existing.id, secretValue: apiKey });
+      this.notifyCatalogChanged();
       if (options.refresh === true) {
         this.log("info", `[in-app] ${provider.id}: row refreshed`, {
           providerId: existing.id,
@@ -1705,6 +1758,7 @@ export class InAppProviders {
       id: created.provider.id,
       secretValue: apiKey,
     });
+    this.notifyCatalogChanged();
     return { id: created.provider.id, models: stored };
   }
 }
