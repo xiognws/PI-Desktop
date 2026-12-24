@@ -32,6 +32,7 @@ import { bindScheduledRun, soleLegacyRunIdForSession, type ScheduledRunsBySessio
 import type { PluginSessionUserMessagePersisted } from "@pi-desktop/plugin-sdk";
 import type { ExpertServices } from "../experts";
 import { awaitInAppGateways } from "../providers/gateway-readiness.ts";
+import { flushPendingSkillReviews } from "../runtime/skill-review-flush";
 
 export type AgentIpcDependencies = {
   registrar: IpcRegistrar;
@@ -829,6 +830,12 @@ export function registerAgentIpc({
     // A Host-started continuation is not user input and is never recorded as one.
     let insertedUserMessageId: string | null | undefined;
     if (!modeOrigin && !background) try {
+      await flushPendingSkillReviews({
+        sessionId: req.sessionId,
+        turnId: durableTurnId,
+        persistenceOutbox,
+        getHost: () => host,
+      });
       const persisted = await host.call<{ insertedUserMessageId?: string | null }>("session.appendMessage", {
         sessionId: req.sessionId,
         message: userMessage,
