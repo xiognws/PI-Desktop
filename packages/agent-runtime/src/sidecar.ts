@@ -338,6 +338,20 @@ async function runtimeFor(
     reusable.setBackgroundJobContinuationEnabled(params.backgroundJobContinuationEnabled === true);
     reusable.setFastMode(params.fastMode === true);
     reusable.setMode(mode, modeDefinition);
+    reusable.setSmartMode({
+      ...(params.smartTurn ? { smartTurn: params.smartTurn } : {}),
+      ...(params.delegationDefaultModel
+        ? { delegationDefaultModel: params.delegationDefaultModel }
+        : {}),
+      ...(params.escalation
+        ? {
+            escalation: {
+              ...params.escalation,
+              provider: withVendorAuth(sessionId, params.escalation.provider),
+            },
+          }
+        : {}),
+    });
     return reusable;
   }
 
@@ -397,7 +411,14 @@ async function runtimeFor(
       ? { delegationDefaultModel: params.delegationDefaultModel }
       : {}),
     ...(params.smartTurn ? { smartTurn: params.smartTurn } : {}),
-    ...(params.escalation ? { escalation: params.escalation } : {}),
+    ...(params.escalation
+      ? {
+          escalation: {
+            ...params.escalation,
+            provider: withVendorAuth(sessionId, params.escalation.provider),
+          },
+        }
+      : {}),
     projectPath: params.projectPath,
     remoteWorkspace: params.remoteWorkspace,
     workspaceRoot: params.workspaceRoot,

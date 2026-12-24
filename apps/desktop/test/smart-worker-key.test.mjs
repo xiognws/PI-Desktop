@@ -14,6 +14,7 @@ import {
   bindingMatches,
   delegationKeyFor,
   ensureWorkerKey,
+  providerRowListsModel,
 } from "../electron/main/runtime/smart-worker-key.ts";
 
 const PAIR = { providerId: "p-workbuddy", modelId: "hy4flash-free" };
@@ -90,6 +91,38 @@ test("a switched-off provider row does not become a delegation target", async ()
   const { deps: d } = deps({ rows: [{ ...ROW, enabled: false }] });
   const result = await ensureWorkerKey(PAIR, d);
   assert.deepEqual(result, { ok: false, reason: "provider-disabled" });
+});
+
+test("a model the provider row does not list is refused, matching the router", async () => {
+  const { deps: d, calls } = deps({
+    rows: [{ ...ROW, models: [{ id: "other-model" }] }],
+  });
+  const result = await ensureWorkerKey(PAIR, d);
+  assert.deepEqual(result, { ok: false, reason: "model-not-listed" });
+  assert.deepEqual(calls.built, []);
+});
+
+test("a row that discovers its models at runtime still registers the worker key", async () => {
+  const { deps: d } = deps({ rows: [{ ...ROW, models: [] }] });
+  const result = await ensureWorkerKey(PAIR, d);
+  assert.equal(result.ok, true);
+  assert.equal(result.key, "workbuddy/hy4flash-free");
+});
+
+test("a default model listed on the row counts even when the static list omits it", async () => {
+  const { deps: d } = deps({
+    rows: [{ ...ROW, defaultModelId: PAIR.modelId, models: [{ id: "other-model" }] }],
+  });
+  const result = await ensureWorkerKey(PAIR, d);
+  assert.equal(result.ok, true);
+});
+
+test("the listing rule treats an empty list as runtime discovery", () => {
+  assert.equal(providerRowListsModel({}, "m1"), true);
+  assert.equal(providerRowListsModel({ models: [] }, "m1"), true);
+  assert.equal(providerRowListsModel({ models: [{ id: "m1" }] }, "m1"), true);
+  assert.equal(providerRowListsModel({ models: [{ id: "m2" }] }, "m1"), false);
+  assert.equal(providerRowListsModel({ models: [{ id: "m2" }], defaultModelId: "m1" }, "m1"), true);
 });
 
 test("a missing secret refuses instead of shipping a binding that cannot authenticate", async () => {

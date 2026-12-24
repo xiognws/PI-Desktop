@@ -30,12 +30,19 @@ export class ModelSwitchLifecycle {
   private latest?: ModelSwitchStatus;
   private retry?: RequestModelBinding;
   private request?: RequestModelBinding;
+  /** Smart mode: the strong half a stuck cheap turn continues on. */
+  private escalation?: RequestModelBinding;
   private release?: { turnId: string; settled: true };
 
   get status(): ModelSwitchStatus | undefined { return this.latest; }
   get active(): RequestModelBinding | undefined { return this.request; }
-  get providerIds(): string[] { return [this.pending?.provider.id, this.request?.provider.id, this.retry?.provider.id]
+  get providerIds(): string[] { return [this.pending?.provider.id, this.request?.provider.id, this.retry?.provider.id, this.escalation?.provider.id]
     .filter((id): id is string => id !== undefined); }
+
+  /** Hand the rest of this turn to the escalation target. */
+  escalate(binding: RequestModelBinding): void { this.escalation = binding; }
+
+  clearEscalation(): void { this.escalation = undefined; }
 
   stage(turnId: string, version: number, binding: RequestModelBinding): ModelSwitchStatus {
     if (!Number.isSafeInteger(version) || version < 1) throw new Error("Invalid model selection version");
@@ -51,7 +58,7 @@ export class ModelSwitchLifecycle {
 
   /** Preparation may await; preview never consumes or acknowledges a selection. */
   preview(fallback: () => RequestModelBinding): RequestModelBinding {
-    return this.retry ?? this.pending ?? fallback();
+    return this.retry ?? this.pending ?? this.escalation ?? fallback();
   }
 
   /** Called synchronously at the start of prepareRequest, before any await. */
@@ -97,6 +104,7 @@ export class ModelSwitchLifecycle {
     if (!turnId || this.pending?.selection?.turnId === turnId) this.pending = undefined;
     if (!turnId || this.latest?.turnId === turnId) this.latest = undefined;
     this.retry = undefined;
+    this.escalation = undefined;
     if (!turnId || this.request?.selection?.turnId === turnId) this.request = undefined;
   }
 }
