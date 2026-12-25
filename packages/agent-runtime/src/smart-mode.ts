@@ -56,15 +56,46 @@ The conversation is understood once by you and executed by the worker, package b
 package, with each report judged before the next package starts.`;
 
 /**
- * Tools an orchestrating turn may call itself. Everything else — reading,
- * searching, editing, running commands and tests — belongs to the worker.
+ * Tools an orchestrating turn may call itself.
+ *
+ * The list is read-only by construction, plus the planning / asking /
+ * remembering helpers and the delegation verbs (every `Task*` verb is handled
+ * in `keepsWithOrchestrator`). No shell, no file writes, no nested agent: an
+ * execution tool in here re-opens the hole the split exists to close.
+ *
+ * Why reading and searching are on it: **a precondition this half is told to
+ * satisfy has to be satisfiable by this half.** A gate — ThinkRail's spec gate,
+ * the memory gate — refuses the orchestrator's first `Task` and names the
+ * verification call it wants first ("call `spec_validate` first", "read the
+ * file the user means"). If every inspection tool is refused, that instruction
+ * is unsatisfiable by construction: the lead cannot honour the gate, cannot
+ * delegate past it and cannot argue its way out, so the turn deadlocks exactly
+ * where the gate meant to add rigour. So the lead keeps planning, asking,
+ * remembering, delegating and *reading*; the worker keeps every tool that
+ * changes something.
+ *
+ * Keep this list explicit and reviewed — adding an entry is a permission
+ * decision, not a convenience.
  */
 export const ORCHESTRATOR_TOOLS: readonly string[] = [
+  // Planning, asking, remembering.
   "TodoWrite",
   "ToolSearch",
   "Skill",
   "memory",
   "asktool",
+  // Read-only inspection: how the lead checks a fact, or satisfies a gate's
+  // named precondition, without spending a worker on it.
+  "Read",
+  "Grep",
+  "Glob",
+  // Plugin-contributed read-only inspection tools a gate can name in its own
+  // refusal. Their write siblings (`spec_create`, `spec_update`,
+  // `spec_delete`) stay with the worker on purpose.
+  "spec_validate",
+  "spec_get",
+  "spec_grep",
+  "spec_graph",
 ];
 
 /**
@@ -77,9 +108,14 @@ export const DELEGATION_GATE_FALLBACK_FAILURES = 2;
 /** Whether the orchestrating half may call `name` itself. */
 export function keepsWithOrchestrator(name: string): boolean {
   const lowered = name.toLowerCase();
-  return (
-    lowered.startsWith("task") ||
-    ORCHESTRATOR_TOOLS.some((tool) => tool.toLowerCase() === lowered)
+  if (lowered.startsWith("task")) return true;
+  // Names arrive bare (`Read`, `spec_validate`). If a plugin ever registers
+  // under a namespaced id (`pi.thinkrail:spec_validate`), match the trailing
+  // segment too, so the comparison keeps the shape the allowlist is written
+  // in and a namespaced gate tool cannot silently fall back to refusal.
+  const bare = lowered.slice(lowered.lastIndexOf(":") + 1);
+  return ORCHESTRATOR_TOOLS.some(
+    (tool) => tool.toLowerCase() === lowered || tool.toLowerCase() === bare,
   );
 }
 

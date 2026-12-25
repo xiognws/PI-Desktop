@@ -14,9 +14,33 @@ describe("smart mode execution split", () => {
     for (const name of ["Task", "TaskList", "TaskStop", "TaskSend", "TodoWrite", "ToolSearch", "Skill", "memory", "asktool"]) {
       expect(keepsWithOrchestrator(name)).toBe(true);
     }
-    for (const name of ["Bash", "Read", "Edit", "Write", "Grep", "Glob", "codemode", "BrowserPreview"]) {
-      expect(keepsWithOrchestrator(name)).toBe(false);
+  });
+
+  it("lets the orchestrator satisfy a gate's named precondition itself", () => {
+    // A gate refuses the lead's first `Task` and names the check it wants first
+    // ("call `spec_validate` first"). Refusing every inspection tool made that
+    // demand unsatisfiable by construction, so the lead may read and search.
+    for (const name of ["Read", "Grep", "Glob", "read", "grep", "glob",
+      "spec_validate", "spec_get", "spec_grep", "spec_graph"]) {
+      expect(keepsWithOrchestrator(name)).toBe(true);
     }
+    // The same tool reaching the check under a namespaced plugin id.
+    expect(keepsWithOrchestrator("pi.thinkrail:spec_validate")).toBe(true);
+  });
+
+  it("keeps every tool that changes something with the worker half", () => {
+    // The allowlist above is read-only: nothing the worker half used to own
+    // moved to the lead, and each of these is still refused by name and routed
+    // to a `Task` call.
+    for (const name of ["Bash", "Edit", "Write", "codemode", "BrowserPreview",
+      "WebSearch", "NotebookEdit", "spec_create", "spec_update", "spec_delete"]) {
+      expect(keepsWithOrchestrator(name)).toBe(false);
+      const text = delegationRefusal(name);
+      expect(text).toContain("`" + name + "`");
+      expect(text).toContain("Task");
+    }
+    // And `task` itself remains the lead's only route to execution.
+    expect(keepsWithOrchestrator("bash")).toBe(false);
   });
 
   it("names the refused tool and the fix in the refusal text", () => {
