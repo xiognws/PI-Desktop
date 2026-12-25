@@ -6029,9 +6029,15 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
 
         const pinKey = definition.model && subagentModelKey(definition.model);
         // Smart mode: a `Task` that names no model runs on the pair's cheap half
-        // when the session configures a delegation default.
+        // when the session configures a delegation default. That default is a
+        // frozen binding key, not a preference: it has to resolve to the exact
+        // provider and model this turn's launch authorized, so a missing or
+        // drifted worker entry cannot silently fall back to the main model.
+        const workerKey = this.smartTurn?.tier === "main"
+          ? this.delegationDefaultModel?.trim() || undefined
+          : undefined;
         const effectiveModelOverride =
-          modelOverride || (resumedChain ? "" : this.delegationDefaultModel ?? "");
+          modelOverride || (resumedChain || workerKey ? "" : this.delegationDefaultModel ?? "");
         const override = effectiveModelOverride && !this.isDefinitionPinOverride(definition, effectiveModelOverride)
           ? effectiveModelOverride
           : undefined;
@@ -6039,7 +6045,39 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
         let provider: RuntimeProviderConfig | undefined;
         let selected: DelegationModelSelection | undefined;
         let modelChangedFrom: string | undefined;
-        if (resumedChain?.latestModel) {
+        if (workerKey && !resumedChain) {
+          // A smart-mode `Task` without `model` must not reuse a resumed chain's
+          // model; the pair's worker is the only allowed default here. Only the
+          // exact key resolved from this launch's snapshot is authoritative:
+          // an on-demand host grant for the alias cannot substitute a different
+          // provider or model after a catalog drift.
+          const workerBinding = this.subagentModelKeys.has(workerKey)
+            ? this.subagentProviders[workerKey]
+            : undefined;
+          provider = workerBinding && matchesDelegationModel(workerBinding, {
+            source: "override",
+            key: workerKey,
+            providerId: workerBinding.id,
+            modelId: workerBinding.modelId,
+          }) ? workerBinding : undefined;
+          const workerSlash = workerKey.indexOf("/");
+          const workerProviderPart = workerSlash > 0 ? workerKey.slice(0, workerSlash) : "";
+          const workerModelPart = workerSlash > 0 ? workerKey.slice(workerSlash + 1) : "";
+          const workerMatchesKey = Boolean(provider) &&
+            (provider!.id === workerProviderPart ||
+              provider!.vendorKey === workerProviderPart ||
+              provider!.name === workerProviderPart) &&
+            provider!.modelId === workerModelPart;
+          if (!workerMatchesKey) provider = undefined;
+          if (provider) selected = delegationModelSelection("override", workerKey, provider);
+          else {
+            process.stderr.write(
+              `[agent-runtime] smart-mode worker key unresolved session=${this.sessionId} turn=${this.turnId} key=${workerKey} catalog=${this.availableSubagentModelKeys().join(",") || "<empty>"}
+`,
+            );
+            return fail(`Smart mode's worker model "${workerKey}" is no longer available for delegation. The pair's snapshot cannot be honored for this Task, so the main model will not run it. Reopen or reselect the smart-mode pair, or use a non-smart session.`);
+          }
+        } else if (resumedChain?.latestModel) {
           selected = resumedChain.latestModel;
           provider = await awaitAuthorization(this.revalidateDelegationModel(selected, definition)).catch(() => undefined);
           if (cancelled()) return fail(parentEnded);
@@ -6068,6 +6106,13 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
             : delegationModelSelection("session", sessionKey, provider);
         }
         if (!provider || !selected) {
+          if (workerKey) {
+            process.stderr.write(
+              `[agent-runtime] smart-mode worker key mismatch session=${this.sessionId} turn=${this.turnId} key=${workerKey}
+`,
+            );
+            return fail(`Smart mode's worker model "${workerKey}" is no longer available for delegation. The pair's snapshot cannot be honored for this Task, so the main model will not run it. Reopen or reselect the smart-mode pair, or use a non-smart session.`);
+          }
           if (override) {
             const available = this.availableSubagentModelKeys();
             return fail(`Model "${override}" is not available for delegation. ${available.length ? `Available: ${available.join(", ")}.` : `${DELEGATION_DEFAULT_MODEL_GUIDANCE} ${DELEGATION_MODEL_OPT_IN_GUIDANCE}`}`);
