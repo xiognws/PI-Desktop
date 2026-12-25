@@ -6,7 +6,7 @@
 
 function host() {
 	if (!globalThis.pi) {
-		throw new Error("thinkrail: the Nubo host API (global `pi`) is not available");
+		throw new Error("thinkrail: the Pi Workspace host API (global `pi`) is not available");
 	}
 	return globalThis.pi;
 }

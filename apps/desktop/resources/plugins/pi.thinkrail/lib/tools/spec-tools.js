@@ -1,5 +1,5 @@
 // 七个 spec_* 工具 —— 移植自 JetBrains/thinkrail 的
-// packages/spec-graph/tools/*.ts（MIT），经 DSH 版转到 Nubo。
+// packages/spec-graph/tools/*.ts（MIT），经 DSH 版转到 Pi Workspace。
 //
 // 与 DSH 版的两处差异：
 //   * 工作区 I/O 全走宿主的 `pi.fs.*`（经 `lib/fio.js`），所以每个工具都是异步的，

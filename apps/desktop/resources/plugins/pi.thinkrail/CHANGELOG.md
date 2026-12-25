@@ -1,4 +1,4 @@
-# ThinkRail for Nubo — Changelog
+# ThinkRail for Pi Workspace — Changelog
 
 ## 1.5.2
 

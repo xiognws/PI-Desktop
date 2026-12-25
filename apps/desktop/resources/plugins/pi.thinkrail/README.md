@@ -1,6 +1,6 @@
 # ThinkRail
 
-A spec-graph workbench for Nubo, ported from
+A spec-graph workbench for Pi Workspace, ported from
 [JetBrains ThinkRail](https://github.com/JetBrains/thinkrail) via the DeepSeek Harness plugin
 `dsh-plugin-thinkrail`.
 
@@ -53,7 +53,7 @@ so those drafts leave no git trace.
 
 ## Where the skills live (and why Settings → Skills looks empty)
 
-Nubo keeps three separate skill catalogs, and this plugin only feeds the second one:
+Pi Workspace keeps three separate skill catalogs, and this plugin only feeds the second one:
 
 | Catalog | Source | Shown in Settings → 技能? | Who gets it |
 |---|---|---|---|
@@ -65,7 +65,7 @@ The host accepts plugin skills at load (`plugin.skills.register`, count `10`), g
 `pi.thinkrail/<filename>`, and sends **id + name + description** to the agent with every prompt
 (`resolveAgentRuntimeLaunch` → `pluginSkills`). The document body is fetched on demand when the
 model calls the `Skill` tool with that id — so `pi.thinkrail/spec-graph`,
-`pi.thinkrail/brainstorming`, … are the ids to ask for in a Nubo session.
+`pi.thinkrail/brainstorming`, … are the ids to ask for in a Pi Workspace session.
 
 So a ThinkRail skill never appears in Settings → 技能, and that is not a loading failure — the app
 has no UI that lists plugin-contributed skills by name at all.
@@ -231,7 +231,7 @@ against the session's project and not against what is on screen. When a call rea
 own error comes back as it was written.
 
 The panel is deliberately different: a docked view is window-wide and has no session id, so it follows
-the project Nubo has active right now -- that single lookup is all `lib/project.js` holds. With
+the project Pi Workspace has active right now -- that single lookup is all `lib/project.js` holds. With
 no active project the panel says so and names the project it last showed, instead of opening an empty
 page. The toast a command shows follows the app language too (en / zh-CN).
 

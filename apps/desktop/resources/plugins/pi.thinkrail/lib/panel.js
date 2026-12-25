@@ -8,10 +8,10 @@
 //   "state"   <- GET /state      整个面板的初始载荷
 //   "grep"    <- GET /grep       内容检索
 //   "spec"    <- GET /spec       一个 spec 的正文与链接（原版把「打开」交给宿主文件页签，
-//                                Nubo 没有对应物，所以正文就在面板里读）
+//                                Pi Workspace 没有对应物，所以正文就在面板里读）
 //
 // 与 DSH 版的两处删除，都是有意的：
-//   * `/slice`（子图切片）：原版服务端有、客户端从不调用。Nubo 的面板是这条 API 唯一
+//   * `/slice`（子图切片）：原版服务端有、客户端从不调用。Pi Workspace 的面板是这条 API 唯一
 //     的消费者，没人调的 channel 就是死代码。（能力本身没丢：`spec_graph` 工具提供它。）
 //   * `/config`（设置读写）：设置改由宿主持有并渲染，插件不再自带设置页，面板也就不需要它。
 //
@@ -111,8 +111,8 @@ async function project(pi) {
 function noProjectText() {
 	const last = lastPanel();
 	return last
-		? `No project is open in Nubo. ThinkRail last showed "${last.name}" (${last.path}); activate it (sidebar or Mod+K) and retry.`
-		: "No project is open in Nubo. Activate a project (sidebar or Mod+K) and retry.";
+		? `No project is open in Pi Workspace. ThinkRail last showed "${last.name}" (${last.path}); activate it (sidebar or Mod+K) and retry.`
+		: "No project is open in Pi Workspace. Activate a project (sidebar or Mod+K) and retry.";
 }
 
 /**

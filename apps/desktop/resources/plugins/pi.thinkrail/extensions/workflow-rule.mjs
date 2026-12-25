@@ -45,7 +45,7 @@
 // 这里就什么都不做、也不抛错——规则静默缺席，而不是把整条提示弄坏。
 //
 // The entry scope is a family contract; see writing-workflow-skills.md, meta-rule 4.
-// Nubo needs an explicit Skill id because its skill catalog is addressed by id.
+// Pi Workspace needs an explicit Skill id because its skill catalog is addressed by id.
 //
 // 改动这段规则属于「系统级改动」：按本插件 `skills/writing-workflow-skills.md` 的元规则 13，先改那里
 // 的元规则与家族表，再改这里。

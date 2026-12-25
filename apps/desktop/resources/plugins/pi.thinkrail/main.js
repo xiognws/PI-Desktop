@@ -1,7 +1,7 @@
 "use strict";
 
 /**
- * ThinkRail —— Nubo 插件入口。
+ * ThinkRail —— Pi Workspace 插件入口。
  *
  * 插件 id : pi.thinkrail
  * 命令    : thinkrail.open / thinkrail.openSpecs
