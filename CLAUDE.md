@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-Policy-Sync: 2026-12-25.1
+Policy-Sync: 2026-12-25.2
 
 Instructions for Claude Code CLI and Claude Cowork on PI-Desktop.
 
@@ -57,6 +57,10 @@ Reply to the user in the language they used (Chinese request → Chinese answer,
   asks to publish. Do not push task branches as the delivery path; no PR step.
 - Never push to upstream, never open a PR against upstream, and never create
   any PR unless the user explicitly asks in that task.
+- A branch whose tip is already merged into local `main` is deleted: task
+  branches and their worktrees after the merge, and any `origin` branch that
+  is already an ancestor of local `main`. The fork keeps only `main`; upstream
+  branches are read-only and never deleted from here.
 - PR intake / PR integration E2E sections are upstream-maintainer behavior
   and NOT applicable in this mode; use task-candidate E2E plus merged
   local-`main` validation on the fork instead.
