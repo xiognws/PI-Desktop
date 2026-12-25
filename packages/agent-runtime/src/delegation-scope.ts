@@ -23,8 +23,11 @@ const SCOPE_CONSTRAINABLE_TOOLS: ReadonlySet<string> = new Set([
 
 /**
  * Tools that never write to the workspace, so a write scope leaves them alone.
- * Anything not listed here is withheld from a scoped delegation: an opaque tool
- * (plugin, MCP, desktop action) cannot be proven to stay inside the boundary.
+ * `skill_manage` belongs here even though it writes: its target is the host
+ * skill library, not a workspace path, so a workspace write scope does not
+ * constrain it. Anything not listed here is withheld from a scoped delegation:
+ * an opaque tool (plugin, MCP, desktop action) cannot be proven to stay inside
+ * the boundary.
  */
 const SCOPE_SAFE_TOOL_NAMES: ReadonlySet<string> = new Set([
   "Read",
@@ -36,6 +39,9 @@ const SCOPE_SAFE_TOOL_NAMES: ReadonlySet<string> = new Set([
   // Skill loads no files for writing, but the scoped tool selector also
   // requires trusted builtin provenance before exposing any safe name.
   "Skill",
+  // Same reasoning as Skill: `skill_manage` edits the host skill library
+  // rather than workspace files, so a workspace write scope does not apply.
+  "skill_manage",
 ]);
 
 export type ParsedWriteScope =

@@ -3,6 +3,7 @@ import type { AgentTool } from "@earendil-works/pi-agent-core";
 import type { AgentEventEnvelope, AskToolRequest, SubagentDefinition, UiMessage } from "@pi-desktop/shared";
 import { afterEach, describe, expect, it } from "vitest";
 import { genericModelConfig } from "./model-capabilities.js";
+import { scopeSafeToolNames } from "./delegation-scope.js";
 import type { RuntimeProviderConfig } from "./provider-binding.js";
 import { DesktopAgentRuntime, type AgentRuntimeOptions } from "./runtime.js";
 import { SubagentScheduler } from "./subagent-scheduler.js";
@@ -658,5 +659,27 @@ describe("Task delegation on the real child loop", () => {
     expect(f.requests.at(-1)).toMatchObject({ reasoning_effort: "high" });
     expect(JSON.stringify(f.requests.at(-1)?.messages)).toContain("Saved exactly once.");
     expect(writes).toBe(1);
+  });
+});
+
+describe("scopeSafeToolNames", () => {
+  it("keeps skill_manage when the delegation has no write scope", () => {
+    const tools = ["Read", "Write", "Bash", "skill_manage"];
+    const { kept, withheld } = scopeSafeToolNames(tools, undefined);
+    expect(kept).toEqual(tools);
+    expect(kept).toContain("skill_manage");
+    expect(withheld).toEqual([]);
+  });
+
+  it("keeps skill_manage in a scoped delegation", () => {
+    // `skill_manage` edits the host skill library rather than workspace files,
+    // so a workspace write scope does not withhold it.
+    const { kept, withheld } = scopeSafeToolNames(
+      ["Read", "Write", "Bash", "skill_manage"],
+      ["src/parser"],
+    );
+    expect(kept).toContain("skill_manage");
+    expect(withheld).not.toContain("skill_manage");
+    expect(withheld).toEqual(["Bash"]);
   });
 });
