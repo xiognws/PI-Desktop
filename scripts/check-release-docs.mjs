@@ -71,20 +71,14 @@ for (const relPath of packageFiles) {
   if (found !== surfaceVersion) fail(relPath, `version is ${found}, expected ${surfaceVersion}`);
 }
 
-// Cargo needs SemVer: a four-segment release number (N.M.P.K) is carried by
-// the crates as build metadata (N.M.P+K), while npm keeps the release number.
-const cargoSurfaceVersion = surfaceVersion.replace(
-  /^(\d+\.\d+\.\d+)\.(\d+)(.*)$/,
-  "$1+$2$3",
-);
-for (const [relPath, pattern, label, expected] of [
-  ["Cargo.toml", /\[workspace\.package\][\s\S]*?\bversion = "([^"]+)"/, "[workspace.package] version", cargoSurfaceVersion],
-  ["Cargo.lock", /name = "host-core"\nversion = "([^"]+)"/, "host-core version", cargoSurfaceVersion],
-  ["packages/shared/src/protocol.ts", /export const APP_VERSION = "([^"]+)"/, "APP_VERSION", surfaceVersion],
+for (const [relPath, pattern, label] of [
+  ["Cargo.toml", /\[workspace\.package\][\s\S]*?\bversion = "([^"]+)"/, "[workspace.package] version"],
+  ["Cargo.lock", /name = "host-core"\nversion = "([^"]+)"/, "host-core version"],
+  ["packages/shared/src/protocol.ts", /export const APP_VERSION = "([^"]+)"/, "APP_VERSION"],
 ]) {
   const found = read(relPath).match(pattern)?.[1];
-  if (found !== expected) {
-    fail(relPath, `${label} is ${found ?? "missing"}, expected ${expected}`);
+  if (found !== surfaceVersion) {
+    fail(relPath, `${label} is ${found ?? "missing"}, expected ${surfaceVersion}`);
   }
 }
 

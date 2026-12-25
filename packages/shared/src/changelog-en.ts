@@ -2,7 +2,7 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const enEntries: ChangelogEntry[] = [
   {
-    version: "0.25.2.4",
+    version: "0.25.3",
     date: "2026-12-24",
     highlights: [
       "Durable agent memory with recall, consolidation, retention and a settings Memory pane; the runtime stores and retrieves facts across sessions.",

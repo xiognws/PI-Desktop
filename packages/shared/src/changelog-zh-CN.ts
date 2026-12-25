@@ -2,7 +2,7 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const zhCNEntries: ChangelogEntry[] = [
   {
-    version: "0.25.2.4",
+    version: "0.25.3",
     date: "2026-12-24",
     highlights: [
       "持久化智能体记忆：支持回忆、整合、保留策略以及设置中的记忆面板，运行时跨会话存储和检索事实。",

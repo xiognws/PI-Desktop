@@ -48,11 +48,6 @@ if (!version || !/^\d+\.\d+\.\d+(\.\d+)?(-[0-9A-Za-z.]+)?$/.test(version)) {
   process.exit(1);
 }
 
-// Cargo requires SemVer, so a four-segment release number (N.M.P.K) carries
-// its fourth segment as build metadata (N.M.P+K). npm surfaces keep the full
-// release number; the crate version stays parseable for `cargo`.
-const cargoVersion = version.replace(/^(\d+\.\d+\.\d+)\.(\d+)(.*)$/, "$1+$2$3");
-
 const changed = [];
 function bumpPackageJson(relPath) {
   const file = path.join(root, relPath);
@@ -75,14 +70,14 @@ for (const group of ["apps", "packages"]) {
 
 // Cargo workspace version ([workspace.package] in root Cargo.toml), lockfile
 // entry, and the APP_VERSION constant surfaced in the About panel.
-for (const [relPath, pattern, target] of [
-  ["Cargo.toml", /(\[workspace\.package\][\s\S]*?\bversion = ")[^"]+(")/, cargoVersion],
-  ["Cargo.lock", /(name = "host-core"\nversion = ")[^"]+(")/, cargoVersion],
-  ["packages/shared/src/protocol.ts", /(export const APP_VERSION = ")[^"]+(")/, version],
+for (const [relPath, pattern] of [
+  ["Cargo.toml", /(\[workspace\.package\][\s\S]*?\bversion = ")[^"]+(")/],
+  ["Cargo.lock", /(name = "host-core"\nversion = ")[^"]+(")/],
+  ["packages/shared/src/protocol.ts", /(export const APP_VERSION = ")[^"]+(")/],
 ]) {
   const file = path.join(root, relPath);
   const source = readFileSync(file, "utf8");
-  const updated = source.replace(pattern, `$1${target}$2`);
+  const updated = source.replace(pattern, `$1${version}$2`);
   if (updated === source) continue;
   writeFileSync(file, updated);
   changed.push(relPath);
