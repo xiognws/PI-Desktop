@@ -2,6 +2,22 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const enEntries: ChangelogEntry[] = [
   {
+    version: "0.25.2.4",
+    date: "2026-12-24",
+    highlights: [
+      "Durable agent memory with recall, consolidation, retention and a settings Memory pane; the runtime stores and retrieves facts across sessions.",
+      "Smart mode pairs an orchestrator and worker model with enforced split, snapshot model binding and gateway credit display.",
+      "Skill self-improvement review: background curation, tidy, pins, usage tracking and review memory carry findings into the next turn's transcript.",
+      "Git workspace integration: the composer environment row shows repo status and supports Git-aware project configuration.",
+      "Session turns resume unfinished work on startup instead of requiring a manual retry.",
+      "Turn-token compaction with tool-result readback, early context-spend bounding and unified token accounting.",
+      "Built-in local OCR is the first authority for prompt images, raising the input limit to 30 MB for non-vision models.",
+      "MinGit is bundled and Windows defaults to Git Bash for a self-contained development environment.",
+      "Subagent runtime panel shows task name; execution subagents gain skill_manage access; hung children are reported via idle watchdog.",
+      "Bundled pi.thinkrail plugin and launch mark provide the only boot surface.",
+    ],
+  },
+  {
     version: "0.25.2",
     date: "2026-12-22",
     highlights: [
