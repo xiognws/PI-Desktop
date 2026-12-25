@@ -1,0 +1,996 @@
+.gitignore
+  h_25a480151eb28c 7-10,42-43
+apps/desktop/electron/main/bundled-git.ts
+  h_25a480151eb28c 1-315
+apps/desktop/electron/main/child-process-env.ts
+  h_25a480151eb28c 43-53,64
+apps/desktop/electron/main/git-clone.ts
+  h_25a480151eb28c 13,29-60,77,79-83
+apps/desktop/electron/main/host-process.ts
+  h_25a480151eb28c 15,87-111,121-122,132-138
+apps/desktop/electron/main/index.ts
+  h_25a480151eb28c 23,232-245
+apps/desktop/electron/main/ipc/agent-ipc.ts
+  h_25a480151eb28c 35,830-835
+apps/desktop/electron/main/runtime/event-persistence.ts
+  h_25a480151eb28c 2-3,157-166
+apps/desktop/electron/main/runtime/skill-review-flush.ts
+  h_25a480151eb28c 1-101
+apps/desktop/electron/main/runtime/skill-review-pending.ts
+  h_25a480151eb28c 1-45
+apps/desktop/electron/test/bundled-git.test.mjs
+  h_25a480151eb28c 1-176
+apps/desktop/electron/test/skill-review-flush.test.mjs
+  h_25a480151eb28c 1-106
+apps/desktop/electron/test/skill-review-pending.test.mjs
+  h_25a480151eb28c 1-58
+apps/desktop/package.json
+  h_25a480151eb28c 220-223
+apps/desktop/resources/minigit/.gitattributes
+  h_25a480151eb28c 1-4
+apps/desktop/resources/minigit/COPYING-GPL-2.0
+  h_25a480151eb28c 1-360
+apps/desktop/resources/minigit/NOTICE.md
+  h_25a480151eb28c 1-40
+apps/desktop/resources/minigit/etc/DIR_COLORS
+  h_25a480151eb28c 1-207
+apps/desktop/resources/minigit/etc/bash.bash_logout
+  h_25a480151eb28c 1-15
+apps/desktop/resources/minigit/etc/bash.bashrc
+  h_25a480151eb28c 1-69
+apps/desktop/resources/minigit/etc/docx2txt.config
+  h_25a480151eb28c 1-70
+apps/desktop/resources/minigit/etc/fstab
+  h_25a480151eb28c 1-9
+apps/desktop/resources/minigit/etc/git-bash.config
+  h_25a480151eb28c 1
+apps/desktop/resources/minigit/etc/gitattributes
+  h_25a480151eb28c 1-23
+apps/desktop/resources/minigit/etc/gitconfig
+  h_25a480151eb28c 1-22
+apps/desktop/resources/minigit/etc/hosts
+  h_25a480151eb28c 1-21
+apps/desktop/resources/minigit/etc/inputrc
+  h_25a480151eb28c 1-82
+apps/desktop/resources/minigit/etc/install-options.txt
+  h_25a480151eb28c 1-15
+apps/desktop/resources/minigit/etc/libexec-moved.txt
+  h_25a480151eb28c 1-8
+apps/desktop/resources/minigit/etc/msystem
+  h_25a480151eb28c 1-84
+apps/desktop/resources/minigit/etc/msystem.d/CLANG64
+  h_25a480151eb28c 1-7
+apps/desktop/resources/minigit/etc/msystem.d/CLANGARM64
+  h_25a480151eb28c 1-7
+apps/desktop/resources/minigit/etc/msystem.d/MINGW32
+  h_25a480151eb28c 1-7
+apps/desktop/resources/minigit/etc/msystem.d/MINGW64
+  h_25a480151eb28c 1-7
+apps/desktop/resources/minigit/etc/msystem.d/MSYS
+  h_25a480151eb28c 1-4
+apps/desktop/resources/minigit/etc/msystem.d/UCRT64
+  h_25a480151eb28c 1-7
+apps/desktop/resources/minigit/etc/nanorc
+  h_25a480151eb28c 1-331
+apps/desktop/resources/minigit/etc/networks
+  h_25a480151eb28c 1-16
+apps/desktop/resources/minigit/etc/nsswitch.conf
+  h_25a480151eb28c 1-12
+apps/desktop/resources/minigit/etc/package-versions.txt
+  h_25a480151eb28c 1-171
+apps/desktop/resources/minigit/etc/pkcs11/pkcs11.conf.example
+  h_25a480151eb28c 1-9
+apps/desktop/resources/minigit/etc/pki/ca-trust/extracted/openssl/ca-bundle.trust.crt
+  h_25a480151eb28c 1-4496
+apps/desktop/resources/minigit/etc/post-install/99-post-install-cleanup.post
+  h_25a480151eb28c 1-6
+apps/desktop/resources/minigit/etc/profile
+  h_25a480151eb28c 1-146
+apps/desktop/resources/minigit/etc/profile.d/aliases.sh
+  h_25a480151eb28c 1-21
+apps/desktop/resources/minigit/etc/profile.d/bash_profile.sh
+  h_25a480151eb28c 1-11
+apps/desktop/resources/minigit/etc/profile.d/env.sh
+  h_25a480151eb28c 1-32
+apps/desktop/resources/minigit/etc/profile.d/git-prompt.sh
+  h_25a480151eb28c 1-50
+apps/desktop/resources/minigit/etc/profile.d/lang.sh
+  h_25a480151eb28c 1-19
+apps/desktop/resources/minigit/etc/profile.d/perlbin.csh
+  h_25a480151eb28c 1-15
+apps/desktop/resources/minigit/etc/profile.d/perlbin.sh
+  h_25a480151eb28c 1-17
+apps/desktop/resources/minigit/etc/protocols
+  h_25a480151eb28c 1-28
+apps/desktop/resources/minigit/etc/services
+  h_25a480151eb28c 1-287
+apps/desktop/resources/minigit/etc/ssh/moduli
+  h_25a480151eb28c 1-445
+apps/desktop/resources/minigit/etc/ssh/ssh_config
+  h_25a480151eb28c 1-54
+apps/desktop/resources/minigit/etc/ssh/sshd_config
+  h_25a480151eb28c 1-116
+apps/desktop/resources/minigit/etc/tigrc
+  h_25a480151eb28c 1-483
+apps/desktop/resources/minigit/etc/vimrc
+  h_25a480151eb28c 1-55
+apps/desktop/resources/minigit/usr/bin/addgnupghome
+  h_25a480151eb28c 1-122
+apps/desktop/resources/minigit/usr/bin/applygnupgdefaults
+  h_25a480151eb28c 1-81
+apps/desktop/resources/minigit/usr/bin/astextplain
+  h_25a480151eb28c 1-33
+apps/desktop/resources/minigit/usr/bin/backup
+  h_25a480151eb28c 1-257
+apps/desktop/resources/minigit/usr/bin/bashbug
+  h_25a480151eb28c 1-278
+apps/desktop/resources/minigit/usr/bin/bzcmp
+  h_25a480151eb28c 1-76
+apps/desktop/resources/minigit/usr/bin/bzdiff
+  h_25a480151eb28c 1-76
+apps/desktop/resources/minigit/usr/bin/bzegrep
+  h_25a480151eb28c 1-85
+apps/desktop/resources/minigit/usr/bin/bzfgrep
+  h_25a480151eb28c 1-85
+apps/desktop/resources/minigit/usr/bin/bzgrep
+  h_25a480151eb28c 1-85
+apps/desktop/resources/minigit/usr/bin/bzless
+  h_25a480151eb28c 1-61
+apps/desktop/resources/minigit/usr/bin/core_perl/corelist
+  h_25a480151eb28c 1-577
+apps/desktop/resources/minigit/usr/bin/core_perl/cpan
+  h_25a480151eb28c 1-352
+apps/desktop/resources/minigit/usr/bin/core_perl/enc2xs
+  h_25a480151eb28c 1-1484
+apps/desktop/resources/minigit/usr/bin/core_perl/encguess
+  h_25a480151eb28c 1-149
+apps/desktop/resources/minigit/usr/bin/core_perl/h2ph
+  h_25a480151eb28c 1-977
+apps/desktop/resources/minigit/usr/bin/core_perl/h2xs
+  h_25a480151eb28c 1-2207
+apps/desktop/resources/minigit/usr/bin/core_perl/instmodsh
+  h_25a480151eb28c 1-196
+apps/desktop/resources/minigit/usr/bin/core_perl/json_pp
+  h_25a480151eb28c 1-240
+apps/desktop/resources/minigit/usr/bin/core_perl/libnetcfg
+  h_25a480151eb28c 1-722
+apps/desktop/resources/minigit/usr/bin/core_perl/perlbug
+  h_25a480151eb28c 1-1537
+apps/desktop/resources/minigit/usr/bin/core_perl/perlivp
+  h_25a480151eb28c 1-392
+apps/desktop/resources/minigit/usr/bin/core_perl/perlthanks
+  h_25a480151eb28c 1-1537
+apps/desktop/resources/minigit/usr/bin/core_perl/piconv
+  h_25a480151eb28c 1-322
+apps/desktop/resources/minigit/usr/bin/core_perl/pl2pm
+  h_25a480151eb28c 1-378
+apps/desktop/resources/minigit/usr/bin/core_perl/pod2html
+  h_25a480151eb28c 1-202
+apps/desktop/resources/minigit/usr/bin/core_perl/pod2man
+  h_25a480151eb28c 1-519
+apps/desktop/resources/minigit/usr/bin/core_perl/pod2text
+  h_25a480151eb28c 1-367
+apps/desktop/resources/minigit/usr/bin/core_perl/pod2usage
+  h_25a480151eb28c 1-161
+apps/desktop/resources/minigit/usr/bin/core_perl/podchecker
+  h_25a480151eb28c 1-148
+apps/desktop/resources/minigit/usr/bin/core_perl/prove
+  h_25a480151eb28c 1-410
+apps/desktop/resources/minigit/usr/bin/core_perl/ptar
+  h_25a480151eb28c 1-151
+apps/desktop/resources/minigit/usr/bin/core_perl/ptardiff
+  h_25a480151eb28c 1-121
+apps/desktop/resources/minigit/usr/bin/core_perl/ptargrep
+  h_25a480151eb28c 1-196
+apps/desktop/resources/minigit/usr/bin/core_perl/shasum
+  h_25a480151eb28c 1-340
+apps/desktop/resources/minigit/usr/bin/core_perl/splain
+  h_25a480151eb28c 1-723
+apps/desktop/resources/minigit/usr/bin/core_perl/streamzip
+  h_25a480151eb28c 1-301
+apps/desktop/resources/minigit/usr/bin/core_perl/xsubpp
+  h_25a480151eb28c 1-202
+apps/desktop/resources/minigit/usr/bin/core_perl/zipdetails
+  h_25a480151eb28c 1-8280
+apps/desktop/resources/minigit/usr/bin/egrep
+  h_25a480151eb28c 1-4
+apps/desktop/resources/minigit/usr/bin/fgrep
+  h_25a480151eb28c 1-4
+apps/desktop/resources/minigit/usr/bin/findssl.sh
+  h_25a480151eb28c 1-184
+apps/desktop/resources/minigit/usr/bin/gawkbug
+  h_25a480151eb28c 1-289
+apps/desktop/resources/minigit/usr/bin/gunzip
+  h_25a480151eb28c 1-56
+apps/desktop/resources/minigit/usr/bin/gzexe
+  h_25a480151eb28c 1-241
+apps/desktop/resources/minigit/usr/bin/mintheme
+  h_25a480151eb28c 1-458
+apps/desktop/resources/minigit/usr/bin/notepad
+  h_25a480151eb28c 1-33
+apps/desktop/resources/minigit/usr/bin/psl-make-dafsa
+  h_25a480151eb28c 1-695
+apps/desktop/resources/minigit/usr/bin/rebaseall
+  h_25a480151eb28c 1-249
+apps/desktop/resources/minigit/usr/bin/restore
+  h_25a480151eb28c 1-231
+apps/desktop/resources/minigit/usr/bin/ssh-copy-id
+  h_25a480151eb28c 1-421
+apps/desktop/resources/minigit/usr/bin/start
+  h_25a480151eb28c 1-8
+apps/desktop/resources/minigit/usr/bin/uncompress
+  h_25a480151eb28c 1-56
+apps/desktop/resources/minigit/usr/bin/update-ca-trust
+  h_25a480151eb28c 1-24
+apps/desktop/resources/minigit/usr/bin/updatedb
+  h_25a480151eb28c 1-342
+apps/desktop/resources/minigit/usr/bin/vendor_perl/binhex.pl
+  h_25a480151eb28c 1-171
+apps/desktop/resources/minigit/usr/bin/vendor_perl/debinhex.pl
+  h_25a480151eb28c 1-215
+apps/desktop/resources/minigit/usr/bin/vendor_perl/lwp-download
+  h_25a480151eb28c 1,3,5,7,9,11,13-14,16-226,228-229,232,234-245,247-250,252-261,263-265,267-273,276,279-285,287-288,290-293,295-296,298-299,301-314,316-318,323-325,327-333
+apps/desktop/resources/minigit/usr/bin/vendor_perl/lwp-dump
+  h_25a480151eb28c 1-113
+apps/desktop/resources/minigit/usr/bin/vendor_perl/lwp-mirror
+  h_25a480151eb28c 1-103
+apps/desktop/resources/minigit/usr/bin/vendor_perl/lwp-request
+  h_25a480151eb28c 1-565
+apps/desktop/resources/minigit/usr/bin/vi
+  h_25a480151eb28c 1-3
+apps/desktop/resources/minigit/usr/bin/vimtutor
+  h_25a480151eb28c 1-213
+apps/desktop/resources/minigit/usr/bin/wordpad
+  h_25a480151eb28c 1-33
+apps/desktop/resources/minigit/usr/bin/zcat
+  h_25a480151eb28c 1-50
+apps/desktop/resources/minigit/usr/bin/zcmp
+  h_25a480151eb28c 1-43
+apps/desktop/resources/minigit/usr/bin/zdiff
+  h_25a480151eb28c 1-197
+apps/desktop/resources/minigit/usr/bin/zegrep
+  h_25a480151eb28c 1-2
+apps/desktop/resources/minigit/usr/bin/zfgrep
+  h_25a480151eb28c 1-2
+apps/desktop/resources/minigit/usr/bin/zforce
+  h_25a480151eb28c 1-64
+apps/desktop/resources/minigit/usr/bin/zgrep
+  h_25a480151eb28c 1-284
+apps/desktop/resources/minigit/usr/bin/zless
+  h_25a480151eb28c 1-79
+apps/desktop/resources/minigit/usr/bin/znew
+  h_25a480151eb28c 1-153
+apps/desktop/resources/minigit/usr/lib/gnupg/gpg-wks-client
+  h_25a480151eb28c 1-2
+apps/desktop/resources/minigit/usr/lib/p11-kit/p11-kit-extract-trust
+  h_25a480151eb28c 1-24
+apps/desktop/resources/minigit/usr/lib/tar/backup.sh
+  h_25a480151eb28c 1-332
+apps/desktop/resources/minigit/usr/lib/tar/dump-remind
+  h_25a480151eb28c 1-119
+apps/desktop/resources/minigit/usr/libexec/less-osc8-open
+  h_25a480151eb28c 1-64
+apps/desktop/resources/minigit/usr/libexec/p11-kit/trust-extract-compat
+  h_25a480151eb28c 1-32
+apps/desktop/resources/minigit/usr/share/applications/gvim.desktop
+  h_25a480151eb28c 1-148
+apps/desktop/resources/minigit/usr/share/applications/vim.desktop
+  h_25a480151eb28c 1-148
+apps/desktop/resources/minigit/usr/share/awk/assert.awk
+  h_25a480151eb28c 1-23
+apps/desktop/resources/minigit/usr/share/awk/bits2str.awk
+  h_25a480151eb28c 1-20
+apps/desktop/resources/minigit/usr/share/awk/cliff_rand.awk
+  h_25a480151eb28c 1-18
+apps/desktop/resources/minigit/usr/share/awk/ctime.awk
+  h_25a480151eb28c 1-16
+apps/desktop/resources/minigit/usr/share/awk/ftrans.awk
+  h_25a480151eb28c 1-19
+apps/desktop/resources/minigit/usr/share/awk/gensub2.awk
+  h_25a480151eb28c 1-120
+apps/desktop/resources/minigit/usr/share/awk/getopt.awk
+  h_25a480151eb28c 1-111
+apps/desktop/resources/minigit/usr/share/awk/gettime.awk
+  h_25a480151eb28c 1-66
+apps/desktop/resources/minigit/usr/share/awk/group.awk
+  h_25a480151eb28c 1-87
+apps/desktop/resources/minigit/usr/share/awk/have_mpfr.awk
+  h_25a480151eb28c 1-13
+apps/desktop/resources/minigit/usr/share/awk/inplace.awk
+  h_25a480151eb28c 1-70
+apps/desktop/resources/minigit/usr/share/awk/intdiv0.awk
+  h_25a480151eb28c 1-26
+apps/desktop/resources/minigit/usr/share/awk/isnumeric.awk
+  h_25a480151eb28c 1-18
+apps/desktop/resources/minigit/usr/share/awk/join.awk
+  h_25a480151eb28c 1-20
+apps/desktop/resources/minigit/usr/share/awk/libintl.awk
+  h_25a480151eb28c 1-18
+apps/desktop/resources/minigit/usr/share/awk/noassign.awk
+  h_25a480151eb28c 1-21
+apps/desktop/resources/minigit/usr/share/awk/ns_passwd.awk
+  h_25a480151eb28c 1-76
+apps/desktop/resources/minigit/usr/share/awk/ord.awk
+  h_25a480151eb28c 1-44
+apps/desktop/resources/minigit/usr/share/awk/passwd.awk
+  h_25a480151eb28c 1-67
+apps/desktop/resources/minigit/usr/share/awk/processarray.awk
+  h_25a480151eb28c 1-16
+apps/desktop/resources/minigit/usr/share/awk/quicksort.awk
+  h_25a480151eb28c 1-39
+apps/desktop/resources/minigit/usr/share/awk/readable.awk
+  h_25a480151eb28c 1-21
+apps/desktop/resources/minigit/usr/share/awk/readfile.awk
+  h_25a480151eb28c 1-18
+apps/desktop/resources/minigit/usr/share/awk/rewind.awk
+  h_25a480151eb28c 1-24
+apps/desktop/resources/minigit/usr/share/awk/round.awk
+  h_25a480151eb28c 1-33
+apps/desktop/resources/minigit/usr/share/awk/shellquote.awk
+  h_25a480151eb28c 1-26
+apps/desktop/resources/minigit/usr/share/awk/strtonum.awk
+  h_25a480151eb28c 1-61
+apps/desktop/resources/minigit/usr/share/awk/tocsv.awk
+  h_25a480151eb28c 1-40
+apps/desktop/resources/minigit/usr/share/awk/walkarray.awk
+  h_25a480151eb28c 1-13
+apps/desktop/resources/minigit/usr/share/awk/zerofile.awk
+  h_25a480151eb28c 1-25
+apps/desktop/resources/minigit/usr/share/cygwin/cygwin.ldif
+  h_25a480151eb28c 1-253
+apps/desktop/resources/minigit/usr/share/git-core/templates/description
+  h_25a480151eb28c 1
+apps/desktop/resources/minigit/usr/share/git-core/templates/hooks/applypatch-msg.sample
+  h_25a480151eb28c 1-15
+apps/desktop/resources/minigit/usr/share/git-core/templates/hooks/commit-msg.sample
+  h_25a480151eb28c 1-74
+apps/desktop/resources/minigit/usr/share/git-core/templates/hooks/fsmonitor-watchman.sample
+  h_25a480151eb28c 1-168
+apps/desktop/resources/minigit/usr/share/git-core/templates/hooks/post-update.sample
+  h_25a480151eb28c 1-8
+apps/desktop/resources/minigit/usr/share/git-core/templates/hooks/pre-applypatch.sample
+  h_25a480151eb28c 1-14
+apps/desktop/resources/minigit/usr/share/git-core/templates/hooks/pre-commit.sample
+  h_25a480151eb28c 1-49
+apps/desktop/resources/minigit/usr/share/git-core/templates/hooks/pre-merge-commit.sample
+  h_25a480151eb28c 1-13
+apps/desktop/resources/minigit/usr/share/git-core/templates/hooks/pre-push.sample
+  h_25a480151eb28c 1-53
+apps/desktop/resources/minigit/usr/share/git-core/templates/hooks/pre-rebase.sample
+  h_25a480151eb28c 1-169
+apps/desktop/resources/minigit/usr/share/git-core/templates/hooks/pre-receive.sample
+  h_25a480151eb28c 1-24
+apps/desktop/resources/minigit/usr/share/git-core/templates/hooks/prepare-commit-msg.sample
+  h_25a480151eb28c 1-42
+apps/desktop/resources/minigit/usr/share/git-core/templates/hooks/push-to-checkout.sample
+  h_25a480151eb28c 1-78
+apps/desktop/resources/minigit/usr/share/git-core/templates/hooks/sendemail-validate.sample
+  h_25a480151eb28c 1-77
+apps/desktop/resources/minigit/usr/share/git-core/templates/hooks/update.sample
+  h_25a480151eb28c 1-128
+apps/desktop/resources/minigit/usr/share/git-core/templates/info/exclude
+  h_25a480151eb28c 1-6
+apps/desktop/resources/minigit/usr/share/gnupg/help.be.txt
+  h_25a480151eb28c 1-286
+apps/desktop/resources/minigit/usr/share/gnupg/help.ca.txt
+  h_25a480151eb28c 1-286
+apps/desktop/resources/minigit/usr/share/gnupg/help.cs.txt
+  h_25a480151eb28c 1-286
+apps/desktop/resources/minigit/usr/share/gnupg/help.da.txt
+  h_25a480151eb28c 1-286
+apps/desktop/resources/minigit/usr/share/gnupg/help.de.txt
+  h_25a480151eb28c 1-279
+apps/desktop/resources/minigit/usr/share/gnupg/help.el.txt
+  h_25a480151eb28c 1-286
+apps/desktop/resources/minigit/usr/share/gnupg/help.eo.txt
+  h_25a480151eb28c 1-286
+apps/desktop/resources/minigit/usr/share/gnupg/help.es.txt
+  h_25a480151eb28c 1-251
+apps/desktop/resources/minigit/usr/share/gnupg/help.et.txt
+  h_25a480151eb28c 1-286
+apps/desktop/resources/minigit/usr/share/gnupg/help.fi.txt
+  h_25a480151eb28c 1-256
+apps/desktop/resources/minigit/usr/share/gnupg/help.fr.txt
+  h_25a480151eb28c 1-256
+apps/desktop/resources/minigit/usr/share/gnupg/help.gl.txt
+  h_25a480151eb28c 1-286
+apps/desktop/resources/minigit/usr/share/gnupg/help.hu.txt
+  h_25a480151eb28c 1-257
+apps/desktop/resources/minigit/usr/share/gnupg/help.id.txt
+  h_25a480151eb28c 1-251
+apps/desktop/resources/minigit/usr/share/gnupg/help.it.txt
+  h_25a480151eb28c 1-251
+apps/desktop/resources/minigit/usr/share/gnupg/help.ja.txt
+  h_25a480151eb28c 1-368
+apps/desktop/resources/minigit/usr/share/gnupg/help.nb.txt
+  h_25a480151eb28c 1-286
+apps/desktop/resources/minigit/usr/share/gnupg/help.pl.txt
+  h_25a480151eb28c 1-250
+apps/desktop/resources/minigit/usr/share/gnupg/help.pt.txt
+  h_25a480151eb28c 1-442
+apps/desktop/resources/minigit/usr/share/gnupg/help.pt_BR.txt
+  h_25a480151eb28c 1-253
+apps/desktop/resources/minigit/usr/share/gnupg/help.ro.txt
+  h_25a480151eb28c 1-251
+apps/desktop/resources/minigit/usr/share/gnupg/help.ru.txt
+  h_25a480151eb28c 1-369
+apps/desktop/resources/minigit/usr/share/gnupg/help.sk.txt
+  h_25a480151eb28c 1-254
+apps/desktop/resources/minigit/usr/share/gnupg/help.sv.txt
+  h_25a480151eb28c 1-286
+apps/desktop/resources/minigit/usr/share/gnupg/help.tr.txt
+  h_25a480151eb28c 1-242
+apps/desktop/resources/minigit/usr/share/gnupg/help.txt
+  h_25a480151eb28c 1-441
+apps/desktop/resources/minigit/usr/share/gnupg/help.zh_CN.txt
+  h_25a480151eb28c 1-382
+apps/desktop/resources/minigit/usr/share/gnupg/help.zh_TW.txt
+  h_25a480151eb28c 1-367
+apps/desktop/resources/minigit/usr/share/gnupg/sks-keyservers.netCA.pem
+  h_25a480151eb28c 1-32
+apps/desktop/resources/minigit/usr/share/licenses/brotli/LICENSE
+  h_25a480151eb28c 1-19
+apps/desktop/resources/minigit/usr/share/licenses/dos2unix/LICENSE
+  h_25a480151eb28c 1-30
+apps/desktop/resources/minigit/usr/share/licenses/expat/COPYING
+  h_25a480151eb28c 1-21
+apps/desktop/resources/minigit/usr/share/licenses/file/COPYING
+  h_25a480151eb28c 1-29
+apps/desktop/resources/minigit/usr/share/licenses/gcc-libs/COPYING.LIB
+  h_25a480151eb28c 1-504
+apps/desktop/resources/minigit/usr/share/licenses/gcc-libs/COPYING3
+  h_25a480151eb28c 1-674
+apps/desktop/resources/minigit/usr/share/licenses/gcc-libs/RUNTIME.LIBRARY.EXCEPTION
+  h_25a480151eb28c 1-73
+apps/desktop/resources/minigit/usr/share/licenses/libassuan/COPYING
+  h_25a480151eb28c 1-676
+apps/desktop/resources/minigit/usr/share/licenses/libedit/LICENSE
+  h_25a480151eb28c 1-30
+apps/desktop/resources/minigit/usr/share/licenses/libffi/LICENSE
+  h_25a480151eb28c 1-21
+apps/desktop/resources/minigit/usr/share/licenses/libksba/COPYING
+  h_25a480151eb28c 1-7
+apps/desktop/resources/minigit/usr/share/licenses/libnghttp2/COPYING
+  h_25a480151eb28c 1-23
+apps/desktop/resources/minigit/usr/share/licenses/libopenssl/LICENSE.txt
+  h_25a480151eb28c 1-177
+apps/desktop/resources/minigit/usr/share/licenses/libpsl/COPYING
+  h_25a480151eb28c 1-20
+apps/desktop/resources/minigit/usr/share/licenses/libsasl/COPYING
+  h_25a480151eb28c 1-44
+apps/desktop/resources/minigit/usr/share/licenses/libsqlite/LICENSE
+  h_25a480151eb28c 1-25
+apps/desktop/resources/minigit/usr/share/licenses/libssh2/LICENSE
+  h_25a480151eb28c 1-43
+apps/desktop/resources/minigit/usr/share/licenses/mintty/LICENSE
+  h_25a480151eb28c 1-42
+apps/desktop/resources/minigit/usr/share/licenses/mintty/LICENSE.GPL
+  h_25a480151eb28c 1-674
+apps/desktop/resources/minigit/usr/share/licenses/mintty/LICENSE.Oxygen
+  h_25a480151eb28c 1-48
+apps/desktop/resources/minigit/usr/share/licenses/mintty/LICENSE.PuTTY
+  h_25a480151eb28c 1-25
+apps/desktop/resources/minigit/usr/share/licenses/mintty/LICENSE.bundling
+  h_25a480151eb28c 1-24
+apps/desktop/resources/minigit/usr/share/licenses/ncurses/LICENSE
+  h_25a480151eb28c 1-29
+apps/desktop/resources/minigit/usr/share/licenses/openssh/LICENCE
+  h_25a480151eb28c 1-412
+apps/desktop/resources/minigit/usr/share/licenses/p11-kit/COPYING
+  h_25a480151eb28c 1-27
+apps/desktop/resources/minigit/usr/share/licenses/perl-Net-SSLeay/LICENSE
+  h_25a480151eb28c 1-336
+apps/desktop/resources/minigit/usr/share/licenses/perl-TermReadKey/LICENSE
+  h_25a480151eb28c 1-7
+apps/desktop/resources/minigit/usr/share/licenses/perl-Try-Tiny/LICENSE
+  h_25a480151eb28c 1-32
+apps/desktop/resources/minigit/usr/share/licenses/vim/license.txt
+  h_25a480151eb28c 1-241
+apps/desktop/resources/minigit/usr/share/licenses/zlib/LICENSE
+  h_25a480151eb28c 1-22
+apps/desktop/resources/minigit/usr/share/nano/asm.nanorc
+  h_25a480151eb28c 1-25
+apps/desktop/resources/minigit/usr/share/nano/autoconf.nanorc
+  h_25a480151eb28c 1-35
+apps/desktop/resources/minigit/usr/share/nano/awk.nanorc
+  h_25a480151eb28c 1-41
+apps/desktop/resources/minigit/usr/share/nano/c.nanorc
+  h_25a480151eb28c 1-50
+apps/desktop/resources/minigit/usr/share/nano/changelog.nanorc
+  h_25a480151eb28c 1-31
+apps/desktop/resources/minigit/usr/share/nano/cmake.nanorc
+  h_25a480151eb28c 1-24
+apps/desktop/resources/minigit/usr/share/nano/css.nanorc
+  h_25a480151eb28c 1-22
+apps/desktop/resources/minigit/usr/share/nano/default.nanorc
+  h_25a480151eb28c 1-33
+apps/desktop/resources/minigit/usr/share/nano/email.nanorc
+  h_25a480151eb28c 1-17
+apps/desktop/resources/minigit/usr/share/nano/extra/ada.nanorc
+  h_25a480151eb28c 1-39
+apps/desktop/resources/minigit/usr/share/nano/extra/fortran.nanorc
+  h_25a480151eb28c 1-42
+apps/desktop/resources/minigit/usr/share/nano/extra/haskell.nanorc
+  h_25a480151eb28c 1-40
+apps/desktop/resources/minigit/usr/share/nano/extra/povray.nanorc
+  h_25a480151eb28c 1-18
+apps/desktop/resources/minigit/usr/share/nano/extra/spec.nanorc
+  h_25a480151eb28c 1-45
+apps/desktop/resources/minigit/usr/share/nano/git.nanorc
+  h_25a480151eb28c 1-80
+apps/desktop/resources/minigit/usr/share/nano/go.nanorc
+  h_25a480151eb28c 1-48
+apps/desktop/resources/minigit/usr/share/nano/groff.nanorc
+  h_25a480151eb28c 1-28
+apps/desktop/resources/minigit/usr/share/nano/guile.nanorc
+  h_25a480151eb28c 1-30
+apps/desktop/resources/minigit/usr/share/nano/html.nanorc
+  h_25a480151eb28c 1-31
+apps/desktop/resources/minigit/usr/share/nano/java.nanorc
+  h_25a480151eb28c 1-16
+apps/desktop/resources/minigit/usr/share/nano/javascript.nanorc
+  h_25a480151eb28c 1-27
+apps/desktop/resources/minigit/usr/share/nano/json.nanorc
+  h_25a480151eb28c 1-32
+apps/desktop/resources/minigit/usr/share/nano/lua.nanorc
+  h_25a480151eb28c 1-66
+apps/desktop/resources/minigit/usr/share/nano/makefile.nanorc
+  h_25a480151eb28c 1-26
+apps/desktop/resources/minigit/usr/share/nano/man.nanorc
+  h_25a480151eb28c 1-30
+apps/desktop/resources/minigit/usr/share/nano/markdown.nanorc
+  h_25a480151eb28c 1-40
+apps/desktop/resources/minigit/usr/share/nano/nanohelp.nanorc
+  h_25a480151eb28c 1-17
+apps/desktop/resources/minigit/usr/share/nano/nanorc.nanorc
+  h_25a480151eb28c 1-50
+apps/desktop/resources/minigit/usr/share/nano/nftables.nanorc
+  h_25a480151eb28c 1-35
+apps/desktop/resources/minigit/usr/share/nano/objc.nanorc
+  h_25a480151eb28c 1-41
+apps/desktop/resources/minigit/usr/share/nano/ocaml.nanorc
+  h_25a480151eb28c 1-30
+apps/desktop/resources/minigit/usr/share/nano/patch.nanorc
+  h_25a480151eb28c 1-29
+apps/desktop/resources/minigit/usr/share/nano/perl.nanorc
+  h_25a480151eb28c 1-38
+apps/desktop/resources/minigit/usr/share/nano/php.nanorc
+  h_25a480151eb28c 1-38
+apps/desktop/resources/minigit/usr/share/nano/po.nanorc
+  h_25a480151eb28c 1-39
+apps/desktop/resources/minigit/usr/share/nano/python.nanorc
+  h_25a480151eb28c 1-47
+apps/desktop/resources/minigit/usr/share/nano/ruby.nanorc
+  h_25a480151eb28c 1-40
+apps/desktop/resources/minigit/usr/share/nano/rust.nanorc
+  h_25a480151eb28c 1-38
+apps/desktop/resources/minigit/usr/share/nano/sh.nanorc
+  h_25a480151eb28c 1-42
+apps/desktop/resources/minigit/usr/share/nano/sql.nanorc
+  h_25a480151eb28c 1-53
+apps/desktop/resources/minigit/usr/share/nano/tcl.nanorc
+  h_25a480151eb28c 1-41
+apps/desktop/resources/minigit/usr/share/nano/tex.nanorc
+  h_25a480151eb28c 1-11
+apps/desktop/resources/minigit/usr/share/nano/texinfo.nanorc
+  h_25a480151eb28c 1-31
+apps/desktop/resources/minigit/usr/share/nano/xml.nanorc
+  h_25a480151eb28c 1-28
+apps/desktop/resources/minigit/usr/share/nano/yaml.nanorc
+  h_25a480151eb28c 1-47
+apps/desktop/resources/minigit/usr/share/pki/ca-trust-source/ca-bundle.trust.crt
+  h_25a480151eb28c 1-18920
+apps/desktop/resources/minigit/usr/share/tabset/std
+  h_25a480151eb28c 1
+apps/desktop/resources/minigit/usr/share/tabset/stdcrt
+  h_25a480151eb28c 1
+apps/desktop/resources/minigit/usr/share/tabset/vt100
+  h_25a480151eb28c 1-3
+apps/desktop/resources/minigit/usr/share/tabset/vt300
+  h_25a480151eb28c 1-3
+apps/desktop/resources/minigit/usr/ssl/cert.pem
+  h_25a480151eb28c 1-3176
+apps/desktop/resources/minigit/usr/ssl/certs/ca-bundle.crt
+  h_25a480151eb28c 1-3176
+apps/desktop/resources/minigit/usr/ssl/certs/ca-bundle.trust.crt
+  h_25a480151eb28c 1-4731
+apps/desktop/resources/minigit/usr/ssl/ct_log_list.cnf
+  h_25a480151eb28c 1-9
+apps/desktop/resources/minigit/usr/ssl/ct_log_list.cnf.dist
+  h_25a480151eb28c 1-9
+apps/desktop/resources/minigit/usr/ssl/misc/CA.pl
+  h_25a480151eb28c 1-383
+apps/desktop/resources/minigit/usr/ssl/misc/tsget
+  h_25a480151eb28c 1-186
+apps/desktop/resources/minigit/usr/ssl/misc/tsget.pl
+  h_25a480151eb28c 1-186
+apps/desktop/resources/minigit/usr/ssl/openssl.cnf
+  h_25a480151eb28c 1-394
+apps/desktop/resources/minigit/usr/ssl/openssl.cnf.dist
+  h_25a480151eb28c 1-394
+apps/desktop/resources/plugins/pi.file-manager/main.js
+  h_25a480151eb28c 765-767,800-833,870,881-883,971-972,977,979
+apps/desktop/resources/plugins/pi.thinkrail/CHANGELOG.md
+  h_25a480151eb28c 1-29
+apps/desktop/resources/plugins/pi.thinkrail/README.md
+  h_25a480151eb28c 1-261
+apps/desktop/resources/plugins/pi.thinkrail/extensions/workflow-rule.mjs
+  h_25a480151eb28c 1-93
+apps/desktop/resources/plugins/pi.thinkrail/lib/fio.js
+  h_25a480151eb28c 1-49
+apps/desktop/resources/plugins/pi.thinkrail/lib/host.js
+  h_25a480151eb28c 1-14
+apps/desktop/resources/plugins/pi.thinkrail/lib/panel.js
+  h_25a480151eb28c 1-282
+apps/desktop/resources/plugins/pi.thinkrail/lib/project.js
+  h_25a480151eb28c 1-48
+apps/desktop/resources/plugins/pi.thinkrail/lib/spec/graph.js
+  h_25a480151eb28c 1-74
+apps/desktop/resources/plugins/pi.thinkrail/lib/spec/index.js
+  h_25a480151eb28c 1-67
+apps/desktop/resources/plugins/pi.thinkrail/lib/spec/parse.js
+  h_25a480151eb28c 1-247
+apps/desktop/resources/plugins/pi.thinkrail/lib/spec/query.js
+  h_25a480151eb28c 1-132
+apps/desktop/resources/plugins/pi.thinkrail/lib/spec/store.js
+  h_25a480151eb28c 1-497
+apps/desktop/resources/plugins/pi.thinkrail/lib/spec/validate.js
+  h_25a480151eb28c 1-63
+apps/desktop/resources/plugins/pi.thinkrail/lib/tools/index.js
+  h_25a480151eb28c 1-25
+apps/desktop/resources/plugins/pi.thinkrail/lib/tools/shared.js
+  h_25a480151eb28c 1-64
+apps/desktop/resources/plugins/pi.thinkrail/lib/tools/spec-tools.js
+  h_25a480151eb28c 1-434
+apps/desktop/resources/plugins/pi.thinkrail/lib/vendor/yaml/LICENSE
+  h_25a480151eb28c 1-13
+apps/desktop/resources/plugins/pi.thinkrail/lib/vendor/yaml/dist/cli.mjs
+  h_25a480151eb28c 1-201
+apps/desktop/resources/plugins/pi.thinkrail/lib/vendor/yaml/dist/compose/compose-collection.js
+  h_25a480151eb28c 1-90
+apps/desktop/resources/plugins/pi.thinkrail/lib/vendor/yaml/dist/compose/compose-doc.js
+  h_25a480151eb28c 1-45
+apps/desktop/resources/plugins/pi.thinkrail/lib/vendor/yaml/dist/compose/compose-node.js
+  h_25a480151eb28c 1-112
+apps/desktop/resources/plugins/pi.thinkrail/lib/vendor/yaml/dist/compose/compose-scalar.js
+  h_25a480151eb28c 1-88
+apps/desktop/resources/plugins/pi.thinkrail/lib/vendor/yaml/dist/compose/composer.js
+  h_25a480151eb28c 1-224
+apps/desktop/resources/plugins/pi.thinkrail/lib/vendor/yaml/dist/compose/resolve-block-map.js
+  h_25a480151eb28c 1-117
+apps/desktop/resources/plugins/pi.thinkrail/lib/vendor/yaml/dist/compose/resolve-block-scalar.js
+  h_25a480151eb28c 1-200
+apps/desktop/resources/plugins/pi.thinkrail/lib/vendor/yaml/dist/compose/resolve-block-seq.js
+  h_25a480151eb28c 1-51
+apps/desktop/resources/plugins/pi.thinkrail/lib/vendor/yaml/dist/compose/resolve-end.js
+  h_25a480151eb28c 1-39
+apps/desktop/resources/plugins/pi.thinkrail/lib/vendor/yaml/dist/compose/resolve-flow-collection.js
+  h_25a480151eb28c 1-209
+apps/desktop/resources/plugins/pi.thinkrail/lib/vendor/yaml/dist/compose/resolve-flow-scalar.js
+  h_25a480151eb28c 1-227
+apps/desktop/resources/plugins/pi.thinkrail/lib/vendor/yaml/dist/compose/resolve-props.js
+  h_25a480151eb28c 1-148
+apps/desktop/resources/plugins/pi.thinkrail/lib/vendor/yaml/dist/compose/util-contains-newline.js
+  h_25a480151eb28c 1-36
+apps/desktop/resources/plugins/pi.thinkrail/lib/vendor/yaml/dist/compose/util-empty-scalar-position.js
+  h_25a480151eb28c 1-28
+apps/desktop/resources/plugins/pi.thinkrail/lib/vendor/yaml/dist/compose/util-flow-indent-check.js
+  h_25a480151eb28c 1-17
+apps/desktop/resources/plugins/pi.thinkrail/lib/vendor/yaml/dist/compose/util-map-includes.js
+  h_25a480151eb28c 1-15
+apps/desktop/resources/plugins/pi.thinkrail/lib/vendor/yaml/dist/doc/Document.js
+  h_25a480151eb28c 1-337
+apps/desktop/resources/plugins/pi.thinkrail/lib/vendor/yaml/dist/doc/anchors.js
+  h_25a480151eb28c 1-76
+apps/desktop/resources/plugins/pi.thinkrail/lib/vendor/yaml/dist/doc/applyReviver.js
+  h_25a480151eb28c 1-57
+apps/desktop/resources/plugins/pi.thinkrail/lib/vendor/yaml/dist/doc/createNode.js
+  h_25a480151eb28c 1-90
+apps/desktop/resources/plugins/pi.thinkrail/lib/vendor/yaml/dist/doc/directives.js
+  h_25a480151eb28c 1-178
+apps/desktop/resources/plugins/pi.thinkrail/lib/vendor/yaml/dist/errors.js
+  h_25a480151eb28c 1-62
+apps/desktop/resources/plugins/pi.thinkrail/lib/vendor/yaml/dist/index.js
+  h_25a480151eb28c 1-50
+apps/desktop/resources/plugins/pi.thinkrail/lib/vendor/yaml/dist/log.js
+  h_25a480151eb28c 1-19
+apps/desktop/resources/plugins/pi.thinkrail/lib/vendor/yaml/dist/nodes/Alias.js
+  h_25a480151eb28c 1-118
+apps/desktop/resources/plugins/pi.thinkrail/lib/vendor/yaml/dist/nodes/Collection.js
+  h_25a480151eb28c 1-151
+apps/desktop/resources/plugins/pi.thinkrail/lib/vendor/yaml/dist/nodes/Node.js
+  h_25a480151eb28c 1-40
+apps/desktop/resources/plugins/pi.thinkrail/lib/vendor/yaml/dist/nodes/Pair.js
+  h_25a480151eb28c 1-39
+apps/desktop/resources/plugins/pi.thinkrail/lib/vendor/yaml/dist/nodes/Scalar.js
+  h_25a480151eb28c 1-27
+apps/desktop/resources/plugins/pi.thinkrail/lib/vendor/yaml/dist/nodes/YAMLMap.js
+  h_25a480151eb28c 1-147
+apps/desktop/resources/plugins/pi.thinkrail/lib/vendor/yaml/dist/nodes/YAMLSeq.js
+  h_25a480151eb28c 1-115
+apps/desktop/resources/plugins/pi.thinkrail/lib/vendor/yaml/dist/nodes/addPairToJSMap.js
+  h_25a480151eb28c 1-65
+apps/desktop/resources/plugins/pi.thinkrail/lib/vendor/yaml/dist/nodes/identity.js
+  h_25a480151eb28c 1-53
+apps/desktop/resources/plugins/pi.thinkrail/lib/vendor/yaml/dist/nodes/toJS.js
+  h_25a480151eb28c 1-39
+apps/desktop/resources/plugins/pi.thinkrail/lib/vendor/yaml/dist/parse/cst-scalar.js
+  h_25a480151eb28c 1-218
+apps/desktop/resources/plugins/pi.thinkrail/lib/vendor/yaml/dist/parse/cst-stringify.js
+  h_25a480151eb28c 1-63
+apps/desktop/resources/plugins/pi.thinkrail/lib/vendor/yaml/dist/parse/cst-visit.js
+  h_25a480151eb28c 1-99
+apps/desktop/resources/plugins/pi.thinkrail/lib/vendor/yaml/dist/parse/cst.js
+  h_25a480151eb28c 1-112
+apps/desktop/resources/plugins/pi.thinkrail/lib/vendor/yaml/dist/parse/lexer.js
+  h_25a480151eb28c 1-723
+apps/desktop/resources/plugins/pi.thinkrail/lib/vendor/yaml/dist/parse/line-counter.js
+  h_25a480151eb28c 1-41
+apps/desktop/resources/plugins/pi.thinkrail/lib/vendor/yaml/dist/parse/parser.js
+  h_25a480151eb28c 1-980
+apps/desktop/resources/plugins/pi.thinkrail/lib/vendor/yaml/dist/public-api.js
+  h_25a480151eb28c 1-107
+apps/desktop/resources/plugins/pi.thinkrail/lib/vendor/yaml/dist/schema/Schema.js
+  h_25a480151eb28c 1-39
+apps/desktop/resources/plugins/pi.thinkrail/lib/vendor/yaml/dist/schema/common/map.d.ts
+  h_25a480151eb28c 1-2
+apps/desktop/resources/plugins/pi.thinkrail/lib/vendor/yaml/dist/schema/common/map.js
+  h_25a480151eb28c 1-19
+apps/desktop/resources/plugins/pi.thinkrail/lib/vendor/yaml/dist/schema/common/null.d.ts
+  h_25a480151eb28c 1-4
+apps/desktop/resources/plugins/pi.thinkrail/lib/vendor/yaml/dist/schema/common/null.js
+  h_25a480151eb28c 1-17
+apps/desktop/resources/plugins/pi.thinkrail/lib/vendor/yaml/dist/schema/common/seq.d.ts
+  h_25a480151eb28c 1-2
+apps/desktop/resources/plugins/pi.thinkrail/lib/vendor/yaml/dist/schema/common/seq.js
+  h_25a480151eb28c 1-19
+apps/desktop/resources/plugins/pi.thinkrail/lib/vendor/yaml/dist/schema/common/string.d.ts
+  h_25a480151eb28c 1-2
+apps/desktop/resources/plugins/pi.thinkrail/lib/vendor/yaml/dist/schema/common/string.js
+  h_25a480151eb28c 1-16
+apps/desktop/resources/plugins/pi.thinkrail/lib/vendor/yaml/dist/schema/core/bool.d.ts
+  h_25a480151eb28c 1-4
+apps/desktop/resources/plugins/pi.thinkrail/lib/vendor/yaml/dist/schema/core/bool.js
+  h_25a480151eb28c 1-21
+apps/desktop/resources/plugins/pi.thinkrail/lib/vendor/yaml/dist/schema/core/float.d.ts
+  h_25a480151eb28c 1-4
+apps/desktop/resources/plugins/pi.thinkrail/lib/vendor/yaml/dist/schema/core/float.js
+  h_25a480151eb28c 1-47
+apps/desktop/resources/plugins/pi.thinkrail/lib/vendor/yaml/dist/schema/core/int.d.ts
+  h_25a480151eb28c 1-4
+apps/desktop/resources/plugins/pi.thinkrail/lib/vendor/yaml/dist/schema/core/int.js
+  h_25a480151eb28c 1-42
+apps/desktop/resources/plugins/pi.thinkrail/lib/vendor/yaml/dist/schema/core/schema.d.ts
+  h_25a480151eb28c 1
+apps/desktop/resources/plugins/pi.thinkrail/lib/vendor/yaml/dist/schema/core/schema.js
+  h_25a480151eb28c 1-25
+apps/desktop/resources/plugins/pi.thinkrail/lib/vendor/yaml/dist/schema/json/schema.d.ts
+  h_25a480151eb28c 1-2
+apps/desktop/resources/plugins/pi.thinkrail/lib/vendor/yaml/dist/schema/json/schema.js
+  h_25a480151eb28c 1-64
+apps/desktop/resources/plugins/pi.thinkrail/lib/vendor/yaml/dist/schema/tags.js
+  h_25a480151eb28c 1-99
+apps/desktop/resources/plugins/pi.thinkrail/lib/vendor/yaml/dist/schema/yaml-1.1/binary.d.ts
+  h_25a480151eb28c 1-2
+apps/desktop/resources/plugins/pi.thinkrail/lib/vendor/yaml/dist/schema/yaml-1.1/binary.js
+  h_25a480151eb28c 1-70
+apps/desktop/resources/plugins/pi.thinkrail/lib/vendor/yaml/dist/schema/yaml-1.1/bool.d.ts
+  h_25a480151eb28c 1-7
+apps/desktop/resources/plugins/pi.thinkrail/lib/vendor/yaml/dist/schema/yaml-1.1/bool.js
+  h_25a480151eb28c 1-29
+apps/desktop/resources/plugins/pi.thinkrail/lib/vendor/yaml/dist/schema/yaml-1.1/float.d.ts
+  h_25a480151eb28c 1-4
+apps/desktop/resources/plugins/pi.thinkrail/lib/vendor/yaml/dist/schema/yaml-1.1/float.js
+  h_25a480151eb28c 1-50
+apps/desktop/resources/plugins/pi.thinkrail/lib/vendor/yaml/dist/schema/yaml-1.1/int.d.ts
+  h_25a480151eb28c 1-5
+apps/desktop/resources/plugins/pi.thinkrail/lib/vendor/yaml/dist/schema/yaml-1.1/int.js
+  h_25a480151eb28c 1-76
+apps/desktop/resources/plugins/pi.thinkrail/lib/vendor/yaml/dist/schema/yaml-1.1/merge.d.ts
+  h_25a480151eb28c 1-9
+apps/desktop/resources/plugins/pi.thinkrail/lib/vendor/yaml/dist/schema/yaml-1.1/merge.js
+  h_25a480151eb28c 1-71
+apps/desktop/resources/plugins/pi.thinkrail/lib/vendor/yaml/dist/schema/yaml-1.1/omap.d.ts
+  h_25a480151eb28c 1-22
+apps/desktop/resources/plugins/pi.thinkrail/lib/vendor/yaml/dist/schema/yaml-1.1/omap.js
+  h_25a480151eb28c 1-77
+apps/desktop/resources/plugins/pi.thinkrail/lib/vendor/yaml/dist/schema/yaml-1.1/pairs.d.ts
+  h_25a480151eb28c 1-10
+apps/desktop/resources/plugins/pi.thinkrail/lib/vendor/yaml/dist/schema/yaml-1.1/pairs.js
+  h_25a480151eb28c 1-82
+apps/desktop/resources/plugins/pi.thinkrail/lib/vendor/yaml/dist/schema/yaml-1.1/schema.d.ts
+  h_25a480151eb28c 1
+apps/desktop/resources/plugins/pi.thinkrail/lib/vendor/yaml/dist/schema/yaml-1.1/schema.js
+  h_25a480151eb28c 1-41
+apps/desktop/resources/plugins/pi.thinkrail/lib/vendor/yaml/dist/schema/yaml-1.1/set.d.ts
+  h_25a480151eb28c 1-28
+apps/desktop/resources/plugins/pi.thinkrail/lib/vendor/yaml/dist/schema/yaml-1.1/set.js
+  h_25a480151eb28c 1-96
+apps/desktop/resources/plugins/pi.thinkrail/lib/vendor/yaml/dist/schema/yaml-1.1/timestamp.d.ts
+  h_25a480151eb28c 1-6
+apps/desktop/resources/plugins/pi.thinkrail/lib/vendor/yaml/dist/schema/yaml-1.1/timestamp.js
+  h_25a480151eb28c 1-105
+apps/desktop/resources/plugins/pi.thinkrail/lib/vendor/yaml/dist/stringify/foldFlowLines.js
+  h_25a480151eb28c 1-151
+apps/desktop/resources/plugins/pi.thinkrail/lib/vendor/yaml/dist/stringify/stringify.js
+  h_25a480151eb28c 1-132
+apps/desktop/resources/plugins/pi.thinkrail/lib/vendor/yaml/dist/stringify/stringifyCollection.js
+  h_25a480151eb28c 1-155
+apps/desktop/resources/plugins/pi.thinkrail/lib/vendor/yaml/dist/stringify/stringifyComment.js
+  h_25a480151eb28c 1-24
+apps/desktop/resources/plugins/pi.thinkrail/lib/vendor/yaml/dist/stringify/stringifyDocument.js
+  h_25a480151eb28c 1-87
+apps/desktop/resources/plugins/pi.thinkrail/lib/vendor/yaml/dist/stringify/stringifyNumber.js
+  h_25a480151eb28c 1-27
+apps/desktop/resources/plugins/pi.thinkrail/lib/vendor/yaml/dist/stringify/stringifyPair.js
+  h_25a480151eb28c 1-152
+apps/desktop/resources/plugins/pi.thinkrail/lib/vendor/yaml/dist/stringify/stringifyString.js
+  h_25a480151eb28c 1-338
+apps/desktop/resources/plugins/pi.thinkrail/lib/vendor/yaml/dist/test-events.js
+  h_25a480151eb28c 1-134
+apps/desktop/resources/plugins/pi.thinkrail/lib/vendor/yaml/dist/util.js
+  h_25a480151eb28c 1-28
+apps/desktop/resources/plugins/pi.thinkrail/lib/vendor/yaml/dist/visit.js
+  h_25a480151eb28c 1-236
+apps/desktop/resources/plugins/pi.thinkrail/main.js
+  h_25a480151eb28c 1-171
+apps/desktop/resources/plugins/pi.thinkrail/manifest.json
+  h_25a480151eb28c 1-156
+apps/desktop/resources/plugins/pi.thinkrail/package.json
+  h_25a480151eb28c 1-3
+apps/desktop/resources/plugins/pi.thinkrail/renderer/appearance-boot.js
+  h_25a480151eb28c 1-104
+apps/desktop/resources/plugins/pi.thinkrail/renderer/appearance.js
+  h_25a480151eb28c 1-231
+apps/desktop/resources/plugins/pi.thinkrail/renderer/capsule-retint.js
+  h_25a480151eb28c 1-44
+apps/desktop/resources/plugins/pi.thinkrail/renderer/index.html
+  h_25a480151eb28c 1-66
+apps/desktop/resources/plugins/pi.thinkrail/renderer/panel-polish.css
+  h_25a480151eb28c 1-50
+apps/desktop/resources/plugins/pi.thinkrail/renderer/panel.css
+  h_25a480151eb28c 1-379
+apps/desktop/resources/plugins/pi.thinkrail/renderer/panel.js
+  h_25a480151eb28c 1-719
+apps/desktop/resources/plugins/pi.thinkrail/skills/asking-user-questions.md
+  h_25a480151eb28c 1-75
+apps/desktop/resources/plugins/pi.thinkrail/skills/brainstorming.md
+  h_25a480151eb28c 1-70
+apps/desktop/resources/plugins/pi.thinkrail/skills/choosing-a-workflow.md
+  h_25a480151eb28c 1-72
+apps/desktop/resources/plugins/pi.thinkrail/skills/importing-a-codebase.md
+  h_25a480151eb28c 1-105
+apps/desktop/resources/plugins/pi.thinkrail/skills/setting-up-a-project.md
+  h_25a480151eb28c 1-46
+apps/desktop/resources/plugins/pi.thinkrail/skills/shipping-a-pr.md
+  h_25a480151eb28c 1-343
+apps/desktop/resources/plugins/pi.thinkrail/skills/spec-graph.md
+  h_25a480151eb28c 1-97
+apps/desktop/resources/plugins/pi.thinkrail/skills/starting-a-new-project.md
+  h_25a480151eb28c 1-91
+apps/desktop/resources/plugins/pi.thinkrail/skills/writing-specs.md
+  h_25a480151eb28c 1-39
+apps/desktop/resources/plugins/pi.thinkrail/skills/writing-workflow-skills.md
+  h_25a480151eb28c 1-315
+apps/desktop/src/components/TaskDockSubagentsPanel.tsx
+  h_25a480151eb28c 89-93,95-97
+apps/desktop/src/features/chat/transcript/skill-review-text.ts
+  h_25a480151eb28c 2-3,5-10
+apps/desktop/src/features/settings/primitives.tsx
+  h_25a480151eb28c 12,230-240
+apps/desktop/src/styles/composer.css
+  h_25a480151eb28c 2081-2085
+apps/desktop/test/bundled-thinkrail.test.mjs
+  h_25a480151eb28c 1-42
+apps/desktop/test/taskdock-and-context-ui.test.mjs
+  h_25a480151eb28c 709-726
+crates/host-core/src/db.rs
+  h_25a480151eb28c 14-16,18,53
+crates/host-core/src/db/repositories.rs
+  h_25a480151eb28c 449-451
+crates/host-core/src/db/shell_default_migration.rs
+  h_25a480151eb28c 1-195
+crates/host-core/src/session_worktrees/git.rs
+  h_25a480151eb28c 14,21-22,71-101,120-123,129-145,147,150-152,161,165-179,304-313,348-350,455-523
+crates/host-core/src/tools/mod.rs
+  h_25a480151eb28c 554-561,2393-2394,2976-2980,3838-3842,3849-3853,3872-3876,3901-3905,3921,3929-3933,3973-3977,5354-5358
+crates/host-core/src/tools/shell.rs
+  h_25a480151eb28c 30-37,99,294,307,328-330,343-397,409-411,679-711,724-730,733,738-753
+crates/host-core/src/user_skills/tests_usage.rs
+  h_25a480151eb28c 54
+docs/adr/0209-powershell-7-selectable-windows-shell.md
+  h_25a480151eb28c 3-5
+docs/adr/0406-windows-default-git-bash.md
+  h_25a480151eb28c 1-80
+docs/adr/0456-retire-the-inherited-powershell-default.md
+  h_25a480151eb28c 1-90
+docs/adr/0457-one-shot-shell-by-default.md
+  h_25a480151eb28c 1-83
+docs/adr/0458-ship-a-minimal-bash.md
+  h_25a480151eb28c 1-116
+docs/adr/0470-grep-runs-in-process.md
+  h_25a480151eb28c 1-62
+docs/adr/0475-prefer-the-bundled-git.md
+  h_25a480151eb28c 1-189
+docs/adr/README.md
+  h_25a480151eb28c 479-484
+docs/spec/03-runtime/01-ipc-protocol.md
+  h_25a480151eb28c 398-420,850-851,924-937
+docs/spec/03-runtime/02-agent-runtime.md
+  h_25a480151eb28c 1475-1486,1940-1941
+docs/spec/03-runtime/03-tools-and-permissions.md
+  h_25a480151eb28c 134,860-865,926-930,941-943
+docs/spec/03-runtime/15-workspace-ignore-rules.md
+  h_25a480151eb28c 85
+docs/spec/03-runtime/16-tool-result-limits.md
+  h_25a480151eb28c 152-155
+docs/spec/04-ux/06-settings-ia.md
+  h_25a480151eb28c 536-538
+docs/spec/06-delivery/e2e/tools-and-workspace.md
+  h_25a480151eb28c 1401-1402,2545,2550
+packages/agent-runtime/src/delegation-chain.ts
+  h_25a480151eb28c 100-102,113-122,130-131,149-150
+packages/agent-runtime/src/delegation-history.ts
+  h_25a480151eb28c 72,74-80,264-302,580-581,654,667,736-749,760,762
+packages/agent-runtime/src/delegation-runtime.test.ts
+  h_25a480151eb28c 10,824-901
+packages/agent-runtime/src/delegation-scope.ts
+  h_25a480151eb28c 26-30,42-44
+packages/agent-runtime/src/memory-agent-tool.test.ts
+  h_25a480151eb28c 65
+packages/agent-runtime/src/memory-skill-overlap.test.ts
+  h_25a480151eb28c 15
+packages/agent-runtime/src/plugin-skills-prompt.test.ts
+  h_25a480151eb28c 41-47
+packages/agent-runtime/src/plugin-skills-prompt.ts
+  h_25a480151eb28c 20
+packages/agent-runtime/src/runtime.test.ts
+  h_25a480151eb28c 11111-11115,11132-11202
+packages/agent-runtime/src/runtime.ts
+  h_25a480151eb28c 277,669-670,6052-6058,6060,6068-6100,6129-6135,6252-6256,6284,6377,8418-8420,8429-8430,8443,8449,8466-8468,8491-8498
+packages/agent-runtime/src/smart-supervision.test.ts
+  h_25a480151eb28c 259-348
+packages/agent-runtime/src/subagent-definitions.test.ts
+  h_25a480151eb28c 67-78
+packages/agent-runtime/src/subagent-definitions.ts
+  h_25a480151eb28c 127
+packages/agent-runtime/src/subagent-scheduler.test.ts
+  h_25a480151eb28c 667-685
+packages/agent-runtime/src/subagent-scheduler.ts
+  h_25a480151eb28c 35-36,221
+packages/agent-runtime/src/tool-result-bounding.test.ts
+  h_25a480151eb28c 338-344,347-361
+packages/agent-runtime/src/tool-result-bounding.ts
+  h_25a480151eb28c 68-72,75
+packages/agent-runtime/src/tool-result-elision.test.ts
+  h_25a480151eb28c 8,374-405
+packages/agent-runtime/src/tool-result-elision.ts
+  h_25a480151eb28c 57-61,64
+packages/shared/src/command-shells.test.ts
+  h_25a480151eb28c 1-44
+packages/shared/src/command-shells.ts
+  h_25a480151eb28c 110-125,127
+packages/shared/src/index.ts
+  h_25a480151eb28c 105
+packages/shared/src/skill-review.test.ts
+  h_25a480151eb28c 1-26
+packages/shared/src/skill-review.ts
+  h_25a480151eb28c 1-153
+packages/shared/src/subagent-definition.ts
+  h_25a480151eb28c 100
+packages/shared/src/subagent-presets.ts
+  h_25a480151eb28c 110
+packages/shared/src/types/agent.ts
+  h_25a480151eb28c 347-353,417-418
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "f7c7321edccc683c380dd18f3159e392c9207009",
+  "prompts": {},
+  "humans": {
+    "h_25a480151eb28c": {
+      "author": "xiognws <379995803@qq.com>"
+    }
+  }
+}
