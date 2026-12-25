@@ -1,0 +1,540 @@
+.github/workflows/ci.yml
+  h_25a480151eb28c 194,242,320-322
+CHANGELOG.md
+  h_25a480151eb28c 5-7,83-93
+Cargo.lock
+  h_25a480151eb28c 592
+Cargo.toml
+  h_25a480151eb28c 8
+apps/desktop/electron/main/agent-host-bridge.ts
+  h_25a480151eb28c 1-2,72-73,102-110,176-178,253,255,378
+apps/desktop/electron/main/bootstrap/shutdown.ts
+  h_25a480151eb28c 23,61-62,92-93,100-139,158,160,173,176,180,186
+apps/desktop/electron/main/bootstrap/startup.ts
+  h_25a480151eb28c 89,313-316
+apps/desktop/electron/main/index.ts
+  h_25a480151eb28c 103,537-540,761,1013,1016-1017,1282-1283,1324-1337,1359
+apps/desktop/electron/main/ipc/agent-ipc.ts
+  h_25a480151eb28c 30,359,365-366,417,431-434,583,892,921-922,1100-1103,1146-1150,1171-1172,1216-1223
+apps/desktop/electron/main/ipc/register.ts
+  h_25a480151eb28c 329,356
+apps/desktop/electron/main/ipc/session-ipc.ts
+  h_25a480151eb28c 100,131,264,266,269-272
+apps/desktop/electron/main/live-voice/call-service.ts
+  h_25a480151eb28c 126-129
+apps/desktop/electron/main/renderer-send.ts
+  h_25a480151eb28c 1-52
+apps/desktop/electron/main/runtime/background-continuations.ts
+  h_25a480151eb28c 89-90,112-113,124,159,187,195-214,238-244,250,261,263,267-268,270,273-274,284,293,307,320
+apps/desktop/electron/main/runtime/event-persistence.ts
+  h_25a480151eb28c 379-380,390
+apps/desktop/electron/main/runtime/goal-resumptions.ts
+  h_25a480151eb28c 8-9,11,49-50,52-59,61-62,64-88,92-98,105-110,113-116,118-158,161
+apps/desktop/electron/main/runtime/plans.ts
+  h_25a480151eb28c 83,232,234-248,251-252,266-280,327,334,351-353,573
+apps/desktop/electron/main/runtime/request-lifecycle.ts
+  h_25a480151eb28c 1-161
+apps/desktop/electron/main/runtime/sidecar.ts
+  h_25a480151eb28c 145-147,150-159
+apps/desktop/electron/main/runtime/subagent-continuations.ts
+  h_25a480151eb28c 18-19,85,121,126-130,135,148-159,171-174,188-200,262-273,284,286,288-293,298,301-305,308,320-321,332-336
+apps/desktop/electron/main/runtime/subagent-handoff.ts
+  h_25a480151eb28c 16-17,23-24,42-45,58,66-85
+apps/desktop/electron/main/runtime/subagent-recovery.ts
+  h_25a480151eb28c 100,198-201
+apps/desktop/electron/main/runtime/user-message-provenance.ts
+  h_25a480151eb28c 3-9
+apps/desktop/electron/preload/plugin-panel.ts
+  h_25a480151eb28c 2,99-101,103-107
+apps/desktop/electron/preload/plugin-view-standby.ts
+  h_25a480151eb28c 13-14,16,19-21,26-28
+apps/desktop/package.json
+  h_25a480151eb28c 3,34-35
+apps/desktop/resources/models.dev/api.json
+  h_25a480151eb28c 1
+apps/desktop/src/components/Composer.tsx
+  h_25a480151eb28c 329,354-362,364-368
+apps/desktop/src/components/ContextUsageInspector.tsx
+  h_25a480151eb28c 25,42,53,157-159,378
+apps/desktop/src/components/Markdown.tsx
+  h_25a480151eb28c 444,544,547,552-553,580,700-702
+apps/desktop/src/features/chat/background-tasks/useBackgroundTasks.ts
+  h_25a480151eb28c 22,196-197,206-210
+apps/desktop/src/features/chat/context-usage/ContextCostKpis.tsx
+  h_25a480151eb28c 40,47,61
+apps/desktop/src/features/chat/transcript/AssistantTurn.tsx
+  h_25a480151eb28c 160,176,185,196,330
+apps/desktop/src/features/chat/transcript/AssistantTurnBody.tsx
+  h_25a480151eb28c 136,140
+apps/desktop/src/features/chat/transcript/ChatTranscript.tsx
+  h_25a480151eb28c 22,109,201-202,204,333,337
+apps/desktop/src/features/chat/transcript/SkillReviewRow.tsx
+  h_25a480151eb28c 183,194,210
+apps/desktop/src/features/chat/transcript/TurnProcess.tsx
+  h_25a480151eb28c 3,63,74,104
+apps/desktop/src/features/chat/transcript/TurnUsageCapsule.tsx
+  h_25a480151eb28c 80,85,118,121
+apps/desktop/src/features/chat/transcript/hooks/useTranscriptScroll.ts
+  h_25a480151eb28c 41,103,253,258,435,439,493,505,516-517,766,773
+apps/desktop/src/features/chat/transcript/shared.tsx
+  h_25a480151eb28c 161,170,209
+apps/desktop/src/hooks/use-follow-scroll.ts
+  h_25a480151eb28c 20,50,99,103,166,188,201,210
+apps/desktop/src/hooks/use-upward-wheel-intent.ts
+  h_25a480151eb28c 1-14
+apps/desktop/src/hooks/useComposerPlaceholder.ts
+  h_25a480151eb28c 19-31,38,45,59-70,107-109,111-116,118-121,124-128,132-134,136-141,143-156,164-169,173
+apps/desktop/src/lib/api.ts
+  h_25a480151eb28c 959
+apps/desktop/src/lib/assistant-turns.ts
+  h_25a480151eb28c 13-14,395-404,412-415,418-425,435-438,698,704,710
+apps/desktop/src/lib/chat-links.ts
+  h_25a480151eb28c 21,491-493,629-663
+apps/desktop/src/lib/composer-placeholder-metrics.ts
+  h_25a480151eb28c 5-11,14-15,35-46,48-50,53-54,58-101,103-106,110-147,149-168,170-171,174-209
+apps/desktop/src/lib/context-usage.ts
+  h_25a480151eb28c 194-212
+apps/desktop/src/lib/continuation-source.ts
+  h_25a480151eb28c 1-55
+apps/desktop/src/lib/dev-react-measure-guard.ts
+  h_25a480151eb28c 1-101
+apps/desktop/src/lib/latest-turn-context.ts
+  h_25a480151eb28c 18,121-122,130,143-144
+apps/desktop/src/lib/pending-permissions.ts
+  h_25a480151eb28c 100,103
+apps/desktop/src/lib/session-transcript.ts
+  h_25a480151eb28c 100,113
+apps/desktop/src/lib/transcript-projection.ts
+  h_25a480151eb28c 20,91
+apps/desktop/src/lib/transcript-summary.ts
+  h_25a480151eb28c 33,38,65,73-80,84-90,92,99-111,113-120,164-182
+apps/desktop/src/lib/turn-process.ts
+  h_25a480151eb28c 238-240,243-244,263-274,322,326
+apps/desktop/src/lib/upward-wheel-intent.ts
+  h_25a480151eb28c 1-66
+apps/desktop/src/lib/usage-cost.ts
+  h_25a480151eb28c 59,62-63,84-96
+apps/desktop/src/main.tsx
+  h_25a480151eb28c 13,17-20
+apps/desktop/src/stores/app-state.ts
+  h_25a480151eb28c 217
+apps/desktop/src/stores/app-store.ts
+  h_25a480151eb28c 377
+apps/desktop/src/stores/slices/events-slice.ts
+  h_25a480151eb28c 351-364,466-467,478-487,490-491,499,528,689,715,863
+apps/desktop/src/stores/slices/initial-state.ts
+  h_25a480151eb28c 69
+apps/desktop/src/stores/slices/transcript-slice.ts
+  h_25a480151eb28c 8,115-116,527-532
+apps/desktop/src/styles/composer.css
+  h_25a480151eb28c 209
+apps/desktop/src/styles/messages.css
+  h_25a480151eb28c 1502-1505
+apps/desktop/src/styles/tokens.css
+  h_25a480151eb28c 175,351,407
+apps/desktop/test/agent-compact-session-operation.test.mjs
+  h_25a480151eb28c 95,143-165
+apps/desktop/test/agent-runtime-bundle-package.test.mjs
+  h_25a480151eb28c 178
+apps/desktop/test/anthropic-oauth-retry.test.mjs
+  h_25a480151eb28c 147-148
+apps/desktop/test/assistant-turns.test.mjs
+  h_25a480151eb28c 22-251
+apps/desktop/test/async-scheduling-coordinators.test.mjs
+  h_25a480151eb28c 15,664-715
+apps/desktop/test/bounded-history-mutations.test.mjs
+  h_25a480151eb28c 11,44
+apps/desktop/test/chat-links.test.mjs
+  h_25a480151eb28c 9-10,60-62,77,79,81,90-94,733-734
+apps/desktop/test/close-behavior-tray.test.mjs
+  h_25a480151eb28c 132,143,153,156
+apps/desktop/test/composer-mcp.test.mjs
+  h_25a480151eb28c 94,101,326-335
+apps/desktop/test/composer-placeholder-metrics-user-path.test.mjs
+  h_25a480151eb28c 91-93,100,105-119,193,195-198,203-207,221,226-258,266
+apps/desktop/test/composer-placeholder-metrics.test.mjs
+  h_25a480151eb28c 6,15,20,29-43,60,73,109-268,270,272-275,279,281-290,292,294-315,318,320,324,328,336-338
+apps/desktop/test/composer-send-state.test.mjs
+  h_25a480151eb28c 236-238
+apps/desktop/test/confirmed-quit-teardown.test.mjs
+  h_25a480151eb28c 35-39,43,66-67,72-382
+apps/desktop/test/context-compaction.test.mjs
+  h_25a480151eb28c 99-100,172,192
+apps/desktop/test/context-usage-inspector-ring.test.mjs
+  h_25a480151eb28c 1-259
+apps/desktop/test/context-usage.test.mjs
+  h_25a480151eb28c 9,63-76
+apps/desktop/test/dev-react-measure-guard.test.mjs
+  h_25a480151eb28c 1-157
+apps/desktop/test/empty-assistant-persistence.test.mjs
+  h_25a480151eb28c 118-123
+apps/desktop/test/fixtures/plugin-standby-electron.mjs
+  h_25a480151eb28c 24-26,30-33,94,102-131
+apps/desktop/test/goal-resumptions.test.mjs
+  h_25a480151eb28c 24-28,34-35,47,52,55,58-59,69-70,77-78,92,98-99,122-123,139,152-158,163,168,178-179,194,204-205,238-239,256,266,269,276,279-281,292-429
+apps/desktop/test/plugin-standby-user-path.test.mjs
+  h_25a480151eb28c 22-28
+apps/desktop/test/queued-turn-finalization.test.mjs
+  h_25a480151eb28c 43,177,431-468,671-720
+apps/desktop/test/renderer-send.test.mjs
+  h_25a480151eb28c 1-76
+apps/desktop/test/request-lifecycle.test.mjs
+  h_25a480151eb28c 1-149
+apps/desktop/test/rpc-lifecycle-contract.test.mjs
+  h_25a480151eb28c 22,184-186,225-226,234,299-309,313-316
+apps/desktop/test/session-running-bootstrap.test.mjs
+  h_25a480151eb28c 36,42-135
+apps/desktop/test/subagent-handoff.test.mjs
+  h_25a480151eb28c 11,14,16,27-41,43,55,92-133,281-304,319-341
+apps/desktop/test/transcript-live-turn.test.mjs
+  h_25a480151eb28c 31,66,68-70
+apps/desktop/test/upward-wheel-intent.test.mjs
+  h_25a480151eb28c 1-74
+apps/desktop/test/usage-cost-user-path.test.mjs
+  h_25a480151eb28c 26,238-244
+apps/desktop/test/usage-cost.test.mjs
+  h_25a480151eb28c 45-63
+apps/pi-host/package.json
+  h_25a480151eb28c 3
+crates/host-core/src/db.rs
+  h_25a480151eb28c 11-14,16,81
+crates/host-core/src/db/memory_store_migration.rs
+  h_25a480151eb28c 1,23,36,39,55,57,62,70,83,94
+crates/host-core/src/db/repositories.rs
+  h_25a480151eb28c 299,435-438,442,446
+crates/host-core/src/db/session_goal_migration.rs
+  h_25a480151eb28c 39,81-114,195-315
+crates/host-core/src/db/session_smart_mode_migration.rs
+  h_25a480151eb28c 4,25,27,31-32,34,37
+crates/host-core/src/db/session_smart_mode_test.rs
+  h_25a480151eb28c 1,11,32-33,48,50,59,78,97,100-101,112
+crates/host-core/src/mode_runs/completion_report.rs
+  h_25a480151eb28c 63-67
+crates/host-core/src/mode_runs/completion_report_tests.rs
+  h_25a480151eb28c 13,495-596
+crates/host-core/src/mode_runs/engine.rs
+  h_25a480151eb28c 443-445
+crates/host-core/src/mode_runs/gates.rs
+  h_25a480151eb28c 405-413
+crates/host-core/src/mode_runs/model.rs
+  h_25a480151eb28c 210-217
+crates/host-core/src/rpc/background_continuations.rs
+  h_25a480151eb28c 62,80-104,108,115,314-318
+crates/host-core/src/rpc/goals_rpc.rs
+  h_25a480151eb28c 130-134,181-183,192-199
+crates/host-core/src/rpc/mod.rs
+  h_25a480151eb28c 27,3006,3008,3012-3014
+crates/host-core/src/rpc/modes_rpc_tests.rs
+  h_25a480151eb28c 942-944
+crates/host-core/src/rpc/modes_rpc_tests/due_resume_tests.rs
+  h_25a480151eb28c 1-246
+crates/host-core/src/rpc/session_append.rs
+  h_25a480151eb28c 1-228
+crates/host-core/src/rpc/session_display.rs
+  h_25a480151eb28c 51-92
+crates/host-core/src/rpc/visualization_tests/fork.rs
+  h_25a480151eb28c 37-38,40
+crates/host-core/src/session_goals.rs
+  h_25a480151eb28c 26-28,173,302,422,465,529,589-658
+crates/host-core/src/session_goals/model.rs
+  h_25a480151eb28c 72-73,105,160-177,183,220
+crates/host-core/src/session_goals/repository.rs
+  h_25a480151eb28c 15,57,77,96-97,119,131-132,264-266
+crates/host-core/src/sessions.rs
+  h_25a480151eb28c 828-829,868-873,901
+crates/host-core/src/sessions/display_preview.rs
+  h_25a480151eb28c 1-107
+docs/adr/README.md
+  h_25a480151eb28c 29,36,47
+docs/adr/async-background-task-and-subagent-scheduling.md
+  h_25a480151eb28c 55-56
+docs/adr/global-context-strategies.md
+  h_25a480151eb28c 54-83
+docs/adr/idle-quit.md
+  h_25a480151eb28c 1-28
+docs/adr/request-lifecycle-across-automatic-turns.md
+  h_25a480151eb28c 1-38
+docs/adr/scheduled-goal-resume.md
+  h_25a480151eb28c 1-32
+docs/package.json
+  h_25a480151eb28c 3
+docs/project/README.md
+  h_25a480151eb28c 9
+docs/project/pi-1110-adoption.md
+  h_25a480151eb28c 1-83
+docs/spec/02-architecture/02-tech-stack.md
+  h_25a480151eb28c 15-17
+docs/spec/02-architecture/06-pi-runtime-dependency-boundary.md
+  h_25a480151eb28c 12,17,32-41
+docs/spec/03-runtime/01-ipc-protocol.md
+  h_25a480151eb28c 2186-2188
+docs/spec/03-runtime/02-agent-runtime.md
+  h_25a480151eb28c 582-584,611-615,620-621,709-738,1521-1535,2428-2432,2469-2474,2513-2516
+docs/spec/03-runtime/03-tools-and-permissions.md
+  h_25a480151eb28c 914-916
+docs/spec/03-runtime/04-data-storage.md
+  h_25a480151eb28c 1,1692-1696,2082-2085
+docs/spec/03-runtime/06-host-rpc-protocol.md
+  h_25a480151eb28c 248-249,954-962,1922-1925,1954,1963-1965,2013-2031
+docs/spec/03-runtime/07-process-model.md
+  h_25a480151eb28c 125,300-310
+docs/spec/03-runtime/08-error-codes.md
+  h_25a480151eb28c 113
+docs/spec/03-runtime/10-session-state-machine.md
+  h_25a480151eb28c 117-118,132-141,263-264,289-290
+docs/spec/03-runtime/11-provider-model-system.md
+  h_25a480151eb28c 287-291
+docs/spec/04-ux/08-component-spec.md
+  h_25a480151eb28c 284-285,2219-2224,2390-2400,2453-2458
+docs/spec/04-ux/09-interaction-patterns.md
+  h_25a480151eb28c 154-155,1636-1638,1784-1787
+docs/spec/06-delivery/04-e2e-test-plan.md
+  h_25a480151eb28c 274
+docs/spec/06-delivery/e2e/conversation.md
+  h_25a480151eb28c 350-352,356,359-360,365-366,3900,4079-4086,4088-4095,4102-4111,4131-4133,4200-4202,4204-4205,4552-4555,4565-4597,4907-4922,5164-5165
+docs/spec/06-delivery/e2e/plans-goals-automation.md
+  h_25a480151eb28c 733-736,826-832,929-932,947-954,983-994
+docs/spec/06-delivery/e2e/providers-and-models.md
+  h_25a480151eb28c 2749-2782
+docs/spec/06-delivery/e2e/release-and-platform.md
+  h_25a480151eb28c 722,726-732,751-753
+docs/spec/06-delivery/e2e/tools-and-workspace.md
+  h_25a480151eb28c 6-26,2496-2500,2512-2514,3362-3365
+docs/spec/07-plugins/03-plugin-api.md
+  h_25a480151eb28c 2090-2094
+docs/spec/08-meta/decisions-log.md
+  h_25a480151eb28c 430
+docs/spec/README.md
+  h_25a480151eb28c 15,107
+docs/zh-CN/spec/README.md
+  h_25a480151eb28c 18
+package.json
+  h_25a480151eb28c 4,59,135
+packages/agent-host/package.json
+  h_25a480151eb28c 3
+packages/agent-host/src/agent-host.test.ts
+  h_25a480151eb28c 1035,1050-1090
+packages/agent-host/src/agent-host.ts
+  h_25a480151eb28c 423,770-773,1410,1948,1953-1954
+packages/agent-host/src/ports.ts
+  h_25a480151eb28c 46,108
+packages/agent-runtime/package.json
+  h_25a480151eb28c 3,34-37
+packages/agent-runtime/src/agent-identity.ts
+  h_25a480151eb28c 3-7
+packages/agent-runtime/src/background-handoff.ts
+  h_25a480151eb28c 8
+packages/agent-runtime/src/compaction-auto-gate.ts
+  h_25a480151eb28c 48-54
+packages/agent-runtime/src/compaction-convergence.test.ts
+  h_25a480151eb28c 13-14,24-26,285-289,296,298,308-310
+packages/agent-runtime/src/compaction-runtime.ts
+  h_25a480151eb28c 13-28,97
+packages/agent-runtime/src/compaction-summary-budget.test.ts
+  h_25a480151eb28c 35-55
+packages/agent-runtime/src/compaction-summary-budget.ts
+  h_25a480151eb28c 62-63,208-209
+packages/agent-runtime/src/compaction-summary-input.test.ts
+  h_25a480151eb28c 245-257
+packages/agent-runtime/src/compaction-summary-input.ts
+  h_25a480151eb28c 217-235,238-239,243-253,258-260,263-264,282-283,286-287,293-305
+packages/agent-runtime/src/compaction-summary-plan.ts
+  h_25a480151eb28c 25-30
+packages/agent-runtime/src/context-budget.test.ts
+  h_25a480151eb28c 20,24-29,33-57,61-105,108,111-115,120,123-128,130-131,142-146,155-157
+packages/agent-runtime/src/context-budget.ts
+  h_25a480151eb28c 17,19,22-24,27-45,61-63,65-66,68-74,79-82,85-87,93-94,96-139,145-147,150-157,159-181,191-196,210-239,241-242,244-247,251,253-260,262-266,280-287,309,313,317
+packages/agent-runtime/src/context-coordinator.ts
+  h_25a480151eb28c 8-14,34,42-43,49-50,102-111,190
+packages/agent-runtime/src/context-strategy-budget-fixture.ts
+  h_25a480151eb28c 1-283
+packages/agent-runtime/src/context-strategy-budget-isolation.test.ts
+  h_25a480151eb28c 1-501
+packages/agent-runtime/src/context-strategy-budget.test.ts
+  h_25a480151eb28c 1-403
+packages/agent-runtime/src/context-strategy.test.ts
+  h_25a480151eb28c 210,491,502,504
+packages/agent-runtime/src/context-usage-compaction.test.ts
+  h_25a480151eb28c 15,109,124,158
+packages/agent-runtime/src/delegation-history.test.ts
+  h_25a480151eb28c 45,1167-1239
+packages/agent-runtime/src/delegation-history.ts
+  h_25a480151eb28c 107-128,135-140,572,650-663,670-683
+packages/agent-runtime/src/delegation-runtime.test.ts
+  h_25a480151eb28c 662-822
+packages/agent-runtime/src/empty-delegate-summary.test.ts
+  h_25a480151eb28c 80
+packages/agent-runtime/src/extensions/runtime-lifecycle.test.ts
+  h_25a480151eb28c 400-401
+packages/agent-runtime/src/fixed-tool-declarations.ts
+  h_25a480151eb28c 24,38
+packages/agent-runtime/src/google-compat.test.ts
+  h_25a480151eb28c 1-138
+packages/agent-runtime/src/google-compat.ts
+  h_25a480151eb28c 1-33
+packages/agent-runtime/src/hosted-search-pairing.test.ts
+  h_25a480151eb28c 1-120
+packages/agent-runtime/src/hosted-search-pairing.ts
+  h_25a480151eb28c 1-50
+packages/agent-runtime/src/model-capabilities.ts
+  h_25a480151eb28c 184-187
+packages/agent-runtime/src/model-request-context.test.ts
+  h_25a480151eb28c 12
+packages/agent-runtime/src/model-switch-runtime.test.ts
+  h_25a480151eb28c 240,253,312,343,345,429
+packages/agent-runtime/src/native-pi-session.test.ts
+  h_25a480151eb28c 537,865-868,870,875
+packages/agent-runtime/src/native-pi-session.ts
+  h_25a480151eb28c 1190-1193
+packages/agent-runtime/src/output-cap.test.ts
+  h_25a480151eb28c 557-600
+packages/agent-runtime/src/output-cap.ts
+  h_25a480151eb28c 42-44,87,115-116,406-412,417-422
+packages/agent-runtime/src/parent-stop-retirement.test.ts
+  h_25a480151eb28c 8-10,64,69,75,97-99,137,148-156
+packages/agent-runtime/src/pi-runtime-messages.ts
+  h_25a480151eb28c 5,162-164
+packages/agent-runtime/src/pi-upstream-1.5-identity.test.ts
+  h_25a480151eb28c 1,5-7,9,18-20,22-24
+packages/agent-runtime/src/provider-binding.ts
+  h_25a480151eb28c 1,457
+packages/agent-runtime/src/runtime.test.ts
+  h_25a480151eb28c 462,3915-3926,9035-9038,9057-9059,9071,9074-9075,9126,9133,9407,10208,10218-10226,10258,10456,10492,16470
+packages/agent-runtime/src/runtime.ts
+  h_25a480151eb28c 274,1393,1951-1952,2763,3855,4410,5201,5823,5826-5836,5839,5841,5852,5974-5975,6024-6031,6112-6117,6250,6704-6707,6709-6713,6715-6718,6720-6724,6737,7858,8153,8355-8360,8362,8380,8386,8398,8401,8403,8406,8415-8416,8454,10297-10298
+packages/agent-runtime/src/session-history-archive.test.ts
+  h_25a480151eb28c 6-12,199-340
+packages/agent-runtime/src/session-history-archive.ts
+  h_25a480151eb28c 3-8,12-65,85-90,93,149,152,161-179,207-320
+packages/agent-runtime/src/sidecar-health.ts
+  h_25a480151eb28c 1-13
+packages/agent-runtime/src/sidecar-subagent-rpc.ts
+  h_25a480151eb28c 72-74,80-81
+packages/agent-runtime/src/sidecar.ts
+  h_25a480151eb28c 26,505-507
+packages/agent-runtime/src/subagent-context.test.ts
+  h_25a480151eb28c 46,177,182,184,186,237,259-316,322,357,361,386,413,433,435,448-449,523,569,571,573,610,625,637,687-689,694,704-705,774,779-808,815,818
+packages/agent-runtime/src/subagent-context.ts
+  h_25a480151eb28c 132-133,140,142-143,166,185,197,211,222,226,243,246-250,253,312-313,385,399
+packages/agent-runtime/src/subagent-fallback.test.ts
+  h_25a480151eb28c 282,285
+packages/agent-runtime/src/subagent-scheduler.test.ts
+  h_25a480151eb28c 776,799,801-805
+packages/agent-runtime/src/subagent-scheduler.ts
+  h_25a480151eb28c 164-177,180-181,183,186-194
+packages/agent-runtime/src/subagent.test.ts
+  h_25a480151eb28c 1071,1080,1198,1231
+packages/agent-runtime/src/subagent.ts
+  h_25a480151eb28c 167,456,590,664
+packages/agent-runtime/src/turn-token-ledger.test.ts
+  h_25a480151eb28c 2,10-14,46,52,128,130,140-141,158,179
+packages/agent-runtime/src/turn-token-ledger.ts
+  h_25a480151eb28c 160-166,173
+packages/computer-use/package.json
+  h_25a480151eb28c 3
+packages/host-runtime/package.json
+  h_25a480151eb28c 3
+packages/host-runtime/src/chat-ref-resolve.test.ts
+  h_25a480151eb28c 1-37
+packages/host-runtime/src/chat-ref-resolve.ts
+  h_25a480151eb28c 12,402,409,411-413,551-552,554
+packages/host-runtime/src/fs-index.test.ts
+  h_25a480151eb28c 6,55-59,69-70,78-84
+packages/host-runtime/src/fs-index.ts
+  h_25a480151eb28c 231-242,256
+packages/i18n/package.json
+  h_25a480151eb28c 3
+packages/i18n/src/locales/en/index.ts
+  h_25a480151eb28c 3879
+packages/i18n/src/locales/zh-CN/index.ts
+  h_25a480151eb28c 3801
+packages/i18n/test/user-facing-copy.test.mjs
+  h_25a480151eb28c 48-65
+packages/plugin-devkit/package.json
+  h_25a480151eb28c 3
+packages/plugin-sdk/package.json
+  h_25a480151eb28c 3
+packages/racp/package.json
+  h_25a480151eb28c 3
+packages/shared/package.json
+  h_25a480151eb28c 3
+packages/shared/src/errors.ts
+  h_25a480151eb28c 153-159
+packages/shared/src/protocol.ts
+  h_25a480151eb28c 2,16
+packages/shared/src/racp.ts
+  h_25a480151eb28c 745,786-787
+packages/shared/src/types/agent.ts
+  h_25a480151eb28c 295,376-377
+packages/shared/src/types/session-goal.ts
+  h_25a480151eb28c 37-38,82,119-135
+packages/voice-runtime/package.json
+  h_25a480151eb28c 3
+patches/@earendil-works__pi-agent-core@1.11.0.patch
+  h_25a480151eb28c 2,19,27,35
+patches/@earendil-works__pi-ai@1.11.0.patch
+  h_25a480151eb28c 2,9,12,21,33,41,50,140,161,176,186,202,314,317,334-336,355,364,842,853,930-932,963,972,981,990,1027,1038,1046,1055
+patches/@earendil-works__pi-coding-agent@1.11.0.patch
+  h_25a480151eb28c 2,18,27,36,45,54,68,77,86
+pnpm-lock.yaml
+  h_25a480151eb28c 208-210,237-238,240-241,441-442,444-445,447-448,450-451,982-983,986-987,991-992,995-996,1000-1001,1004-1005,1008-1009,1012-1013,3689-3690,5173,5175-5176,5190,5195-5196,5216,5221-5222,5242,5246,5248-5253,5264,5283,5285,5288,5290,5292,8301
+pnpm-workspace.yaml
+  h_25a480151eb28c 16,19-26,63-65
+scripts/check-pi-dependencies.mjs
+  h_25a480151eb28c 28,84-91,94
+scripts/check-pi-patches.mjs
+  h_25a480151eb28c 28,81
+scripts/e2e-async-scheduling.mjs
+  h_25a480151eb28c 17-19,37,41-44,47,75,84-91,285,372-391,394,451-452,503-509,541-551,580-581,620-622,643-650,664-733
+scripts/e2e-background-continuation.mjs
+  h_25a480151eb28c 96-97,115
+scripts/e2e-background-tasks.mjs
+  h_25a480151eb28c 34-36
+scripts/e2e-compaction-convergence.mjs
+  h_25a480151eb28c 30,33,35,261
+scripts/e2e-context-strategy-budget.mjs
+  h_25a480151eb28c 1-346
+scripts/e2e-context-usage-compaction.mjs
+  h_25a480151eb28c 35,37,40-41
+scripts/e2e-file-ref-line-scroll.mjs
+  h_25a480151eb28c 46
+scripts/e2e-goal-resume-cleanup.mjs
+  h_25a480151eb28c 1-105
+scripts/e2e-plan-artifact-reopen.mjs
+  h_25a480151eb28c 9,43-44,53,369-377,392-400,489-492,585
+scripts/e2e-scheduled-quit-cancel.mjs
+  h_25a480151eb28c 9,17-18,26,42,168-174,181-183,189,201-203,206,212,219
+scripts/e2e-send-now-subagents.mjs
+  h_25a480151eb28c 25-26,57,113-118,120,139,147-149,200,236,239-251,316-320,329-332,338-339,347-348
+scripts/e2e-transcript-delayed-wheel.mjs
+  h_25a480151eb28c 1-119
+scripts/e2e/async-scheduling-interrupt.mjs
+  h_25a480151eb28c 1-115
+scripts/e2e/async-scheduling-mixed.mjs
+  h_25a480151eb28c 1-90
+scripts/e2e/async-scheduling-shell.mjs
+  h_25a480151eb28c 1-97
+scripts/e2e/background-tasks.tsx
+  h_25a480151eb28c 7-8,14-15,22,41,61,71-73,85,106,116-125,129,135,143-144,160,166,174,203-212,215-216,257
+scripts/e2e/task-dock-tabs.tsx
+  h_25a480151eb28c 50
+scripts/e2e/transcript-delayed-wheel.tsx
+  h_25a480151eb28c 1-110
+scripts/e2e/transcript-render.tsx
+  h_25a480151eb28c 56,60-61,79-85,98-112,125-129
+scripts/manual-transcript-desktop.mjs
+  h_25a480151eb28c 117
+scripts/pi-patch-hash.test.mjs
+  h_25a480151eb28c 14
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "fc447492a6ce8adfb362bf1299f638e63bc3fde2",
+  "prompts": {},
+  "humans": {
+    "h_25a480151eb28c": {
+      "author": "xiognws <379995803@qq.com>"
+    }
+  }
+}
