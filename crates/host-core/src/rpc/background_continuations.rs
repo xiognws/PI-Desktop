@@ -218,6 +218,7 @@ pub(super) async fn handle(
             st.background_tasks.continuations.get_mut(id).unwrap().state =
                 ContinuationState::Started;
             background_tasks::bump_change_counter();
+            drop(st);
             Ok(jobs::snapshot(&task, true).await)
         }
         "backgroundContinuations.fail" => {
@@ -257,11 +258,10 @@ mod tests {
         session: &str,
         turn: &str,
     ) -> Result<String, (String, String)> {
-        let command = if cfg!(windows) {
-            "[Console]::Out.Write('final-output'); [Console]::Error.Write('final-error'); exit 7"
-        } else {
-            "printf final-output; printf final-error >&2; exit 7"
-        };
+        let command = tools::shell::test_command_for_default_shell(
+            "[Console]::Out.Write('final-output'); [Console]::Error.Write('final-error'); exit 7",
+            "printf final-output; printf final-error >&2; exit 7",
+        );
         background_tasks::spawn_background_task_with_continuation(
             state,
             session,

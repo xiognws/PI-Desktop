@@ -767,6 +767,24 @@ deletes per 60 seconds. P2/P3 methods are not present in protocol v11.
   `message.usage`. The user-facing dashboard is plugin `pi.token-insights`
   (D335 / ADR 0173), not a Settings destination.
 
+### Manual Goal resumption
+
+When `goals.setStatus` resumes a Goal run that has no active turn, Host
+returns `continue: true` and `resumedRun: { id, revision }`. Desktop waits
+for Agent Host admission. On `AGENT_UNAVAILABLE`, retry once after 250 ms
+only if the same Host still owns the unchanged active Goal and running
+Goal run, with no deadline or active turn. An active or queued user turn
+takes precedence. Other failures do not trigger an automatic retry.
+
+On any terminal non-busy admission failure (including a second unavailable
+admission), Main requests `goals.setStatus` with
+`status: "paused"`, the resumed Goal's `expectedRevision` and the original
+`resumedRun` as `expectedIdleRun`. Host rejects a stale recovery with
+`GOAL_REVISION_CONFLICT` under the state lock. The Goal bar reports the
+original admission error and refreshes the status even when the guarded Pause
+is refused. The renderer cannot set the run guard.
+See [manual Goal admission](../../adr/manual-goal-admission.md).
+
 ### Plan and Goal state and approvals
 
 The optional `kind` (`plan | goal`, default `plan`) distinguishes Plan from
@@ -895,8 +913,16 @@ Additive `worktree.*` methods; no protocol version bump. Failures use code
 ### Tools
 - `tools.list`
 - `tools.execute`
+- `tools.skipPending`
 - `tools.abort`
 - `tools.output` notifications for ordered `stdout`/`stderr` chunks
+
+`tools.execute` optionally carries a fresh UUID `admissionId`. `tools.skipPending`
+matches `sessionId`, `toolCallId` and this UUID. `{ found }` indicates a pending
+registration, not settlement. Early invalidations are bounded (1024 entries,
+60 seconds). A winning invalidation produces `TOOL_SKIPPED` on the original
+execute response; once dispatch wins, only the real tool result settles it.
+Neither a miss nor an unsupported method authorizes cancelling the tool.
 
 `tools.abort` accepts `sessionId`, `toolCallId`, and the optional `toolName`.
 Current runtimes include the name so Host cancellation is scoped to the exact
@@ -923,6 +949,14 @@ Output chunks do not emit `backgroundTasks.changed`; the event remains a
 lifecycle invalidation, not a high-volume log transport. Clients fetch only the
 selected output preview. A terminal snapshot includes the final drained output,
 and shutdown signals every registered task even during a concurrent output read.
+
+Resolve the task under the registry lock, then release it before waiting for
+the output cell or constructing a response. Byte cursors are independent per
+stream: copy only the retained suffix after each offset, advancing past a split
+UTF-8 character. A cursor older than retained history resets only its stream;
+a current or future cursor returns an empty delta. Model observations use the
+same suffix rule with an 8 KiB per-stream budget. Output polling never appends
+transcript rows or changes delivery ownership.
 
 `backgroundTasks.list` stays session-agnostic: it returns every task in the
 registry newest-first by actual start time (across all task states), each

@@ -148,7 +148,10 @@ async fn isolated_session_user_path_from_create_to_delete() {
     let probe = if crate::tools::shell::dialect_for_id(shell_id) == Some("powershell") {
         "(Get-Location).Path; Write-Output $env:PI_PORT"
     } else {
-        "pwd; printf %s \"$PI_PORT\""
+        // Git Bash's `pwd` prints an MSYS path (`/c/...`) that the host cannot
+        // canonicalize; `pwd -W` asks for the Windows form and only Git Bash
+        // knows the flag, so the plain `pwd` covers other POSIX shells.
+        "(pwd -W 2>/dev/null || pwd); printf %s \"$PI_PORT\""
     };
     let bash = crate::tools::execute_tool_with_path_access(
         Some(&root),

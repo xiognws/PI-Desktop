@@ -1,5 +1,37 @@
 # E2E Scenarios: Conversation and Sessions
 
+## E2E-3151: Chronological continuations and request totals
+
+Exercise foreground commands and parallel tools as controls, then Bash and
+Task completions with both direct steering and Send now. Repeat with two
+checkpoints and both receipts. Inspect DOM order while running, on receipt,
+on settlement and after remount in both display modes. The final answer
+must follow every earlier divider and follow-up. Verify a single request
+total, in-place tool results and a separate unrelated request on replay.
+
+## E2E-3155: Steering under background output pressure
+
+Run `node scripts/e2e-async-scheduling.mjs --output-pressure` against the built
+desktop and Host. The isolated local provider first checks a running foreground
+command, its unstarted sibling and a pending write. Confirm paired results,
+normal foreground exit, approval withdrawal and no obsolete file.
+
+Compare a silent daemon with 100 KiB, 1 MiB and 10 MiB stdout streams. Expand
+the dock, scroll up, type a correction, press Alt+Enter and double-click Send
+now on only the second queue item. Observe the renderer echo and `session.get`
+independently. Hold the current provider response until both are durable, then
+verify FIFO inclusion in the next actual request before the writers exit.
+`OUTPUT_PRESSURE` records elapsed milliseconds from typing or promotion and
+separately from releasing the held response. Poll observations are upper bounds,
+not performance SLAs. Check editor focus, paused scrolling and bounded tails.
+
+Repeat with two distinct 10 MiB streams and a `new_context` request. Submit a
+third correction during the summary. Check its single inclusion after the
+checkpoint, unique usage operations and the displayed total. Restart every
+process with the same isolated profile and compare message and billing identities,
+job lists and process start counts. Also run the default scheduling suite for
+automatic delivery, Stop, late reports and interrupted request ordering.
+
 ## E2E-1177: Malformed Markdown stays local
 
 - **Preconditions**: A session contains a completed Task and a stored checkpoint.
@@ -4598,11 +4630,15 @@ must keep splitting are covered by `markdown-blocks.test.mjs`.
 
 ## E2E-AGENT-alt-enter-steers-active-turn: Enter follows up and Alt+Enter steers the active turn
 
-Steer a long-running local foreground command. Verify cancellation, partial
-output and the waiting status, and require confirmed settlement before the next
+Steer a long-running local foreground command. Verify normal output and the
+waiting status, and require confirmed settlement before the next
 model request. Repeat with delayed settlement beyond the Stop grace period, an
 unconfirmed shell failure, a remote tool, parallel and queued calls, a background
 command, a delegate, and an explicit Stop. Accepted input is delivered once.
+Race a pending write approval against steering. When invalidation wins, check
+that the prompt disappears, late approval cannot write and the model receives
+one skipped result. When dispatch wins, check the real result. Compare direct
+and promoted input, the durable echo and the next outbound request separately.
 
 - **Preconditions**: A session with a configured model and a controllable
   streaming response/tool; an image-capable model for the attachment case.
@@ -4676,6 +4712,11 @@ command, a delegate, and an explicit Stop. Accepted input is delivered once.
   Use the latest-message control to resume the live transcript. Scroll within
   the active conversation, reopen search, and select its own result; locate the
   target inside the same pane. Edit, retry, branch, and delete an old message. Reopen search and check the retained query.
+  Delay a selection, close and reopen the dialog, then complete the old
+  selection. Repeat while changing the query. Verify the current dialog
+  stays open and no stale match is revealed. With search closed, replace
+  the session list and verify no search rows or groups are built. Reopen
+  and use arrow keys and Enter to load another page and select a snippet.
   Repeat with CJK and symbols. Verify that a contiguous Chinese phrase matches,
   while inserting a space between its words only matches text with that space.
   Change queries rapidly while delayed first-page
@@ -5534,14 +5575,19 @@ Build two actual runtimes with identical configuration and different scratch dir
 - **Steps**: Send a six-line message and a seven-line message. Expand the
   longer message, then collapse it. Narrow the conversation until an
   otherwise short message wraps beyond six lines. Search for content after
-  line six. Copy or edit the message, then restart the app.
-- **Expected**: Six lines or fewer have no button. Longer text starts folded
-  with a six-line preview, a bottom fade, and a centered text-and-chevron
-  button. Search reveals the matching message. Copy and edit use the full
-  text, and restart restores the default.
+  line six. Repeat with a single 65,536-character word and a URL that
+  crosses the preview boundary. Compare selecting text with copying the
+  message, enter edit mode, then restart the app.
+- **Expected**: Within the 1,024-unit budget, six lines or fewer have no
+  button. Longer messages start folded with a fade and a centered toggle.
+  The first folded render mounts at most 1,024 UTF-16 units of body text
+  even for a single word. A partial URL stays inert. Selection covers the
+  mounted text. Expansion and search reveal the full message and original
+  links. Copy and edit keep the full text. Restart restores the default.
 - **Specs linked**: `04-ux/08-component-spec.md`
 - **Status**: Renderer interactions and resize covered by
-  `apps/desktop/test/subagent-conversation-user-path.test.mjs`.
+  `apps/desktop/test/subagent-conversation-user-path.test.mjs` and
+  `apps/desktop/test/user-text-preview-user-path.test.mjs`.
 
 ## E2E-CHAT-large-session-isolation
 

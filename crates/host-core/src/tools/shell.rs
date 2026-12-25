@@ -119,6 +119,26 @@ pub fn dialect_for_id(id: &str) -> Option<&'static str> {
     }
 }
 
+/// Pick the command text a test should send for the platform's default shell.
+///
+/// Tests that spawn through [`default_shell_id`] cannot key their command on
+/// `cfg!(windows)` alone: this build's Windows default is Git Bash, so the
+/// PowerShell form would be handed to a POSIX shell. Choosing by the resolved
+/// dialect keeps the test honest on both platforms and across default changes.
+#[cfg(test)]
+pub fn default_shell_is_powershell() -> bool {
+    dialect_for_id(default_shell_id()) == Some("powershell")
+}
+
+#[cfg(test)]
+pub fn test_command_for_default_shell<'a>(powershell: &'a str, posix: &'a str) -> &'a str {
+    if default_shell_is_powershell() {
+        powershell
+    } else {
+        posix
+    }
+}
+
 /// Format a scratch directory for the shell that will read `PI_SCRATCH_DIR`.
 ///
 /// Mirrors `formatScratchDirForShell` in `agent-runtime`: POSIX shells

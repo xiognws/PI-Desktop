@@ -90,6 +90,24 @@ function buildHarness({ hostCall, sidecarCall, subagentContinuations }) {
       durableUserMessageId: () => "user-message",
       preparePromptAttachments: async () => [],
     },
+    // The fork's prompt path also runs the local image policy; stubbing it as
+    // a pass-through keeps these compaction guards focused on their own work.
+    "../image-prompt": {
+      preparePromptImageAttachments: async (content, attachments) => ({
+        content,
+        visibleAttachments: attachments ?? [],
+        ocrCount: 0,
+        failedCount: 0,
+        visionRetry: false,
+      }),
+    },
+    "../image-ocr-cache.ts": { ocrImageBytesCached: async () => null },
+    "../providers/gateway-readiness.ts": {
+      awaitInAppGateways: async () => ({ ready: true, waited: 0, timedOut: false }),
+    },
+    "../runtime/skill-review-flush": {
+      flushPendingSkillReviews: async () => undefined,
+    },
     "../session-references": { resolveSessionReferences: async () => [] },
     "../agent-mentions": { resolvePromptAgentMentions: async () => [] },
     "../runtime/user-message-provenance": { isAutomationRequest: () => false, isInternalPrompt: () => false },

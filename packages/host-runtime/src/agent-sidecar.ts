@@ -68,6 +68,7 @@ const HOST_PROXY_ALLOWED = new Set([
   "tools.fileBatchAbandon",
   "tools.fileBatchClose",
   "tools.abort",
+  "tools.skipPending",
   "tools.list",
   // The agent's own skill-library writes (`skill_manage`) and the review
   // fork's reads/writes go through the same validated host paths as the UI.

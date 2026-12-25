@@ -108,10 +108,6 @@ impl TaskShared {
             text,
         )
     }
-
-    pub(crate) fn render(ring: &VecDeque<String>) -> String {
-        ring.iter().map(String::as_str).collect()
-    }
 }
 
 /// Immutable identity plus the shared cell. `started_at` is fixed at spawn.
@@ -605,7 +601,10 @@ pub async fn task_output(
     registry: &BackgroundTaskRegistry,
     id: &str,
 ) -> Result<Option<serde_json::Value>, String> {
-    output::task_output_incremental(registry, id, None, None).await
+    let Some(task) = registry.tasks.get(id) else {
+        return Ok(None);
+    };
+    Ok(Some(output::read_output(task, None, None).await))
 }
 
 /// Best-effort stop used by `AppState::shutdown`, which cannot await. The
@@ -640,11 +639,10 @@ mod tests {
     async fn retains_output_when_the_process_exits_before_supervision_starts() {
         let dir = tempfile::tempdir().unwrap();
         let shell = crate::tools::shell::default_shell_id();
-        let command = if cfg!(windows) {
-            "[Console]::Out.Write('final-stdout'); [Console]::Error.Write('final-stderr')"
-        } else {
-            "printf final-stdout; printf final-stderr >&2"
-        };
+        let command = crate::tools::shell::test_command_for_default_shell(
+            "[Console]::Out.Write('final-stdout'); [Console]::Error.Write('final-stderr')",
+            "printf final-stdout; printf final-stderr >&2",
+        );
         let config = resolve_runner_config(shell, command, dir.path(), None).unwrap();
         let runner = tools::spawn_tool_runner(&config).await.unwrap();
         tokio::time::timeout(Duration::from_secs(10), async {

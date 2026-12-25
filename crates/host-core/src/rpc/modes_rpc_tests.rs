@@ -110,10 +110,15 @@ impl Harness {
     }
 }
 
-#[cfg(windows)]
-const PASS: &str = "[Console]::Out.Write('gate-ok')";
-#[cfg(not(windows))]
-const PASS: &str = "printf gate-ok";
+/// The gate command runs in the platform default shell, which this build
+/// resolves to Git Bash on Windows, so it is chosen by dialect rather than by
+/// `cfg!(windows)`.
+fn pass_command() -> &'static str {
+    crate::tools::shell::test_command_for_default_shell(
+        "[Console]::Out.Write('gate-ok')",
+        "printf gate-ok",
+    )
+}
 const FAIL: &str = "exit 3";
 
 fn run_gate(command: &str, retries: i64) -> Value {
@@ -126,7 +131,7 @@ fn checks() -> Value {
         "prompt": "", "source": "user", "artifacts": [],
         "budget": { "maxTurns": 20, "maxTokens": null }, "returnTo": "agent",
         "stages": [
-            { "id": "build", "permission": "agent", "exit": [run_gate(PASS, 0)], "next": "verify" },
+            { "id": "build", "permission": "agent", "exit": [run_gate(pass_command(), 0)], "next": "verify" },
             { "id": "verify", "permission": "agent", "exit": [run_gate(FAIL, 0)] }
         ]
     })
@@ -152,7 +157,10 @@ async fn run_gates_use_the_exit_code_tools_execute_recorded() {
 
     let gate = json!({ "runId": run_id, "gateIndex": 0 });
     // Nothing is pending yet: the gate call is refused without running.
-    let early = h.bash("early", PASS, Some(gate.clone())).await.unwrap_err();
+    let early = h
+        .bash("early", pass_command(), Some(gate.clone()))
+        .await
+        .unwrap_err();
     assert_eq!(error_code(&early), "MODE_GATE_MISMATCH");
 
     let outcome = h
@@ -163,7 +171,7 @@ async fn run_gates_use_the_exit_code_tools_execute_recorded() {
         .await
         .unwrap();
     assert_eq!(outcome["status"], "run");
-    assert_eq!(outcome["command"], PASS);
+    assert_eq!(outcome["command"], pass_command());
     assert_eq!(outcome["timeoutMinutes"], 1);
 
     let altered = h
@@ -180,7 +188,7 @@ async fn run_gates_use_the_exit_code_tools_execute_recorded() {
         .unwrap_err();
     assert_eq!(error_code(&missing), "MODE_GATE_RESULT_MISSING");
 
-    let ran = h.bash("gate-0", PASS, Some(gate)).await.unwrap();
+    let ran = h.bash("gate-0", pass_command(), Some(gate)).await.unwrap();
     assert_eq!(ran["ok"], true);
     let advanced = h
         .call(
@@ -655,79 +663,8 @@ async fn bind_existing_goal_starts_a_run_without_replacing_the_goal() {
     assert_eq!(error_code(&no_goal), "MODE_GOAL_NOT_FOUND");
 }
 
-/// A resumed goal has no deadline left and its run no turn, so the answer of
-/// `goals.setStatus` is the only thing that can tell Main to start one.
-#[tokio::test]
-async fn resuming_a_goal_whose_run_no_turn_holds_asks_main_to_continue_it() {
-    let h = Harness::new("agent");
-    h.configure("goal", Some(goal_definition())).await.unwrap();
-    let started = h.start("t1").await;
-    let run = started["run"]["id"].as_str().unwrap();
-    h.call(
-        "goals.start",
-        json!({"sessionId": h.session_id, "objective": "Make the suite pass"}),
-    )
-    .await
-    .unwrap();
-    // The model checkpoints and its turn ends: the run is paused and the
-    // resumption is 30 minutes out.
-    h.call(
-        "goals.checkpoint",
-        json!({
-            "sessionId": h.session_id, "runId": run, "turnId": "t1",
-            "note": "waiting for the build", "resumeInMinutes": 30,
-        }),
-    )
-    .await
-    .unwrap();
-    h.call("modes.settleTurn", json!({
-        "sessionId": h.session_id, "runId": run, "turnId": "t1", "tokens": 7, "outcome": "completed",
-    }))
-    .await
-    .unwrap();
-
-    // The user pauses the goal and resumes it before the resumption is due.
-    let goal = h
-        .call("goals.get", json!({"sessionId": h.session_id}))
-        .await
-        .unwrap()["goal"]
-        .clone();
-    let paused = h
-        .call(
-            "goals.setStatus",
-            json!({
-                "sessionId": h.session_id, "status": "paused", "expectedRevision": goal["revision"],
-            }),
-        )
-        .await
-        .unwrap();
-    assert_ne!(paused["continue"], json!(true), "a pause continues nothing");
-    let resumed = h
-        .call("goals.setStatus", json!({
-            "sessionId": h.session_id, "status": "active", "expectedRevision": paused["goal"]["revision"],
-        }))
-        .await
-        .unwrap();
-    assert_eq!(resumed["goal"]["status"], "active");
-    assert_eq!(
-        resumed["goal"]["nextDueAt"],
-        Value::Null,
-        "the old deadline is not inherited"
-    );
-    let current = h
-        .call("modes.get", json!({"sessionId": h.session_id}))
-        .await
-        .unwrap();
-    assert_eq!(
-        current["run"]["state"], "running",
-        "the goal resumes its run"
-    );
-    assert!(
-        current["run"]["activeTurnId"].is_null(),
-        "but no turn holds it"
-    );
-    assert_eq!(resumed["continue"], true, "nothing else continues the goal");
-}
+#[path = "modes_rpc_tests/manual_resume_tests.rs"]
+mod manual_resume_tests;
 
 /// A turn that still runs carries the run; its own settlement continues it.
 #[tokio::test]
@@ -867,7 +804,7 @@ async fn completion_report_rpc_completed_keeps_command_gate_and_blocked_settles_
         "sessionId":h.session_id, "runId":run_id, "turnId":"report-turn", "input":"go", "report":report
     })).await.unwrap();
     assert_eq!(completed["status"], "run");
-    assert_eq!(completed["command"], PASS);
+    assert_eq!(completed["command"], pass_command());
     assert_eq!(completed["run"]["completionReport"], report);
     let report = json!({"status":"blocked", "outcomes":[{"criterion":"build", "outcome":"unmet", "evidence":"missing service"}], "remainingWork":[], "blockerReason":"missing service"});
     let blocked = h.call("modes.completeStage", json!({

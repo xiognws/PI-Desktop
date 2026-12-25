@@ -13,7 +13,7 @@ export const APP_DISPLAY_NAME = "Pi Workspace";
  * browsers in place (see `pi-home.ts`).
  */
 export const DATA_IDENTIFIER = "PiWorkspace";
-export const APP_VERSION = "0.25.2-beta.4";
+export const APP_VERSION = "0.25.2-beta.5";
 
 export const APP_MENU_COMMANDS = [
   "newTask",

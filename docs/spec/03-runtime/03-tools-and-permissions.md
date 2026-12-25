@@ -382,6 +382,10 @@ result. Options may be plain strings or `{ label, description? }` objects; the
 selected label remains the answer value. Stopping the turn resolves outstanding
 questions as skipped.
 
+Steering is not Stop. An invalidated pending approval is withdrawn, and a
+late decision cannot dispatch the skipped operation. Even after approval the
+Host checks admission before dispatch. Once claimed, tools settle normally.
+
 A stop sends a typed `tools.abort` request for each in-flight call (ADR
 tool-abort-abandons-host-call). Host-core registers cancellation before
 permission evaluation, so a pending approval or queued admission is cancelled
@@ -866,6 +870,9 @@ Host execution baseline:
   `184px` auto-scrolling output viewport (`role="log"`, pause-on-scroll-up with
   floating `Follow latest` button) reading incremental `stdoutOffset` /
   `stderrOffset` deltas with independent `stdoutReset` / `stderrReset` tracking.
+  Log polling does not focus the preview, reopen a disclosure or move a reader
+  back to the bottom. Same-job progress patches the owning row without walking
+  unrelated history; a delivered terminal snapshot wins over late progress.
   No manual handoff ("send to AI") or "cancel continuation" controls exist;
   users only stop items or stop everything. Existing approval and Ask input
   gating is unchanged.
