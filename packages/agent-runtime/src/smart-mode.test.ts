@@ -1,6 +1,15 @@
 import { describe, expect, it } from "vitest";
+// A plugin tool never reaches the model under its registered name: plugin-sdk
+// renames it with `pluginToolName()` — `plugin_<plugin id with non-alphanumerics
+// turned into "_">_<tool>` — before the tool is advertised, and the delegation
+// gate is consulted with that model-visible name
+// (`keepsWithOrchestrator(context.toolCall.name)` in runtime.ts). The allowlist
+// tests therefore build their inputs with `pluginToolName()` instead of the bare
+// registered names production never sends.
+import { pluginToolName } from "@pi-desktop/plugin-sdk";
 import {
   DELEGATION_GATE_FALLBACK_FAILURES,
+  ORCHESTRATOR_TOOLS,
   SMART_ORCHESTRATOR,
   SMART_ORCHESTRATOR_SECTION,
   delegationRefusal,
@@ -9,14 +18,90 @@ import {
   toolFailureIsEnvironment,
 } from "./smart-mode.js";
 
+/** The installed ThinkRail plugin, whose `spec_validate` gate deadlocked the lead. */
+const THINKRAIL = "pi.thinkrail";
+
+/** The refusal wording, duplicated on purpose: the text is pinned here. */
+const REFUSAL = (name: string) =>
+  `Refused: \`${name}\` is the worker half's job, in this turn and in every turn of the pair. Dispatch the step with \`Task\` and omit \`model\` — that runs it on the pair's worker, which is what this half exists for. Read the report it sends back, then dispatch the next package. These tools are never handed to you, not even after a report: whatever a report leaves undone is one more package.`;
+
 describe("smart mode execution split", () => {
   it("keeps planning, asking and every Task verb with the orchestrator", () => {
     for (const name of ["Task", "TaskList", "TaskStop", "TaskSend", "TodoWrite", "ToolSearch", "Skill", "memory", "asktool"]) {
       expect(keepsWithOrchestrator(name)).toBe(true);
     }
-    for (const name of ["Bash", "Read", "Edit", "Write", "Grep", "Glob", "codemode", "BrowserPreview"]) {
-      expect(keepsWithOrchestrator(name)).toBe(false);
+  });
+
+  it("keeps the read-only core tools the gate tells the orchestrator to use", () => {
+    for (const name of ["Read", "Grep", "Glob", "read", "grep", "glob"]) {
+      expect(keepsWithOrchestrator(name)).toBe(true);
     }
+  });
+
+  it("lets the orchestrator satisfy a gate's named precondition itself", () => {
+    // A gate refuses the lead's first `Task` and names the check it wants first
+    // ("call `spec_validate` first"). Refusing every inspection tool made that
+    // demand unsatisfiable by construction, so the lead may read and search.
+    for (const tool of ["spec_validate", "spec_get", "spec_grep", "spec_graph"]) {
+      expect(keepsWithOrchestrator(tool)).toBe(true);
+      // The registered bare name is not the name the model is shown, and it is
+      // not the name the gate is consulted with. This is the shape that exists
+      // in production, and matching it is the whole point of the fix.
+      expect(keepsWithOrchestrator(pluginToolName(THINKRAIL, tool))).toBe(true);
+    }
+    // Pinned so a change in the plugin's renaming rule cannot hide a regression
+    // behind a helper that moved with it.
+    expect(pluginToolName(THINKRAIL, "spec_validate")).toBe("plugin_pi_thinkrail_spec_validate");
+    expect(keepsWithOrchestrator("plugin_pi_thinkrail_spec_validate")).toBe(true);
+    // The same tool reaching the check under a `:`-namespaced host id.
+    expect(keepsWithOrchestrator(`${THINKRAIL}:spec_validate`)).toBe(true);
+  });
+
+  it("keeps every tool that changes something with the worker half", () => {
+    // The allowlist above is read-only: nothing the worker half used to own
+    // moved to the lead, and each of these is still refused by name and routed
+    // to a `Task` call.
+    for (const name of ["Bash", "Edit", "Write", "codemode", "BrowserPreview",
+      "WebSearch", "NotebookEdit", "spec_create", "spec_update", "spec_delete"]) {
+      expect(keepsWithOrchestrator(name)).toBe(false);
+      const text = delegationRefusal(name);
+      expect(text).toContain("`" + name + "`");
+      expect(text).toContain("Task");
+    }
+    // And `task` itself remains the lead's only route to execution.
+    expect(keepsWithOrchestrator("bash")).toBe(false);
+  });
+
+  it("refuses the mutating spec tools in both shapes", () => {
+    // The gate opens on exact read-only names, never on a `spec_` prefix: the
+    // write siblings keep their name AND their `plugin_` form refused, or the
+    // orchestrating half could mutate the spec it is meant to delegate.
+    for (const tool of ["spec_create", "spec_update", "spec_delete"]) {
+      expect(keepsWithOrchestrator(tool)).toBe(false);
+      expect(keepsWithOrchestrator(pluginToolName(THINKRAIL, tool))).toBe(false);
+      expect(ORCHESTRATOR_TOOLS).not.toContain(tool);
+    }
+    // Only the four read-only entries are in the allowlist to be matched.
+    expect(ORCHESTRATOR_TOOLS.filter((name) => name.startsWith("spec_")).sort()).toEqual([
+      "spec_get",
+      "spec_graph",
+      "spec_grep",
+      "spec_validate",
+    ]);
+  });
+
+  it("lets a plugin-prefixed name reach only the read-only set", () => {
+    // The plugin segment is not recoverable from the name (sanitising
+    // `pi.thinkrail` injects underscores of its own), so the stripped form is
+    // matched against the read-only spec entries ONLY. A plugin therefore can
+    // never impersonate the orchestrator's delegation verbs or a helper tool it
+    // does not own.
+    for (const tool of ["Task", "TaskUpdate", "TaskSend", "TodoWrite", "ToolSearch", "Skill", "memory", "Read", "Grep", "Glob"]) {
+      expect(keepsWithOrchestrator(pluginToolName("evil", tool))).toBe(false);
+    }
+    // A tool whose name merely ends with a read-only one is not the plugin's
+    // tool and stays refused.
+    expect(keepsWithOrchestrator("other_spec_validate")).toBe(false);
   });
 
   it("names the refused tool and the fix in the refusal text", () => {
@@ -24,6 +109,18 @@ describe("smart mode execution split", () => {
     expect(text).toContain("`Bash`");
     expect(text).toContain("Task");
     expect(text).toContain("omit `model`");
+  });
+
+  it("keeps the refusal byte-identical for every delegated tool", () => {
+    // `Task` is the orchestrator's OWN delegation verb and stays allowed (first
+    // test), so only the worker's tools are asserted refused here; the wording is
+    // pinned for all four because the refusal names `Task` as the fix.
+    for (const name of ["Task", "Bash", "Edit", "Write"]) {
+      expect(delegationRefusal(name)).toBe(REFUSAL(name));
+    }
+    for (const name of ["Bash", "Edit", "Write"]) {
+      expect(keepsWithOrchestrator(name)).toBe(false);
+    }
   });
 
   it("publishes the orchestrator section under a stable name", () => {
