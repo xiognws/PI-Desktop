@@ -1,5 +1,4 @@
 import { isRemoteSession, sessionAllows, usesRemoteWorkspace } from "../lib/remote-session-safety";
-import { dedupeComposerTransformsById } from "../features/chat/composer/composer-transform-dedup";
 import { inheritedSessionModelBinding } from "../lib/session-model";
 import {
   useEffect,
@@ -127,11 +126,9 @@ export function Composer({
   const capabilitySession = activeSessionSummary ?? (activeSessionId?.startsWith("remote:") ? { id: activeSessionId } : undefined);
   const composerTransforms = useMemo(
     () =>
-      dedupeComposerTransformsById(
-        (sessionAllows(capabilitySession, "canUseLocalTools") ? plugins : [])
-          .filter((plugin) => plugin.enabled && plugin.status === "ready")
-          .flatMap((plugin) => plugin.composerTransforms ?? []),
-      ),
+      (sessionAllows(capabilitySession, "canUseLocalTools") ? plugins : [])
+        .filter((plugin) => plugin.enabled && plugin.status === "ready")
+        .flatMap((plugin) => plugin.composerTransforms ?? []),
     [plugins, activeSessionSummary, activeSessionId],
   );
   const remoteSession = isRemoteSession(capabilitySession);
