@@ -900,3 +900,22 @@ describe("scopeSafeToolNames", () => {
     expect(withheld).toEqual(["Bash"]);
   });
 });
+
+it("does not withhold skill_manage in a scoped delegation when it is a builtin tool", async () => {
+  // Regression test: skill_manage must survive the instance-provenance gate
+  // even when a write scope is present, because it edits the host skill library
+  // rather than workspace files. This requires it to be registered in the
+  // builtinTools WeakSet alongside subagentTools.
+  const f = await modelServer((req, res) => reply(res, req.model, "Done."));
+  const { runtime } = session(f.provider("fixture"), () => undefined);
+  const task = tool(runtime, "Task");
+  
+  // Verify skill_manage is in the runtime's tool list
+  const state = (runtime as unknown as { agent: { state: { tools: AgentTool[] } } }).agent.state;
+  const skillTool = state.tools.find((t) => t.name === "skill_manage");
+  expect(skillTool).toBeDefined();
+  
+  // The builtinTools WeakSet should contain it
+  const builtins = (runtime as unknown as { builtinTools: WeakSet<AgentTool> }).builtinTools;
+  expect(builtins.has(skillTool!)).toBe(true);
+});

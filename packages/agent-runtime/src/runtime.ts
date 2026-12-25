@@ -5061,7 +5061,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
         remote: Boolean(this.remoteWorkspace),
       }),
     ];
-    for (const tool of subagentTools) this.builtinTools.add(tool);
+    for (const tool of [...skillAuthoringTools, ...subagentTools]) this.builtinTools.add(tool);
     const contextTools = this.compactionEnabled
       ? [this.buildContextCompactionTool()]
       : [];
