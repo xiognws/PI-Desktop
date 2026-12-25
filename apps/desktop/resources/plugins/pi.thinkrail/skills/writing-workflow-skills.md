@@ -114,10 +114,10 @@ observed flowing through the skill (rule 14, currently suspended as a done-gate)
 ## What this host changes about the rules
 
 The rules below were written for a host with a standing prompt rule, sibling-doc files, and an
-in-repo e2e harness. Nubo gives a plugin none of those, so four of them read differently here —
+in-repo e2e harness. Pi Workspace gives a plugin none of those, so four of them read differently here —
 the intent is unchanged:
 
-- **Discovery (rule 4).** Nubo lets this plugin register an agent extension (`agent.extension` +
+- **Discovery (rule 4).** Pi Workspace lets this plugin register an agent extension (`agent.extension` +
   `contributes.agentExtensions`). Its `before_agent_start` hook writes into the host's named
   `systemPromptOptions.sections` slot and returns no `systemPrompt`, preserving the rest of the prompt.
   This plugin's pointer applies to first requests in project sessions: when source code exists without a

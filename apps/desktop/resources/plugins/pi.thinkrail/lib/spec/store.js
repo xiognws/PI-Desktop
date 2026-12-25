@@ -1,5 +1,5 @@
 // 派生只读索引 —— 移植自 JetBrains/thinkrail 的
-// packages/spec-graph/core/store.ts（MIT），再移植到 Nubo。
+// packages/spec-graph/core/store.ts（MIT），再移植到 Pi Workspace。
 //
 // 文件系统仍然是唯一事实来源；这里的模型依旧是**派生、内存、只读、按需重校验**的：
 // 每次读都重跑一遍扫描，按 (mtimeMs, size) 重校验每个文件——没变的复用缓存解析，
