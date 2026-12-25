@@ -42,7 +42,7 @@ const failures = [];
 const fail = (relPath, message) => failures.push(`${relPath}: ${message}`);
 
 const requested = process.argv[2];
-if (requested && !/^\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?$/.test(requested)) {
+if (requested && !/^\d+\.\d+\.\d+(\.\d+)?(-[0-9A-Za-z.]+)?$/.test(requested)) {
   console.error("Usage: node scripts/check-release-docs.mjs [version]   e.g. 0.11.0");
   process.exit(1);
 }
