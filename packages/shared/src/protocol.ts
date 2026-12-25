@@ -1,9 +1,8 @@
 export const PROTOCOL_VERSION = 11 as const;
-export const SCHEMA_VERSION = 47 as const;
+export const SCHEMA_VERSION = 48 as const;
 export const APP_ID = "net.aiuo.pi-desktop";
 /** Installation identity used for userData paths and compatibility. */
 export const APP_NAME = "PI-Desktop";
-/** Product name shown in the UI and packaging. */
 export const APP_DISPLAY_NAME = "Pi Workspace";
 
 /**
@@ -14,7 +13,7 @@ export const APP_DISPLAY_NAME = "Pi Workspace";
  * browsers in place (see `pi-home.ts`).
  */
 export const DATA_IDENTIFIER = "PiWorkspace";
-export const APP_VERSION = "0.25.2-beta.3";
+export const APP_VERSION = "0.25.2-beta.4";
 
 export const APP_MENU_COMMANDS = [
   "newTask",

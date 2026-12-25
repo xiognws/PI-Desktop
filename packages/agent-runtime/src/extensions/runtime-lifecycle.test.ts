@@ -397,10 +397,8 @@ it("correlates provider request and response hooks with a local contextRequestId
     rt.compactionEnabled = false;
     await runtime.runTrustedExtensionCommand("usage", "");
     expect(observed.usages).toMatchObject([
-      // 111,616 sits under the small-window ceiling, so the trigger takes the
-      // 0.75 floor share of the window instead of the plain 0.5.
-      { contextWindow: 111_616, autoCompactAt: 83_712 },
-      { contextWindow: 111_616, autoCompactAt: null },
+      { contextWindow: 121_600, autoCompactAt: 108_800 },
+      { contextWindow: 121_600, autoCompactAt: null },
     ]);
   } finally {
     await runtime.dispose();

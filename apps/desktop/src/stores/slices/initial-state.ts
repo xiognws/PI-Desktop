@@ -66,6 +66,7 @@ export function createInitialState(): AppStateData {
     draftConfiguration: null,
     isRunning: false,
     runningSessions: {},
+    requestTurnIds: {},
     agentStatuses: {},
     latestTurnResults: {},
     sessionOutcomes: {},

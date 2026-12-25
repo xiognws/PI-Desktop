@@ -420,6 +420,7 @@ export class AgentHost {
       case "skill_review":
       case "turn_start":
       case "turn_end":
+      case "request_idle":
         this.emit(state, "turn.activity", { event }, meta2);
         return;
       default: {
@@ -764,11 +765,13 @@ export class AgentHost {
       summary.mode === "agent" && params[TRUSTED_LAN_WEBUI_TURN] === true,
     );
     const admission: RacpTurnAdmission = forceQueue ? "queue" : params.admission ?? "reject_if_busy";
-    const busy = this.isBusy(state);
     const modeOrigin = params[TRUSTED_MODE_ORIGIN];
     const backgroundContinuation = params[TRUSTED_BACKGROUND_CONTINUATION];
+    const busy = backgroundContinuation
+      ? this.isOccupied(state) || this.queue.isHeld(state.id) || this.queue.peek(state.id)?.priority !== undefined ||
+        (this.queue.size(state.id) > 0 && !this.runtime.isWaitingForResults?.(state.id))
+      : this.isBusy(state);
     if ((modeOrigin || backgroundContinuation) && (busy || forceQueue)) {
-      // Queued user input goes first; its turn continues the run when it ends.
       throw racpError("AGENT_BUSY", "the session already has an active or queued turn");
     }
     let turn: TurnRecord;
@@ -1404,6 +1407,7 @@ export class AgentHost {
         const state = this.state(sessionId);
         if (this.queue.isHeld(sessionId) || this.isOccupied(state)) return;
         const head = this.queue.peek(sessionId);
+        if (head && head.priority === undefined && this.runtime.isWaitingForResults?.(sessionId)) return;
         const headTurn = head ? this.ensureTurn(state, head.id) : undefined;
         if (headTurn?.deliveryPending) return;
         if (headTurn?.deliveredIntoTurnId) {
@@ -1941,16 +1945,13 @@ export class AgentHost {
   }
 
   private isBusy(state: SessionState): boolean {
-    return this.isOccupied(state) || this.queue.size(state.id) > 0;
+    return this.isOccupied(state) || this.queue.size(state.id) > 0 || !!this.runtime.isWaitingForResults?.(state.id);
   }
 
   /** The session cannot start a turn right now, queue aside. */
   private isOccupied(state: SessionState): boolean {
-    return (
-      this.hasActiveTurn(state) ||
-      state.planningState === "awaiting_approval" ||
-      (this.runtime.isBusy?.(state.id) ?? false)
-    );
+    return this.hasActiveTurn(state) || state.planningState === "awaiting_approval" ||
+      (this.runtime.isBusy?.(state.id) ?? false);
   }
 
   private hasActiveTurn(state: SessionState): boolean {

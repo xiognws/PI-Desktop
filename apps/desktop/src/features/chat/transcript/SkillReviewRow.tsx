@@ -180,6 +180,7 @@ export function SkillReviewAnnotatedHistory({
   runtimeActivity,
   liveDelegations,
   liveTurnId,
+  activeEntries,
 }: {
   entries: TranscriptEntry[];
   tailEntry?: TranscriptEntry;
@@ -190,6 +191,7 @@ export function SkillReviewAnnotatedHistory({
   runtimeActivity?: AgentActivity;
   liveDelegations?: ReadonlyMap<string, true>;
   liveTurnId?: string;
+  activeEntries?: ReadonlySet<string>;
 }) {
   const layout = useMemo(
     () => layoutSkillReviews(entries, tailEntry, notices),
@@ -205,6 +207,7 @@ export function SkillReviewAnnotatedHistory({
               isRunning={isRunning}
               liveDelegations={liveDelegations}
               liveTurnId={liveTurnId}
+              activeEntries={activeEntries}
             />
           ) : null}
           {segment.notices.map((notice) => (

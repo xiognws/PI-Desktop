@@ -157,15 +157,21 @@ export class TurnTokenLedger {
  */
 export function turnTokenBudget(
   ledger: TurnTokenLedger,
-  budget: Pick<ContextBudget, "tokens" | "hardLimit"> & { window?: number },
+  budget: Pick<ContextBudget, "tokens" | "hardLimit"> &
+    Partial<
+      Pick<
+        ContextBudget,
+        "autoCompactAt" | "inputLimit" | "contextWindow" | "requestHeadroom"
+      >
+    >,
   options: { toolResultShare?: number; earlyTriggerFloor?: number } = {},
 ): TurnTokenBudget {
   const counters = ledger.snapshot();
   const contextTokens = Math.max(0, Math.round(budget.tokens));
   const hardLimitTokens = Math.max(1, Math.round(budget.hardLimit));
   const thresholdTokens = automaticCompactionThresholdFor({
+    ...budget,
     hardLimit: hardLimitTokens,
-    window: budget.window,
   });
   const share = options.toolResultShare ?? TOOL_RESULT_SHARE_TRIGGER;
   const floor = options.earlyTriggerFloor ?? LEDGER_EARLY_TRIGGER_FLOOR;

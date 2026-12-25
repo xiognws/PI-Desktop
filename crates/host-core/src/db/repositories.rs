@@ -296,14 +296,13 @@ impl Database {
             26 => {
                 migrate_v26_to_v27(&conn, path)?;
             }
-            27..=46 => {}
+            27..=SCHEMA_VERSION => {}
             legacy @ 1..=6 => {
                 let _ = conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);");
                 drop(conn);
                 archive_legacy_db(path, legacy)?;
                 return Self::open(path);
             }
-            SCHEMA_VERSION => {}
             other => {
                 return Err(anyhow!(
                     "database schema version {other} is newer than supported {SCHEMA_VERSION}"
@@ -433,14 +432,18 @@ impl Database {
             super::shared_root_migration::migrate_v44_to_v45(&conn, path)?;
         }
         if conn.query_row("PRAGMA user_version", [], |row| row.get::<_, i64>(0))? == 45 {
-            super::session_smart_mode_migration::migrate_v45_to_v46(&conn, path)?;
+            super::session_goal_migration::migrate_v45_to_v46(&conn, path)?;
+        }
+        if conn.query_row("PRAGMA user_version", [], |row| row.get::<_, i64>(0))? == 46 {
+            super::session_smart_mode_migration::migrate_v46_to_v47(&conn, path)?;
         }
         {
             let tx = conn.unchecked_transaction()?;
+            super::session_goal_migration::ensure_goal_due_id(&tx)?;
             super::session_smart_mode_migration::ensure_smart_mode_column(&tx)?;
             tx.commit()?;
         }
-        if conn.query_row("PRAGMA user_version", [], |row| row.get::<_, i64>(0))? == 46 {
+        if conn.query_row("PRAGMA user_version", [], |row| row.get::<_, i64>(0))? == 47 {
             super::memory_store_migration::migrate(&conn, path)?;
         }
         let db = Self { conn, data_dir };

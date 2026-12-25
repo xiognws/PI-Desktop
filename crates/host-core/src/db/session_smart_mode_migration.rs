@@ -1,7 +1,7 @@
 use super::{create_migration_backup, Connection, Context, Path, Result};
 use rusqlite::Transaction;
 
-/// v46 stores the session's Smart-mode snapshot.
+/// v47 stores the session's Smart-mode snapshot.
 ///
 /// Smart mode is one conversation served by a pair of models (strong `main`,
 /// cheap `sub`) plus the routing policy that decided each turn. The snapshot is
@@ -22,19 +22,19 @@ pub(crate) fn ensure_smart_mode_column(tx: &Transaction<'_>) -> Result<()> {
     Ok(())
 }
 
-fn migrate_v45_to_v46_tx(tx: &Transaction<'_>) -> Result<()> {
+fn migrate_v46_to_v47_tx(tx: &Transaction<'_>) -> Result<()> {
     ensure_smart_mode_column(tx)?;
-    tx.pragma_update(None, "user_version", 46i64)?;
+    tx.pragma_update(None, "user_version", 47i64)?;
     Ok(())
 }
 
-pub(crate) fn migrate_v45_to_v46(conn: &Connection, path: &Path) -> Result<()> {
-    let backup = create_migration_backup(conn, path, 45)?;
+pub(crate) fn migrate_v46_to_v47(conn: &Connection, path: &Path) -> Result<()> {
+    let backup = create_migration_backup(conn, path, 46)?;
     let tx = conn.unchecked_transaction()?;
-    migrate_v45_to_v46_tx(&tx)?;
+    migrate_v46_to_v47_tx(&tx)?;
     tx.commit().with_context(|| {
         format!(
-            "commit schema v45 to v46 smart-mode migration; backup {} remains",
+            "commit schema v46 to v47 smart-mode migration; backup {} remains",
             backup.display()
         )
     })?;

@@ -459,6 +459,7 @@ describe("Pi 1.4 client identity", () => {
 
     try {
       await runtime.prompt("Say ready.", "identity-user", "identity-turn");
+      // The Desktop identity overrides pi-agent-core's default attribution and client token.
       expect(identities).toEqual([DESKTOP_AGENT_IDENTITY]);
     } finally {
       await runtime.dispose();
@@ -3909,6 +3910,18 @@ describe("DesktopAgentRuntime configuration matching", () => {
     }
     expect(host.call).toHaveBeenCalledTimes(3);
     await runtime.dispose();
+  });
+
+  it("distinguishes staggered background jobs from daemons in Agent instructions", async () => {
+    const runtime = createRuntime({ backgroundJobContinuationEnabled: true });
+    try {
+      const { state } = Reflect.get(runtime, "agent") as Agent;
+      const bash = state.tools.find(tool => tool.name === "Bash")!;
+      expect(state.systemPrompt).toContain("even when the user asks to run in the background");
+      expect(state.systemPrompt).toMatch(/staggered jobs.*omit runInBackground/i);
+      expect(bash.description).toMatch(/omit runInBackground.*finite/i);
+      expect(bash.parameters.properties.runInBackground.description).toMatch(/daemon.*normal exit does not resume/i);
+    } finally { await runtime.dispose(); }
   });
 
   it("omits legacy notifyOnExit from Bash schema and forwards runInBackground cleanly", async () => {
@@ -9019,9 +9032,10 @@ describe("DesktopAgentRuntime per-turn context protection", () => {
 
     expect((runtime as any).contextBudget([])).toMatchObject({
       tokens: expect.any(Number),
-      hardLimit: 224_000,
-      requestHeadroom: 32_000,
-      keepRecentTokens: 44_800,
+      hardLimit: 243_200,
+      autoCompactAt: 217_600,
+      requestHeadroom: 12_800,
+      keepRecentTokens: 48_640,
     });
 
     await runtime.dispose();
@@ -9040,8 +9054,9 @@ describe("DesktopAgentRuntime per-turn context protection", () => {
     });
 
     expect((runtime as any).contextBudget([])).toMatchObject({
-      hardLimit: 16_000,
-      requestHeadroom: 16_000,
+      hardLimit: 29_440,
+      autoCompactAt: 24_000,
+      requestHeadroom: 2_560,
       keepRecentTokens: 8_000,
     });
 
@@ -9053,10 +9068,11 @@ describe("DesktopAgentRuntime per-turn context protection", () => {
     vi.spyOn(runtime as any, "contextBudget").mockReturnValue({
       tokens: 195_000,
       hardLimit: 224_000,
+      autoCompactAt: 112_000,
       requestHeadroom: 32_000,
     });
-    // The soft trigger sits at half of the safe budget, so a 195k context
-    // compacts before the request is built; the compaction itself is not what
+    // The active strategy's threshold sits at half of the safe budget, so a
+    // 195k context compacts before the request is built; the compaction itself is not what
     // this test covers, so it succeeds silently and the mocked budget keeps
     // reporting the pre-compaction occupancy, which lands the request in the
     // reminder's first tier.
@@ -9107,13 +9123,14 @@ describe("DesktopAgentRuntime per-turn context protection", () => {
     const runtime = createRuntime({ onEvent });
     const prepareNextTurn = (turn: unknown) => prepareRuntimeModelRequest(runtime, turn);
     const handleAgentEvent = (runtime as any).handleAgentEvent.bind(runtime);
-    // The soft threshold is half of the safe budget (112k of 224k). Turns below
+    // The active strategy's threshold is half of the safe budget (112k of 224k). Turns below
     // it run without compaction or a reminder — the remaining 114k is too far
     // from the limit for a reminder tier — and crossing it compacts.
     let tokens = 100_000;
     vi.spyOn(runtime as any, "contextBudget").mockImplementation(() => ({
       tokens,
       hardLimit: 224_000,
+      autoCompactAt: 112_000,
       requestHeadroom: 32_000,
     }));
     const runCompaction = vi
@@ -9387,7 +9404,7 @@ describe("DesktopAgentRuntime per-turn context protection", () => {
         requests.push([...context.messages]);
         timeline.push("provider request");
         const reason = firstRequest ? "toolUse" : "stop";
-        const input = firstRequest ? 80_000 : 1_000;
+        const input = firstRequest ? 85_000 : 1_000;
         const reply: AssistantMessage = {
           ...assistant,
           api: model.api,
@@ -10188,7 +10205,7 @@ describe("DesktopAgentRuntime per-turn context protection", () => {
         message: "provider terminated the summary request",
       },
     });
-    const budget = { tokens: 70_000, hardLimit: 83_616, window: 100_000 };
+    const budget = { tokens: 70_000, hardLimit: 83_616, autoCompactAt: 62_712 };
 
     // A failed manual checkpoint is the user's one attempt, not an automatic
     // retry: it must not arm the cooldown.
@@ -10198,6 +10215,15 @@ describe("DesktopAgentRuntime per-turn context protection", () => {
       compact: true,
     });
 
+    // The first three automatic failures are handled by the host's circuit
+    // breaker; the attempt the breaker pauses is the fourth, and that is the
+    // one the time-based cooldown starts from.
+    await expect((runtime as any).runCompaction("threshold", false)).resolves.toBe(false);
+    expect((runtime as any).automaticCompactionDecision(budget).compact).toBe(true);
+    await expect((runtime as any).runCompaction("threshold", false)).resolves.toBe(false);
+    expect((runtime as any).automaticCompactionDecision(budget).compact).toBe(true);
+    await expect((runtime as any).runCompaction("threshold", false)).resolves.toBe(false);
+    expect((runtime as any).automaticCompactionDecision(budget).compact).toBe(true);
     await expect((runtime as any).runCompaction("threshold", false)).resolves.toBe(false);
     const cooled = (runtime as any).automaticCompactionDecision(budget);
     expect(cooled.trigger).toBe("context_threshold");
@@ -10229,7 +10255,7 @@ describe("DesktopAgentRuntime per-turn context protection", () => {
 
   it("compacts early when the turn's tool output claims its share of the budget", async () => {
     const runtime = createRuntime();
-    const budget = { tokens: 55_000, hardLimit: 83_616, window: 100_000 };
+    const budget = { tokens: 55_000, hardLimit: 83_616, autoCompactAt: 62_712 };
     vi.spyOn(runtime as any, "contextBudget").mockReturnValue({
       ...budget,
       requestHeadroom: 16_384,
@@ -10427,7 +10453,7 @@ describe("DesktopAgentRuntime per-turn context protection", () => {
     internal.models = {
       streamSimple: (_model: unknown, context: any) => {
         requests += 1;
-        const done = requests > 12;
+        const done = requests > 20;
         const chars =
           JSON.stringify(context.messages).length +
           String(context.systemPrompt ?? "").length +
@@ -10463,7 +10489,7 @@ describe("DesktopAgentRuntime per-turn context protection", () => {
         expect.objectContaining({ type: "compaction_end", ok: false }),
       );
       expect(events.some((event) => event.type === "error")).toBe(true);
-      expect(requests).toBeLessThan(13);
+      expect(requests).toBeLessThan(21);
     } finally {
       await runtime.dispose();
     }
@@ -16441,7 +16467,7 @@ it("compacts when a pending system update crosses the limit on top of journaled 
     };
     const update = (revision: number): Message => ({
       role: "system", content: "", timestamp: revision + 1,
-      sections: { skills: String(revision).padEnd(19_000, "中") },
+      sections: { skills: String(revision).padEnd(22_000, "中") },
     });
     const journaled = [0, 1, 2, 3].map(update);
     journaled.forEach((message, index) => inner.systemJournal.remember(message, `row-${index}`));

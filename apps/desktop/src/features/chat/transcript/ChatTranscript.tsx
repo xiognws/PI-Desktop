@@ -19,7 +19,7 @@ import { SkillReviewAnnotatedHistory } from "./SkillReviewRow";
 import { CompactionDisclosureProvider } from "./compaction-disclosure";
 import { collectLiveDelegationEntries } from "../../../lib/live-delegation-entries";
 import { reuseReadonlyMap } from "../../../lib/assistant-turns";
-import { liveHistoryTurnId } from "../../../lib/turn-process";
+import { activeRequestEntries, liveHistoryTurnId } from "../../../lib/turn-process";
 import { useTranscriptScroll } from "./hooks/useTranscriptScroll";
 import { useTranscriptContinuation } from "../../../hooks/use-transcript-continuation";
 import type { TranscriptSearchTarget } from "../../../lib/transcript-reading";
@@ -106,6 +106,7 @@ function TranscriptBody({
   const { copyText, selectText } = useChatTextActions();
   const showToast = useAppStore((state) => state.showToast);
   const transcriptRunning = isRunning && liveTail;
+  const sources = useAppStore(state => sessionId && transcriptRunning ? state.requestTurnIds?.[sessionId] : undefined);
   const latestTurnResult = useAppStore((state) =>
     sessionId ? state.latestTurnResults[sessionId] : undefined,
   );
@@ -197,8 +198,10 @@ function TranscriptBody({
   // The running turn is not always the tail entry: a steering message or a
   // system row can render after it, and the history list defaults every entry
   // to inactive. Row state identifies the live turn instead (#1949).
+  const activeEntries = useMemo(() => sources ? activeRequestEntries(historyEntries, tailEntry, sources) : undefined,
+    [historyEntries, tailEntry, sources]);
   const liveTurnId = useMemo(
-    () => (transcriptRunning ? liveHistoryTurnId(historyEntries, tailEntry) : undefined),
+    () => transcriptRunning ? liveHistoryTurnId(historyEntries, tailEntry) : undefined,
     [historyEntries, tailEntry, transcriptRunning],
   );
   const hasSpecializedActivity = specializedActivity !== undefined;
@@ -327,10 +330,11 @@ function TranscriptBody({
             tailEntry={tailEntry}
             notices={skillReviewNotices}
             isRunning={isRunning}
-            tailActive={transcriptRunning && tailEntry?.kind === "assistant-turn"}
+            tailActive={transcriptRunning && tailEntry?.kind === "assistant-turn" && (activeEntries?.has(tailEntry.id) ?? !liveTurnId)}
             runtimeActivity={specializedActivity}
             liveDelegations={liveDelegations}
             liveTurnId={liveTurnId}
+            activeEntries={activeEntries}
           />
           {hasMoreAfter && !automaticContinuation ? (
             <button

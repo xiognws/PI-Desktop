@@ -86,6 +86,7 @@ export type StartupDependencies = {
    * be derived from the startup state alone.
    */
   isSessionBusy: (sessionId: string) => boolean;
+  isQuitting: () => boolean;
   hasPendingTranscriptMessage?: (sessionId: string, messageId: string) => Promise<boolean>;
   getHost: () => HostProcess | null;
   getMainWindow: () => BrowserWindow | null;
@@ -309,6 +310,10 @@ export function registerApplicationStartup(deps: StartupDependencies): void {
       channels: IPC.invoke,
       getHost,
       isSessionBusy,
+      isQuitting: deps.isQuitting,
+      onRequestIdle: (sessionId, turnId) => sendToRenderer(IPC.event.agentMessage, {
+        sessionId, turnId, ts: Date.now(), event: { type: "request_idle" },
+      }),
       hasPendingTranscriptMessage: deps.hasPendingTranscriptMessage,
       onQueueChange: (event) => {
         sendToRenderer(IPC.event.agentQueueChanged, event);
