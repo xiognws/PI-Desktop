@@ -2078,6 +2078,11 @@
   white-space: nowrap;
 }
 
+.dock-subagent-task {
+  color: var(--ds-text-secondary);
+  font-weight: var(--font-weight-normal);
+}
+
 .dock-subagent-issue {
   padding: 0 12px 8px;
   color: var(--ds-text-secondary);

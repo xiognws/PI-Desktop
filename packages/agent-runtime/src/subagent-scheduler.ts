@@ -32,6 +32,8 @@ export interface ScheduledDelegation {
   delegationId: string;
   parentToolCallId?: string;
   taskTurnId?: string;
+  /** Task name the parent passed as `description`; absent when it sent none. */
+  taskDescription?: string;
   agentName: string;
   modelId: string;
   thinkingLevel: string;
@@ -216,6 +218,7 @@ export class SubagentScheduler<T extends ScheduledDelegation = ScheduledDelegati
       ...(record.completedAt !== undefined ? { completedAt: record.completedAt } : {}),
       ...(record.parentToolCallId ? { parentToolCallId: record.parentToolCallId } : {}),
       ...(record.taskTurnId ? { taskTurnId: record.taskTurnId } : {}),
+      ...(record.taskDescription ? { taskDescription: record.taskDescription } : {}),
       ...(record.stopRequested || (record.status === "running" && record.suppressDelivery) ? { stopRequested: true } : {}),
       ...(error ? { error: error.message, errorCode: error.code } : {}),
     };

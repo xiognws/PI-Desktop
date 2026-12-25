@@ -10,6 +10,7 @@ import {
   allowInsecureUserEndpointsEnabled,
   noteInsecureUserEndpoint,
 } from "./endpoint-policy.ts";
+import { gitChildEnv, resolveBundledGit } from "./bundled-git.ts";
 
 export { parseGitCloneUrl } from "../../src/lib/git-clone-url.ts";
 
@@ -24,6 +25,38 @@ export type GitCloneRunResult = {
   stderr: string;
   errorCode?: string;
 };
+
+export type GitCloneLaunch = {
+  program: string;
+  options: { cwd: string; env: NodeJS.ProcessEnv; windowsHide: true };
+};
+
+/**
+ * Which git a clone spawns, and with what environment.
+ *
+ * ADR 0475 makes the app's bundled git the first choice for every product path
+ * that runs git; this clone path previously resolved `git` off PATH. The
+ * bundle's directory has to lead the child PATH too, or an HTTPS clone cannot
+ * find the bundled `git-remote-https`. Kept separate from the spawn so a test
+ * can assert both without launching a real git.
+ */
+export function gitCloneLaunch(
+  cwd: string,
+  resolveGit: () => string | null = resolveBundledGit,
+  baseEnv: NodeJS.ProcessEnv = process.env,
+  command?: string,
+): GitCloneLaunch {
+  const bundled = resolveGit();
+  const program = command ?? bundled ?? "git";
+  return {
+    program,
+    options: {
+      cwd,
+      env: bundled && !command ? gitChildEnv(bundled, baseEnv) : baseEnv,
+      windowsHide: true,
+    },
+  };
+}
 
 /**
  * How long a timed-out clone may take to exit after SIGTERM before it is
@@ -41,11 +74,13 @@ export function runGitClone(
 ): Promise<GitCloneRunResult> {
   const killGraceMs = options.killGraceMs ?? GIT_CLONE_KILL_GRACE_MS;
   return new Promise((resolveResult) => {
-    const child = spawn(options.command ?? "git", args, {
+    const { program, options: launchOptions } = gitCloneLaunch(
       cwd,
-      env: process.env,
-      windowsHide: true,
-    });
+      resolveBundledGit,
+      process.env,
+      options.command,
+    );
+    const child = spawn(program, args, launchOptions);
     let stderr = "";
     let settled = false;
     let timedOut = false;

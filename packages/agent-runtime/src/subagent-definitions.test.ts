@@ -64,6 +64,18 @@ describe("builtin subagent documents", () => {
       DEFAULT_SUBAGENT_IDLE_TIMEOUT_SECONDS,
     );
     expect(explorer.maxDurationSeconds).toBe(21_600);
+    // `fixer` mirrors the Subagent preset, so it can manage host skills too.
+    const fixer = definitions.find((definition) => definition.name === "fixer")!;
+    expect(fixer.tools).toEqual([
+      "Read",
+      "Glob",
+      "Grep",
+      "Edit",
+      "Write",
+      "Bash",
+      "skill_manage",
+    ]);
+    expect(fixer.description).toBe(findSubagentPreset("fixer")?.description);
     expect(definitions[2].tools).toContain("Bash");
     const designer = definitions.find((definition) => definition.name === "ui-designer")!;
     expect(designer.tools).toContain("BrowserPreview");

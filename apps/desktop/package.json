@@ -217,6 +217,10 @@
         {
           "from": "build/icon.ico",
           "to": "app-icon.ico"
+        },
+        {
+          "from": "resources/minigit",
+          "to": "minigit"
         }
       ]
     },

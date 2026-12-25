@@ -274,6 +274,7 @@ import { retainedTailForContext } from "./checkpoint-retained-tail.js";
 import { readArchivedChainRows, readArchivedTaskIndex, readArchivedUserPrompts } from "./session-history-archive.js";
 import {
   extractReadFiles,
+  inheritedTaskDescription,
   isReadOnlyToolName,
   listedReadFiles,
   originalTaskFromTranscript,
@@ -665,6 +666,8 @@ export type DelegationRecord = {
   /** Rebound on parent rebuild while this worker is still producing rows. */
   resumeTranscript?: UiMessage[];
   taskTurnId?: string;
+  /** Task name the parent passed as `description`; absent when it sent none. */
+  taskDescription?: string;
   agentName: string;
   modelId: string;
   thinkingLevel: SubagentThinkingLevel;
@@ -6046,9 +6049,15 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
 
         const pinKey = definition.model && subagentModelKey(definition.model);
         // Smart mode: a `Task` that names no model runs on the pair's cheap half
-        // when the session configures a delegation default.
+        // when the session configures a delegation default. That default is a
+        // frozen binding key, not a preference: it has to resolve to the exact
+        // provider and model this turn's launch authorized, so a missing or
+        // drifted worker entry cannot silently fall back to the main model.
+        const workerKey = this.smartTurn?.tier === "main"
+          ? this.delegationDefaultModel?.trim() || undefined
+          : undefined;
         const effectiveModelOverride =
-          modelOverride || (resumedChain ? "" : this.delegationDefaultModel ?? "");
+          modelOverride || (resumedChain || workerKey ? "" : this.delegationDefaultModel ?? "");
         const override = effectiveModelOverride && !this.isDefinitionPinOverride(definition, effectiveModelOverride)
           ? effectiveModelOverride
           : undefined;
@@ -6056,7 +6065,39 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
         let provider: RuntimeProviderConfig | undefined;
         let selected: DelegationModelSelection | undefined;
         let modelChangedFrom: string | undefined;
-        if (resumedChain?.latestModel) {
+        if (workerKey && !resumedChain) {
+          // A smart-mode `Task` without `model` must not reuse a resumed chain's
+          // model; the pair's worker is the only allowed default here. Only the
+          // exact key resolved from this launch's snapshot is authoritative:
+          // an on-demand host grant for the alias cannot substitute a different
+          // provider or model after a catalog drift.
+          const workerBinding = this.subagentModelKeys.has(workerKey)
+            ? this.subagentProviders[workerKey]
+            : undefined;
+          provider = workerBinding && matchesDelegationModel(workerBinding, {
+            source: "override",
+            key: workerKey,
+            providerId: workerBinding.id,
+            modelId: workerBinding.modelId,
+          }) ? workerBinding : undefined;
+          const workerSlash = workerKey.indexOf("/");
+          const workerProviderPart = workerSlash > 0 ? workerKey.slice(0, workerSlash) : "";
+          const workerModelPart = workerSlash > 0 ? workerKey.slice(workerSlash + 1) : "";
+          const workerMatchesKey = Boolean(provider) &&
+            (provider!.id === workerProviderPart ||
+              provider!.vendorKey === workerProviderPart ||
+              provider!.name === workerProviderPart) &&
+            provider!.modelId === workerModelPart;
+          if (!workerMatchesKey) provider = undefined;
+          if (provider) selected = delegationModelSelection("override", workerKey, provider);
+          else {
+            process.stderr.write(
+              `[agent-runtime] smart-mode worker key unresolved session=${this.sessionId} turn=${this.turnId} key=${workerKey} catalog=${this.availableSubagentModelKeys().join(",") || "<empty>"}
+`,
+            );
+            return fail(`Smart mode's worker model "${workerKey}" is no longer available for delegation. The pair's snapshot cannot be honored for this Task, so the main model will not run it. Reopen or reselect the smart-mode pair, or use a non-smart session.`);
+          }
+        } else if (resumedChain?.latestModel) {
           selected = resumedChain.latestModel;
           provider = await awaitAuthorization(this.revalidateDelegationModel(selected, definition)).catch(() => undefined);
           if (cancelled()) return fail(parentEnded);
@@ -6085,6 +6126,13 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
             : delegationModelSelection("session", sessionKey, provider);
         }
         if (!provider || !selected) {
+          if (workerKey) {
+            process.stderr.write(
+              `[agent-runtime] smart-mode worker key mismatch session=${this.sessionId} turn=${this.turnId} key=${workerKey}
+`,
+            );
+            return fail(`Smart mode's worker model "${workerKey}" is no longer available for delegation. The pair's snapshot cannot be honored for this Task, so the main model will not run it. Reopen or reselect the smart-mode pair, or use a non-smart session.`);
+          }
           if (override) {
             const available = this.availableSubagentModelKeys();
             return fail(`Model "${override}" is not available for delegation. ${available.length ? `Available: ${available.join(", ")}.` : `${DELEGATION_DEFAULT_MODEL_GUIDANCE} ${DELEGATION_MODEL_OPT_IN_GUIDANCE}`}`);
@@ -6201,6 +6249,11 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
           resolveCompletion = resolve;
         });
         const label = typeof args.description === "string" ? args.description.trim() : "";
+        // A resume that names no task keeps the resumed run's name, so the
+        // subagent panel still shows what this chain is working on.
+        const taskDescription = label || inheritedTaskDescription({
+          resume, prior: this.delegations.get(resume), chain: resumedChain,
+        });
         const delegateSessionId = resumedChain?.delegateSessionId ?? delegationId;
         const inbox = new DelegationInbox();
         const record: DelegationRecord = {
@@ -6228,6 +6281,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
           modelSelection: selected,
           instructions: inbox,
           ...(worktreeKey ? { worktreeKey } : {}),
+          ...(taskDescription ? { taskDescription } : {}),
           ...(resumedChain ? { resumedFrom: resume } : {}),
           ...(modelChangedFrom ? { modelChangedFrom } : {}),
         };
@@ -6320,6 +6374,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
         this.delegationChains.start({
           delegateSessionId, delegationId, toolCallId, agentName: definition.name,
           originalTask: resumedChain?.originalTask ?? brief, objective: label || task,
+          ...(taskDescription ? { taskDescription } : {}),
           latestModelId: provider.modelId, latestModelKey: selected.key,
           policy, latestModel: selected, resumedFrom: resumedChain,
         });
@@ -8360,6 +8415,9 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     if (cancelled()) return false;
     const systemMessage = systemTranscriptCheckpoint(this.agent.state.messages);
     const limits = contextBudgetLimitsFor(binding.model, this.coordinator.id);
+    // Captured before any rejection returns, so the `compaction_end` below can
+    // report the size the installed checkpoint actually leaves behind.
+    let contextTokensAfterCheckpoint: number | undefined;
     // Rounds are counted from the durable transcript and the streak rides in
     // the checkpoint, so the rapid-refill breaker survives a restart (#3099).
     const rapidRefillStreak = nextRapidRefillStreak({
@@ -8368,7 +8426,8 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
       roundsSinceCheckpoint: this.roundsSinceCheckpoint(),
     });
     // Every check runs before anything is persisted: a rejected checkpoint
-    // never moves the boundary. `tokensBefore` came from the same estimator.
+    // never moves the boundary. `tokensBefore` and `measure` both come from
+    // `contextBudget`, so admission compares the same estimator on both sides.
     const admitted = admitWithRetainedTailLadder<ContextCompactionRecord>({
       checkpoint: {
         ...checkpoint,
@@ -8381,13 +8440,13 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
       shrinkRequired: this.coordinator.usesCheckpoints,
     });
     if (!admitted.ok) {
-      this.emitCompactionFailureDiagnostic(randomUUID(), "admission", checkpoint.tokensBefore, admitted.message, {
+      this.emitCompactionFailureDiagnostic(randomUUID(), "admission", tokensBefore, admitted.message, {
         admission: admitted.code, contextBefore: tokensBefore, contextAfter: admitted.after,
         hardLimit: limits.hardLimit, autoThreshold: this.coordinator.autoCompactThreshold(limits),
         summaryTokens: estimateSummaryTokens(checkpoint.summary),
         ...(strategyState ? { stagedStrategy: { pluginId: strategyState.pluginId, strategyId: strategyState.strategyId } } : {}),
       }, binding);
-      this.emitCompactionFailure(reason, checkpoint.tokensBefore, admitted.message);
+      this.emitCompactionFailure(reason, tokensBefore, admitted.message);
       return false;
     }
     // The composer would otherwise keep showing the last pre-compaction
@@ -8404,6 +8463,9 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
       return false;
     }
     // A successful append commits the boundary even if the turn was cancelled in flight.
+    // Only an installed checkpoint has an "after": a rejected or unsaved one
+    // leaves the context exactly as it was, so it reports no `tokensAfter`.
+    contextTokensAfterCheckpoint = admitted.after;
     this.activeCompaction = checkpoint;
     if (strategyState) this.pendingModelCompaction = false;
     const boundary = this.fullEntries.findIndex(entry => entry.id === checkpoint.throughMessageId);
@@ -8426,7 +8488,14 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
       type: "compaction_end",
       reason,
       ok: true,
-      tokensBefore: checkpoint.tokensBefore,
+      // Both figures come from `contextBudget`: `tokensBefore` is the
+      // admission gate's pre-compaction `build.budget.tokens`, and
+      // `tokensAfter` is the `contextBudget` that admitted the checkpoint.
+      // The persisted checkpoint's `tokensBefore` still carries the older
+      // pre-prepare `estimateContextTokens` magnitude for compatibility with
+      // already-stored checkpoints; use these event fields to compare sizes.
+      tokensBefore,
+      tokensAfter: contextTokensAfterCheckpoint,
       firstKeptMessageId: checkpoint.firstKeptMessageId,
       willRetry,
       mark: contextCompactionMark(checkpoint),

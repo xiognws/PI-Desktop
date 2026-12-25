@@ -1472,6 +1472,18 @@ snapshots. The immediate `Task` result and the lifecycle details add
 multi-turn conversation under its latest `Task` card, with no separate
 "resumed" marker.
 
+**Subagent panel task name.** A subagent panel row shows `type name · task name`:
+the agent type name plus the run's `taskDescription`, which is the `description`
+argument of the `Task` call that dispatched it. A `Task(resume)` that passes a new
+`description` shows the new name; one that omits it inherits the task name of the
+run it resumed; when no name is known the field is omitted rather than invented.
+A chain also keeps one name per run in `taskDescriptions`, keyed by that run's
+`delegationId`, so resuming an earlier `delegationId` after a restart — when live
+records are gone and the chain is rebuilt from the archived `Task` rows it reads
+on demand — still inherits that run's own name. The rebuild path fills the map in
+transcript order, so a run that named no `description` records the name it
+inherited.
+
 **Model pins.** `model: <provider>/<model>` in the frontmatter is resolved once
 per launch in Electron main, where credentials and the Pi catalog snapshot live, against
 provider id, vendor key or display name, and capped at
@@ -1925,8 +1937,8 @@ directory tree. Calls use `Read.offset/limit`, `Glob.path/limit`, and
 `Grep.path/include/outputMode/headLimit`; `filesWithMatches` or `count` avoids
 unneeded content. Workspace-relative paths remain the portable default, with a
 bounded command in the active shell only when native tools are insufficient.
-Grep uses a system `rg` when one is installed and an in-process searcher
-otherwise; the agent calls Grep rather than shelling out to `rg`. Bash must
+Grep runs entirely in process with no external `rg` dependency (ADR 0470); the
+agent calls Grep rather than shelling out to `rg`. Bash must
 still not assume `rg` is present. The agent must not repeat a search whose
 answer is already in context.
 

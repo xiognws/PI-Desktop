@@ -1398,7 +1398,8 @@ journeys cover successful reads, saves and directory browsing.
   make a persisted choice unavailable, and a project-bound Agent session is
   idle. The Windows lane exercises the multi-choice ordering.
 - **Steps**: 1) Inspect the catalog for the platform-valid IDs
-  `windows-powershell`, `windows-pwsh`, `cmd`, `git-bash`, and `bash`. 2) Verify settings
+  `windows-powershell`, `windows-pwsh`, `cmd`, `git-bash`, and `bash`, with the
+  default entry (`git-bash` on Windows) listed first. 2) Verify settings
   rejects an unavailable or wrong-platform ID. 3) Select an available shell
   and persist `defaultCommandShell`. 4) Make that persisted choice unavailable,
   restart, and verify the catalog selects the first available platform shell
@@ -2541,14 +2542,12 @@ are withdrawn with ADR 0165.
 - **Steps**: 1) Ask for `Read` of `.env`, then of `.env.example`. 2) Ask for
   `Write` to `keys/id_rsa`. 3) Run an unscoped `Grep` and `Glob` for `needle`.
   4) Run `Grep` with `path: node_modules/pkg` and with `path: generated`.
-  5) Repeat step 1 with a system `rg` installed and with
-  `PI_DESKTOP_DISABLE_RG=1`.
+  5) Confirm no external `rg` process is spawned by Grep (in-process search only).
 - **Expected**: Steps 1 and 2 fail with `WORKSPACE_PATH_DENIED`, the
   `.env.example` read succeeds, and no `keys/id_rsa` file is created. The
   unscoped search lists `notes.txt` and `.env.example` only: `.env`,
   `server.pem`, `.npmrc`, `node_modules`, `generated`, and `debug.log` are
-  absent. The explicit-path searches return one hit each. The in-process
-  walker and the `rg` fast path produce the same file set.
+  absent. The explicit-path searches return one hit each.
 - **Specs linked**: `03-runtime/15-workspace-ignore-rules.md`,
   `03-runtime/08-error-codes.md` §3.3, D032
 - **Acceptance**: B (workspace tools), Security

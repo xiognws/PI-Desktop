@@ -5,6 +5,7 @@ import {
   TOOL_RESULT_ELISION_MAX_CHARS,
   TOOL_RESULT_ELISION_PREFIX,
   elideStaleToolResults,
+  toolResultElisionEnabled,
 } from "./tool-result-elision.js";
 import { dedupeToolCallMessages } from "./tool-call-dedupe.js";
 
@@ -368,5 +369,37 @@ describe("elision wiring", () => {
       expect(source).toContain("elideStaleToolResults(");
       expect(source).toContain("toolResultElisionEnabled()");
     }
+  });
+});
+
+describe("toolResultElisionEnabled", () => {
+  it("is on by default", () => {
+    expect(toolResultElisionEnabled({})).toBe(true);
+  });
+
+  it("is off only for the documented value of the new name", () => {
+    expect(toolResultElisionEnabled({ PI_DESKTOP_TOOL_RESULT_ELISION: "0" })).toBe(false);
+    expect(toolResultElisionEnabled({ PI_DESKTOP_TOOL_RESULT_ELISION: "1" })).toBe(true);
+    expect(toolResultElisionEnabled({ PI_DESKTOP_TOOL_RESULT_ELISION: "" })).toBe(true);
+  });
+
+  it("keeps reading the old NUBO_TOOL_RESULT_ELISION name", () => {
+    expect(toolResultElisionEnabled({ NUBO_TOOL_RESULT_ELISION: "0" })).toBe(false);
+    expect(toolResultElisionEnabled({ NUBO_TOOL_RESULT_ELISION: "1" })).toBe(true);
+  });
+
+  it("prefers the new name when both are set", () => {
+    expect(
+      toolResultElisionEnabled({
+        PI_DESKTOP_TOOL_RESULT_ELISION: "0",
+        NUBO_TOOL_RESULT_ELISION: "1",
+      }),
+    ).toBe(false);
+    expect(
+      toolResultElisionEnabled({
+        PI_DESKTOP_TOOL_RESULT_ELISION: "1",
+        NUBO_TOOL_RESULT_ELISION: "0",
+      }),
+    ).toBe(true);
   });
 });

@@ -664,6 +664,25 @@ describe("SubagentScheduler", () => {
     ]);
   });
 
+  it("summary carries the task description only when the delegation has one", () => {
+    const scheduler = new SubagentScheduler();
+    const described = makeDelegation({
+      delegationId: "d-described",
+      startedAt: 2000,
+      taskDescription: "Audit RPC error mapping",
+    });
+    const plain = makeDelegation({ delegationId: "d-plain", startedAt: 1000 });
+
+    scheduler.sessionDelegations("sess-d").set("d-described", described.record);
+    scheduler.sessionDelegations("sess-d").set("d-plain", plain.record);
+
+    const [withTask, withoutTask] = scheduler.listSummaries("sess-d");
+    expect(withTask.delegationId).toBe("d-described");
+    expect(withTask.taskDescription).toBe("Audit RPC error mapping");
+    expect(withoutTask.delegationId).toBe("d-plain");
+    expect("taskDescription" in withoutTask).toBe(false);
+  });
+
   it("Stop All suppresses in-flight claimed deliveries against late requeueDeliveries and requeue preserves arrival order", async () => {
     const scheduler = new SubagentScheduler();
     const d1 = makeDelegation({ delegationId: "d1", status: "completed", result: { status: "completed", report: "r1" } });

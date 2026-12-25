@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
-import { usageForEvent, ownsUsageTurn, applyMessageUpdate, tagMessageToolLineage, toolCallLineage, type AgentEventEnvelope, type UiMessage } from "@pi-desktop/shared";
+import { usageForEvent, ownsUsageTurn, applyMessageUpdate, tagMessageToolLineage, toolCallLineage, skillReviewReports, type AgentEventEnvelope, type UiMessage } from "@pi-desktop/shared";
+import { enqueuePendingSkillReview } from "./skill-review-pending";
 import type { FinishTurn } from "./plans";
 import type { RuntimeState } from "./context";
 import type { InflightCheckpointer } from "@pi-desktop/host-runtime";
@@ -153,6 +154,16 @@ function persistAgentEvent(envelope: AgentEventEnvelope): UiMessage | undefined 
         ...(event.actions?.length ? { applied: event.actions.length, ops: event.actions } : {}),
       },
     });
+    if (skillReviewReports(event)) {
+      enqueuePendingSkillReview(envelope.sessionId, {
+        outcome: event.outcome,
+        ...(event.reason ? { reason: event.reason } : {}),
+        ...(event.actions ? { actions: event.actions } : {}),
+        ...(event.actionDetails ? { actionDetails: event.actionDetails } : {}),
+        createdAt: new Date(envelope.ts).toISOString(),
+        turnId: envelope.turnId,
+      });
+    }
     return undefined;
   }
   const event = envelope.event;

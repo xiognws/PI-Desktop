@@ -54,12 +54,14 @@ export const TOOL_RESULT_ELISION_KEEP_RECENT = 4;
 export const TOOL_RESULT_ELISION_MAX_CHARS = 120;
 
 /**
- * Rollback switch for the shipped build: `NUBO_TOOL_RESULT_ELISION=0`
- * turns elision off for the session and subagent runtimes alike. Read per
- * request, so a test can flip it without rebuilding the runtime.
+ * Rollback switch for the shipped build: `PI_DESKTOP_TOOL_RESULT_ELISION=0`
+ * turns elision off for the session and subagent runtimes alike. The older
+ * `NUBO_TOOL_RESULT_ELISION` name is still accepted as a fallback when the
+ * new name is unset. Read per request, so a test can flip it without
+ * rebuilding the runtime.
  */
 export function toolResultElisionEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
-  return env.NUBO_TOOL_RESULT_ELISION !== "0";
+  return (env.PI_DESKTOP_TOOL_RESULT_ELISION ?? env.NUBO_TOOL_RESULT_ELISION) !== "0";
 }
 
 /** Shortest first-line preview worth quoting; below it the line says nothing. */

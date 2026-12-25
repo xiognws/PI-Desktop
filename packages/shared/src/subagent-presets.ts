@@ -107,7 +107,7 @@ export const SUBAGENT_PRESETS: readonly SubagentPreset[] = [
     name: "Fixer",
     description:
       "Implement a complete multi-file change from a spec. Use when a feature or fix spans several files and the work is separable — it can write files inside the workspace while you keep working.",
-    tools: ["Read", "Glob", "Grep", "Edit", "Write", "Bash"],
+    tools: ["Read", "Glob", "Grep", "Edit", "Write", "Bash", "skill_manage"],
     body:
       `You are Fixer — a fast, focused implementation specialist. The main agent\n` +
       `delegates a complete, self-contained spec; implement it. Do not re-plan and do\n` +

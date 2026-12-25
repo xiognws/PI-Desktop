@@ -11,9 +11,11 @@ pub(crate) use std::path::{Path, PathBuf};
 // v45 records that shared project roots may exist (ADR 0249). Upstream v46
 // adds durable Goal checkpoint identity; the fork's Smart-mode snapshot
 // column moved to v47 and the durable agent memory store (ADR 0371) to v48
-// so both parallel histories converge in one chain.
+// so both parallel histories converge in one chain. v49 retires the
+// inherited Windows PowerShell default (ADR 0456), which the fork had
+// numbered v48 before sharing the range with upstream.
 /// Current SQLite schema version.
-pub const SCHEMA_VERSION: i64 = 48;
+pub const SCHEMA_VERSION: i64 = 49;
 
 /// Absolute approval deadline for a newly submitted Plan or Goal proposal.
 pub const PLAN_APPROVAL_TIMEOUT_MS: i64 = 30 * 60 * 1000;
@@ -48,6 +50,7 @@ mod session_mode_migration;
 mod session_smart_mode_migration;
 mod session_title_source_migration;
 mod shared_root_migration;
+mod shell_default_migration;
 mod tool_image_storage_migration;
 mod turn_permission_ceiling_migration;
 mod turn_steering_migration;

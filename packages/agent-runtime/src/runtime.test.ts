@@ -11108,6 +11108,11 @@ describe("DesktopAgentRuntime inline context compaction", () => {
         type: "compaction_end",
         reason: "threshold",
         ok: true,
+        // `tokensBefore` is the 240k `contextBudget` that triggered the
+        // threshold compaction; `tokensAfter` is the same estimator's size
+        // for the installed checkpoint's context.
+        tokensBefore: 240_000,
+        tokensAfter: 40_000,
         mark: {
           id: expect.any(String),
           throughMessageId: "recent-user",
@@ -11121,6 +11126,77 @@ describe("DesktopAgentRuntime inline context compaction", () => {
         },
       }),
     );
+    await runtime.dispose();
+  });
+
+  it("reports a measurable tokensAfter on compaction_end and leaves it out of failures", async () => {
+    const host = { call: vi.fn().mockResolvedValue(undefined) };
+    const onEvent = vi.fn();
+    const runtime = createRuntime({ host, onEvent, history });
+    budgetSpy(runtime);
+    const generateCompaction = vi
+      .spyOn(runtime as any, "generateCompaction")
+      .mockResolvedValueOnce(summaryResult());
+
+    await prepareRuntimeModelRequest(runtime, nextTurn);
+
+    const succeeded = onEvent.mock.calls
+      .map(([envelope]) => (envelope as any).event)
+      .filter((event) => event.type === "compaction_end" && event.ok);
+    expect(succeeded).toHaveLength(1);
+    const success = succeeded[0];
+    // Both figures are the runtime's `contextBudget` measurement: the
+    // admission gate's 240k "before" and the 40k "after" for the installed
+    // checkpoint, so they can be compared directly.
+    expect(success.tokensBefore).toBe(240_000);
+    expect(success.tokensAfter).toBe(40_000);
+    expect(success.tokensAfter).toBeLessThanOrEqual(success.tokensBefore);
+    expect(success.tokensAfter).toBe(success.mark.contextTokens);
+
+    // A compaction the provider could not summarize installs nothing, so its
+    // event must not invent an "after" size.
+    generateCompaction.mockResolvedValueOnce({
+      ok: false,
+      error: { code: "summarization_failed", message: "summary unavailable" },
+    });
+    await expect((runtime as any).runCompaction("manual", false)).resolves.toBe(false);
+
+    const failures = onEvent.mock.calls
+      .map(([envelope]) => (envelope as any).event)
+      .filter((event) => event.type === "compaction_end" && !event.ok);
+    expect(failures).not.toHaveLength(0);
+    for (const failure of failures) expect(failure).not.toHaveProperty("tokensAfter");
+    await runtime.dispose();
+  });
+
+  it("reports a post-compaction size that shrank the real context it measured", async () => {
+    // No estimator stub anywhere here: both figures are the runtime's own
+    // measurement of this session's context, before and after the checkpoint.
+    const host = { call: vi.fn().mockResolvedValue(undefined) };
+    const onEvent = vi.fn();
+    const history: UiMessage[] = Array.from({ length: 60 }, (_, index) => ({
+      id: `row-${index}`,
+      role: index % 2 === 0 ? "user" : "assistant",
+      content: `message ${index}: ${"detail ".repeat(120)}`,
+      createdAt: `2026-07-28T00:00:${String(index % 60).padStart(2, "0")}Z`,
+      status: "complete",
+    }));
+    const runtime = createRuntime({ host, onEvent, history });
+    vi.spyOn(runtime as any, "generateCompaction").mockResolvedValue({
+      ok: true,
+      value: { summary: SUMMARY, tokensBefore: 240_000 },
+    });
+
+    await expect((runtime as any).runCompaction("manual", false)).resolves.toBe(true);
+
+    const installed = onEvent.mock.calls
+      .map(([envelope]) => (envelope as any).event)
+      .find((event) => event.type === "compaction_end" && event.ok);
+    expect(installed.tokensAfter).toBeTypeOf("number");
+    expect(installed.tokensAfter).toBeGreaterThan(0);
+    // The admission gate refused any checkpoint that grew the context, so a
+    // compaction that reports a size must have made it smaller.
+    expect(installed.tokensAfter).toBeLessThanOrEqual(installed.tokensBefore);
     await runtime.dispose();
   });
 

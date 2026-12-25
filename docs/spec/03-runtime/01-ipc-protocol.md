@@ -395,6 +395,29 @@ until settlement. The parent and unselected delegates remain active. Existing
 terminal Task snapshots carry settlement through the normal persistence and
 renderer event path; no synthetic tool call is added to model history.
 
+### 5.2b subagent live summaries
+
+`pi-desktop/subagents/list` accepts `{ sessionId }` and returns
+`{ subagents: SubagentLiveSummary[], pendingDeliveryCount }`. The local Desktop
+route forwards to `agent.listSubagents` on the sidecar scheduler (Host RPC, see
+`06-host-rpc-protocol.md`) and answers an empty list for a native Pi session or
+a launch with no sidecar. `pi-desktop/subagents/event/changed` pushes
+`{ sessionId, subagents }` to the renderer whenever a delegate's snapshot
+changes; the Task dock subagents panel renders that array.
+
+A `SubagentLiveSummary` carries `delegationId`, `sessionId`, `agentName`,
+`status`, `modelId`, `thinkingLevel`, `turns`, `toolCalls`, `startedAt`, the
+optional `phase`, `activeTool`, `completedAt`, `parentToolCallId`,
+`taskTurnId`, `stopRequested`, `error`, `errorCode`, and the optional
+`taskDescription` — the task name from the `description` argument of the
+parent `Task` call that dispatched the run, omitted when no name is known. A
+`Task(resume)` that passes its own `description` reports that new name; one
+that omits it reports the name the resumed run carried, so the name resolves
+in that order (new description, the resumed run's own name, omitted). A chain
+keeps one name per run, keyed by that run's `delegationId`, so resuming an
+earlier run after a restart still resolves that run's own name. The runtime
+side of the same field is described in `02-agent-runtime.md`.
+
 ### 5.3 abort
 
 ```ts
@@ -824,7 +847,8 @@ type AgentEvent =
      reason: "manual" | "threshold" | "overflow" }
  | { type: "compaction_end";
      reason: "manual" | "threshold" | "overflow";
-     ok: boolean; tokensBefore?: number; firstKeptMessageId?: string;
+     ok: boolean; tokensBefore?: number; tokensAfter?: number;
+     firstKeptMessageId?: string;
      willRetry: boolean; fallback?: "retained_tail";
      mark?: { id: string; throughMessageId: string;
               generation: number; summaryTokens: number;
@@ -896,6 +920,20 @@ far larger than an event should be — and is instead read from
 New automatic and manual checkpoint failures produce `compaction_end` with
 `ok: false`, no new mark and no continuation on reduced or unchanged history.
 An ordinary plugin projection is request-only and emits no checkpoint mark.
+
+`compaction_end.tokensBefore` and `tokensAfter` both come from the runtime's
+`contextBudget` estimator: `tokensBefore` is the pre-compaction `contextBudget`
+that fed the admission gate (`build.budget.tokens`), and `tokensAfter` is the
+`contextBudget` measurement that admitted the installed checkpoint. They are
+therefore directly comparable, and `tokensAfter <= tokensBefore` for an
+admitted checkpoint. The checkpoint's persisted `tokensBefore` is **not**
+changed: it still stores the pre-prepare `estimateContextTokens` figure from
+`prepareCompaction` so already-stored checkpoints keep their original meaning;
+consumers that need a comparable before/after pair must use the event fields.
+`tokensAfter` is present only on a successful checkpoint: a rejected, unsaved,
+or failed compaction moved nothing and reports no `tokensAfter`. Both fields
+are additive, so consumers must tolerate their absence on older sidecars and
+on failure events.
 
 Provider `error` events may include bounded diagnostic fields in
 `AppError.details`: `phase` (`request` or `stream`), `providerStatus`,

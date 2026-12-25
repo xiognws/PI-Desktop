@@ -446,6 +446,9 @@ impl Database {
         if conn.query_row("PRAGMA user_version", [], |row| row.get::<_, i64>(0))? == 47 {
             super::memory_store_migration::migrate(&conn, path)?;
         }
+        if conn.query_row("PRAGMA user_version", [], |row| row.get::<_, i64>(0))? == 48 {
+            super::shell_default_migration::migrate_v48_to_v49(&conn, path)?;
+        }
         let db = Self { conn, data_dir };
         db.boot_maintenance()?;
         crate::session_collaboration::recover(&db)?;

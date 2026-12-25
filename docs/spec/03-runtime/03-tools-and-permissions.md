@@ -131,7 +131,7 @@ Let the agent get things done, but stay under control by default.
 | `Read` | low | Read files within the workspace; returns line-numbered content and a `[path#TAG]` header |
 | `new_context` | low | Start a new context window at the next turn boundary; takes no parameters and changes no environment state |
 | `Glob` | low | List files by pattern |
-| `Grep` | low | Content search; uses system `rg` when installed, else in-process; mints a per-file `tag` |
+| `Grep` | low | Content search; runs in-process with no external `rg` binary; mints a per-file `tag` |
 | `BrowserPreview` | low | Open a workspace-relative preview in the bundled Browser plugin (fails if `pi.browser` is disabled) |
 | `EnterPlanMode` | low | Move the same Agent from Agent or PTC to Plan after host validation |
 | `SubmitPlan` | low | Preserve exact Markdown bytes in a new `.pi/plan/*.md` artifact and request approval |
@@ -857,7 +857,12 @@ Host execution baseline:
   without triggering `hasNewContext` auto-reveal), a flush progress bar, and a
   Hide completed toggle. `Subagents` lists live and settled subagents from the
   sidecar `SubagentScheduler`, opens/focuses the right-side WorkPanel tab on
-  click, and offers Stop only for running items. `Tasks` expands one inline
+  click, and offers Stop only for running items. Each `Subagents` row prints the
+  delegate's type name and its task name as `type name · task name`, where the
+  task name is the `description` argument of the `Task` call that dispatched
+  it. A `Task(resume)` that omits `description` inherits the task name of the
+  run it resumed; a row with no known task name prints the type name alone,
+  with no separator. `Tasks` expands one inline
   `184px` auto-scrolling output viewport (`role="log"`, pause-on-scroll-up with
   floating `Follow latest` button) reading incremental `stdoutOffset` /
   `stderrOffset` deltas with independent `stdoutReset` / `stderrReset` tracking.
@@ -918,7 +923,11 @@ Host execution baseline:
   and stopping can be retried.
 
 Shell catalog (D190) exposes the stable IDs `windows-powershell`, `windows-pwsh`,
-`cmd`, `git-bash`, and `bash` where supported by the platform. The host persists
+`cmd`, `git-bash`, and `bash` where supported by the platform. Windows defaults
+to `git-bash` (ADR 0406); other platforms default to `bash`. A persisted
+`windows-powershell` default inherited from older builds is rewritten to the
+platform default by the v48→v49 migration (ADR 0456); other persisted choices
+survive. The host persists
 `defaultCommandShell`; if that persisted choice later becomes unavailable, the
 effective catalog selection intentionally falls back to the first available
 platform shell. A turn pins the effective shell ID and dialect. `Bash` remains
@@ -929,8 +938,9 @@ wrong-platform IDs with `COMMAND_SHELL_INVALID`. No arbitrary executable path
 or executable path hash is accepted as shell identity.
 
 1. `PI_DESKTOP_BASH` env override (path to a bash executable)
-2. Unix: well-known locations (`/bin/bash`, `/usr/bin/bash`, `/usr/local/bin/bash`, Homebrew), then PATH
-3. Windows: `bash.exe` from Git for Windows — derived from the `git` on PATH, then standard install dirs, then PATH excluding the WSL launcher in `System32`
+2. The bundled MinGit `bash.exe`, when the main process exports `PI_DESKTOP_BUNDLED_BASH` (ADR 0458)
+3. Unix: well-known locations (`/bin/bash`, `/usr/bin/bash`, `/usr/local/bin/bash`, Homebrew), then PATH
+4. Windows: `bash.exe` from Git for Windows — derived from the `git` on PATH, then standard install dirs, then PATH excluding the WSL launcher in `System32`
 
 - Unix invokes `bash -lc` (login shell keeps profile PATH for Finder/Dock launches); Windows invokes `bash -c` with `CREATE_NO_WINDOW`. The hidden host-core runner that owns the command tree is created with `CREATE_NO_WINDOW` and, only when the job that contains the host grants `JOB_OBJECT_LIMIT_BREAKAWAY_OK`, with `CREATE_BREAKAWAY_FROM_JOB`; it is then assigned to its own kill-on-close Job Object. Requesting the breakaway from the host's own job keeps a launcher or policy Job around the Desktop process from becoming the runner's termination scope. When that job withholds `JOB_OBJECT_LIMIT_BREAKAWAY_OK`, the flag is omitted and the runner joins the host-owned job as a nested job, because `CreateProcess` fails with `ERROR_ACCESS_DENIED` for a breakaway the job forbids; the shell itself stays inside the host-owned job either way, so timeout and abort still terminate the complete command tree.
 - On Unix, the Bash tool additionally probes the user's login shell for its

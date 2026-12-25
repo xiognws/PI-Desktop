@@ -9,6 +9,7 @@ import {
   MAX_LARGE_PASTE_THRESHOLD,
   MIN_LARGE_PASTE_THRESHOLD,
   normalizeLargePasteThreshold,
+  orderCommandShellChoicesForDisplay,
 } from "@pi-desktop/shared";
 import { api } from "../../lib/api";
 import { resolveContextUsageDisplay } from "../../lib/context-usage";
@@ -226,15 +227,17 @@ export function CommandShellRow({
             value={selectedId}
             busy={saving}
             onChange={(value) => void onChange(value)}
-            options={catalog.choices.map((choice) => ({
-              id: choice.id,
-              label: `${choice.label}${
-                choice.available
-                  ? ""
-                  : ` - ${t("settings.commandShellUnavailable")}`
-              }`,
-              disabled: !choice.available,
-            }))}
+            options={orderCommandShellChoicesForDisplay(catalog.choices).map(
+              (choice) => ({
+                id: choice.id,
+                label: `${choice.label}${
+                  choice.available
+                    ? ""
+                    : ` - ${t("settings.commandShellUnavailable")}`
+                }`,
+                disabled: !choice.available,
+              }),
+            )}
           />
         )}
         {effectiveStatus ? (
