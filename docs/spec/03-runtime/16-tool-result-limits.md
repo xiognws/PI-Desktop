@@ -149,8 +149,10 @@ the full messages and before `convertToLlm`:
   Errors map to `SESSION_NOT_FOUND` (1007), `CALL_NOT_FOUND`,
   `CALL_HAS_NO_RESULT`, `OFFSET_PAST_END` (1002), or `READBACK_UNAVAILABLE`
   (1000).
-- **Rollback switches:** `NUBO_TOOL_RESULT_BOUNDING=0` and
-  `NUBO_TOOL_RESULT_ELISION=0` disable the respective pass per request. Both
+- **Rollback switches:** `PI_DESKTOP_TOOL_RESULT_BOUNDING=0` and
+  `PI_DESKTOP_TOOL_RESULT_ELISION=0` disable the respective pass per request;
+  the older `NUBO_TOOL_RESULT_BOUNDING` / `NUBO_TOOL_RESULT_ELISION` names are
+  still read as a fallback when the new name is unset. Both
   passes act on the provider view only: the transcript, compaction input, and
   rendered UI keep the full result.
 
