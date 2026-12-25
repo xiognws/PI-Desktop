@@ -343,6 +343,13 @@ export type AgentEvent =
       reason: ContextCompactionReason;
       ok: boolean;
       tokensBefore?: number;
+      /**
+       * Size of the installed context after the checkpoint, measured by the
+       * same estimator that produced `tokensBefore` so the two are
+       * comparable. Present only on a successful checkpoint: a failed or
+       * rejected compaction moved nothing, so it carries no `tokensAfter`.
+       */
+      tokensAfter?: number;
       firstKeptMessageId?: string;
       willRetry: boolean;
       fallback?: ContextCompactionFallback;

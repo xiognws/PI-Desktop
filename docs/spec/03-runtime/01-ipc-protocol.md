@@ -824,7 +824,8 @@ type AgentEvent =
      reason: "manual" | "threshold" | "overflow" }
  | { type: "compaction_end";
      reason: "manual" | "threshold" | "overflow";
-     ok: boolean; tokensBefore?: number; firstKeptMessageId?: string;
+     ok: boolean; tokensBefore?: number; tokensAfter?: number;
+     firstKeptMessageId?: string;
      willRetry: boolean; fallback?: "retained_tail";
      mark?: { id: string; throughMessageId: string;
               generation: number; summaryTokens: number;
@@ -896,6 +897,20 @@ far larger than an event should be — and is instead read from
 New automatic and manual checkpoint failures produce `compaction_end` with
 `ok: false`, no new mark and no continuation on reduced or unchanged history.
 An ordinary plugin projection is request-only and emits no checkpoint mark.
+
+`compaction_end.tokensBefore` and `tokensAfter` both come from the runtime's
+`contextBudget` estimator: `tokensBefore` is the pre-compaction `contextBudget`
+that fed the admission gate (`build.budget.tokens`), and `tokensAfter` is the
+`contextBudget` measurement that admitted the installed checkpoint. They are
+therefore directly comparable, and `tokensAfter <= tokensBefore` for an
+admitted checkpoint. The checkpoint's persisted `tokensBefore` is **not**
+changed: it still stores the pre-prepare `estimateContextTokens` figure from
+`prepareCompaction` so already-stored checkpoints keep their original meaning;
+consumers that need a comparable before/after pair must use the event fields.
+`tokensAfter` is present only on a successful checkpoint: a rejected, unsaved,
+or failed compaction moved nothing and reports no `tokensAfter`. Both fields
+are additive, so consumers must tolerate their absence on older sidecars and
+on failure events.
 
 Provider `error` events may include bounded diagnostic fields in
 `AppError.details`: `phase` (`request` or `stream`), `providerStatus`,

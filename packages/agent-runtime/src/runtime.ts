@@ -8327,6 +8327,9 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
   ): Promise<boolean> {
     const systemMessage = systemTranscriptCheckpoint(this.agent.state.messages);
     const limits = contextBudgetLimitsFor(binding.model);
+    // Captured before any rejection returns, so the `compaction_end` below can
+    // report the size the installed checkpoint actually leaves behind.
+    let contextTokensAfterCheckpoint: number | undefined;
     // Rounds are counted from the durable transcript and the streak rides in
     // the checkpoint, so the rapid-refill breaker survives a restart (#3099).
     const rapidRefillStreak = nextRapidRefillStreak({
@@ -8335,7 +8338,8 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
       roundsSinceCheckpoint: this.roundsSinceCheckpoint(),
     });
     // Every check runs before anything is persisted: a rejected checkpoint
-    // never moves the boundary. `tokensBefore` came from the same estimator.
+    // never moves the boundary. `tokensBefore` and `measure` both come from
+    // `contextBudget`, so admission compares the same estimator on both sides.
     const admitted = admitWithRetainedTailLadder<ContextCompactionRecord>({
       checkpoint: {
         ...checkpoint,
@@ -8348,13 +8352,13 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
       shrinkRequired: this.coordinator.usesCheckpoints,
     });
     if (!admitted.ok) {
-      this.emitCompactionFailureDiagnostic(randomUUID(), "admission", checkpoint.tokensBefore, admitted.message, {
+      this.emitCompactionFailureDiagnostic(randomUUID(), "admission", tokensBefore, admitted.message, {
         admission: admitted.code, contextBefore: tokensBefore, contextAfter: admitted.after,
         hardLimit: limits.hardLimit, autoThreshold: automaticCompactionThresholdFor(limits),
         summaryTokens: estimateSummaryTokens(checkpoint.summary),
         ...(strategyState ? { stagedStrategy: { pluginId: strategyState.pluginId, strategyId: strategyState.strategyId } } : {}),
       }, binding);
-      this.emitCompactionFailure(reason, checkpoint.tokensBefore, admitted.message);
+      this.emitCompactionFailure(reason, tokensBefore, admitted.message);
       return false;
     }
     // The composer would otherwise keep showing the last pre-compaction
@@ -8375,9 +8379,12 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
         ...(strategyState ? { strategyState } : {}),
       });
     } catch {
-      this.emitCompactionFailure(reason, checkpoint.tokensBefore, "Could not save the context checkpoint");
+      this.emitCompactionFailure(reason, tokensBefore, "Could not save the context checkpoint");
       return false;
     }
+    // Only an installed checkpoint has an "after": a rejected or unsaved one
+    // leaves the context exactly as it was, so it reports no `tokensAfter`.
+    contextTokensAfterCheckpoint = admitted.after;
 
     this.activeCompaction = checkpoint;
     if (strategyState) this.pendingModelCompaction = false;
@@ -8400,7 +8407,14 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
       type: "compaction_end",
       reason,
       ok: true,
-      tokensBefore: checkpoint.tokensBefore,
+      // Both figures come from `contextBudget`: `tokensBefore` is the
+      // admission gate's pre-compaction `build.budget.tokens`, and
+      // `tokensAfter` is the `contextBudget` that admitted the checkpoint.
+      // The persisted checkpoint's `tokensBefore` still carries the older
+      // pre-prepare `estimateContextTokens` magnitude for compatibility with
+      // already-stored checkpoints; use these event fields to compare sizes.
+      tokensBefore,
+      tokensAfter: contextTokensAfterCheckpoint,
       firstKeptMessageId: checkpoint.firstKeptMessageId,
       willRetry,
       mark: contextCompactionMark(checkpoint),
