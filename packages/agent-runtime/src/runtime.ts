@@ -6058,11 +6058,11 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
         let selected: DelegationModelSelection | undefined;
         let modelChangedFrom: string | undefined;
         if (workerKey && !resumedChain) {
-          // A smart-mode `Task` without `model` must not reuse a resumed chain's
-          // model; the pair's worker is the only allowed default here. Only the
-          // exact key resolved from this launch's snapshot is authoritative:
-          // an on-demand host grant for the alias cannot substitute a different
-          // provider or model after a catalog drift.
+          // Smart mode's orchestrating half delegates to the pair's worker.
+          // Only the exact snapshot key is authoritative: an on-demand host
+          // grant for the alias cannot substitute a different provider or
+          // model after a catalog drift. A resumed chain is handled below
+          // and keeps its own recorded model.
           const workerBinding = this.subagentModelKeys.has(workerKey)
             ? this.subagentProviders[workerKey]
             : undefined;
@@ -6072,14 +6072,16 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
             providerId: workerBinding.id,
             modelId: workerBinding.modelId,
           }) ? workerBinding : undefined;
-          const workerSlash = workerKey.indexOf("/");
-          const workerProviderPart = workerSlash > 0 ? workerKey.slice(0, workerSlash) : "";
-          const workerModelPart = workerSlash > 0 ? workerKey.slice(workerSlash + 1) : "";
-          const workerMatchesKey = Boolean(provider) &&
-            (provider!.id === workerProviderPart ||
-              provider!.vendorKey === workerProviderPart ||
-              provider!.name === workerProviderPart) &&
-            provider!.modelId === workerModelPart;
+          // Verify the binding actually stands for this key by reconstructing
+          // it from the binding's identity fields. Parsing the key with
+          // indexOf("/") is wrong when the provider part contains "/" (a
+          // user-defined name or a model id with a route path); reconstruction
+          // is unambiguous because we compare the full key, not a split.
+          const workerMatchesKey = Boolean(provider) && (
+            (provider!.vendorKey !== undefined && `${provider!.vendorKey}/${provider!.modelId}` === workerKey) ||
+            `${provider!.name}/${provider!.modelId}` === workerKey ||
+            `${provider!.id}/${provider!.modelId}` === workerKey
+          );
           if (!workerMatchesKey) provider = undefined;
           if (provider) selected = delegationModelSelection("override", workerKey, provider);
           else {

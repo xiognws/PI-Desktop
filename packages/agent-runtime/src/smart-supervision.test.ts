@@ -346,4 +346,44 @@ describe("Smart mode supervision in the runtime", () => {
     expect(f.requests).toHaveLength(2);
     expect(f.requests.every((request) => request.model === "main")).toBe(true);
   });
+
+  it("resolves a worker key whose provider part contains a slash", async () => {
+    // Regression: the worker key was split with indexOf("/"), which breaks
+    // when the provider part (name or vendorKey) contains "/" — e.g. a
+    // user-defined provider named "my/provider". The key "my/provider/worker"
+    // was split into providerPart="my", modelPart="provider/worker", and the
+    // binding check failed even though the binding was correct.
+    // The fix reconstructs the key from the binding's fields instead of parsing.
+    let executed = 0;
+    const f = await modelServer((req, res, index) => {
+      if (index === 1) {
+        return reply(res, req.model, "", [{ name: "Task", args: { agent: "fixer", task: "Inspect the fixture." } }]);
+      }
+      if (req.model === "worker") {
+        executed += 1;
+      }
+      reply(res, req.model, "Delegated.");
+    });
+    // Create a provider whose name contains "/" — the key will be
+    // "my/provider/worker" (name/modelId), which has two slashes.
+    const slashProvider = { ...f.provider("worker"), name: "my/provider" };
+    const { runtime, events } = session(
+      f.provider("main"),
+      (method) => {
+        if (method === "tools.execute") return { ok: true, content: "ran" };
+        return undefined;
+      },
+      {
+        smartTurn: { tier: "main", reason: "first-turn" },
+        delegationDefaultModel: "my/provider/worker",
+        subagentProviders: { "my/provider/worker": slashProvider },
+        subagentModelKeys: ["my/provider/worker"],
+      },
+    );
+    await runtime.prompt("Fix the failing test", "user-1", "turn-1");
+    // The Task should have been delegated to the worker, not refused.
+    expect(toolEnds(events).some((event) => event.isError && textOf(event.result).includes("not available for delegation"))).toBe(false);
+    expect(executed).toBeGreaterThan(0);
+    expect(f.requests.some((request) => request.model === "worker")).toBe(true);
+  });
 });
