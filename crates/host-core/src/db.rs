@@ -27,6 +27,7 @@ mod backup;
 mod completion_report_migration;
 mod context_strategy_migration;
 mod epoch_migration;
+mod legacy_database_file;
 mod legacy_goal_migration;
 mod memory_store_migration;
 mod migrations;

@@ -284,8 +284,10 @@ selected volume refuses startup rather than creating a blank profile elsewhere.
 If the managed installation's default data root is missing, startup pauses before
 loading app services and offers two recovery choices: create a fresh default data
 root or select an existing PI-Desktop storage root. The selected location must
-contain `data/pi.sqlite` or be the data directory containing `pi.sqlite`; its
-pointer is written only after validation. A sibling `browser/` directory is used
+contain `data/pi.sqlite` or be the data directory containing `pi.sqlite`; a
+directory holding only the previous product line's `nubo.sqlite` is accepted as
+well (ADR 0476). Its pointer is written only after validation. A sibling
+`browser/` directory is used
 when present, otherwise the installation's current browser root is retained.
 Dismissal exits without changing the pointer or creating a profile. Missing custom
 roots and pending cache/backup maintenance continue to refuse startup. A queued
@@ -319,6 +321,28 @@ keeps the same tree in `~/.pi-desktop-dev`, because a shipped app and a
 `pnpm dev` host are two installations that have to run at the same time (D599,
 ADR 0094). `PI_DESKTOP_DATA_DIR` replaces either root outright and is resolved
 to an absolute path before it reaches host-core as a child-process variable.
+
+### Legacy database file adoption (ADR 0476)
+
+The release line shipped under the previous product name kept its database in
+`<data>/data/nubo.sqlite` — same data tree, different index file name. Before
+the first connection is opened, host-core resolves the live database and carries
+the legacy history into it (`crates/host-core/src/db/legacy_database_file.rs`):
+
+- only `nubo.sqlite` exists → it is renamed to `pi.sqlite` together with its
+  `-wal`/`-shm` sidecars;
+- both exist → the live file stays only when it already holds every legacy
+  session and is at least as recent; otherwise the legacy file takes over and
+  the superseded live file is archived as `pi.sqlite.pre-legacy-<millis>.bak`
+  (with sidecars) instead of being deleted;
+- both exist and the live file already holds the legacy sessions → its missing
+  projects are created (an existing project with the same normalized path is
+  reused) and each session's `project_id` is filled from the legacy link, then
+  the legacy file is retired as `nubo.sqlite.imported-<millis>.bak`;
+- a legacy file below schema v7 or above `SCHEMA_VERSION` is left untouched.
+
+Recency is read from the history, not from file timestamps, and the legacy file
+is consumed, so the step runs once. Nothing creates `nubo.sqlite` again.
 
 ```text
 ~/.pi-desktop/

@@ -159,7 +159,11 @@ fn repair_legacy_schema(conn: &Connection, schema_version: i64) -> Result<()> {
 
 impl Database {
     pub fn open_in_dir(data_dir: &Path) -> Result<Self> {
-        Self::open(&data_dir.join("pi.sqlite"))
+        // A profile that predates the current product name keeps its database
+        // under the legacy file name; take it over before opening, so an
+        // upgrade never starts next to the user's own history.
+        super::legacy_database_file::adopt_legacy_database_file(data_dir)?;
+        Self::open(&data_dir.join(super::legacy_database_file::DATABASE_FILE))
     }
 
     /// Open a specific database file, bootstrapping the latest schema on a

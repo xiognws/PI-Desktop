@@ -38,12 +38,24 @@ function isFile(path: string): boolean {
   }
 }
 
+/**
+ * Database files that make a directory an existing profile: the one this build
+ * owns, and the one the release under the previous product name wrote. A user
+ * pointing the recovery picker at an older storage root must be accepted, and
+ * host-core adopts the legacy file on the first open.
+ */
+const PROFILE_DATABASE_FILES = ["pi.sqlite", "nubo.sqlite"] as const;
+
+function hasProfileDatabase(directory: string): boolean {
+  return PROFILE_DATABASE_FILES.some((name) => isFile(join(directory, name)));
+}
+
 async function rootsAtExistingProfile(selectedPath: string, fallbackBrowser: string): Promise<StorageRoots | null> {
   if (!isDirectory(selectedPath)) return null;
   const selectedRoot = await realpath(selectedPath);
   const nestedData = join(selectedRoot, "data");
-  const isStorageRoot = isDirectory(nestedData) && isFile(join(nestedData, "pi.sqlite"));
-  const isDataRoot = isFile(join(selectedRoot, "pi.sqlite"));
+  const isStorageRoot = isDirectory(nestedData) && hasProfileDatabase(nestedData);
+  const isDataRoot = hasProfileDatabase(selectedRoot);
   if (!isStorageRoot && !isDataRoot) return null;
 
   const data = isStorageRoot ? nestedData : selectedRoot;
