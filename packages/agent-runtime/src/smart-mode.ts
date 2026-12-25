@@ -56,6 +56,18 @@ The conversation is understood once by you and executed by the worker, package b
 package, with each report judged before the next package starts.`;
 
 /**
+ * The read-only verification tools a project gate (ThinkRail's `spec_validate`)
+ * names in its own refusal, spelled exactly.
+ *
+ * Enumerated by exact name and NEVER by a `spec_` prefix: the write siblings
+ * `spec_create`, `spec_update` and `spec_delete` share that prefix and stay with
+ * the worker on purpose, so a prefix test would hand the orchestrator half the
+ * ability to mutate the spec it is supposed to delegate. This list is also the
+ * only set a `plugin_`-prefixed name may match — see `keepsWithOrchestrator`.
+ */
+const READ_ONLY_SPEC_TOOLS = ["spec_validate", "spec_get", "spec_grep", "spec_graph"];
+
+/**
  * Tools an orchestrating turn may call itself.
  *
  * The list is read-only by construction, plus the planning / asking /
@@ -89,13 +101,10 @@ export const ORCHESTRATOR_TOOLS: readonly string[] = [
   "Read",
   "Grep",
   "Glob",
-  // Plugin-contributed read-only inspection tools a gate can name in its own
-  // refusal. Their write siblings (`spec_create`, `spec_update`,
-  // `spec_delete`) stay with the worker on purpose.
-  "spec_validate",
-  "spec_get",
-  "spec_grep",
-  "spec_graph",
+  // Plugin-contributed read-only verification a gate can name in its own
+  // refusal; the write siblings (`spec_create`, `spec_update`, `spec_delete`)
+  // stay with the worker on purpose.
+  ...READ_ONLY_SPEC_TOOLS,
 ];
 
 /**
@@ -105,18 +114,49 @@ export const ORCHESTRATOR_TOOLS: readonly string[] = [
  */
 export const DELEGATION_GATE_FALLBACK_FAILURES = 2;
 
+/**
+ * Prefix `pluginToolName()` (packages/plugin-sdk/src/index.ts) puts in front of
+ * every plugin tool before the model ever sees it: `plugin_` + the plugin id
+ * with every non-alphanumeric turned into `_` + `_` + the same for the tool
+ * name. ThinkRail's `spec_validate` therefore reaches this gate as
+ * `plugin_pi_thinkrail_spec_validate`, so a bare `spec_validate` comparison can
+ * never match in production.
+ *
+ * The prefix is not reversible on its own: sanitising the plugin id injects
+ * underscores of its own (`pi.thinkrail` -> `pi_thinkrail`), so the boundary
+ * between the plugin segment and the tool name is not recoverable from the
+ * string alone. What is recoverable, and all this needs, is that a prefixed name
+ * is a plugin tool at all — which is exactly why a prefixed name is matched only
+ * against `READ_ONLY_SPEC_TOOLS`: never the `Task*` verbs the orchestrator
+ * delegates with (a plugin must not be able to impersonate its own routing),
+ * never its planning / asking / remembering helpers, and never a tool that
+ * writes. A plugin tool can therefore only ever reach the read-only set.
+ */
+const PLUGIN_TOOL_PREFIX = "plugin_";
+
 /** Whether the orchestrating half may call `name` itself. */
 export function keepsWithOrchestrator(name: string): boolean {
   const lowered = name.toLowerCase();
   if (lowered.startsWith("task")) return true;
-  // Names arrive bare (`Read`, `spec_validate`). If a plugin ever registers
-  // under a namespaced id (`pi.thinkrail:spec_validate`), match the trailing
-  // segment too, so the comparison keeps the shape the allowlist is written
-  // in and a namespaced gate tool cannot silently fall back to refusal.
+  // A name reaches the gate in one of three shapes: bare (`Read`,
+  // `spec_validate`), in the model-visible plugin form
+  // (`plugin_pi_thinkrail_spec_validate`), or `:`-namespaced by a host that
+  // registers a plugin under its id (`pi.thinkrail:spec_validate`). Compare the
+  // exact allowlist entry in each shape, so a gate's named precondition stays
+  // satisfiable instead of deadlocking the turn.
+  const shapes = [lowered];
+  if (lowered.startsWith(PLUGIN_TOOL_PREFIX)) {
+    // Strip the plugin segment by taking the tool name as the trailing
+    // `_`-separated segment: `plugin_pi_thinkrail_spec_validate` ->
+    // `spec_validate`. Only the read-only entries are candidates.
+    const afterPrefix = lowered.slice(PLUGIN_TOOL_PREFIX.length);
+    for (const tool of READ_ONLY_SPEC_TOOLS) {
+      if (afterPrefix.endsWith(`_${tool.toLowerCase()}`)) shapes.push(tool.toLowerCase());
+    }
+  }
   const bare = lowered.slice(lowered.lastIndexOf(":") + 1);
-  return ORCHESTRATOR_TOOLS.some(
-    (tool) => tool.toLowerCase() === lowered || tool.toLowerCase() === bare,
-  );
+  if (bare !== lowered) shapes.push(bare);
+  return ORCHESTRATOR_TOOLS.some((tool) => shapes.includes(tool.toLowerCase()));
 }
 
 /** What the model reads when it reaches for a worker's tool itself. */
