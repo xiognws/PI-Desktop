@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Policy-Sync: 2026-12-24.2
+Policy-Sync: 2026-12-25.1
 
 Mandatory rules for AI coding agents working in PI-Desktop.
 
@@ -98,6 +98,10 @@ This repository runs in **local fork mode**:
 - `origin` is the user's own fork (`https://github.com/xiognws/PI-Desktop.git`).
   The upstream repository (`vastsa/PI-Desktop`) is NOT a configured remote and
   must never be pushed to.
+- The two repositories are **one-way**: upstream (`vastsa/PI-Desktop`) updates
+  are fetched and merged only into local `main`, and local changes are
+  committed and pushed only to `origin/main` (`xiognws/PI-Desktop`). Nothing
+  produced in this fork — branch, commit, or PR — is ever sent to upstream.
 - All fetch/pull/push traffic for this repository goes through the GitHub
   proxy `https://gh-proxy.com/`; `origin` (fetch and push) is
   `https://gh-proxy.com/https://github.com/xiognws/PI-Desktop.git`.
