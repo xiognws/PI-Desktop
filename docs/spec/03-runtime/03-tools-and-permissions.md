@@ -857,7 +857,12 @@ Host execution baseline:
   without triggering `hasNewContext` auto-reveal), a flush progress bar, and a
   Hide completed toggle. `Subagents` lists live and settled subagents from the
   sidecar `SubagentScheduler`, opens/focuses the right-side WorkPanel tab on
-  click, and offers Stop only for running items. `Tasks` expands one inline
+  click, and offers Stop only for running items. Each `Subagents` row prints the
+  delegate's type name and its task name as `type name · task name`, where the
+  task name is the `description` argument of the `Task` call that dispatched
+  it. A `Task(resume)` that omits `description` inherits the task name of the
+  run it resumed; a row with no known task name prints the type name alone,
+  with no separator. `Tasks` expands one inline
   `184px` auto-scrolling output viewport (`role="log"`, pause-on-scroll-up with
   floating `Follow latest` button) reading incremental `stdoutOffset` /
   `stderrOffset` deltas with independent `stdoutReset` / `stderrReset` tracking.

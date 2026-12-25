@@ -395,6 +395,29 @@ until settlement. The parent and unselected delegates remain active. Existing
 terminal Task snapshots carry settlement through the normal persistence and
 renderer event path; no synthetic tool call is added to model history.
 
+### 5.2b subagent live summaries
+
+`pi-desktop/subagents/list` accepts `{ sessionId }` and returns
+`{ subagents: SubagentLiveSummary[], pendingDeliveryCount }`. The local Desktop
+route forwards to `agent.listSubagents` on the sidecar scheduler (Host RPC, see
+`06-host-rpc-protocol.md`) and answers an empty list for a native Pi session or
+a launch with no sidecar. `pi-desktop/subagents/event/changed` pushes
+`{ sessionId, subagents }` to the renderer whenever a delegate's snapshot
+changes; the Task dock subagents panel renders that array.
+
+A `SubagentLiveSummary` carries `delegationId`, `sessionId`, `agentName`,
+`status`, `modelId`, `thinkingLevel`, `turns`, `toolCalls`, `startedAt`, the
+optional `phase`, `activeTool`, `completedAt`, `parentToolCallId`,
+`taskTurnId`, `stopRequested`, `error`, `errorCode`, and the optional
+`taskDescription` — the task name from the `description` argument of the
+parent `Task` call that dispatched the run, omitted when no name is known. A
+`Task(resume)` that passes its own `description` reports that new name; one
+that omits it reports the name the resumed run carried, so the name resolves
+in that order (new description, the resumed run's own name, omitted). A chain
+keeps one name per run, keyed by that run's `delegationId`, so resuming an
+earlier run after a restart still resolves that run's own name. The runtime
+side of the same field is described in `02-agent-runtime.md`.
+
 ### 5.3 abort
 
 ```ts

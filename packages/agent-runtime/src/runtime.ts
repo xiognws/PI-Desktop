@@ -275,6 +275,7 @@ import { retainedTailForContext } from "./checkpoint-retained-tail.js";
 import { readArchivedTaskRows } from "./session-history-archive.js";
 import {
   extractReadFiles,
+  inheritedTaskDescription,
   isReadOnlyToolName,
   listedReadFiles,
   originalTaskFromTranscript,
@@ -666,6 +667,8 @@ export type DelegationRecord = {
   /** Rebound on parent rebuild while this worker is still producing rows. */
   resumeTranscript?: UiMessage[];
   taskTurnId?: string;
+  /** Task name the parent passed as `description`; absent when it sent none. */
+  taskDescription?: string;
   agentName: string;
   modelId: string;
   thinkingLevel: SubagentThinkingLevel;
@@ -6224,6 +6227,11 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
           resolveCompletion = resolve;
         });
         const label = typeof args.description === "string" ? args.description.trim() : "";
+        // A resume that names no task keeps the resumed run's name, so the
+        // subagent panel still shows what this chain is working on.
+        const taskDescription = label || inheritedTaskDescription({
+          resume, prior: this.delegations.get(resume), chain: resumedChain,
+        });
         const delegateSessionId = resumedChain?.delegateSessionId ?? delegationId;
         const inbox = new DelegationInbox();
         const record: DelegationRecord = {
@@ -6251,6 +6259,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
           modelSelection: selected,
           instructions: inbox,
           ...(worktreeKey ? { worktreeKey } : {}),
+          ...(taskDescription ? { taskDescription } : {}),
           ...(resumedChain ? { resumedFrom: resume } : {}),
           ...(modelChangedFrom ? { modelChangedFrom } : {}),
         };
@@ -6343,6 +6352,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
         this.delegationChains.start({
           delegateSessionId, delegationId, toolCallId, agentName: definition.name,
           originalTask: resumedChain?.originalTask ?? brief, objective: label || task,
+          ...(taskDescription ? { taskDescription } : {}),
           latestModelId: provider.modelId, latestModelKey: selected.key,
           policy, latestModel: selected, resumedFrom: resumedChain,
         });

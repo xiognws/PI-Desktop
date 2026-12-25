@@ -69,7 +69,15 @@ export type DelegationChain = {
   /** Settled `delegationId` of the chain's latest run, for the prompt listing. */
   latestDelegationId?: string;
   /** Latest run's one-line objective, from the `description` or `task` text. */
+  /** Latest run's one-line objective, from the `description` or `task` text. */
   latestObjective?: string;
+  /** `description` the latest run's call carried, when it carried one. A
+   * resume that omits `description` inherits this as its panel task name. */
+  latestTaskDescription?: string;
+  /** Task name of every run on this chain, keyed by that run's `delegationId`.
+   * Chains rebuilt after a restart have no live records, so resuming an
+   * earlier run still needs its own name, not only the latest one's. */
+  taskDescriptions?: Record<string, string>;
   /** Provider/model used by the latest run; resume must keep it. */
   latestModelId?: string;
   /** `providerId/modelId` key the latest run resolved (ADR 0279 §4). */
@@ -224,6 +232,45 @@ export function taskObjectiveFromArgs(args: unknown): string {
   if (description) return description;
   const task = typeof args.task === "string" ? args.task.trim() : "";
   return task;
+}
+
+/**
+ * The `description` a `Task` call carried, or `undefined` when it carried none.
+ * Distinct from the objective, which falls back to the `task` brief.
+ */
+export function taskDescriptionFromArgs(args: unknown): string | undefined {
+  if (!isRecord(args)) return undefined;
+  const description =
+    typeof args.description === "string" ? args.description.trim() : "";
+  return description || undefined;
+}
+
+/**
+ * Panel task name of a `Task(resume)` run that named no `description` of its
+ * own: the name the resumed run carried. The live record is preferred; after a
+ * restart the chain rebuilt from the transcript keeps a name per run, so
+ * resuming an earlier run still finds its own name. `latestTaskDescription`
+ * stays as the fallback for a chain that only knows its latest run's name.
+ * Returns `""` when nothing knows a name — the caller then omits the field
+ * rather than inventing one.
+ */
+export function inheritedTaskDescription(options: {
+  resume: string;
+  prior?: { taskDescription?: string };
+  chain?: Pick<
+    DelegationChain,
+    "latestDelegationId" | "latestTaskDescription" | "taskDescriptions"
+  >;
+}): string {
+  if (!options.resume) return "";
+  const prior = options.prior?.taskDescription?.trim() ?? "";
+  if (prior) return prior;
+  const chain = options.chain;
+  if (!chain) return "";
+  const named = chain.taskDescriptions?.[options.resume]?.trim() ?? "";
+  if (named) return named;
+  if (chain.latestDelegationId !== options.resume) return "";
+  return chain.latestTaskDescription?.trim() ?? "";
 }
 
 /**
@@ -503,6 +550,8 @@ export type RebuiltTaskCall = {
   resume?: string;
   objective: string;
   task?: string;
+  /** `description` the `Task` call carried, trimmed; absent when omitted. */
+  taskDescription?: string;
   modelId?: string;
   policy?: DelegationPolicy;
   model?: DelegationModelSelection;
@@ -574,6 +623,7 @@ export function rebuildChainsFromTranscript(
     const resume = typeof args?.resume === "string" ? args.resume.trim()
       : typeof details?.resumedFrom === "string" ? details.resumedFrom.trim() : "";
     const task = briefFromTaskArgs(args);
+    const taskDescription = taskDescriptionFromArgs(args);
     const policy = readDelegationPolicy(details?.delegationPolicy);
     const model = readDelegationModel(details?.delegationModel);
     const incompleteSnapshot = (details?.delegationPolicy !== undefined || details?.delegationModel !== undefined || args?.scope !== undefined || args?.userRequest !== undefined) && (!policy || !model);
@@ -586,6 +636,7 @@ export function rebuildChainsFromTranscript(
       ...(resume ? { resume } : {}),
       objective: taskObjectiveFromArgs(args),
       ...(task ? { task } : {}),
+      ...(taskDescription ? { taskDescription } : {}),
       ...(modelId ? { modelId } : {}),
       ...(policy ? { policy } : {}),
       ...(model ? { model } : {}),
@@ -631,6 +682,20 @@ export function rebuildChainsFromTranscript(
     });
     const reads = extractReadFiles(rows);
     const latest = ordered[ordered.length - 1];
+    // The latest run that named itself wins; a run without a `description`
+    // leaves the earlier name in place, the same way a resume inherits it.
+    const latestTaskDescription =
+      [...ordered].reverse().find((call) => call.taskDescription)?.taskDescription;
+    // One name per run, keyed by that run's `delegationId`: `Task` rows carry
+    // the settled delegation id, so a restart still lets `resume` of an
+    // earlier run find that run's own name. A run without a `description`
+    // records the name it inherited.
+    const taskDescriptions: Record<string, string> = {};
+    let carriedDescription: string | undefined;
+    for (const call of ordered) {
+      carriedDescription = call.taskDescription || carriedDescription;
+      if (carriedDescription) taskDescriptions[call.delegationId] = carriedDescription;
+    }
     chains.push({
       delegateSessionId: root.delegationId,
       toolCallIds,
@@ -641,7 +706,9 @@ export function rebuildChainsFromTranscript(
       originalTask: root.task,
       latestDelegationId: latest?.delegationId,
       latestObjective: latest?.objective ?? root.objective,
+      ...(latestTaskDescription ? { latestTaskDescription } : {}),
       latestModelId: latest?.modelId,
+      ...(Object.keys(taskDescriptions).length ? { taskDescriptions } : {}),
       policy: latest?.policy,
       latestModel: latest?.model,
       incompleteSnapshot: ordered.some((call) => call.incompleteSnapshot),

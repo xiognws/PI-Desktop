@@ -660,6 +660,63 @@ describe("Task delegation on the real child loop", () => {
     expect(JSON.stringify(f.requests.at(-1)?.messages)).toContain("Saved exactly once.");
     expect(writes).toBe(1);
   });
+
+  it("resume without a description keeps the resumed run's task name; a new one wins", async () => {
+    const f = await modelServer((req, res) => reply(res, req.model, "Done."));
+    const scheduler = new SubagentScheduler<DelegationRecord>();
+    const { runtime } = session(f.provider("child"), () => undefined, { subagentScheduler: scheduler });
+    const task = tool(runtime, "Task");
+    const named = resultId(await task.execute("one", { agent: "fixer", task: "Check.", description: "Audit retry loop" }));
+    await waitForTask(runtime, named);
+    const plain = resultId(await task.execute("two", { agent: "fixer", task: "Plain." }));
+    await waitForTask(runtime, plain);
+    const inherited = resultId(await task.execute("three", { agent: "fixer", task: "Continue.", resume: named }));
+    await waitForTask(runtime, inherited);
+    const renamed = resultId(await task.execute("four", { agent: "fixer", task: "Continue.", resume: named, description: "Fresh label" }));
+    await waitForTask(runtime, renamed);
+    const summaries = new Map(scheduler.listSummaries("fixture-session").map((summary) => [summary.delegationId, summary]));
+    expect(summaries.get(named)?.taskDescription).toBe("Audit retry loop");
+    expect(summaries.get(inherited)?.taskDescription).toBe("Audit retry loop");
+    expect(summaries.get(renamed)?.taskDescription).toBe("Fresh label");
+    expect(summaries.has(plain)).toBe(true);
+    expect(summaries.get(plain) && "taskDescription" in summaries.get(plain)!).toBe(false);
+  });
+
+  it("names a resumed earlier run after itself once the chain is rebuilt from the transcript", async () => {
+    const f = await modelServer((req, res) => reply(res, req.model, "Done."));
+    // A restart leaves no live delegation record: only the persisted `Task`
+    // rows survive, so the chain's per-run names must come from them.
+    const rows: UiMessage[] = [["a", "Audit retry loop"], ["b", "Second pass"], ["c", undefined]]
+      .flatMap(([id, description], index): UiMessage[] => [{
+        id: id as string, role: "tool", toolCallId: id as string, toolName: "Task", toolStatus: "success",
+        content: "", createdAt: new Date().toISOString(),
+        toolArgs: {
+          agent: "fixer", task: "Check.",
+          ...(index === 1 ? { resume: "a" } : {}),
+          ...(description ? { description } : {}),
+        },
+        toolResult: { details: { delegationId: id as string, status: "completed" } },
+      }, {
+        id: `response-${id}`, role: "assistant", parentToolCallId: id as string, agentName: "fixer",
+        content: "Done.", createdAt: new Date().toISOString(),
+      }]);
+    const scheduler = new SubagentScheduler<DelegationRecord>();
+    const { runtime } = session(f.provider("child"), (method) => method === "session.get" ? { session: {
+      messages: rows, messageStart: 0, messageEnd: rows.length, hasMoreBefore: false, messageRevision: "1",
+    } } : undefined, { subagentScheduler: scheduler, history: [], archivedHistory: true });
+    const task = tool(runtime, "Task");
+    const inherited = resultId(await task.execute("four", { agent: "fixer", task: "Continue.", resume: "a" }));
+    await waitForTask(runtime, inherited);
+    const renamed = resultId(await task.execute("five", { agent: "fixer", task: "Continue.", resume: "a", description: "Fresh label" }));
+    await waitForTask(runtime, renamed);
+    const unnamed = resultId(await task.execute("six", { agent: "fixer", task: "Continue.", resume: "c" }));
+    await waitForTask(runtime, unnamed);
+    const summaries = new Map(scheduler.listSummaries("fixture-session").map((summary) => [summary.delegationId, summary]));
+    expect(summaries.get(inherited)?.taskDescription).toBe("Audit retry loop");
+    expect(summaries.get(renamed)?.taskDescription).toBe("Fresh label");
+    expect(summaries.has(unnamed)).toBe(true);
+    expect(summaries.get(unnamed) && "taskDescription" in summaries.get(unnamed)!).toBe(false);
+  });
 });
 
 describe("scopeSafeToolNames", () => {

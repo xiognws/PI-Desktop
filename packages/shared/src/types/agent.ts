@@ -411,6 +411,8 @@ export type SubagentLiveSummary = {
   completedAt?: number;
   parentToolCallId?: string;
   taskTurnId?: string;
+  /** Task name from the parent `Task` tool's `description`; absent when none was given. */
+  taskDescription?: string;
   stopRequested?: boolean;
   error?: string;
   errorCode?: string;
