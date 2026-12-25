@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Policy-Sync: 2026-12-25.1
+Policy-Sync: 2026-12-25.2
 
 Mandatory rules for AI coding agents working in PI-Desktop.
 
@@ -369,6 +369,20 @@ local `main`. A task-candidate E2E result is valid only when its tested
 commit and base revision are known; re-run affected suites on the merged
 local `main` when its executable content differs. If a PR is explicitly
 requested, do not open or update a PR that is behind `origin/main`.
+
+### Delete merged branches
+
+A branch whose tip is already merged into local `main` is deleted, not kept:
+
+* task branches and their worktrees go away as soon as the merge into local
+  `main` is validated (step 9 above);
+* a branch on `origin` that is already an ancestor of local `main` is merged
+  and therefore deleted on the remote too, so the fork keeps only `main`.
+
+Check before deleting: `git branch --merged main` for local branches and
+`git branch -r --merged main` for remote-tracking ones. Never delete a branch
+that still has unmerged commits, and never delete anything on upstream —
+upstream branches are read-only for this fork.
 
 ---
 
