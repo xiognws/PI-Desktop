@@ -64,16 +64,16 @@ permissions.
 
 | File | Bytes | SHA-256 |
 | --- | --- | --- |
-| `CHANGELOG.md` | 44425 | `f28f76ba494bccc2f849dfdbe7cf091040badee3c33217183ac0ddb491bca7c9` |
+| `CHANGELOG.md` | 44431 | `d2bbd34f7e61d1022637c9f073342a01ebfcb3d804d41bc2dac6318c3e06a0f8` |
 | `LICENSE` | 1067 | `ebaec3ae096498a39f6b86e3ac8017e39818fb5aaff80b452349f94bc275ec0d` |
-| `README.md` | 53149 | `9875f316cb79e0e512f1d4a3c39d005098f939caa81f5bf1417d16251542f0f0` |
+| `README.md` | 52965 | `f72eba8d9159afbdd9207c702a0144d7c9f8465f45c44d2f996fdaf1ce578012` |
 | `git-batch.js` | 2229 | `6fa41b09313a2e7c2140ad6c2dabfc356b5ba8a6392069a410fbb9268e5f4107` |
 | `git-history.js` | 17128 | `1c99225cf3d9abb24ec9dbe125c34e7f6df6f0b69533c28331a4bac395ea8154` |
 | `git-sync.js` | 22038 | `7d77d52cd75c52c6b5820c01227dd86e4b77c481eaa85988f359aeb91b7fb256` |
-| `main.js` | 169707 | `72bff2463e81ef00965e15598ef87286bbc4e73d5597c474248c8904c4b517ad` |
+| `main.js` | 171870 | `a963dd8303e8d0239c5dda42ed1cf1e50c59d6f0b2fbbcc04485d6872d9c5465` |
 | `manifest.json` | 6438 | `321d72cb3d98963d7f7380197c96e8b72e0a2d7258ae0f23482c8054814ac19e` |
 | `package.json` | 25 | `8005a3491db7d92f36ac66369861589f9c47123d3a7c71e643fc2c06168cd45a` |
 | `remote-workspace.js` | 4092 | `824659ef3bf66a91b80519edf33c4d4b6c6df7055083e683750783c32ea8c484` |
-| `views/assets/index.js` | 6934382 | `0e8d4fe3491f522c289a91184711878119f63a39d712e74ab75f6ac20841d2de` |
+| `views/assets/index.js` | 6934388 | `c523d58f133beca32f85c391192fec09598a446253c0570946c9075d9c7dec17` |
 | `views/assets/pdfjs-LICENSES.txt` | 61789 | `a8b04e2e9022721482079ee5c85b9f05ae129e6a2cfd59ea67f2629a3fc23640` |
 | `views/index.html` | 345 | `771fd3d8afdea7fca75ed1f1918c1ce93ad1c87babdb321cfb85e910465cd2c1` |

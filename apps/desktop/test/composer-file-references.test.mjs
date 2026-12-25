@@ -169,6 +169,9 @@ test("native selection IPC binds sender and session before registering and dispa
     host, getHost: () => host, dataDir: data,
     assertMainWindowSender: event => assert.equal(event.sender.id, 1, "main sender required"),
     consumeComposerPickerSelection, pasteComposerClipboardFiles,
+    // The fork's importer prewarms local OCR for pasted images; the sandbox
+    // records nothing about OCR, so the hook is a no-op here.
+    prewarmImageOcrFiles: () => {},
     importComposerFiles: () => assert.fail("native clipboard files must not use the picker importer directly"),
     ErrorCodes: { NOT_FOUND: "NOT_FOUND", INVALID_ARGUMENT: "INVALID_ARGUMENT" },
   });
