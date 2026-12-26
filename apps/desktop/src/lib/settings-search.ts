@@ -385,6 +385,9 @@ export const SETTINGS_NAV: SettingsNavEntry[] = [
       "settings.closeBehaviorTitle",
       "settings.closeBehaviorTray",
       "settings.closeBehaviorQuit",
+      "settings.hardwareAccelerationTitle",
+      "settings.hardwareAccelerationDisable",
+      "settings.hardwareAccelerationDesc",
     ],
   },
   {

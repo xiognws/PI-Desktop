@@ -7,6 +7,7 @@ import {
   createRendererCrashLoopFallback,
   type RendererCrashLoopFallback,
 } from "../renderer-crash-loop";
+import { isHardwareAccelerationDisabled } from "../gpu-preferences";
 
 export const DISABLE_GPU_SWITCH = "--disable-gpu";
 
@@ -51,6 +52,7 @@ export function createWindowRendererCrashLoopFallback({
     // reads the marker, and independent of the selected data location.
     markerDir: app.getPath("userData"),
     logger,
+    hardwareAccelerationDisabled: isHardwareAccelerationDisabled(app.getPath("userData")),
     relaunch: () => {
       const args = process.argv.slice(1);
       app.relaunch({ args: args.includes(DISABLE_GPU_SWITCH) ? args : [...args, DISABLE_GPU_SWITCH] });

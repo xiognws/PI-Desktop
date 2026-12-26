@@ -12,6 +12,7 @@ import { INSTALLATION_PROFILE_FILE, loadInstallationProfile } from "./installati
 import { ignoreBrokenStdio } from "./logger";
 import { installMainProcessErrorHandlers } from "./main-process-errors";
 import { hasGpuFallbackMarker } from "./renderer-crash-loop";
+import { isHardwareAccelerationDisabled } from "./gpu-preferences";
 import { applyPlatformChromiumSwitches } from "./chromium-switches";
 
 // Complete identity and locking synchronously, before the ready promise or any writer.
@@ -67,3 +68,6 @@ applyPlatformChromiumSwitches(app.commandLine);
 // A spent renderer crash-loop fallback (#2595) also covers manual launches;
 // hardware acceleration can only be disabled before ready.
 if (hasGpuFallbackMarker(app.getPath("userData"))) app.disableHardwareAcceleration();
+// A persistent user opt-out (TASK-disable-hardware-acceleration) lives in the
+// same user-data directory; it must also be decided before ready.
+if (isHardwareAccelerationDisabled(app.getPath("userData"))) app.disableHardwareAcceleration();
