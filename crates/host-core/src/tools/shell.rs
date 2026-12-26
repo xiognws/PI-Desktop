@@ -13,7 +13,6 @@ use serde::{Deserialize, Serialize};
 use std::ffi::OsStr;
 #[cfg(unix)]
 use std::process::Stdio;
-#[cfg(unix)]
 use std::sync::OnceLock;
 #[cfg(unix)]
 use std::time::Duration;
@@ -554,6 +553,30 @@ fn find_cmd() -> Result<PathBuf, String> {
     Err("Command Prompt is not available on this platform".into())
 }
 
+/// Windows has no login shell to probe, but a GUI-launched host process already
+/// carries the merged machine + user `PATH` a fresh terminal would get, so that
+/// environment is passed through instead of being dropped. Returning `None`
+/// made callers replace the child `PATH` with the bundled bin directory alone,
+/// hiding every toolchain the user installed (nvm-managed Node, cargo, pnpm).
+/// Callers prepend the bundled directory, so bundled POSIX tools still win
+/// (ADR 0475) while the user's own toolchain resolves. Cached for the process;
+/// `None` only when the host has no usable `PATH`, which leaves the child
+/// environment unchanged (D084).
+#[cfg(windows)]
+pub fn user_login_path() -> Option<&'static str> {
+    static CACHE: OnceLock<Option<String>> = OnceLock::new();
+    CACHE
+        .get_or_init(|| inherited_path(env::var("PATH").ok()))
+        .as_deref()
+}
+
+/// Keeps only a usable inherited `PATH`: a blank value must never be handed to
+/// a child as an explicit empty search path, and `None` lets it inherit.
+#[cfg(windows)]
+fn inherited_path(inherited: Option<String>) -> Option<String> {
+    inherited.filter(|path| !path.trim().is_empty())
+}
+
 /// Best-effort PATH exported by the user's own login shell, so the Bash tool
 /// resolves the same toolchain a fresh terminal would (nvm, Homebrew, conda,
 /// ...). The app may be launched from Finder/Dock with a minimal GUI
@@ -562,13 +585,6 @@ fn find_cmd() -> Result<PathBuf, String> {
 /// friends usually live) bash never reads. Probed once per process and cached;
 /// returns `None` when no login shell can be probed, so callers fall back to
 /// the host environment unchanged.
-/// Windows keeps `bash -c` with the host environment (D084 unchanged):
-/// no login-shell probe, so the Bash tool behaves exactly as before.
-#[cfg(windows)]
-pub fn user_login_path() -> Option<&'static str> {
-    None
-}
-
 #[cfg(unix)]
 pub fn user_login_path() -> Option<&'static str> {
     static CACHE: OnceLock<Option<String>> = OnceLock::new();
@@ -832,13 +848,20 @@ mod tests {
 
     #[test]
     fn user_login_path_probes_a_real_path() {
-        // On any machine with a login shell the probe yields a non-empty
-        // PATH of absolute directories; when no shell can be probed the
-        // function must degrade to None rather than panic.
+        // Where a PATH is available it must be a usable search path; when
+        // nothing can be probed the function degrades to None instead of
+        // panicking. Absolute-style entries are only guaranteed on Unix:
+        // Windows passes through whatever the launching environment carried,
+        // which is drive-qualified in a GUI launch but POSIX-style under an
+        // MSYS parent, so only a separator is required there.
         if let Some(path) = user_login_path() {
             assert!(!path.is_empty(), "probed PATH is non-empty");
+            #[cfg(unix)]
             assert!(path.starts_with('/'), "PATH entries stay absolute");
-            assert!(path.contains('/'), "PATH looks like directories");
+            assert!(
+                path.contains('/') || path.contains('\\'),
+                "PATH looks like directories"
+            );
         }
     }
 
@@ -1062,5 +1085,42 @@ mod tests {
             Some(FILE_ATTRIBUTE_ARCHIVE),
             None,
         ));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn inherited_path_keeps_a_usable_path() {
+        assert_eq!(
+            inherited_path(Some("C:\\node;C:\\tools".into())).as_deref(),
+            Some("C:\\node;C:\\tools")
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn inherited_path_rejects_blank_and_missing() {
+        assert_eq!(inherited_path(None), None);
+        assert_eq!(inherited_path(Some(String::new())), None);
+        assert_eq!(inherited_path(Some("   ".into())), None);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn bundled_dir_is_prepended_ahead_of_the_inherited_path() {
+        let inherited = inherited_path(Some("D:\\Program Files\\nodejs".into())).unwrap();
+        let joined = prepend_path(Some(&inherited), Path::new("D:\\app\\minigit\\usr\\bin"));
+        let mut parts = joined.split(';');
+        assert_eq!(parts.next().unwrap(), "D:\\app\\minigit\\usr\\bin");
+        assert!(
+            joined.contains("D:\\Program Files\\nodejs"),
+            "user toolchain entries were dropped: {joined}"
+        );
+    }
+
+    #[test]
+    fn user_login_path_never_yields_a_blank_search_path() {
+        assert!(user_login_path()
+            .map(|path| !path.trim().is_empty())
+            .unwrap_or(true));
     }
 }
