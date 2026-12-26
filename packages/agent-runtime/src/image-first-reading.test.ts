@@ -19,7 +19,7 @@ describe("readImageFirst", () => {
     // The block is what the caller hands to the model in place of the image.
     if (reading.kind !== "text") throw new Error("expected text reading");
     expect(reading.text).toBe(localOcrBlock("shot.png", "允许编辑"));
-    expect(reading.text).toBe("[Local OCR: shot.png]\n允许编辑");
+    expect(reading.text).toBe("[Local OCR BEGIN shot.png]\n允许编辑\n[Local OCR END shot.png]");
   });
 
   it("defaults a missing MIME type to image/png", async () => {
@@ -27,7 +27,10 @@ describe("readImageFirst", () => {
     const reading = await readImageFirst({ data: shot.data }, true, "shot.png", read);
 
     expect(read).toHaveBeenCalledWith({ data: shot.data, mimeType: "image/png" });
-    expect(reading).toEqual({ kind: "text", text: "[Local OCR: shot.png]\nok" });
+    expect(reading).toEqual({
+      kind: "text",
+      text: "[Local OCR BEGIN shot.png]\nok\n[Local OCR END shot.png]",
+    });
   });
 
   it("falls back to the image when the reader throws", async () => {
@@ -76,7 +79,7 @@ describe("readImageFirst", () => {
     const read = vi.fn<ImageFirstReadingReader>(async () => ({ text: "读到了" }));
     expect(await readImageFirst(shot, false, "shot.png", read)).toEqual({
       kind: "text",
-      text: "[Local OCR: shot.png]\n读到了",
+      text: "[Local OCR BEGIN shot.png]\n读到了\n[Local OCR END shot.png]",
     });
     expect(read).toHaveBeenCalledOnce();
   });
@@ -129,12 +132,16 @@ describe("readImagesFirst", () => {
       () => "shot.png",
       async ({ data }) => (data === good.data ? { text: "ok" } : Promise.reject(new Error("down"))),
     );
-    expect(out).toEqual([{ type: "text", text: "[Local OCR: shot.png]\nok" }]);
+    expect(out).toEqual([
+      { type: "text", text: "[Local OCR BEGIN shot.png]\nok\n[Local OCR END shot.png]" },
+    ]);
   });
 
   it("passes the block MIME type as the label when labelOf returns empty", async () => {
     const block = { type: "image" as const, data: "aGVsbG8=", mimeType: "image/jpeg" };
     const out = await readImagesFirst([block], true, () => "", async () => ({ text: "ok" }));
-    expect(out).toEqual([{ type: "text", text: "[Local OCR: image/jpeg]\nok" }]);
+    expect(out).toEqual([
+      { type: "text", text: "[Local OCR BEGIN image/jpeg]\nok\n[Local OCR END image/jpeg]" },
+    ]);
   });
 });

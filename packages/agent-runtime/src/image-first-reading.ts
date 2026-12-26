@@ -25,9 +25,9 @@ export type ImageFirstReading =
   | { kind: "image" }
   | { kind: "none" };
 
-/** The `[Local OCR: <label>]` prefix every image reading carries. */
+/** The `[Local OCR BEGIN <label>]` … `[Local OCR END <label>]` block every image reading carries. */
 export function localOcrBlock(label: string, text: string): string {
-  return `[Local OCR: ${label}]\n${text}`;
+  return `[Local OCR BEGIN ${label}]\n${text}\n[Local OCR END ${label}]`;
 }
 
 /**

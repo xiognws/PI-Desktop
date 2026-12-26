@@ -16,9 +16,11 @@ profile, session, and skill:
    read locally, independent of the provider's 10 MB inline transport bound.
    The original image is used at 1x; no upscaling.
 2. Successful OCR replaces that attachment in the model prompt with a
-   `[Local OCR: <name>]` text block. An inline `@path` token is replaced in
-   place; otherwise the block is appended after the user's words. The image
-   attachment is removed and `supportsVision` is set to `false` for that turn.
+   `[Local OCR BEGIN <name>]` … `[Local OCR END <name>]` text block (one
+   line per marker; the recognized text sits between them). An inline
+   `@path` token is replaced in place; otherwise the block is appended after
+   the user's words. The image attachment is removed and `supportsVision` is
+   set to `false` for that turn.
 3. If the engine is missing, times out, or returns no text, the original
    attachment remains and the existing vision transport decides what happens.
    A local failure never drops a user's image or fails the turn.
@@ -29,7 +31,8 @@ profile, session, and skill:
 
 5. Tool result images (browser screenshots, MCP image blocks, `Read` on an
    image file) follow the same rule: the runtime sends the bytes to the host's
-   `image.ocr` method and the model receives `[Local OCR: <mimeType>]` text. If
+   `image.ocr` method and the model receives a `[Local OCR BEGIN <mimeType>]`
+   … `[Local OCR END <mimeType>]` text block. If
    the engine fails, the image is kept only when that model can actually see
    images.
 6. The durable user message is prepared from the same result as the provider
