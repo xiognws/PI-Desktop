@@ -3845,6 +3845,12 @@ sklm: {
     resumeNow: "立即继续",
     dismiss: "忽略",
   },
+  instanceGuard: {
+    title: "Pi Workspace 已经在运行",
+    message: "另一个 Pi Workspace 实例正在使用此数据目录。",
+    detail: "数据目录：{{path}}。请先关闭正在运行的实例，或为本次启动指定其他数据目录。",
+    ok: "确定",
+  },
 } satisfies EnglishCatalog;
 
 export default zhCN;

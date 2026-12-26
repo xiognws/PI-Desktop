@@ -3924,6 +3924,13 @@ importConfirm: "Imported extensions run inside the agent process with the same a
     resumeNow: "Resume now",
     dismiss: "Not now",
   },
+  instanceGuard: {
+    title: "Pi Workspace is already running",
+    message: "Another copy of Pi Workspace is already using this data directory.",
+    detail:
+      "Data directory: {{path}}. Close the running copy first, or start this one with a different data directory.",
+    ok: "OK",
+  },
 } as const;
 
 type DeepStringify<T> = {
