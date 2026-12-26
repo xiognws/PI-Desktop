@@ -68,7 +68,6 @@ import {
   type SmartTier,
   isSmartModeOptedOut,
   smartTemplateFromSettings,
-  snapshotFromTemplate,
   withSmartPair,
 } from "@pi-desktop/shared";
 import { ensureWorkerKey } from "./smart-worker-key";
@@ -472,24 +471,16 @@ export function createSessionLaunchRuntime({
       : (await resolveEffectiveCommandShell()).effective!;
     // Smart mode decides the tier before the session model is resolved, so a
     // `sub` turn resolves the cheap binding through exactly the same path as a
-    // single-model session. The pair comes from the session snapshot (adopted
-    // from settings when missing or stale) and never sends an extra request.
+    // single-model session. The pair is this session's own snapshot: turning
+    // the mode on is a per-session decision made in the composer, so a session
+    // that never opted in stays a single-model session and the settings pair
+    // only ever refreshes a pair the session already runs on.
     type SmartLaunchPlan = ReturnType<SmartRouting["planTurn"]>;
     let smartPlan: SmartLaunchPlan;
     {
       const settingsPair = smartTemplateFromSettings(
         settings as Parameters<typeof smartTemplateFromSettings>[0],
       );
-      if (settingsPair && !session.smartMode) {
-        session.smartMode = snapshotFromTemplate(settingsPair);
-        logger.app("session", "info", "smart pair adopted from settings", {
-          sessionId,
-          data: {
-            main: `${settingsPair.main.providerId}/${settingsPair.main.modelId}`,
-            sub: `${settingsPair.sub.providerId}/${settingsPair.sub.modelId}`,
-          },
-        });
-      }
       if (session.smartMode && settingsPair && !isSmartModeOptedOut(session.smartMode)) {
         const reconciled = withSmartPair(session.smartMode, settingsPair);
         if (reconciled !== session.smartMode) {
