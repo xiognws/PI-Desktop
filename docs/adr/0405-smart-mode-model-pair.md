@@ -86,8 +86,10 @@ Two changes, in this order of importance:
    (`HEAVY_INTENT`), for a prompt too large to be a quick exchange
    (`mainPromptChars`), for attachments, for a staged plan/goal run, and for the
    turn after an escalation. Code markers, file paths, tool verbs, tool
-   follow-ups and the first turn start on `sub`; a turn that stalls escalates
-   inside itself, which costs one hand-over rather than a strong turn up front on
+   follow-ups and the first turn start on `sub`; a turn that stalls escalates on
+   its own next request, which costs one hand-over rather than a strong turn up
+   front on every mechanical request, and a turn that ends without issuing that
+   request is recovered at turn end (see the amendment of 2026-12-26).
    every mechanical request. `HEAVY_INTENT` also lost the words that describe
    ordinary work ("implement", "feature", "analy", "实现", "开发", "功能",
    "修复", "分析", "方案") because matching them made most requests look hard.
@@ -104,6 +106,10 @@ whose own tokens are spent on judgement, and the bulk of tool work runs on the
 cheap half — the split the pair exists for.
 
 ## Amendment 2026-11-25 (second) — supervision is the default, routing is the experiment
+
+> Superseded 2026-12-26: routing is the default again and the supervision rule
+> below still stands. Read this section as the decision of that date, not as
+> current behaviour.
 
 Sub-first routing was measured on the long session it was meant for, and it fails
 where it matters. A cheap turn that answers with a sentence ("let me look at
@@ -122,9 +128,18 @@ it always was — a way to measure that trade-off, not the default — and the
 orchestrator section gained one rule: never end a turn by announcing the next
 step; dispatch the `Task` or call the tool in the same reply.
 
+> **Superseded by the amendment of 2026-12-26.** `turnRouting` defaults to `true`
+> again; the switch-off described here is the explicit choice, not the default.
+> The reasoning above also rested on a mechanism that does not exist: escalation
+> fires on the next model request, so a turn that announces the next step and
+> stops never reaches it. See "the default returns to routing" at the end of this
+> document.
+
 A session that already carries a snapshot keeps the policy it froze, so the pair
 has to be selected again — or the session re-created — before it picks up the new
-default.
+default. Since 2026-12-26 the migration is automatic for this one switch:
+`migrateSmartPolicy` re-decides a policy still sitting on the superseded default
+and leaves an explicit threshold untouched.
 
 ## Amendment 2026-11-25 (third) — the split is enforced inside the turn
 
@@ -187,11 +202,14 @@ decision is unchanged; the input it depends on is now guaranteed to arrive.
   sessions keep single-model behaviour with no backfill.
 - `turn.providerId/modelId` already records the model that served each turn, so the
   saving is measurable per turn without new storage.
-- A misclassification costs one cheap turn's tokens, not the answer: the kernel
-  hands the rest of a stuck cheap turn to the strong half — same transcript, one
-  re-send, no replay of tools that already ran. The evidence is repeated tool
-  failures or a spent step budget, and the hand-over happens once, so a strong
-  model that also struggles ends the turn instead of looping.
+- A misclassification costs one cheap turn's tokens, not the answer: when a stuck
+  cheap turn asks for another step, the kernel hands the rest of it to the strong
+  half — same transcript, one re-send, no replay of tools that already ran. The
+  evidence is repeated tool failures or a spent step budget, and the hand-over
+  happens once, so a strong model that also struggles ends the turn instead of
+  looping. It cannot reach a turn that ends without a next request at all; that
+  shape is covered by the turn-end recovery added on 2026-12-26, not by the
+  escalation threshold.
 - Task subagents are frozen to the delegated worker model for their whole run:
   they do not carry an escalation policy back to the main half, so a long or
   stalled delegation never switches to the main model. Escalation is turn-level
@@ -200,7 +218,6 @@ decision is unchanged; the input it depends on is now guaranteed to arrive.
   (`smart-mode turn escalated`, with both models and the reason) rather than
   modelled as a second row. Splitting usage per model inside one turn is a
   separate change to the accounting, not to this decision.
-
 
 ### Amendment 2026-11-26: routing is on by default
 
@@ -212,10 +229,56 @@ the executing itself (`Task` fired 9 times in 824 tool calls). A switched-off ro
 means the cheap half never serves a turn, which makes a paid pair cost exactly what
 the paid single model costs.
 
-So `turnRouting` now defaults to `on`, together with the request budget, ageing and
+So `turnRouting` now defaults to `true`, together with the request budget, ageing and
 Bash-output limits that landed in the same change. The stall risk the original
-default was protecting against is handled by what the router does now: a cheap turn
-that trips `escalateAfterToolErrors` hands the turn to the main half mid-flight
-rather than ending where the model stopped calling tools, and the orchestrator
-section still governs every turn that runs on `main`. Turning the switch off
-remains supported — it is the explicit choice, not the default.
+default was protecting against is narrower than it reads above: escalation is
+decided when the *next* model request is assembled, so a cheap turn that trips
+`escalateAfterToolErrors` reaches the main half only if the turn asks for another
+step. A turn that announces the next step and stops produces no such request and
+never escalates — which is what the six-turn session hit. Turn-end recovery exists
+to cover that shape (see the amendment of 2026-12-26); this router does not. The
+orchestrator section still governs every turn that runs on `main`, and turning the
+switch off remains supported: it is the explicit choice, not the default.
+
+## Amendment 2026-12-26 — the default returns to routing, with a turn-end seam
+
+The default of 2026-11-25 (second) was set from six routed turns, two of which
+stalled, and the reading of *why* they stalled was wrong. Neither recovered
+because the mechanism the amendment of 2026-11-26 credited — a cheap turn handed
+to the main half mid-flight — only runs when the turn assembles another model
+request. A turn whose last reply announced the next step and called no tool
+assembles nothing, so the escalation it was supposed to earn was never reachable.
+The defect was the missing seam, not the routing.
+
+So `DEFAULT_SMART_POLICY.turnRouting` is `true` again, and a session that froze the
+superseded default is re-decided by `migrateSmartPolicy` when it loads, instead of
+keeping a value it never chose; a threshold the user set by hand is left alone.
+
+The evidence for the default, from the same client:
+
+- With routing off, three turns of 100+ tool calls cost 2.4M, 775k and 972k prompt
+  tokens — every step re-sending the whole transcript to the paid model.
+- With routing off, `Task` fired 9 times in 824 tool calls: the orchestrating half
+  did the mechanical work itself, so the pair cost what the paid single model
+  costs.
+
+What the default depends on:
+
+- **Turn-end recovery.** `shouldRecoverAbandonedSubTurn` in
+  `packages/agent-runtime/src/smart-turn-recovery.ts` detects exactly the shape
+  that stalled above — a `sub` turn that declared the next step and ended with
+  zero tool calls — and the turn calls `escalateSmartTurn("sub-tier turn declared
+  the next step and ended with zero tool calls")` and is re-run once on the main
+  half. The autonomous plan/goal retry keeps its previous behaviour: the escalation
+  path is added for interactive turns only, so an autonomous run is not rerouted
+  twice.
+- **The orchestrator rule of 2026-11-25 (second).** A turn must not end by
+  announcing the next step; the recovery above is the backstop for when it does.
+
+The risk this accepts, stated plainly: a simple turn now runs on the cheap half by
+default, and the cheap half can answer nothing useful. When it answers nothing at
+all, `stickyMainTurns` and the existing escalation cover the following turns; when
+it answers by announcing work it did not do, turn-end recovery takes the turn over;
+when it returns a confidently wrong answer, neither mechanism sees it, and the cost
+is one cheap turn plus the user's correction. Turning the switch off stays
+supported for the user who would rather pay up front.

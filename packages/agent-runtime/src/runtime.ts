@@ -43,6 +43,7 @@ import {
   toolFailureIsEnvironment,
   type SmartEscalationPolicy,
 } from "./smart-mode.js";
+import { shouldRecoverAbandonedSubTurn } from "./smart-turn-recovery.js";
 import { restoreHostedSearchReplay } from "./hosted-search-replay.js";
 import { requestExtensionUi } from "./extensions/ui-request.js";
 import { waitForOperation } from "./extensions/operation.js";
@@ -3248,6 +3249,12 @@ export class DesktopAgentRuntime {
       steps: this.smartTurnSteps,
     });
     if (!reason) return;
+    this.escalateSmartTurn(reason);
+  }
+
+  /** Hand this turn to the strong half now; the next request re-runs on it. */
+  private escalateSmartTurn(reason: string): void {
+    if (!this.escalation) return;
     const binding = requestModelBinding(
       this.escalation.provider,
       this.thinkingLevel,
@@ -9212,17 +9219,44 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
               streamMs,
             );
           }
+          const announcesNextStep = isProgressOnlyAssistantTurn(event.message);
+          // Smart mode worker half (ADR-0405 model pair): an *interactive* turn
+          // that announces the next step and then stops with zero tool calls
+          // completes with nothing done. `smartEscalationReason` cannot see that
+          // shape (no tool errors, no further step), and the autonomous
+          // progress-only retry below never covers an ordinary user turn, so
+          // hand exactly this shape to the strong half and re-run it once.
+          // Every other interactive failure keeps its old behavior.
+          const abandonedSubTurn = shouldRecoverAbandonedSubTurn({
+            tier: this.smartTurn?.tier,
+            hasEscalation: Boolean(this.escalation),
+            alreadyEscalated: this.smartEscalated,
+            alreadyAttempted: this.silentTurnRerunAttempted || this.progressTurnRerunAttempted,
+            failed,
+            aborted,
+            silentTurn,
+            progressOnly: announcesNextStep && !this.backgroundHandoff.canEndSilently,
+          });
+          // Autonomous plan/goal runs keep their existing retry-without-
+          // escalation semantics, so the escalation only applies off that path.
+          const abandonedInteractiveTurn = abandonedSubTurn && !this.autonomousExecution;
+          if (abandonedInteractiveTurn) {
+            this.escalateSmartTurn(
+              "sub-tier turn declared the next step and ended with zero tool calls",
+            );
+          }
           // Autonomous plan/goal: clearly forward-looking text without a tool
           // call is probably progress, not a final answer. Nudge once (#43).
           const progressOnlyTurn =
-            !failed &&
-            !aborted &&
-            !silentTurn &&
-            this.autonomousExecution &&
-            !this.backgroundHandoff.canEndSilently &&
-            !this.silentTurnRerunAttempted &&
-            !this.progressTurnRerunAttempted &&
-            isProgressOnlyAssistantTurn(event.message);
+            abandonedInteractiveTurn ||
+            (!failed &&
+              !aborted &&
+              !silentTurn &&
+              this.autonomousExecution &&
+              !this.backgroundHandoff.canEndSilently &&
+              !this.silentTurnRerunAttempted &&
+              !this.progressTurnRerunAttempted &&
+              announcesNextStep);
           if (progressOnlyTurn) {
             this.progressTurnRerunAttempted = true;
             this.pendingProgressTurnRerun = true;
