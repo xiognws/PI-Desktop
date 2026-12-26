@@ -13,7 +13,7 @@ export const APP_DISPLAY_NAME = "Pi Workspace";
  * browsers in place (see `pi-home.ts`).
  */
 export const DATA_IDENTIFIER = "PiWorkspace";
-export const APP_VERSION = "0.25.3";
+export const APP_VERSION = "0.25.4";
 
 export const APP_MENU_COMMANDS = [
   "newTask",
@@ -383,6 +383,7 @@ export const IPC = {
     providersReorder: "pi-desktop/providers/reorder",
     providersCreate: "pi-desktop/providers/create",
     providersUpdate: "pi-desktop/providers/update",
+    providersSetModelContextPercent: "pi-desktop/providers/setModelContextPercent",
     providersDelete: "pi-desktop/providers/delete",
     /**
      * Set or clear one provider's API key. Separate from `providersUpdate`

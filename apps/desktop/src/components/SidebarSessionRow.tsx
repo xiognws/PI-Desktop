@@ -207,12 +207,12 @@ export const SidebarSessionRow = memo(function SidebarSessionRow({
             tone={label.tone}
           />
         ))}
-        {owningProject !== undefined && (
-          <span className="thread-item-project" title={recentProject ? owningProject : undefined}>{owningProject}</span>
-        )}
       </button>
       {creator && <CreatorControl slot="counts" />}
       <div className={cx("thread-item-meta", menuOpen && "is-menu-open")}>
+        {owningProject !== undefined && (
+          <span className="thread-item-project" title={recentProject ? owningProject : undefined}>{owningProject}</span>
+        )}
         {lastReplyDate && <span className="thread-item-last-reply">{lastReplyDate}</span>}
         <TooltipButton
           type="button"

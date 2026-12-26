@@ -3153,7 +3153,6 @@ async fn run_foreground_bash(
             _ = &mut initial_wait, if may_yield => {
                 may_yield = false;
                 let Some(state) = options.app_state.as_ref() else { continue };
-                let Some(early) = early.take() else { continue };
                 match crate::background_tasks::yielded::register_yielded_task(
                     state, &options.session_id, &command, &options.command_shell_id,
                     started_at, cancellation.as_ref(), [stdout.snapshot(), stderr.snapshot()],
@@ -3168,7 +3167,13 @@ async fn run_foreground_bash(
                         job = Some(task);
                         notifier.finish();
                         notifier.tx = None;
-                        let _ = early.send(result);
+                        // Consume the handoff sender only once the job is really
+                        // published. Dropping it while the command keeps running
+                        // resolves the oneshot, and polling that resolved receiver
+                        // again panics with "called after complete".
+                        if let Some(sender) = early.take() {
+                            let _ = sender.send(result);
+                        }
                         tokio::task::yield_now().await;
                     }
                     Ok(None) => {}
@@ -3234,7 +3239,7 @@ async fn run_foreground_bash(
     }
 
     let was_stopped = matches!(stop, BashStop::Aborted);
-    let result = finish_foreground_bash(
+    let mut result = finish_foreground_bash(
         stop,
         timeout_ms,
         stdout,
@@ -3243,15 +3248,7 @@ async fn run_foreground_bash(
         &options.command_shell_id,
     );
     if let Some(capture) = artifact_capture {
-        use crate::session_artifacts::Outcome;
-        let outcome = match &result {
-            Ok(value) if value["exitCode"] == 0 => Outcome::Completed,
-            Err((code, _)) if code == "TOOL_TIMEOUT" || was_stopped => Outcome::Stopped,
-            _ => Outcome::Failed,
-        };
-        capture
-            .finish(job.as_ref().map(|task| task.id.clone()), outcome)
-            .await;
+        bash_launch::settle_outputs(capture, job.as_ref(), &mut result, was_stopped).await;
     }
     if let Some(job) = job {
         let (state, exit_code, error) = match &result {
