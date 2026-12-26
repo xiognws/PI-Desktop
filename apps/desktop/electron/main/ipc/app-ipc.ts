@@ -3,6 +3,10 @@ import { dirname, join, resolve } from "node:path";
 import { existsSync, statSync } from "node:fs";
 import { listInstalledFonts } from "../system-fonts";
 import {
+  isHardwareAccelerationDisabled,
+  setHardwareAccelerationDisabled,
+} from "../gpu-preferences";
+import {
   APP_DISPLAY_NAME,
   APP_VERSION,
   ErrorCodes,
@@ -107,6 +111,21 @@ export function registerAppIpc({
     const families = await listInstalledFonts().catch(() => []);
     systemFontsCache = { at: now, fonts: families };
     return families;
+  });
+
+  handle(IPC.invoke.appHardwareAccelerationGet, async () => ({
+    disabled: isHardwareAccelerationDisabled(app.getPath("userData")),
+  }));
+
+  handle(IPC.invoke.appHardwareAccelerationSet, async (input: unknown = {}) => {
+    const disabled = (input as { disabled?: unknown } | null | undefined)?.disabled;
+    if (typeof disabled !== "boolean") {
+      throw Object.assign(new Error("disabled boolean required"), {
+        errorCode: ErrorCodes.INVALID_ARGUMENT,
+      });
+    }
+    setHardwareAccelerationDisabled(app.getPath("userData"), disabled);
+    return { disabled };
   });
 
   const instructionFile = async (

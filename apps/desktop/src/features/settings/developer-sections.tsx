@@ -104,3 +104,60 @@ export function CloseBehaviorSection() {
     </SettingsCard>
   );
 }
+
+/**
+ * Main-process-only GPU preference: hardware acceleration can only be
+ * disabled before Electron is ready, so the toggle persists to a JSON file
+ * the next boot consumes (restart required).
+ */
+export function HardwareAccelerationSection() {
+  const { t } = useTranslation();
+  const [disabled, setDisabled] = useState<boolean | null>(null);
+  const [storedDisabled, setStoredDisabled] = useState<boolean | null>(null);
+  const showToast = useAppStore((state) => state.showToast);
+
+  useEffect(() => {
+    let cancelled = false;
+    void api
+      .getHardwareAccelerationDisabled()
+      .then(({ disabled: next }) => {
+        if (!cancelled) {
+          setDisabled(next);
+          setStoredDisabled(next);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const toggle = async (next: boolean) => {
+    try {
+      await api.setHardwareAccelerationDisabled(next);
+      setDisabled(next);
+    } catch {
+      showToast(t("settings.hardwareAccelerationSaveError"), { variant: "error" });
+    }
+  };
+
+  return (
+    <SettingsCard title={t("settings.hardwareAccelerationTitle")}>
+      <SettingsRow
+        title={t("settings.hardwareAccelerationDisable")}
+        description={t("settings.hardwareAccelerationDesc")}
+      >
+        <SettingsToggle
+          checked={disabled === true}
+          label={t("settings.hardwareAccelerationDisable")}
+          onChange={() => void toggle(disabled !== true)}
+        />
+      </SettingsRow>
+      {disabled !== null && storedDisabled !== null && disabled !== storedDisabled && (
+        <SettingsRow title={t("settings.hardwareAccelerationRestartHint")}>
+          <span />
+        </SettingsRow>
+      )}
+    </SettingsCard>
+  );
+}

@@ -597,6 +597,8 @@ export const IPC = {
     taskEnterPlan: "pi-desktop/task/enterPlan",
     taskExitPlan: "pi-desktop/task/exitPlan",
     taskStartGoal: "pi-desktop/task/startGoal",
+    appHardwareAccelerationGet: "pi-desktop/app/hardwareAcceleration/get",
+    appHardwareAccelerationSet: "pi-desktop/app/hardwareAcceleration/set",
   },
   event: {
     lanWebUiCatalogChanged: "pi-desktop/lan-webui/catalogChanged",

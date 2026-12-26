@@ -46,7 +46,7 @@ const STABLE_MS = 600_000;
  * One app process: a fallback controller wired to the real recovery breaker
  * the way `bootstrap/window.ts` wires it. `relaunch` ends the process.
  */
-function launch(markerDir, timers) {
+function launch(markerDir, timers, extraDeps = {}) {
   _resetCooldownForTest();
   const outcome = { relaunches: 0, dialogs: 0, reloads: 0, logs: [] };
   const fallback = createRendererCrashLoopFallback({
@@ -57,6 +57,7 @@ function launch(markerDir, timers) {
     stableMs: STABLE_MS,
     setTimer: timers.setTimer,
     clearTimer: timers.clearTimer,
+    ...extraDeps,
   });
   const crash = () => {
     mock.timers.tick(3_000); // past the reload cooldown
@@ -185,5 +186,19 @@ describe("renderer crash-loop fallback (#2595)", () => {
     writeFileSync(path, "not json");
     assert.ok(hasGpuFallbackMarker(markerDir));
     assert.ok(existsSync(path));
+  });
+
+  it("a user opt-out of hardware acceleration keeps the marker without arming the stable timer", () => {
+    writeFileSync(gpuFallbackMarkerPath(markerDir), "{}");
+    const timers = fakeTimers();
+    const run = launch(markerDir, timers, { hardwareAccelerationDisabled: true });
+    run.load();
+    timers.advance(STABLE_MS * 2);
+    assert.equal(timers.size, 0, "no auto-clear timer is armed while the user opted out");
+    assert.ok(hasGpuFallbackMarker(markerDir), "the marker stays so the next boot keeps GPU off");
+    const note = run.outcome.logs.find(
+      (entry) => entry.level === "info" && entry.fields?.data?.action === "keep-marker-user-opt-out",
+    );
+    assert.ok(note, "the opt-out is logged");
   });
 });

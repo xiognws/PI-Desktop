@@ -17,7 +17,9 @@ import type { Logger } from "./logger";
  * hardware acceleration (see `installation.ts`), so manual launches are
  * covered too. A fallback run that stays healthy for
  * `GPU_FALLBACK_STABLE_MS` without a renderer crash clears the marker, so a
- * later boot returns to hardware acceleration.
+ * GPU_FALLBACK_STABLE_MS without a renderer crash clears the marker, so a
+ * later boot returns to hardware acceleration — unless the user permanently
+ * disabled hardware acceleration, in which case the marker is kept.
  */
 
 export const GPU_FALLBACK_STABLE_MS = 10 * 60_000;
@@ -59,6 +61,9 @@ export type RendererCrashLoopFallbackDependencies = Readonly<{
   /** Tell the user automatic recovery stopped; owns quit / open-logs. */
   showTerminalDialog: () => void;
   stableMs?: number;
+  /** The user permanently disabled hardware acceleration; the marker then
+   * stays so every boot keeps starting without it (no auto-clear). */
+  hardwareAccelerationDisabled?: boolean;
   setTimer?: (callback: () => void, ms: number) => TimerHandle;
   clearTimer?: (handle: TimerHandle) => void;
 }>;
@@ -113,6 +118,14 @@ export function createRendererCrashLoopFallback(
     rendererLoaded() {
       cancelStableTimer();
       if (settled || !hasGpuFallbackMarker(markerDir)) return;
+      if (dependencies.hardwareAccelerationDisabled === true) {
+        // The user opted out of hardware acceleration permanently; keep the
+        // marker so every boot still starts without it instead of auto-clearing.
+        log("info", "keeping GPU fallback marker: hardware acceleration disabled by user setting", {
+          action: "keep-marker-user-opt-out",
+        });
+        return;
+      }
       stableTimer = setTimer(() => {
         stableTimer = null;
         try {

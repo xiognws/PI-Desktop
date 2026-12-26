@@ -2065,6 +2065,10 @@ export const api = {
     invoke<{ behavior: CloseBehavior }>(IPC.invoke.closeBehaviorSet, {
       behavior,
     }),
+  getHardwareAccelerationDisabled: () =>
+    invoke<{ disabled: boolean }>(IPC.invoke.appHardwareAccelerationGet),
+  setHardwareAccelerationDisabled: (disabled: boolean) =>
+    invoke<{ disabled: boolean }>(IPC.invoke.appHardwareAccelerationSet, { disabled }),
   markLifecycleDialogRendererReady: () =>
     invoke<{ ready: boolean }>(IPC.invoke.lifecycleDialogReady),
   respondLifecycleDialog: (requestId: string, choice: LifecycleDialogChoice) =>

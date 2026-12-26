@@ -2223,6 +2223,12 @@ sklm: {
     closeBehaviorTray: "Close to tray",
     closeBehaviorQuit: "Quit app",
     closeBehaviorSaveError: "Couldn't save the close behavior.",
+    hardwareAccelerationTitle: "Hardware acceleration",
+    hardwareAccelerationDisable: "Disable hardware acceleration",
+    hardwareAccelerationDesc:
+      "Turns off GPU rendering for the app window. Use it if the app keeps crashing or freezing with graphics enabled. The change takes effect after a restart.",
+    hardwareAccelerationRestartHint: "Restart the app for this change to take effect.",
+    hardwareAccelerationSaveError: "Couldn't save the hardware acceleration setting.",
     network: "Network",
     proxy: "Proxy",
     proxyDesc:
