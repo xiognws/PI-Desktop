@@ -170,11 +170,6 @@ import {
   canRememberDesktopConsent,
   normalizeDesktopConsentAnswer,
 } from "./plugin-desktop-consent-grants";
-import {
-  migrateLegacyPromptEnhancementSettings,
-  PROMPT_ENHANCEMENT_PLUGIN_ID,
-  type LegacyPromptEnhancementSettings,
-} from "./plugin-prompt-enhancement-migration";
 import type {
   ComposerSuggestionOffer,
   ComposerSuggestionOutcome,
@@ -377,12 +372,6 @@ export type PluginHostServices = {
   agentExtensionsChanged?: () => void;
   getLocale?: () => string;
   getAppVersion?: () => string;
-  /** Legacy host-owned prompt enhancement settings, used only for one-time migration. */
-  getLegacyPromptEnhancementSettings?: () =>
-    | LegacyPromptEnhancementSettings
-    | null
-    | undefined
-    | Promise<LegacyPromptEnhancementSettings | null | undefined>;
   /**
    * The appearance the host is currently showing (palette, language, active
    * plugin theme). Panels and plugin processes read it through `app.getAppearance`;
@@ -2228,55 +2217,6 @@ export class PluginRuntime {
               (perm) => declared.has(perm),
             ),
           );
-
-    if (
-      manifest.id === PROMPT_ENHANCEMENT_PLUGIN_ID &&
-      granted.has("composer.transform") &&
-      (manifest.contributes?.composerTransforms?.length ?? 0) > 0 &&
-      this.services.getLegacyPromptEnhancementSettings
-    ) {
-      let legacy: LegacyPromptEnhancementSettings | null | undefined;
-      let loadedLegacy = false;
-      try {
-        legacy = await this.services.getLegacyPromptEnhancementSettings();
-        loadedLegacy = true;
-      } catch (error) {
-        this.services.audit?.({
-          pluginId: manifest.id,
-          api: "plugin.settings.migrate",
-          ok: false,
-          errorCode: (error as PluginApiError)?.code ?? "MIGRATION_FAILED",
-          ts: Date.now(),
-        });
-      }
-      assertLoadActive();
-      if (loadedLegacy) {
-        try {
-          const migration = migrateLegacyPromptEnhancementSettings(
-            this.pluginDataDir(manifest.id),
-            legacy,
-          );
-          if (migration.migrated.length > 0) {
-            this.services.audit?.({
-              pluginId: manifest.id,
-              api: "plugin.settings.migrate",
-              ok: true,
-              keys: migration.migrated,
-              ts: Date.now(),
-            });
-          }
-        } catch (error) {
-          this.services.audit?.({
-            pluginId: manifest.id,
-            api: "plugin.settings.migrate",
-            ok: false,
-            errorCode: (error as PluginApiError)?.code ?? "MIGRATION_FAILED",
-            ts: Date.now(),
-          });
-        }
-      }
-    }
-    assertLoadActive();
 
     const entry =
       this.services.hostEntry ??
