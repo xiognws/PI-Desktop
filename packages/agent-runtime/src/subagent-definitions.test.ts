@@ -1,5 +1,5 @@
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
-import { homedir, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -22,6 +22,7 @@ import {
   capabilitiesFromModelConfig,
   genericModelConfig,
 } from "./model-capabilities.js";
+import { agentsHome } from "./pi-home.js";
 
 describe("builtin subagent documents", () => {
   it("parse into read-only delegates plus a write-capable fixer", async () => {
@@ -177,7 +178,10 @@ describe("loadSubagentDefinitions", () => {
     );
     const { definitions, diagnostics } = await loadSubagentDefinitions(null);
 
-    expect(subagentDefinitionDir(dir)).toBe(join(homedir(), ".agents", "subagents"));
+    // The directory follows the published agent root: `PI_HOME` when the app
+    // set one, otherwise the historical `~/.agents`. Asserting `homedir()`
+    // directly fails on any machine that publishes `PI_HOME`.
+    expect(subagentDefinitionDir(dir)).toBe(join(agentsHome(), "subagents"));
     expect(definitions.every((d) => d.source === "builtin")).toBe(true);
     expect(definitions.map((d) => d.name)).not.toContain("project-only");
     expect(diagnostics).toEqual([]);
