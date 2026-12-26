@@ -33,6 +33,25 @@ const reasons: Record<string, string> = {
   SUBAGENT_TIMEOUT: "The subagent timed out.",
 };
 
+// Providers occasionally answer a failed completion with a non-empty stock
+// sentence instead of a real body ("the assistant did not respond, please
+// retry" and equivalents). Such text passes a bare non-empty check but carries
+// no work product, so a completed subagent must not be reported as a success
+// on its strength. Keep this deliberately narrow: only whole-body stock
+// notices, never prose that merely mentions a retry.
+export const STOCK_NOTICE_PATTERNS: RegExp[] = [
+  /^\[?\s*(?:助手)?\s*(?:暂时|暂时性)?\s*没有响应[，,。.！!]?\s*(?:请|请稍后)?\s*重试[。.！!]?\s*\]?$/u,
+  /^\[?\s*(?:the\s+assistant|assistant)\s+(?:did\s+not|didn't)\s+respond[.,!]?\s*(?:please\s+)?(?:try\s+again|retry)[.,!]?\s*\]?$/iu,
+  /^\[?\s*(?:no\s+response|empty\s+response)[.,!]?\s*(?:please\s+)?(?:try\s+again|retry)[.,!]?\s*\]?$/iu,
+];
+
+/** True only for a whole-body stock provider notice that carries no work product. */
+export function isStockProviderNotice(value: string): boolean {
+  const text = value.trim();
+  if (!text || text.length > 200) return false;
+  return STOCK_NOTICE_PATTERNS.some(pattern => pattern.test(text));
+}
+
 export function safeDelegationFailure(cause?: Partial<Failure>): Failure {
   const code = cause?.code && Object.hasOwn(reasons, cause.code) ? cause.code : "SUBAGENT_UNKNOWN_FAILURE";
   const resumeId = cause?.resumeId;
@@ -61,7 +80,11 @@ export function delegationReport(
   cause?: Partial<Failure>,
   note?: string,
 ): { report: string; reportKind: NonNullable<Output["reportKind"]>; error?: Failure } {
-  const body = output.trim();
+  const raw = output.trim();
+  // A stock provider notice is not a report: treat it exactly like an empty
+  // body so the run degrades to diagnostic / SUBAGENT_NO_REPORT instead of
+  // being delivered to the parent as a completed success.
+  const body = isStockProviderNotice(raw) ? "" : raw;
   const reportKind = !body ? "diagnostic" : status === "completed" ? "final" : "partial";
   const report = boundedReport([note, body || (status === "aborted" ? "The delegation was aborted." : "No usable report was received.")].filter(Boolean).join("\n\n"));
   if (status !== "failed" && status !== "timed_out") return { report, reportKind };
@@ -83,13 +106,15 @@ export function terminalDelegationResult(
   } else if (status === "aborted" && run.parentErrorInterrupted) {
     status = "failed";
     cause = safeDelegationFailure({ code: "SUBAGENT_PARENT_FAILED", resumeId: run.delegationId });
-  } else if (status === "completed" && (!report.trim() || reportKind === "diagnostic")) {
+  } else if (status === "completed" && (!report.trim() || reportKind === "diagnostic" || isStockProviderNotice(report))) {
     status = "failed";
     cause = safeDelegationFailure({ code: "SUBAGENT_NO_REPORT" });
   }
-  const body = reportKind === "diagnostic" ? "" : report;
+  const body = reportKind === "diagnostic" || isStockProviderNotice(report) ? "" : report;
   const payload = delegationReport(status, body, cause);
-  if (reportKind === "diagnostic" && result.status === status && report.trim()) payload.report = report;
+  if (reportKind === "diagnostic" && result.status === status && result.report.trim() && !isStockProviderNotice(result.report)) {
+    payload.report = result.report;
+  }
   if (run.stopRequested && !body.trim()) payload.report = "The subagent was stopped by the user before completion.";
   payload.report = boundedReport([payload.report, ...notes].filter(Boolean).join("\n\n"));
   return { ...metadata, status, ...payload };
