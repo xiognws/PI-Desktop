@@ -1,5 +1,5 @@
 // 七个 spec_* 工具 —— 移植自 JetBrains/thinkrail 的
-// packages/spec-graph/tools/*.ts（MIT），经 DSH 版转到 Pi Workspace。
+// packages/spec-graph/tools/*.ts（MIT），经 DSH 版转到 PI-Desktop。
 //
 // 与 DSH 版的两处差异：
 //   * 工作区 I/O 全走宿主的 `pi.fs.*`（经 `lib/fio.js`），所以每个工具都是异步的，
@@ -28,7 +28,7 @@ const {
 	updateFrontmatterText,
 	validateGraph,
 } = require("../spec/index.js");
-const { createFio } = require("../fio.js");
+const { createFio, isMissing } = require("../fio.js");
 const { host } = require("../host.js");
 const { indexFor, params, textTool } = require("./shared.js");
 const WORKSPACE_INTERNAL_DIR = ".thinkrail";
@@ -81,9 +81,11 @@ const specGrep = textTool({
 	async run(args, exec) {
 		const pi = host();
 		const index = indexFor(exec.sessionId, pi);
+		const entries = await index.contentEntries();
+		if (index.truncated) return { error: "Spec index is incomplete; search cannot report complete results." };
 		let result;
 		try {
-			result = grepSpecs(await index.contentEntries(), {
+			result = grepSpecs(entries, {
 				pattern: args.pattern,
 				...(args.regex !== undefined ? { regex: args.regex } : {}),
 				...(args.ignoreCase !== undefined ? { ignoreCase: args.ignoreCase } : {}),
@@ -114,9 +116,11 @@ const specGet = textTool({
 	parameters: params({ id: { type: "string", description: "The spec id to look up." } }, ["id"]),
 	async run(args, exec) {
 		const pi = host();
-		const graph = await indexFor(exec.sessionId, pi).graph();
-		const node = graph.nodes.get(args.id);
-		if (!node) return { error: `No spec with id "${args.id}".` };
+		const index = indexFor(exec.sessionId, pi);
+		const record = await index.recordForId(args.id, { fresh: true });
+		if (!record) return { error: `No spec with id "${args.id}".` };
+		const graph = index.cachedGraph();
+		const node = { id: args.id, type: record.frontmatter.type, title: record.frontmatter.title, path: record.rel, frontmatter: record.frontmatter };
 
 		const links = [];
 		for (const kind of LINK_KINDS) {
@@ -168,7 +172,9 @@ const specGraph = textTool({
 	),
 	async run(args, exec) {
 		const pi = host();
-		const graph = await indexFor(exec.sessionId, pi).graph();
+		const index = indexFor(exec.sessionId, pi);
+		const graph = await index.graph();
+		if (index.truncated) return { error: "Spec index is incomplete; cannot report a complete graph." };
 		if (!graph.nodes.has(args.root)) return { error: `No spec with id "${args.root}".` };
 		const slice = graphSlice(graph, {
 			root: args.root,
@@ -240,7 +246,7 @@ const specCreate = textTool({
 
 		const index = indexFor(key, pi);
 		if (await exists(fio, rel)) return { error: `File already exists: ${rel}` };
-		if ((await index.graph()).nodes.has(args.id)) {
+		if (await index.recordForId(args.id, { fresh: true })) {
 			return { error: `Spec id "${args.id}" is already in use.` };
 		}
 
@@ -270,7 +276,8 @@ const specCreate = textTool({
 			}
 		}
 		try {
-			await fio.writeText(rel, content);
+			if (!(await fio.writeIfAbsent(rel, content))) return { error: `File already exists: ${rel}` };
+			index.invalidate();
 		} catch (error) {
 			return { error: `Failed to write ${rel}: ${error.message}` };
 		}
@@ -334,7 +341,7 @@ const specUpdate = textTool({
 	async run(args, exec) {
 		const pi = host();
 		const index = indexFor(exec.sessionId, pi);
-		const record = await index.recordForId(args.id);
+		const record = await index.recordForId(args.id, { fresh: true });
 		if (!record) return { error: `No spec with id "${args.id}".` };
 
 		const edit = {
@@ -346,7 +353,10 @@ const specUpdate = textTool({
 		const result = updateFrontmatterText(record.content, edit);
 		if ("error" in result) return { error: result.error };
 		try {
-			await createFio(pi).writeText(record.rel, result.content);
+			const fio = createFio(pi);
+			if (await fio.readText(record.rel) !== record.content) return { error: `File changed during update: ${record.rel}. Retry with the latest content.` };
+			await fio.writeText(record.rel, result.content);
+			index.invalidate();
 		} catch (error) {
 			return { error: `Failed to write ${record.rel}: ${error.message}` };
 		}
@@ -363,10 +373,14 @@ const specDelete = textTool({
 	async run(args, exec) {
 		const pi = host();
 		const index = indexFor(exec.sessionId, pi);
-		const rel = await index.pathForId(args.id);
-		if (!rel) return { error: `No spec with id "${args.id}".` };
+		const record = await index.recordForId(args.id, { fresh: true });
+		if (!record) return { error: `No spec with id "${args.id}".` };
+		const rel = record.rel;
 		try {
-			await createFio(pi).remove(rel);
+			const fio = createFio(pi);
+			if (await fio.readText(rel) !== record.content) return { error: `File changed during delete: ${rel}. Retry with the latest content.` };
+			await fio.remove(rel);
+			index.invalidate();
 		} catch (error) {
 			return { error: `Failed to delete ${rel}: ${error.message}` };
 		}
@@ -374,15 +388,31 @@ const specDelete = textTool({
 	},
 });
 
+// `[thinkrail-state] specs=N` 这一行是**机器可读**的：常驻规则扩展
+// （extensions/workflow-rule.mjs）靠它判断本会话该不该走 onboarding 闸门。改这行的字面量，
+// 闸门就读不到状态——它会退回「连续被拒 8 次后让路」的保险，而不是报错，但首次落地也就不再被保证。
+// 计数口径与路由规则一致：只算 durable spec（`.thinkrail/context/` 下的草稿不算，见 store.js）。
 const specValidate = textTool({
 	name: "spec_validate",
 	description:
-		"spec_validate — check the spec-graph for dangling links, duplicate ids, and parent cycles.",
+		"spec_validate — report the project's durable spec count and check the spec-graph for dangling links, duplicate ids, and parent cycles.",
 	parameters: params({}),
 	async run(_args, exec) {
 		const pi = host();
-		const report = validateGraph(await indexFor(exec.sessionId, pi).graph());
-		if (isValid(report)) return "Spec-graph is valid: no issues found.";
+		const index = indexFor(exec.sessionId, pi);
+		const graph = await index.graph();
+		if (index.truncated) return { error: "Spec index is incomplete; validation cannot establish graph integrity." };
+		const count = graph.nodes.size;
+		const header = `[thinkrail-state] specs=${count}`;
+		const report = validateGraph(graph);
+		if (count === 0) {
+			return [
+				header,
+				"No durable spec graph: no file outside `.thinkrail/context/` carries both `id` and `type` frontmatter.",
+				"First-time onboarding takes priority before this project is changed — read and follow the `setting-up-a-project` skill. A draft under `.thinkrail/context/` is working state, not project state.",
+			].join("\n");
+		}
+		if (isValid(report)) return `${header}\nSpec-graph is valid: no issues found.`;
 
 		const sections = [];
 		if (report.duplicateIds.length) {
@@ -406,16 +436,17 @@ const specValidate = textTool({
 					.join("\n")}`,
 			);
 		}
-		return sections.join("\n\n");
+		return [header, ...sections].join("\n\n");
 	},
 });
 
-/** 文件在不在。宿主的 fs.stat 目录/文件不存在都抛错，所以「抛了就是没有」。 */
+/** Only a recognized not-found error establishes absence. */
 async function exists(fio, rel) {
 	try {
 		await fio.stat(rel);
 		return true;
-	} catch {
+	} catch (error) {
+		if (!isMissing(error)) throw error;
 		return false;
 	}
 }

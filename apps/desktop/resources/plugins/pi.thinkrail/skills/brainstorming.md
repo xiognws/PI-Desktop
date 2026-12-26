@@ -1,6 +1,6 @@
 ---
 name: brainstorming
-description: "Use before any work that creates or changes project content: features, added functionality, behavior, docs, config, or design — however small. Record and get explicit approval of a task-spec design before implementation."
+description: "Use for behavior design and other project changes, however small. Excludes graph maintenance (extending-a-spec-graph), onboarding and PR work. Record an approved task-spec before implementation."
 ---
 
 > 移植自 JetBrains/ThinkRail 的 `packages/pi-thinkrail-workflow/skills/brainstorming`（MIT）。
@@ -9,9 +9,10 @@ description: "Use before any work that creates or changes project content: featu
 
 ## Brainstorm before you build
 
-- Before starting any work that changes the project — a new feature, added functionality, a behavioral
-  change, a documentation or configuration edit, or a nontrivial design decision — stop and run this
-  workflow before writing implementation code.
+- For work routed here — a feature, behavior design, a documentation or configuration edit outside
+  graph maintenance, or another project change — run this workflow before implementation.
+- Pure maintenance of an existing graph belongs to `extending-a-spec-graph`, including its approval.
+  Onboarding and PR work keep their routed workflows; do not add a second brainstorming approval.
 - The aim is to turn the request into a validated design, recorded as a spec-graph `task-spec`, that the
   user has explicitly approved — not a guess you implement and hope lands.
 - Never implement during brainstorming. If you catch yourself opening a source file to make a change
@@ -19,9 +20,9 @@ description: "Use before any work that creates or changes project content: featu
 
 ## Anti-pattern: "this is too small to need this"
 
-Every project-changing request goes through this, however small it looks. A one-line config change and a
+Every request routed here goes through this, however small it looks. A one-line config change and a
 new subsystem both benefit from checking what the user actually wants and why. Scale the *depth* to the
-task; never skip the workflow entirely.
+task; the dedicated graph-maintenance, onboarding and PR routes are scope exceptions, not size shortcuts.
 
 ## The workflow
 

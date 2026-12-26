@@ -23,34 +23,16 @@ description: "Use first when exploring a project, investigating an area, plannin
 - **Keep them honest.** A change that moves or blurs a boundary, or overturns a decision, updates the
   spec as part of the same change. Specs that drift from the code stop being ground truth.
 
-## What a spec is
-
-- A durable, declarative document. It states the world as it is — the intent, decisions, contracts, and
-  boundaries behind the code — not plans, tasks, phases, or a work journey.
-- Concise and readable. It captures what is *not* obvious from the code; it never restates the code.
-- The bar: reading the relevant specs should be enough to understand an area and to formulate a task to
-  improve it.
-
-### Keep specs lean
-
-- **Explain intent, not inventory.** Describe what a module is for, what it owns, and where its boundaries
-  are — not a file-by-file transcript of its directory. The reader can see the files; the spec exists for
-  what the files *don't* say.
-- **Record the edges that matter.** State the module's boundary (allowed / forbidden deps) and the
-  dependency edges between its sub-modules. List a part only when its role or its edges aren't obvious from
-  its name — e.g. a small table that carries a real dependency DAG earns its place; a table that just
-  pairs `foo.ts` with "the foo tool" is noise, so say it in a sentence instead.
-- **Say each thing once.** A fact lives in exactly one spec; others link to it by `id` rather than restate
-  it. If a paragraph is being copied between specs, move it to the spec that owns the concept and point at
-  it. Duplicated prose drifts and turns into contradictions.
-- **Prefer prose to exhaustive tables**, and cut anything that only paraphrases code, filenames, or a
-  sibling spec.
+What a spec's prose may contain — how short it runs, where rationale lives, how unconfirmed content is
+marked, what evidence lets a claim leave `draft` — is the **`writing-specs`** concept's ground, and the
+family's rules for spec content accrue there. This skill owns the graph itself: nodes, frontmatter, links,
+and the tools that move them.
 
 ## The graph
 
-- `parent` links form a hierarchy that mirrors the code structure: a `SPEC.md` sits beside the module it
-  describes (fractal — a package and its sub-directories each have one), and root documents sit at the
-  repository root.
+- `parent` links form the hierarchy between spec nodes. Root documents sit at the repository root;
+  a module spec sits beside the module it describes. Which boundaries need their own spec is governed
+  by `writing-specs`.
 - `depends-on`, `references`, and `implements` form a dependency layer across the tree.
 
 ## Frontmatter
@@ -59,8 +41,8 @@ description: "Use first when exploring a project, investigating an area, plannin
 - Optional: `status` (lifecycle), `parent` (single link), `depends-on` / `references` / `implements`
   (link lists), `covers`, `tags`.
 - A file is a spec when its frontmatter carries `id` and `type`.
-- `status` tracks a spec's lifecycle: `draft` (being written) → `active` (in force), then `stale` (drifting
-  from the code), `done`, or `deprecated`. It's optional, but keep it current as a spec firms up or ages.
+- `status` values: `draft` (being written), `active` (in force), `stale` (drifting from the code), `done`,
+  `deprecated`. Optional; which evidence permits a move between them is `writing-specs`' call.
 - Types:
   - `goal-and-requirements` — the product goal and scope; the root of the graph.
   - `architecture-design` — system-wide topology, cross-cutting decisions, and invariants.
@@ -79,7 +61,8 @@ Read:
 
 Manage:
 - `spec_create` — a new spec with scaffolded frontmatter and headings.
-- `spec_update` — a spec's frontmatter (fields and links). It does not touch the body.
+- `spec_update` — a spec's frontmatter (fields and links). It does not touch the body, and it refuses to
+  rename an `id`.
 - `spec_delete` — remove a spec.
 - `spec_validate` — report dangling links, duplicate ids, and parent cycles.
 
@@ -88,10 +71,9 @@ structure.
 
 ## Working with specs
 
-1. **Orient.** From a known root or the module you are touching, use `spec_graph` for the neighborhood,
-   `spec_get` for a node's metadata, and `read` for its body. Use `spec_grep` to find specs by content.
-2. **Align.** Reconcile the change with the decisions and contracts the specs record; surface
-   contradictions before diverging.
-3. **Update.** When the change alters a boundary, contract, or decision, update the spec — frontmatter
-   (including `status`) with `spec_update`, prose with `edit` — and add `spec_create` for a new module.
-4. **Check.** Run `spec_validate` after structural changes.
+Norms, not a procedure: the order a piece of work runs in belongs to the workflow you are in.
+- **Orient** with `spec_graph` / `spec_get` / `spec_grep` before reading source.
+- **Align** — surface a contradiction with a recorded decision before diverging.
+- **Update in the same change** — frontmatter and links with `spec_update`, prose with `edit`, a new
+  module with `spec_create`.
+- **Check** with `spec_validate` after structural changes.

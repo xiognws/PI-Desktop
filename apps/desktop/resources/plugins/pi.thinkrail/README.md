@@ -1,6 +1,6 @@
 # ThinkRail
 
-A spec-graph workbench for Pi Workspace, ported from
+A spec-graph workbench for PI-Desktop, ported from
 [JetBrains ThinkRail](https://github.com/JetBrains/thinkrail) via the DeepSeek Harness plugin
 `dsh-plugin-thinkrail`.
 
@@ -19,12 +19,13 @@ and asks the view to switch to that page.
 
 - **7 agent tools** -- `spec_grep`, `spec_get`, `spec_graph`, `spec_create`, `spec_update`,
   `spec_delete`, `spec_validate`. Exposed to the model as `plugin_pi_thinkrail_<name>`.
-- **10 skills** — `spec-graph` plus the eight workflow skills (`choosing-a-workflow`,
-  `setting-up-a-project`, `starting-a-new-project`, `importing-a-codebase`, `brainstorming`,
-  `writing-specs`, `asking-user-questions`, `shipping-a-pr`) and `writing-workflow-skills`, the
+- **11 skills** — `spec-graph`, the workflow skills (`choosing-a-workflow`, `setting-up-a-project`,
+  `starting-a-new-project`, `importing-a-codebase`, `extending-a-spec-graph`, `brainstorming`,
+  `writing-specs`, `asking-user-questions`, `shipping-a-pr`), and `writing-workflow-skills`, the
   authoring checklist and meta-rules for the family itself.
-- **One standing rule (an agent-process extension)** — `extensions/workflow-rule.mjs` writes a fixed rule into the host prompt every turn (named section, or appended block on 0.20.x+). Every new request starts at `choosing-a-workflow`; on the first request in an attached project session, existing source code without a durable spec graph triggers setup/import before the request, then the request resumes. Durable specs already present and chats without a project skip automatic setup. This is the only code here outside the fs gateway — see [The standing rule](#the-standing-rule).
-- **Version 1.5.2** — a `brainstorming` draft under `.thinkrail/context/` no longer counts as project state, so a code-only project gets its automatic first-session onboarding instead of reading as "already specced"; carries 1.5.1's dual-channel rule delivery and 1.5.0's onboarding. See [CHANGELOG.md](CHANGELOG.md) for details.
+- **One standing rule, enforced by a gate (an agent-process extension)** — `extensions/workflow-rule.mjs` writes a fixed rule into the host prompt every turn (named section, or appended block on 0.20.x+) *and* refuses work tools through the host's `tool_call` hook until the session has called `spec_validate`; while the graph is empty, work stays refused until the `setting-up-a-project` skill has been loaded. Every new request starts at `choosing-a-workflow`; on the first request in an attached project session, existing source code without a durable spec graph triggers setup/import before the request, then the request resumes. Durable specs already present and chats without a project skip automatic setup. This is the only code here outside the fs gateway — see [The standing rule](#the-standing-rule).
+- **Version 1.7.0** — `extending-a-spec-graph` owns pure repairs to an existing graph, with its own approval and scoped validation. Read-only audits stop at findings; behavior design uses `brainstorming`. See [CHANGELOG.md](CHANGELOG.md) and the manual [session verification procedure](workflow-verification.md); real routing remains unverified until a run with retained evidence is recorded.
+- **Reliability fixes** — direct ID lookup includes drafts and rejects duplicates; plugin mutations serialize and reject detected external content changes. YAML alias lists retain their members, and partial scans cannot claim a valid graph. The panel isolates project snapshots, refreshes through polling, shows stale errors and renders cyclic components. PR compound requests retain pending phases; screenshot capture establishes its own clean or isolated fixed head/base environment.
 - **A docked view** -- the list sits on top and the detail (spec body) below it. Specs: graph tree,
   filter, full-text search, spec reader with its links and back-links. It is this plugin's only page.
 - **Two commands** -- `ThinkRail: Open`, `ThinkRail: Open Specs`.
@@ -35,8 +36,8 @@ and asks the view to switch to that page.
 |---|---|
 | `ui.view` | the ThinkRail tab in the right work panel |
 | `agent.tool.register` | the 7 tools |
-| `agent.prompt.inject` | the 10 skills |
-| `agent.extension` | one module, `extensions/workflow-rule.mjs` — the standing rule. It runs inside the agent process with the agent's tool permissions, so it is **not** covered by the fs gateway below. 93 lines total, no imports, no fs, no network. |
+| `agent.prompt.inject` | the 11 skills |
+| `agent.extension` | one module, `extensions/workflow-rule.mjs` — the standing rule plus the `tool_call` gate. It runs inside the agent process with the agent's tool permissions, so it is **not** covered by the fs gateway below. No imports, no fs, no network. |
 | `fs.read` | index specs anywhere in the project (`scope: ["**/*"]`) |
 | `fs.write` | write specs and the `.thinkrail/` scratch dir (`scope: ["**/*.md", ".thinkrail/**"]`) |
 | `fs.delete` | `spec_delete`, to the system trash, only files this plugin wrote (`own: true`) |
@@ -53,7 +54,7 @@ so those drafts leave no git trace.
 
 ## Where the skills live (and why Settings → Skills looks empty)
 
-Pi Workspace keeps three separate skill catalogs, and this plugin only feeds the second one:
+PI-Desktop keeps three separate skill catalogs, and this plugin only feeds the second one:
 
 | Catalog | Source | Shown in Settings → 技能? | Who gets it |
 |---|---|---|---|
@@ -65,7 +66,7 @@ The host accepts plugin skills at load (`plugin.skills.register`, count `10`), g
 `pi.thinkrail/<filename>`, and sends **id + name + description** to the agent with every prompt
 (`resolveAgentRuntimeLaunch` → `pluginSkills`). The document body is fetched on demand when the
 model calls the `Skill` tool with that id — so `pi.thinkrail/spec-graph`,
-`pi.thinkrail/brainstorming`, … are the ids to ask for in a Pi Workspace session.
+`pi.thinkrail/brainstorming`, … are the ids to ask for in a PI-Desktop session.
 
 So a ThinkRail skill never appears in Settings → 技能, and that is not a loading failure — the app
 has no UI that lists plugin-contributed skills by name at all.
@@ -178,12 +179,31 @@ The composed prompt renders each section as `<pi-thinkrail-workflow>…</pi-thin
 PI-Desktop 0.15.6 is the supported minimum. With no section map and no prompt to append to, the module
 contributes nothing at all, so the rule goes absent rather than corrupting the prompt.
 
-What it says (four lines of rule; the module is 93 lines including comments explaining the host contract):
+The rule and gate share one auditable, import-free module:
 
-- at the start of **every new piece of work**, read the `choosing-a-workflow` skill first using its PI skill id;
-- on the first request in an attached project session, automatically set up existing source code with no durable spec graph before acting, whatever the request asks;
-- after setup, resume the queued original request; any project change goes through brainstorming, **however small or fully specified**;
-- chats without an attached project do not trigger setup, and continuations stay in their active workflow.
+- before the **first action in a session that changes anything or runs a command**, call `spec_validate` — a tool gate refuses those calls until it has been called;
+- if it reports 0 durable specs, **onboarding comes first, whatever the user asked**: load and follow `setting-up-a-project`, then return to the original request and finish it;
+- if it reports a graph, do not onboard — do not build a graph that already exists;
+- either way, read `choosing-a-workflow` for **every new piece of work** using its PI skill id; it selects graph maintenance, onboarding, PR work, brainstorming or direct reporting. Small or fully specified work still follows the applicable workflow.
+
+### The gate (why 1.6.0 can promise what 1.5.x only suggested)
+
+`pi.on("tool_call", …)` is the second half. The host asks the extension before it runs a tool and
+**does not run it** when the handler answers `{ block: true, reason }`; the reason arrives as that
+tool's result. Two rules, no classification of the request — the extension never decides what the
+work is, only whether the project state is known:
+
+1. state unknown → every work tool (`bash`, `edit`, `write`, `task`, `browser`, `spec_create/update/delete`, …)
+   is refused and the refusal names `spec_validate`;
+2. `spec_validate` reported 0 durable specs → work stays refused until a `setting-up-a-project` /
+   `importing-a-codebase` / `starting-a-new-project` skill was loaded, because first-time setup
+   outranks the request — including "just explain this repo" and "just fix this bug".
+
+The state comes only from a successful `spec_validate` result's strict first line, `[thinkrail-state] specs=N`.
+Exact short and namespaced ThinkRail tool names are recognized; body text from other tools cannot supply graph evidence.
+Onboarding needs a successful Skill result with an exact namespaced id, not a pending or failed call.
+Read-only tools, `Skill`, questions, todos and the spec read tools always pass; unknown tool names pass.
+A spec-tool error, a `spec_validate` result that carries no `[thinkrail-state] specs=N` line (no workspace open, tool not registered, arguments rejected — the host reports those as *successful* results, so the result itself is the only signal), or 16 consecutive refusals deliberately opens the gate for the rest of the session.
 
 The durable-graph check ignores temporary task-specs under `.thinkrail/context/`. A project that already has
 a durable spec graph skips automatic onboarding. The setup worker drafts the graph, then returns to the
@@ -210,13 +230,14 @@ earlier, and per-project) — see above.
 The panel follows the app language (en / zh-CN) live and uses the host appearance adapter, so it
 tracks light/dark switches while it stays open.
 
-The panel is a reader: it never writes a spec, so there is no optimistic UI to keep honest. A spec an
-agent tool changed shows up on the next read -- the panel's own scan window is 3 seconds, and the
-refresh button (or a window that becomes visible again) bypasses it. The only polling is a 4-second
-token check for "which page did a command ask for", which touches no files and starts no process.
+The panel is a reader and never writes a spec. Each project has its own snapshot, refresh task, error and version.
+Visible polling runs every 4 seconds, including while requests are pending: hint checks the active workspace and
+starts a background scan when the 3-second cache window is due. External edits and project switches are discovered
+without a command token change. Refresh failures retain the old snapshot with a visible stale error and a retry throttle.
+Explicit refresh bypasses the cache window. The renderer rejects late responses from older requests or projects.
 
-Opening a spec reads that one file (2–4 host calls) and never re-walks the project, so clicking
-around stays instant however large the repository is or however long ago the tree was scanned.
+Opening a spec validates its path and reads that one file, with workspace checks around each I/O. Its cost is independent
+of tree size and time since the last scan. Parent cycles and their descendants remain visible with traversal guards.
 
 ## The tools follow the session, the panel follows the window
 
@@ -231,7 +252,7 @@ against the session's project and not against what is on screen. When a call rea
 own error comes back as it was written.
 
 The panel is deliberately different: a docked view is window-wide and has no session id, so it follows
-the project Pi Workspace has active right now -- that single lookup is all `lib/project.js` holds. With
+the project PI-Desktop has active right now -- that single lookup is all `lib/project.js` holds. With
 no active project the panel says so and names the project it last showed, instead of opening an empty
 page. The toast a command shows follows the app language too (en / zh-CN).
 
@@ -259,3 +280,9 @@ the feature:
   `git worktree remove <path>`;
 - the plugin's old roster file is left at `<dataDir>/workspaces.json`, where `dataDir` is the plugin
   data path (`pi.plugin.getDataPath()`). Nothing reads it any more.
+
+## Verification and host limits
+
+The local full suite passes 85 tests: 42 core, 12 engine, 13 gate, 13 panel and 5 installed-host checks, with no skips. The host process test uses actual host code with simulated API responses; this does not establish full Electron permission-UI behavior or real model routing. See the session procedure for unobserved paths.
+
+The host offers overwrite writes, without exclusive creation or compare-and-swap. Plugin serialization and content checks prevent observed conflicts, but an external writer can race after the last check. Window project checks reject observed switches; an A→B→A transition entirely between checks cannot be detected without a host generation or fixed-root API. New workspace checks add IPC overhead; previous timing measurements have not been repeated.

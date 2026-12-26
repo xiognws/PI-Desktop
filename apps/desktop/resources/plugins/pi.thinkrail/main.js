@@ -1,7 +1,7 @@
 "use strict";
 
 /**
- * ThinkRail —— Pi Workspace 插件入口。
+ * ThinkRail —— PI-Desktop 插件入口。
  *
  * 插件 id : pi.thinkrail
  * 命令    : thinkrail.open / thinkrail.openSpecs
@@ -119,13 +119,7 @@ async function announce(pi, view) {
 	const strings = MESSAGES[locale] ?? MESSAGES.en;
 	const page = strings.specs;
 	console.log(`[thinkrail] ${VIEW_ID}/${view} requested`);
-	// The panel is a work-panel tab of the session the user is in; open it. The
-	// toast stays for a host that refuses (project inactive, no active session).
-	try {
-		await pi.ui.revealView({ viewId: VIEW_ID });
-	} catch {
-		await pi.ui.showToast(strings.toast(page), "info").catch(() => {});
-	}
+	await pi.ui.showToast(strings.toast(page), "info").catch(() => {});
 }
 
 async function onUnload() {
@@ -146,7 +140,7 @@ async function onUnload() {
 async function onPanelInvokeWithHint(channel, payload) {
 	// hint 是视图唯一的轮询入口，所以「索引建好了没」也搭它一起回去：
 	// 视图发现 indexedAt 变了就重画，于是后台枚举完成时数据自己出现，不需要用户点刷新。
-	if (channel === "hint") return { ok: true, ...hint, ...indexStatus() };
+	if (channel === "hint") return { ok: true, ...hint, ...await indexStatus() };
 	return onPanelInvoke(channel, payload);
 }
 

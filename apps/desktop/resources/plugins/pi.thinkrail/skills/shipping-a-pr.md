@@ -55,12 +55,31 @@ step of every phase:
 | Monitor CI / investigate or fix failing checks | Checks | wait |
 | Address review comments | Review comments | snapshot |
 
-**Read and follow the selected section below** — the gates and mechanics live only there; never run
-a phase from this spine's summary. Carry the completion mode selected above into that section; a later
-push does not change it. A compound ask ("rebase, verify, and create a PR") is one flow: start at the
-earliest phase named; the sections chain forward on their own. If the work itself isn't finished — the
-ask bundles new design or implementation before the ship — that part is not this workflow's; route it
-per choosing-a-workflow first and come back here when it lands.
+**Read and follow each selected section below** — the gates and mechanics live only there. Carry
+the completion mode selected above throughout; a later push does not change it. If the work itself
+isn't finished — the ask bundles new design or implementation before the ship — route that part per
+choosing-a-workflow first and come back here when it lands.
+
+Before acting, state the **pending requested phases** queue and the final completion mode. Keep this
+queue for the whole ask, including compound asks; a phase's Next returns to this dispatcher:
+
+1. Identify every requested action, inspect whether a PR already exists, and order the queue by
+   prerequisites. Keep the user's order where there is no dependency. Checks is the final shared tail,
+   never an early terminal action between requested phases.
+2. With no PR, Creating comes before Body, Screenshots or other PR-only work. A request such as
+   "rebase, verify, and create a PR" queues `[Creating]`: its fresh-base and verification gates perform
+   the rebase and verification internally. Do not enter Syncing without an existing PR. If the ask
+   requires an existing PR but authorizes no creation, report that missing prerequisite.
+3. With a PR, queue all requested phases, for example `[Syncing, Body]` for "rebase and update the
+   description". Do not create a second PR. If new commits and screenshots are requested together,
+   complete the commits first so captures describe the final PR head.
+4. Run the first pending phase. After successful completion, remove that occurrence from the queue
+   exactly once and dispatch the next pending phase. Creating's proactive screenshot offer may add
+   Screenshots once when accepted; deduplicate it against any already-requested Screenshots phase.
+   Do not reconstruct the queue from the original ask at each Next, or re-add a completed phase.
+5. Enter Checks only when the queue is empty. If a prerequisite or phase is blocked, report the
+   blocker and remaining queue; never claim the whole compound ask completed. Wait-mode remediation
+   uses a saved return to Checks after that repair, not a replay of completed requested phases.
 
 ## Working files
 
@@ -74,14 +93,15 @@ uploading by hand — see the Screenshots section).
 
 ## Ending
 
-Every phase ends through the Checks section, in the completion mode selected above.
+Every phase's Next consumes its completed queue entry and dispatches the remaining requested phases.
+Only an empty queue enters Checks, in the completion mode selected above.
 
 ## Creating a PR — gates, then the PR
 
 Entry: finished work on a branch, no PR yet. Saves the body draft at
 `.thinkrail/context/pr-body.md`. Creating defaults to snapshot mode; an explicit remote-completion ask
-selects wait mode. Control continues with the selected mode at the Screenshots section (UI-visible
-change) or the Checks section.
+selects wait mode. On completion return to the pending requested phases dispatcher; offer screenshots
+for UI-visible changes as described in Next.
 
 ### Gates — all five pass before `gh pr create`, in this order
 
@@ -133,9 +153,10 @@ Red flags — stop, a gate is being rationalized away:
 
 ### Next
 
-- The change is UI-visible → offer screenshots proactively (don't wait to be asked), then read and
-  follow the Screenshots section below, carrying the selected completion mode.
-- Otherwise → read and follow the Checks section below in the selected completion mode.
+- For a UI-visible change, offer screenshots proactively. If accepted, add Screenshots once to the
+  queue after any remaining head-changing phases, unless it is already pending or completed.
+- Mark Creating complete and return to the pending requested phases dispatcher. Run Checks only
+  when no requested phases remain, preserving the selected completion mode.
 
 ## Body — maintain the PR title or body
 
@@ -156,13 +177,14 @@ spine's explicit remote-completion rule.
 
 ### Next
 
-Read and follow the Checks section below in the selected completion mode.
+Mark Body complete and return to the pending requested phases dispatcher; only an empty queue
+continues to Checks in the selected completion mode.
 
 ## Syncing — bring the PR up to date
 
 Entry: an open PR has fallen behind its base or has conflicts. Saves nothing. Syncing preserves the
-caller's completion mode and defaults to snapshot mode when entered directly; control continues at the
-Checks section.
+caller's completion mode and defaults to snapshot mode when entered directly. This section requires
+an existing PR; creation-time rebase belongs to Creating's gates. Next returns to the phase dispatcher.
 
 1. `git fetch origin`, then rebase the branch onto the base — or merge, if the PR's existing
    history style is merge-based; follow what the PR already does.
@@ -184,7 +206,9 @@ unconditional; rerunning commands is not.
 
 ### Next
 
-Read and follow the Checks section below in the selected completion mode.
+Mark Syncing complete and return to the pending requested phases dispatcher; only an empty queue
+continues to Checks in the selected completion mode. When called as wait-mode remediation, return
+directly to the saved Checks continuation instead.
 
 ## Screenshots — before/after evidence for reviewers
 
@@ -195,15 +219,27 @@ PR creation.
 
 ### Capture
 
-- **After** = the scenario on the branch build; **Before** = the *same* scenario at the base branch
-  (check out detached, rebuild, capture, return). Same viewport, same scenario — the pair must diff
-  visually.
-- Capture with whatever drives the app in this project: the e2e harness with a throwaway capture
-  spec, or a browser-automation session against a running dev host. A capture spec is a throwaway —
-  it never ships, and *this* section owns its cleanup (Next below): the Creating section's clean-branch gate has
-  already run on every entry path here and will not catch it.
-- Stage the picked shots as `.thinkrail/context/pr-shots/<name>.png` with names a reviewer reads
-  (`loader-before-gap.png`, `loader-after-working.png`).
+- **Establish this phase's own capture gate on every entry, including direct screenshot requests.**
+  Fetch the PR's current head/base refs and their exact commit SHAs (`headRefOid`, `baseRefOid`, with
+  the head/base repositories), fetch those commits, and record them as the capture pair. **After**
+  builds the pinned PR head SHA; **Before** builds the pinned PR base SHA. Capture the same scenario
+  and viewport in both; identify the SHAs alongside the evidence.
+- Before checkout, build or capture, inspect `git status --porcelain` (including untracked files)
+  and establish a clean capture tree with no unrelated changes or stale build output. Never assume
+  Creating ran. A running dev host is usable only when verified to serve that exact pinned tree.
+- If the user's workspace is dirty or on another branch, use clean isolated detached worktrees at
+  the pinned SHAs, or stop and report the prerequisite. Leave user edits, untracked files and their
+  original checkout intact: no reset, overwrite, cleanup of unrelated files or automatic stash.
+  Even a clean workspace may use isolated worktrees. If using the main checkout, record its original
+  ref/commit, verify it is still clean immediately before switching, and restore it after capture.
+- Capture with the project's e2e harness or browser automation against the verified build. Any
+  throwaway capture spec belongs only to this phase; record every scaffold it creates for cleanup.
+  Use fresh builds for each SHA and keep capture scaffolds separate from the code under comparison.
+- Immediately before publishing, re-fetch the PR head/base SHAs. If either moved, discard the stale
+  pair and recapture at the new fixed pair; if movement prevents completion, report a blocker rather
+  than publishing mismatched evidence. Do not mix images from different pairs.
+- Stage the picked shots as `.thinkrail/context/pr-shots/<name>.png` with reviewer-readable names
+  (`loader-before-gap.png`, `loader-after-working.png`); preserve any pre-existing files at these paths.
 
 ### Attach — review-only assets ref (the default)
 
@@ -235,11 +271,14 @@ assets ref is the default.
 
 ### Next
 
-Clean up this phase's throwaways once the body edit lands: delete `.thinkrail/context/pr-shots/`
-(unless the user is uploading by hand — then leave it until they confirm) and every capture
-scaffold (specs, throwaway builds). If any scaffolding was committed, the commit that removes it
-is pushed too — a deletion left in the working tree ships nothing. That push does not change the
-completion mode. Read and follow the Checks section below in the selected mode.
+Clean up only this phase's recorded throwaways after the body edit lands, including isolated capture
+worktrees, specs and builds. Delete its `.thinkrail/context/pr-shots/` images unless the user is uploading
+by hand; then leave them until confirmation. Preserve pre-existing files and user modifications, and
+verify the capture trees have no unrelated changes before removal. Restore the recorded original
+checkout if it was used. If scaffolding reached the PR branch, remove it in a verified commit and push;
+then recapture if that changed the compared UI. That push does not change the completion mode.
+Mark Screenshots complete and return to the pending requested phases dispatcher; only an empty queue
+continues to Checks in the selected mode.
 
 ## Review comments — address comments, never blindly
 
@@ -268,13 +307,15 @@ Red flags:
 
 ### Next
 
-Read and follow the Checks section below in the selected completion mode, including snapshot mode
-after an ordinary pushed fix.
+Mark Review comments complete and return to the pending requested phases dispatcher; only an empty
+queue continues to Checks in the selected completion mode, including after an ordinary pushed fix.
+When called as wait-mode remediation, return directly to the saved Checks continuation instead.
 
 ## Checks — watch, react, report (terminal)
 
-Entry: an open PR plus the completion mode selected by the caller. Saves nothing. This section ends
-the workflow in one of the two terminal states below.
+Entry: an open PR, an empty pending requested phases queue, and the selected completion mode.
+If requested phases remain, dispatch them first; this section cannot consume or silently skip them.
+Saves nothing. This section ends the workflow in one of the two terminal states below.
 
 ### Snapshot mode — default delivery and reporting
 
@@ -325,11 +366,14 @@ Handle every state explicitly:
   report that it remains a draft; a user-requested draft creation may finish in that expected state,
   but is never called merge-ready.
 - `UNKNOWN` — wait briefly and re-query until GitHub computes the state.
-- `BEHIND` or `DIRTY` — read and follow the Syncing section below, then return here in wait mode.
+- `BEHIND` or `DIRTY` — save the Checks continuation, run Syncing, then return here in wait mode.
+  Re-query fresh state after a repair. Repeating the same head/base/check state without progress is
+  a blocker to investigate and report, never a reason to re-enter Syncing indefinitely.
 - `UNSTABLE` — the commit status is not fully passing. Re-read the current checks and handle the
   branch-caused failure; otherwise report the out-of-scope blocker. Never describe it as green.
 - `BLOCKED` — report `reviewDecision` and do not declare success. `CHANGES_REQUESTED` routes to
-  the Review comments section when addressing review feedback is in scope; `REVIEW_REQUIRED` needs a
+  the Review comments section with a saved return to Checks when addressing review feedback is in
+  scope; unchanged feedback after that pass is a blocker, not an automatic replay. `REVIEW_REQUIRED` needs a
   human review; any other value means another branch-protection rule still blocks the PR.
 - `CLEAN` — affirmative: mergeable with passing commit status.
 - `HAS_HOOKS` — affirmative with an explicit caveat: checks pass and GitHub considers the PR

@@ -81,12 +81,11 @@ state for foreign workspaces.
 
 ## Verify by use (rule 14 — suspended)
 
-- [ ] Rule 14 is a known limitation, not a done-gate (see Known gaps). When practical, still run a real
-      request through the new or changed skill and watch it flow: the router (or the description)
-      triggers it, the body is followed, the ending fires as designed. For a concept: a referencing
-      skill loads it and its rules are applied.
-- [ ] Either way, keep the family-table row honest: `unverified by use` until a run has been observed;
-      update the row when one has.
+- [ ] Use the manual host-session procedure in `workflow-verification.md` at the plugin root: prepare
+      an isolated fixture, send a natural request, and retain the observed tool calls and file diff.
+      That document is for the human verifier; workflow skills stay self-contained.
+- [ ] Keep the family-table row `unverified by use` until retained evidence shows the trigger, body,
+      approval boundary and ending. Missing host access or missing evidence is `blocked`, never `pass`.
 
 ## Red flags — stop and fix
 
@@ -113,29 +112,32 @@ observed flowing through the skill (rule 14, currently suspended as a done-gate)
 
 ## What this host changes about the rules
 
-The rules below were written for a host with a standing prompt rule, sibling-doc files, and an
-in-repo e2e harness. Pi Workspace gives a plugin none of those, so four of them read differently here —
-the intent is unchanged:
+The upstream rules assume a standing prompt rule, sibling skill documents, and an in-repo e2e harness.
+This port uses an extension for entry enforcement and single-file skills; session verification has a
+manual host path rather than an automated agent driver:
 
-- **Discovery (rule 4).** Pi Workspace lets this plugin register an agent extension (`agent.extension` +
-  `contributes.agentExtensions`). Its `before_agent_start` hook writes into the host's named
-  `systemPromptOptions.sections` slot and returns no `systemPrompt`, preserving the rest of the prompt.
-  This plugin's pointer applies to first requests in project sessions: when source code exists without a
+- **Discovery (rule 4 + 12b).** PI-Desktop lets this plugin register an agent extension (`agent.extension` +
+  `contributes.agentExtensions`). Two mechanisms, both in `extensions/workflow-rule.mjs`: a standing rule
+  delivered every turn (`before_agent_start` — named `systemPromptOptions.sections` slot where the host
+  reads one, an appended `<pi-thinkrail-workflow>` block where it does not), and a `tool_call` gate that
+  refuses work tools until this session has run `spec_validate`, then keeps refusing while the graph is
+  empty and no onboarding skill has been loaded.
+  The rule's pointer applies to first requests in project sessions: when source code exists without a
   durable spec graph (ignoring `.thinkrail/context/` task-specs), complete onboarding before handling the
   request, then resume it. Existing graphs skip automatic setup; chats without a project do not imply an
-  empty project. Every new request still enters the root router, and any project change enters
-  `brainstorming`, including small or fully specified changes. Continuing work stays in its active
-  workflow. Everything below the router is reached by a routing line, a named handoff, or a narrow
-  self-trigger `description`.
+  empty project. Every new request still enters the root router. Pure maintenance of an existing graph
+  belongs to `extending-a-spec-graph`, including its approval; behavior design and other project changes
+  enter `brainstorming`, including small or fully specified changes. Onboarding and PR work keep their
+  routed workflows. Continuing work stays in its active workflow; no second approval workflow is added.
 - **Shape (rules 1, 3).** One skill = one file. Where upstream moved a workflow's internal nodes into
   sibling docs, here they are sections of the skill's own file — or the skill is split when something
   outside must reach a part directly.
 - **Registration (rule 12).** The family table in this file replaces the upstream spec's; the manifest
   entry replaces `package.json`'s `pi.skills` glob.
-- **Verification (rule 14).** The upstream harness that drove a real agent through a skill does not
-  exist here. This plugin's test suite pins contract-level facts instead — the declared skills exist,
-  their frontmatter fits the host's limits, no skill points at a sibling file — which is not the same
-  as observing a request flow. Rule 14 therefore stays suspended, and rows carry their debt honestly.
+- **Verification (rule 14).** Static checks prove registration and deterministic gate behavior, not
+  model routing. `workflow-verification.md` at the plugin root gives the human verifier isolated
+  scenarios and a durable evidence-record format. No automated session driver is established here;
+  record actual access or evidence blockers instead of assuming that the host cannot support one.
 
 ## The concept model
 
@@ -221,6 +223,9 @@ pipeline state is task-spec content; stage transitions are ordinary handoffs.
    including every internal stage of a forking worker, whose terminal state is declared in the section
    where the flow actually ends; a concept skill has nothing to run next and writes no ending section.
    Cross-reference skills by name; never inline another skill's steps.
+   A multi-phase worker keeps an explicit queue of pending requested phases. Each internal ending
+   consumes its completed phase and returns to that queue; terminal checks run only after it is empty.
+   Direct phase entry establishes its own action prerequisites rather than assuming an earlier phase ran.
 7. Say each thing once: a rule or step lives in exactly one skill; others point at it. A rule needed by
    more than one skill is extracted into a concept skill and pointed at, never copied.
 
@@ -238,9 +243,10 @@ pipeline state is task-spec content; stage transitions are ordinary handoffs.
 
 **Scaling**
 
-10. Scale the *depth*, not whether project changes use a workflow: route every new piece of work through
-    the root router, and send any work that creates or changes the project to `brainstorming`, however
-    small. Keep simple work on short paths; deeper work uses the fuller design flow.
+10. Scale the *depth*, not whether changes use a workflow: route every new piece of work through the
+    root router. `extending-a-spec-graph` owns pure maintenance of an existing graph and its approval;
+    behavior design and other project changes use `brainstorming`, however small. Onboarding and PR
+    work keep their dedicated workflows. Read-only checks report directly without a repair approval.
 11. Gates where discipline matters, matching the form to the failure: prohibitions + red-flags for
     discipline violations; positive recipes for output shape.
 
@@ -255,6 +261,25 @@ pipeline state is task-spec content; stage transitions are ordinary handoffs.
     root router (rule 4) — which is why the root router needs no route of its own. Changing that rule
     is a system-shaping change (rule 13) — and it needs the `agent.extension` permission, so it is the
     one place where this family ships code that runs in the agent process.
+12b. The entry is **enforced, not announced**. A prompt paragraph is advisory: a model can read it and
+    still answer the request or edit code without ever routing. So the same module also runs a
+    `tool_call` gate, and a refused call does not execute. Two states only, no classification of the
+    request itself — the extension never routes, it only refuses to let work happen before the state
+    is known:
+    - session has not checked the graph → every work tool (`bash`, `edit`, `write`, `task`, `browser`,
+      `spec_create/update/delete`, …) is refused with the next call spelled out (`spec_validate`);
+    - `spec_validate` reported 0 durable specs and no onboarding skill was loaded → still refused,
+      now naming `setting-up-a-project` as the next step and onboarding as the priority over the
+      request.
+    The state comes only from a successful `spec_validate` result whose first line is exactly
+    `[thinkrail-state] specs=N`; markers inside spec contents or other tool results are not evidence.
+    Tool identity recognizes short names and this plugin's exact `plugin_pi_thinkrail_spec_*` names,
+    never another plugin's namespace. Onboarding starts only after a successful `Skill` result for an
+    exact `pi.thinkrail/<onboarding-skill>` id, never from a call attempt or a similar id. No short-id
+    alias is assumed without a host contract. The module keeps its no-imports, no-I/O shape. Read-only
+    tools, `Skill`, questions, todos and spec read tools always pass; unknown tool names pass
+    (fail-open); a spec-tool `isError` result or the existing refusal fuse opens the gate for the rest
+    of the session. Dropping either half — the rule or the gate — breaks the guarantee this row makes.
 13. The rules lead: system-shaping changes update the meta-rules in this file first; the checklist
     above carries only the actionable steps and points here for rationale.
 14. Verify by use — **suspended: a known limitation, not currently a done-gate**. The intended rule: a
@@ -262,6 +287,13 @@ pipeline state is task-spec content; stage transitions are ordinary handoffs.
     concept, observed being loaded through a reference (or its self-trigger) and applied. Until then:
     unverified skills still ship, their verification debt is recorded in the family table
     (`unverified by use`), and observed runs are noted when they happen.
+16. **Candidates earn their place; nothing counts hits.** The family grows from real use. A candidate —
+    research/spike, refactor, bug-fix, a composer with its stage workers — becomes a skill when the family
+    can say which existing flow falls short, which steps or gate are unique to it, what outside reach it
+    needs (rule 1), which fixed ending it has (rule 6), and which duplication it removes. Frequency is
+    evidence, never a threshold, and the root router records nothing: a read-only request must not write to
+    the repository. Until a candidate clears that bar it stays a line in this file's candidate list, and
+    the absence of a dedicated worker is not a defect to be fixed on speculation.
 
 **Naming**
 
@@ -278,38 +310,38 @@ pipeline state is task-spec content; stage transitions are ordinary handoffs.
 | `setting-up-a-project` | router (sub) — dispatcher: detect the workspace's state (specs present / empty / code-only) and route | `choosing-a-workflow` + narrow self-trigger | active; unverified by use |
 | `starting-a-new-project` | worker — inception interview (empty repo → goal-and-requirements) | `setting-up-a-project` + narrow self-trigger | active; unverified by use |
 | `importing-a-codebase` | worker — existing codebase → first spec graph (derive + adopt existing docs + minimal interview) | `setting-up-a-project` + narrow self-trigger | active; unverified by use |
-| `brainstorming` | worker — any project change, however small → validated task-spec before implementation | `choosing-a-workflow` | active; unverified by use |
+| `extending-a-spec-graph` | worker — approved repairs to an existing graph: audit, propose, approve once, repair, validate against baseline; documents what the system is | `choosing-a-workflow` + `setting-up-a-project` (repair/extension accepted) | active; unverified by use |
+| `brainstorming` | worker — behavior design and other project changes → approved task-spec; excludes routed graph maintenance, onboarding and PR work | `choosing-a-workflow` | active; unverified by use |
 | `shipping-a-pr` | worker — PR lifecycle (create with gates / body or screenshot maintenance / up-to-date sync / checks / review comments — phases as sections) | `choosing-a-workflow` + narrow self-trigger | active; snapshot-by-default completion and verification reuse unverified by use |
 | `asking-user-questions` | concept — `ask_user_question` rounds, options, inference confirmation, degradation | — (reached by name, rule 4) | active; unverified by use |
 | `writing-specs` | concept — the spec quality bar for every spec-producing flow | — (reached by name, rule 4) | active; unverified by use |
-| `spec-graph` | concept — graph mechanics: what a spec is, frontmatter, link kinds, the `spec_*` tools | — (self-trigger, rule 4) | active; the `spec_*` tools it documents are covered by this plugin's test suite; routing unverified by use |
+| `spec-graph` | concept — graph mechanics: frontmatter, link kinds, status values, the `spec_*` tools | — (self-trigger, rule 4) | active; the `spec_*` tools it documents are covered by this plugin's test suite; routing unverified by use |
 | `writing-workflow-skills` | worker — authoring checklist for this family | — (self-trigger only, rule 4) | active |
 
-The family is open and grows from real use; candidates (research/spike, refactor, bug-fix, a composing
-skill in the composer pattern with its stage workers, and **extending an existing spec graph**) each
-get their own task-spec when they earn their place. The concept role has three instances here:
-`asking-user-questions`, `writing-specs`, and `spec-graph`.
+The family is open and grows from real use; candidates (research/spike, refactor, bug-fix, and a composing
+skill in the composer pattern with its stage workers) each get their own task-spec when they earn their
+place, per rule 16. The concept role has three instances here: `asking-user-questions`, `writing-specs`,
+and `spec-graph`.
 
 ## Known gaps
 
 The family's known debt, stated honestly and tracked here until each item earns its fix:
 
-- **Rule 14 (verify-by-use) is suspended** — not a done-gate, and in this plugin nothing has been
-  observed flowing by use: the rule now routes every new piece of work to the router, but whether the
-  router and workers follow their routes has not been watched in a real session. The test suite pins
-  contract-level facts (section injection, skill declarations, and frontmatter), not observed routing.
-  Process rows carry that verification debt honestly; update them when a real request is observed.
-- **Extending an existing spec graph has no worker.** Partial graph → complete graph (a missing
-  `architecture.md`, un-specced modules, stale nodes) falls between the two setup workers:
-  `importing-a-codebase` refuses specced repos and `brainstorming` designs new work rather than
-  documenting existing reality. If the graph-extension offer is accepted, the dispatcher says no
-  dedicated skill covers it, then uses its own judgment under the `writing-specs` bar — until the
-  `extending-a-spec-graph` candidate earns its place.
-- **`writing-specs` overlaps the `spec-graph` skill**: both carry lean/honest spec guidance. The
-  declared split — this family owns the quality bar, `spec-graph` owns graph mechanics — is convention
-  only, enforced by nothing. As `writing-specs` grows into the home for the family's spec rules, the
-  `spec-graph` skill's guidance should slim to mechanics.
-- **Most candidates are unbuilt** — deliberate, since each earns its place through real use. Until
-  then, every new request still enters the root router; project-changing work goes to `brainstorming`,
-  while direct-answer cases are classified there and proceed without a worker. The family still lacks
-  a dedicated worker for multi-stage pipelines or extending an existing spec graph.
+- **Rule 14 (verify-by-use) is suspended** — not a done-gate. The repository proves three things and no
+  more: the declared skills exist and fit the host's limits, the entry rule reaches the model over both
+  channels, and the gate refuses and releases exactly as specified. Whether a real request flows through a
+  route has not been observed here yet. The tiers are kept apart on purpose — static consistency, then
+  deterministic behaviour, then an observed session. The manual procedure and evidence format live in
+  `workflow-verification.md` at the plugin root; move a row off `unverified by use` only for the scenarios
+  demonstrated by a retained run, with the host, plugin version and evidence location named.
+- **`writing-specs` and `spec-graph` are split, not merged.** The boundary is now stated on both sides:
+  graph mechanics (nodes, frontmatter, links, status values, tools) in `spec-graph`, spec content (short,
+  honest, on-rails, and which evidence permits a status move) in `writing-specs`. Nothing enforces it but
+  review: a sentence that only restates the other skill is a defect in whichever file it sits in.
+- **`shipping-a-pr` stays one file with six phases — a decision, not an accident.** The phases are reached
+  by one ask each, but they share the completion modes, the "observed, never assumed" rules and the gates,
+  so splitting them would duplicate or re-plumb those. It is the family's longest skill; when a phase grows
+  rules of its own, that is the moment to reconsider under rule 1.
+- **Candidates stay unbuilt until one is named** (rule 16): research/spike, refactor, bug-fix, and a
+  composer with its stage workers. No worker for multi-stage pipelines is a coverage gap, not a defect: a
+  pipeline request enters `brainstorming` today, where its stages live as task-spec sections.

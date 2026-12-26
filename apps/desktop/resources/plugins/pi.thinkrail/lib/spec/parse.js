@@ -70,7 +70,7 @@ function toFrontmatter(loaded) {
 	for (const [key, value] of Object.entries(loaded)) {
 		if (value === null || value === undefined) continue;
 		if (Array.isArray(value)) {
-			fm[key] = value.filter((v) => v !== null && v !== undefined).map((v) => String(v));
+			fm[key] = value.filter((v) => v !== null && v !== undefined && typeof v !== "object").map((v) => String(v));
 		} else if (typeof value !== "object") {
 			fm[key] = String(value);
 		}
@@ -156,20 +156,23 @@ function serializeFrontmatter(fm) {
 	return `${FENCE}\n${doc.toString(TO_STRING)}${FENCE}\n`;
 }
 
+function docValue(doc, key) {
+	return doc.toJS({ maxAliasCount: 100 })?.[key];
+}
+
 function docScalar(doc, key) {
-	const node = doc.get(key, true);
-	return isScalar(node) && node.value !== null && node.value !== "" ? String(node.value) : undefined;
+	const value = docValue(doc, key);
+	return value !== null && value !== undefined && typeof value !== "object" && String(value) !== ""
+		? String(value) : undefined;
 }
 
 function docList(doc, key) {
-	const node = doc.get(key, true);
-	if (isSeq(node)) {
-		return node.items
-			.map((item) => (isScalar(item) ? item.value : item))
-			.filter((v) => v !== null && v !== undefined)
-			.map((v) => String(v));
+	const value = docValue(doc, key);
+	const values = Array.isArray(value) ? value : value === undefined || value === null || value === "" ? [] : [value];
+	if (values.some((v) => v !== null && typeof v === "object")) {
+		throw new Error(`List field "${key}" contains non-scalar values; refusing a lossy edit.`);
 	}
-	return isScalar(node) && node.value !== null && node.value !== "" ? [String(node.value)] : [];
+	return values.filter((v) => v !== null && v !== undefined).map(String);
 }
 
 /**

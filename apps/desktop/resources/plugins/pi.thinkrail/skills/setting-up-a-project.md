@@ -27,20 +27,21 @@ Look at the workspace and use the spec tools (`spec_grep` / `spec_graph`):
 
 Read and follow that skill's steps.
 
-## Graph extension (no dedicated skill)
+## Graph extension
 
-No skill covers extending an existing graph. If the offer is accepted: say so in one line, then align
-and adapt to the user's request with your own judgment, holding the **writing-specs** bar.
+An accepted offer to repair or extend the graph goes to **extending-a-spec-graph**. An accepted
+review-only offer ends with read-only findings, without a repair plan or approval round. A request that
+changes behavior belongs to `brainstorming` instead — name the route before writing anything.
 
 ## Automatic first-session handoff
 
 When this dispatcher was entered automatically before the first user request in a project session, finish
 any required onboarding, then return to that original request in the same session. Do not ask the user to
-repeat it. If the queued request changes the project, it then follows the normal `brainstorming` route.
+repeat it. Classify the queued request again through the root router; use its applicable workflow.
 
 ## Handoff
 
 Ends by naming exactly one of: **starting-a-new-project**, **importing-a-codebase**, or — when a durable
-spec graph already exists — the review/extend offer above (declined → stop; accepted → graph extension:
-a one-line note that no skill covers it, then judgment against the **writing-specs** bar). For automatic
-first-session onboarding, resume the queued original request after the worker completes.
+spec graph already exists — the review/extend offer above (declined → stop; review only → findings;
+repair accepted → **extending-a-spec-graph**). For automatic first-session onboarding, resume the queued original request
+after the worker completes.

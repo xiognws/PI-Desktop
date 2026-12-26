@@ -11,7 +11,7 @@
 // 会话 id：`SpecIndex` 的第一个参数只是身份，真正作用的目录由宿主决定。
 
 const { SpecIndex } = require("../spec/index.js");
-const { createFio } = require("../fio.js");
+const { createFio, serializeMutation } = require("../fio.js");
 
 /** 每个会话复用一个 SpecIndex，缓存才有意义。 */
 const indexes = new Map();
@@ -48,7 +48,8 @@ function textTool({ name, description, risk = "low", parameters, run }) {
 		schema: parameters,
 		async execute(args, ctx) {
 			try {
-				const result = await run(args ?? {}, ctx);
+				const invoke = () => run(args ?? {}, ctx);
+				const result = await (risk === "low" ? invoke() : serializeMutation(invoke));
 				if (result !== null && typeof result === "object" && typeof result.error === "string") {
 					return { error: result.error };
 				}

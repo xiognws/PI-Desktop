@@ -1,5 +1,5 @@
 // 派生只读索引 —— 移植自 JetBrains/thinkrail 的
-// packages/spec-graph/core/store.ts（MIT），再移植到 Pi Workspace。
+// packages/spec-graph/core/store.ts（MIT），再移植到 PI-Desktop。
 //
 // 文件系统仍然是唯一事实来源；这里的模型依旧是**派生、内存、只读、按需重校验**的：
 // 每次读都重跑一遍扫描，按 (mtimeMs, size) 重校验每个文件——没变的复用缓存解析，
@@ -48,6 +48,7 @@ const SPEC_FILE_EXTENSION = ".md";
 
 /** 宿主 pi.fs.glob 的单次匹配上限；拿到这么多就当作「可能被截断」而不是「正好这么多」。 */
 const GLOB_MATCH_CAP = 500;
+const LIST_ENTRY_CAP = 1000;
 
 /** 并发遍历的刹车：深度挡符号链接环，目录总数挡病态仓库。触到就标 truncated。 */
 const MAX_WALK_DEPTH = 24;
@@ -329,7 +330,7 @@ class SpecIndex {
 					const stat = await this.fio.stat(rel);
 					found.push({ rel, size: stat.size, mtimeMs: stat.mtimeMs });
 				} catch {
-					/* 读不到就当作不存在 */
+					this.truncated = true;
 				}
 			}
 		}
@@ -364,20 +365,23 @@ class SpecIndex {
 			} catch (error) {
 				// 根目录读不到就是「没有可读的工作区」（宿主没有根、或项目目录没了）：那不是
 				// 「某个目录读不动」，当成空仓库会把失败说成成功。其余目录照旧跳过。
+				this.truncated = true;
 				if (next.rel === "") rootError = error;
 				continue;
 			}
+				if (entries.length >= LIST_ENTRY_CAP) this.truncated = true;
 				for (const entry of entries) {
 					const child = entry.path ?? (next.rel ? `${next.rel}/${entry.name}` : entry.name);
 					if (entry.isDirectory) {
 						// 逐字节，与上游遍历一致：折叠过的判断会把真名叫 `Build/` 的目录静默丢掉。
-						if (next.depth + 1 <= MAX_WALK_DEPTH && !IGNORED_DIRS.has(entry.name)) {
-							queue.push({ rel: child, depth: next.depth + 1 });
+						if (!IGNORED_DIRS.has(entry.name)) {
+							if (next.depth + 1 <= MAX_WALK_DEPTH) queue.push({ rel: child, depth: next.depth + 1 });
+							else this.truncated = true;
 						}
 						continue;
 					}
 					if (!child.endsWith(SPEC_FILE_EXTENSION)) continue;
-					if (typeof entry.size !== "number" || typeof entry.mtimeMs !== "number") continue;
+					if (typeof entry.size !== "number" || typeof entry.mtimeMs !== "number") { this.truncated = true; continue; }
 					found.push({ rel: child, size: entry.size, mtimeMs: entry.mtimeMs });
 				}
 			}
@@ -415,11 +419,12 @@ class SpecIndex {
 		for (const { rel, size, mtimeMs } of await this.walk()) {
 			seen.add(rel);
 			let entry = this.cache.get(rel);
-			if (!entry || entry.mtimeMs !== mtimeMs || entry.size !== size) {
+			if (options.fresh || !entry || entry.mtimeMs !== mtimeMs || entry.size !== size) {
 				let content;
 				try {
 					content = await this.fio.readText(rel);
 				} catch {
+					this.truncated = true;
 					if (this.cache.delete(rel)) changed = true;
 					continue;
 				}
@@ -475,8 +480,11 @@ class SpecIndex {
 			}));
 	}
 
-	async recordForId(id, options) {
-		return (await this.scan(options)).find((r) => scalar(r.frontmatter, FIELDS.id) === id);
+	async recordForId(id, options = {}) {
+		const records = (await this.scan(options)).filter((r) => scalar(r.frontmatter, FIELDS.id) === id);
+		if (this.truncated) throw new Error("Spec index is incomplete; cannot resolve a unique id safely.");
+		if (records.length > 1) throw new Error(`Ambiguous spec id "${id}": ${records.map((r) => r.rel).join(", ")}. Resolve duplicates by file path.`);
+		return records[0];
 	}
 
 	async pathForId(id) {

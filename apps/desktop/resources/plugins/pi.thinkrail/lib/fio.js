@@ -11,6 +11,19 @@
 //
 // 只在这里碰 pi。所有下游模块拿到的都是这个薄对象，因此它们能在测试里被内存实现替换。
 
+let mutationTail = Promise.resolve();
+
+// See architecture.md: the host offers overwrite only, so this serializes plugin mutations.
+function serializeMutation(run) {
+	const next = mutationTail.then(run, run);
+	mutationTail = next.catch(() => {});
+	return next;
+}
+
+function isMissing(error) {
+	return error?.code === "ENOENT" || error?.code === "NOT_FOUND" || /^(?:ENOENT\b|(?:File|Path) not found:|File does not exist:)/.test(error?.message ?? "");
+}
+
 /**
  * 把宿主的 pi.fs 包成本插件下游使用的形态。
  *
@@ -38,7 +51,8 @@ function createFio(pi) {
 			try {
 				await fs.stat(rel);
 				return false;
-			} catch {
+			} catch (error) {
+				if (!isMissing(error)) throw error;
 				await fs.writeText(rel, content);
 				return true;
 			}
@@ -46,4 +60,4 @@ function createFio(pi) {
 	};
 }
 
-module.exports = { createFio };
+module.exports = { createFio, isMissing, serializeMutation };

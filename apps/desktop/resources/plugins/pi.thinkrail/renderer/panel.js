@@ -18,7 +18,8 @@
       filterPlaceholder: "Filter specs (Enter = full-text search)",
       loading: "Loading…",
       indexing: "Indexing specs…",
-      noProject: "No project is open in Pi Workspace. Activate a project (click it in the sidebar, or Mod+K and type its name), then retry.",
+      stale: "Showing an older snapshot",
+      noProject: "No project is open in PI-Desktop. Activate a project (click it in the sidebar, or Mod+K and type its name), then retry.",
       loadFailed: "Could not load",
       graphValid: "graph valid",
       graphIssues: "issues",
@@ -39,7 +40,8 @@
       filterPlaceholder: "筛选 spec（回车 = 全文检索）",
       loading: "加载中…",
       indexing: "正在建立 spec 索引…",
-      noProject: "没有打开项目。请在 Pi Workspace 里激活一个项目（侧栏点击，或 Mod+K 输入名字），然后重试。",
+      stale: "正在显示旧快照",
+      noProject: "没有打开项目。请在 PI-Desktop 里激活一个项目（侧栏点击，或 Mod+K 输入名字），然后重试。",
       loadFailed: "读取失败",
       graphValid: "图有效",
       graphIssues: "问题",
@@ -94,6 +96,13 @@
     busy: false,
     hintToken: 0,
     indexedAt: 0,
+    projectId: undefined,
+    version: 0,
+    epoch: 0,
+    stateRequest: 0,
+    detailRequest: 0,
+    searchRequest: 0,
+    hintBusy: false,
   };
 
   // ── helpers ──────────────────────────────────────────────────────────────
@@ -191,78 +200,114 @@
    * `fresh` 绕过面板侧的短期记忆（默认允许复用 3 秒内的扫描，这样点开一个 spec 不再重走全树）。
    * 人主动要真值的三个入口都带 fresh：刷新按钮、窗口重新可见、以及每一次自己发起的改动。
    */
+  function projectId(value) {
+    return value.projectId !== undefined ? value.projectId : (value.project && value.project.path) || null;
+  }
+
+  function adoptProject(next) {
+    var id = projectId(next);
+    if (id === app.projectId) return false;
+    app.projectId = id;
+    app.epoch++;
+    app.stateRequest++;
+    app.detailRequest++;
+    app.searchRequest++;
+    app.version = 0;
+    app.indexedAt = 0;
+    app.spec = null;
+    app.matches = null;
+    app.filter = "";
+    app.collapsed = Object.create(null);
+    app.busy = false;
+    note(null);
+    document.getElementById("filter").value = "";
+    app.state = { project: next.project || null, projectId: id, specs: null,
+      indexing: next.indexing, specError: next.specError };
+    return true;
+  }
+
   async function reload(options) {
+    var epoch = app.epoch;
+    var request = ++app.stateRequest;
     app.busy = true;
     render();
     try {
       var next = await invoke("state", { fresh: options && options.fresh === true });
+      if (epoch !== app.epoch || request !== app.stateRequest) return;
+      adoptProject(next);
+      // adoptProject invalidates older requests, including this request's old number.
+      epoch = app.epoch;
+      request = app.stateRequest;
       app.state = next;
+      app.version = next.version || 0;
+      app.indexedAt = next.indexedAt || 0;
       if (!options || !options.keepSelection) {
+        app.detailRequest++;
+        app.searchRequest++;
         app.spec = null;
         app.matches = null;
       }
       if (app.spec) await loadSpec(app.spec.path);
-      note(null);
+      if (epoch === app.epoch && request === app.stateRequest) note(null);
     } catch (error) {
-      note("error", t().loadFailed + ": " + (error.message || String(error)));
+      if (epoch === app.epoch && request === app.stateRequest)
+        note("error", t().loadFailed + ": " + (error.message || String(error)));
     } finally {
-      app.busy = false;
-      render();
+      if (epoch === app.epoch && request === app.stateRequest) {
+        app.busy = false;
+        render();
+      }
     }
   }
 
   async function loadSpec(path) {
-    // 不带 fresh：图在窗口内复用，正文只读这一个文件——点开 spec 是毫秒级的。
+    var epoch = app.epoch;
+    var request = ++app.detailRequest;
     var detail = await invoke("spec", { file: path });
+    if (epoch !== app.epoch || request !== app.detailRequest ||
+        (detail.projectId !== undefined && detail.projectId !== app.projectId)) return;
     app.spec = { path: detail.file || path, detail: detail };
   }
 
-  /**
-   * 命令留下的「想显示哪一页」的意向。
-   *
-   * 视图停在工作面板里，插件没有任何 API 能点亮或新建自己的页签，所以命令只能记下一个
-   * 单调的 token + 想显示的页；视图轮询这个便宜的 channel（一次 IPC，不碰 fs），
-   * token 变了就切页并整体重读。见 main.js 顶上那段说明。
-   */
+  /** Hint checks workspace identity and schedules due background scans. */
   async function syncHint(options) {
+    if (app.hintBusy) return false;
+    var epoch = app.epoch;
+    app.hintBusy = true;
     try {
       var next = await invoke("hint", {});
-      var indexMoved = next.indexedAt && next.indexedAt !== app.indexedAt;
-      if (indexMoved) app.indexedAt = next.indexedAt;
-      if (next.token === app.hintToken) {
-        // 视图没变，但后台把索引建好了：重画一次让结果自己出现。
-        if (indexMoved) await reload({ keepSelection: true });
-        return indexMoved;
-      }
+      if (epoch !== app.epoch) return false;
+      var changed = adoptProject(next);
+      var indexMoved = (next.version || 0) !== app.version;
+      var tokenMoved = next.token !== app.hintToken;
       app.hintToken = next.token;
-      if (!next.view || next.view === app.view) return false;
-      app.view = next.view;
-      app.matches = null;
-      app.filter = "";
-      document.getElementById("filter").value = "";
-      if (options && options.reload === false) {
-        render();
+      if (tokenMoved && next.view) app.view = next.view;
+      if (changed || indexMoved || tokenMoved) {
+        if (options && options.reload === false) render();
+        else reload({ keepSelection: !changed });
         return true;
       }
-      await reload({ keepSelection: true });
-      return true;
+      return false;
     } catch (error) {
       return false;
+    } finally {
+      app.hintBusy = false;
     }
   }
 
   function startHintPoll() {
     window.setInterval(function () {
       if (document.hidden) return;
-      if (app.busy) return;
+      // Keep observing project changes even while a detail/search request is pending.
       syncHint();
     }, HINT_POLL_MS);
     // 回到应用时问一下意向、并让状态跟上——但**不**强制重扫：快速切页签回来时，
     // 那次全树枚举（几百次宿主调用）纯属浪费，记忆窗口本来就是为这种时刻准备的。
     document.addEventListener("visibilitychange", function () {
       if (document.hidden) return;
-      syncHint({ reload: false });
-      reload({ keepSelection: true });
+      syncHint({ reload: false }).then(function () {
+        return reload({ keepSelection: true });
+      });
     });
   }
 
@@ -294,6 +339,33 @@
       }
       (children[parent] = children[parent] || []).push(node);
     }
+    // Promote one node from each rootless parent cycle; its descendants stay reachable.
+    var reached = Object.create(null);
+    function mark(root) {
+      var pending = [root];
+      while (pending.length) {
+        var current = pending.pop();
+        if (reached[current.id]) continue;
+        reached[current.id] = true;
+        pending = pending.concat(children[current.id] || []);
+      }
+    }
+    roots.forEach(mark);
+    var byId = Object.create(null);
+    list.forEach(function (node) { byId[node.id] = node; });
+    list.forEach(function (node) {
+      if (reached[node.id]) return;
+      var cursor = node;
+      var trail = Object.create(null);
+      while (!trail[cursor.id] && !reached[cursor.id]) {
+        trail[cursor.id] = true;
+        cursor = byId[cursor.parent] || cursor;
+      }
+      if (!reached[cursor.id]) {
+        roots.push(cursor);
+        mark(cursor);
+      }
+    });
     var byTitle = function (a, b) {
       return displayTitle(a).localeCompare(displayTitle(b));
     };
@@ -315,8 +387,7 @@
       var hay = (node.id + " " + node.type + " " + (node.title || "") + " " + node.path).toLowerCase();
       if (hay.indexOf(needle) === -1) continue;
       var cursor = node;
-      var guard = 0;
-      while (cursor && !keep[cursor.id] && guard++ < 64) {
+      while (cursor && !keep[cursor.id]) {
         keep[cursor.id] = true;
         cursor = byId[cursor.parent];
       }
@@ -329,7 +400,7 @@
     var state = app.state;
     // 后端在「没有激活项目」时给的消息更具体（会指名上次那个项目），优先用它。
     if (!state || !state.project) return fill(host, [el("p", { class: "tr-empty", text: (state && state.specError) || t().noProject })]);
-    if (state.specError) return fill(host, [el("p", { class: "tr-empty", text: state.specError })]);
+    if (state.specError && !state.specs) return fill(host, [el("p", { class: "tr-empty", text: state.specError })]);
 
     if (app.matches) {
       var rows = app.matches.matches || [];
@@ -362,10 +433,13 @@
     var shape = tree();
     var out = [el("ul", { class: "tr-tree" })];
     var rootList = out[0];
+    var visited = Object.create(null);
 
     function row(node, depth) {
+      if (visited[node.id]) return null;
+      visited[node.id] = true;
       var kids = (shape.children[node.id] || []).filter(function (child) {
-        return !keep || keep[child.id];
+        return !visited[child.id] && (!keep || keep[child.id]);
       });
       var collapsed = app.collapsed[node.id] === true;
       var line = el("li", {}, [
@@ -395,7 +469,8 @@
       if (kids.length && !collapsed) {
         var nested = el("ul", { class: "tr-tree" });
         kids.forEach(function (child) {
-          nested.append(row(child, depth + 1));
+          var childRow = row(child, depth + 1);
+          if (childRow) nested.append(childRow);
         });
         line.append(nested);
       }
@@ -407,24 +482,30 @@
         return !keep || keep[node.id];
       })
       .forEach(function (node) {
-        rootList.append(row(node, 0));
+        var rootRow = row(node, 0);
+        if (rootRow) rootList.append(rootRow);
       });
     fill(host, out);
   }
 
   async function selectSpec(path) {
     if (app.busy) return;
+    var epoch = app.epoch;
     app.busy = true;
     note(null);
     render();
     try {
       await loadSpec(path);
     } catch (error) {
-      note("error", error.message || String(error));
-      app.spec = null;
+      if (epoch === app.epoch) {
+        note("error", error.message || String(error));
+        app.spec = null;
+      }
     } finally {
-      app.busy = false;
-      render();
+      if (epoch === app.epoch) {
+        app.busy = false;
+        render();
+      }
     }
   }
 
@@ -540,7 +621,7 @@
       chip.hidden = false;
       chip.className = "tr-chip " + (specs.issues.valid ? "ok" : "bad");
       chip.textContent =
-        ((state.indexing ? strings.indexing + " · " : "") +
+        ((state.stale ? strings.stale + " · " : "") + (state.indexing ? strings.indexing + " · " : "") +
         (specs.issues.valid
           ? specs.count + " " + strings.specsCount + " · " + strings.graphValid
           : specs.count +
@@ -556,10 +637,11 @@
     }
 
     var noteNode = document.getElementById("note");
-    if (app.note) {
+    var visibleNote = app.note || (state && state.specError ? { kind: "error", text: state.specError } : null);
+    if (visibleNote) {
       noteNode.hidden = false;
-      noteNode.className = "tr-note " + (app.note.kind === "error" ? "error" : "");
-      noteNode.textContent = app.note.text;
+      noteNode.className = "tr-note " + (visibleNote.kind === "error" ? "error" : "");
+      noteNode.textContent = visibleNote.text;
     } else {
       noteNode.hidden = true;
     }
@@ -673,12 +755,14 @@
 
     var filter = document.getElementById("filter");
     filter.addEventListener("input", function () {
+      app.searchRequest++;
       app.filter = filter.value.trim();
       if (!app.filter) app.matches = null;
       render();
     });
     filter.addEventListener("keydown", async function (event) {
       if (event.key === "Escape") {
+        app.searchRequest++;
         filter.value = "";
         app.filter = "";
         app.matches = null;
@@ -686,16 +770,23 @@
         return;
       }
       if (event.key !== "Enter" || !app.filter) return;
+      var epoch = app.epoch;
+      var request = ++app.searchRequest;
       app.busy = true;
       note(null);
       render();
       try {
-        app.matches = await invoke("grep", { pattern: app.filter });
+        var result = await invoke("grep", { pattern: app.filter });
+        if (epoch === app.epoch && request === app.searchRequest &&
+            (result.projectId === undefined || result.projectId === app.projectId)) app.matches = result;
       } catch (error) {
-        note("error", error.message || String(error));
+        if (epoch === app.epoch && request === app.searchRequest)
+          note("error", error.message || String(error));
       } finally {
-        app.busy = false;
-        render();
+        if (epoch === app.epoch) {
+          app.busy = false;
+          render();
+        }
       }
     });
 
