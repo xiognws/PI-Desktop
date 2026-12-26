@@ -104,6 +104,69 @@ describe("smart mode execution split", () => {
     expect(keepsWithOrchestrator("other_spec_validate")).toBe(false);
   });
 
+  /**
+   * The exact string a real plugin produces: `plugin_` + the sanitised
+   * `pi.thinkrail` id + `_` + the declared tool name — what the runtime hands
+   * the delegation gate. A two-segment plugin id injects an underscore of its
+   * own, so the plugin/tool boundary is not the first `_` after `plugin_` and
+   * is not recoverable by splitting the name on `_`.
+   */
+  it("exempts the declared read-only tool behind a multi-segment plugin id", () => {
+    // Regression: treating the first segment as the whole id left
+    // `thinkrail_spec_validate`, which matches nothing, so ThinkRail's
+    // read-only inspection was refused in the orchestrator half and the tool a
+    // gate names in its own refusal became unsatisfiable.
+    expect(pluginToolName("pi.thinkrail", "spec_validate")).toBe(
+      "plugin_pi_thinkrail_spec_validate",
+    );
+    expect(keepsWithOrchestrator("plugin_pi_thinkrail_spec_validate")).toBe(true);
+    expect(keepsWithOrchestrator("plugin_pi_thinkrail_spec_get")).toBe(true);
+    expect(keepsWithOrchestrator("plugin_pi_thinkrail_spec_graph")).toBe(true);
+    expect(keepsWithOrchestrator("plugin_pi_thinkrail_spec_grep")).toBe(true);
+  });
+
+  it("keeps the single-segment plugin id shape it already had", () => {
+    // `genui` is one segment, so the old first-segment strip already worked for
+    // it and the tool name is the trailing segment under both readings: nothing
+    // about this shape may move — refused stays refused, exempted exempted.
+    expect(pluginToolName("genui", "render_ui")).toBe("plugin_genui_render_ui");
+    expect(keepsWithOrchestrator("plugin_genui_render_ui")).toBe(false);
+    expect(keepsWithOrchestrator("genui_render_ui")).toBe(false);
+    expect(keepsWithOrchestrator("plugin_genui_spec_get")).toBe(true);
+  });
+
+  it("still refuses a writing tool of the same multi-segment plugin", () => {
+    // The exemption is per declared read-only tool name, never per plugin: the
+    // `pi.thinkrail` id must not carry `run_command` through with it.
+    expect(pluginToolName("pi.thinkrail", "run_command")).toBe(
+      "plugin_pi_thinkrail_run_command",
+    );
+    expect(keepsWithOrchestrator("plugin_pi_thinkrail_run_command")).toBe(false);
+    expect(keepsWithOrchestrator("pi.thinkrail:run_command")).toBe(false);
+  });
+
+  it("keeps the delegation verbs exact so a plugin name cannot reach them", () => {
+    // How "no widening for the core tools" is proved: a `plugin_`-prefixed name
+    // is matched only against the read-only set, so naming a plugin tool after
+    // a verb the orchestrator delegates with cannot satisfy the gate — not as a
+    // trailing segment, not as a substring, not in the namespaced shape. The
+    // verbs themselves keep matching only in their own bare `Task*` form.
+    for (const name of [
+      "plugin_evil_task",
+      "plugin_pi_thinkrail_x_task",
+      "plugin_pi_thinkrail_task_update",
+      "plugin_evil_agent",
+      "evil:task",
+      "evil:agent",
+      "plugin_pi_thinkrail_read",
+    ]) {
+      expect(keepsWithOrchestrator(name)).toBe(false);
+    }
+    expect(keepsWithOrchestrator("Task")).toBe(true);
+    expect(keepsWithOrchestrator("TaskUpdate")).toBe(true);
+    expect(keepsWithOrchestrator("Agent")).toBe(false);
+  });
+
   it("names the refused tool and the fix in the refusal text", () => {
     const text = delegationRefusal("Bash");
     expect(text).toContain("`Bash`");
