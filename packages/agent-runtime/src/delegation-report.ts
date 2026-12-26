@@ -108,7 +108,7 @@ export function terminalDelegationResult(
     cause = safeDelegationFailure({ code: "SUBAGENT_PARENT_FAILED", resumeId: run.delegationId });
   } else if (status === "completed" && (!report.trim() || reportKind === "diagnostic" || isStockProviderNotice(report))) {
     status = "failed";
-    cause = safeDelegationFailure({ code: "SUBAGENT_NO_REPORT" });
+    cause = safeDelegationFailure({ code: "SUBAGENT_NO_REPORT", ...(run.delegationId ? { resumeId: run.delegationId } : {}) });
   }
   const body = reportKind === "diagnostic" || isStockProviderNotice(report) ? "" : report;
   const payload = delegationReport(status, body, cause);

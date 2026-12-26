@@ -32,12 +32,16 @@ describe("terminal report boundaries", () => {
   });
   it("degrades a stock provider notice instead of reporting a completed success", () => {
     const result = terminalDelegationResult(run, { ...base, report: "[助手暂时没有响应，请重试]" });
-    expect(result).toMatchObject({ status: "failed", reportKind: "diagnostic", error: { code: "SUBAGENT_NO_REPORT" } });
+    expect(result).toMatchObject({ status: "failed", reportKind: "diagnostic", error: { code: "SUBAGENT_NO_REPORT", resumeId: "d3" } });
     expect(result.report).not.toContain("助手暂时没有响应");
   });
   it("degrades an English stock provider notice the same way", () => {
     const result = terminalDelegationResult(run, { ...base, report: "The assistant did not respond. Please try again." });
-    expect(result).toMatchObject({ status: "failed", reportKind: "diagnostic", error: { code: "SUBAGENT_NO_REPORT" } });
+    expect(result).toMatchObject({ status: "failed", reportKind: "diagnostic", error: { code: "SUBAGENT_NO_REPORT", resumeId: "d3" } });
+  });
+  it("hands the parent a resumeId so finished work is continued, not re-run", () => {
+    const result = terminalDelegationResult(run, { ...base, report: "[助手暂时没有响应，请重试]" });
+    expect(result.error?.resumeId).toBe("d3");
   });
   it("keeps a real report that merely mentions retrying", () => {
     const report = "Flaky test fixed. On timeout the harness now retries; see runtime.ts:7747.";

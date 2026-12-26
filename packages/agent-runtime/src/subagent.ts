@@ -547,7 +547,12 @@ export class SubagentRun {
         ...(this.opts.delegationId ? { resumeId: this.opts.delegationId } : {}),
       });
     }
-    if (!this.lastReportText.trim()) return this.result("failed", "", { code: "SUBAGENT_NO_REPORT" });
+    if (!this.lastReportText.trim()) {
+      return this.result("failed", "", {
+        code: "SUBAGENT_NO_REPORT",
+        ...(this.opts.delegationId ? { resumeId: this.opts.delegationId } : {}),
+      });
+    }
     return this.result("completed", this.lastReportText);
   }
 
