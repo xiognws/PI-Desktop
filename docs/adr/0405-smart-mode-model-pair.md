@@ -192,6 +192,10 @@ decision is unchanged; the input it depends on is now guaranteed to arrive.
   re-send, no replay of tools that already ran. The evidence is repeated tool
   failures or a spent step budget, and the hand-over happens once, so a strong
   model that also struggles ends the turn instead of looping.
+- Task subagents are frozen to the delegated worker model for their whole run:
+  they do not carry an escalation policy back to the main half, so a long or
+  stalled delegation never switches to the main model. Escalation is turn-level
+  only, for the main agent's own `sub` -> `main` promotion.
 - The turn's own row records the model it *started* on; the hand-over is logged
   (`smart-mode turn escalated`, with both models and the reason) rather than
   modelled as a second row. Splitting usage per model inside one turn is a

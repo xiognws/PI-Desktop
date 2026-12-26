@@ -219,14 +219,24 @@ export type SubagentRunOptions = {
   /**
    * Smart-mode escalation for this delegation: when the delegate keeps
    * producing tool errors past the policy thresholds and has no report yet,
-   * the rest of the run continues on the pair's strong half. Mirrors the
-   * cheap-turn escalation the session runtime applies to itself.
+   * the rest of the run continues on the pair's strong half.
+   *
+   * The session runtime intentionally does NOT set this for Task delegations:
+   * a delegate's model is a frozen binding key, and escalating it mid-run
+   * silently repoints the delegate at the main model. Kept so other hosts and
+   * the sidecar protocol can still opt in deliberately.
    */
   escalation?: { provider: RuntimeProviderConfig; policy: SmartEscalationPolicy };
   /**
    * Idle watchdog for this run: with no provider/tool activity for this long,
    * the run settles as failed (`SUBAGENT_IDLE_TIMEOUT`) instead of hanging the
    * delegation record forever. Tests may shorten it.
+   *
+   * Defaults to `SUBAGENT_IDLE_WATCHDOG_MS`. A delegation definition's
+   * `idleTimeoutSeconds` (`MAX_DURATION`-style frontmatter) reaches this only
+   * through the session runtime, which forwards it as `idleWatchdogMs`; the
+   * watched window is silence between observable events, so a bounded tool
+   * execution counts as activity and cannot trip it.
    */
   idleWatchdogMs?: number;
 };

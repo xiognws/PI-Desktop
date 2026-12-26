@@ -6233,6 +6233,11 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
           ...(thinkingOverride !== undefined ? { override: thinkingOverride as SubagentThinkingLevel } : {}),
         });
         policy.inheritedThinkingLevel = inheritedThinkingLevel;
+        // The role's `idleTimeoutSeconds` is the only knob an author has over
+        // how long a silent delegate is tolerated, so it has to reach the run's
+        // watchdog instead of leaving it on the hard 180s default.
+        const delegateIdleWatchdogMs =
+          definition.idleTimeoutSeconds !== undefined ? definition.idleTimeoutSeconds * 1000 : undefined;
         // Only TaskStop, user Stop, dispose, and a parent fatal error abort a
         // delegate (D328 / D352). The Task tool call returns immediately; tying
         // the background run to that call's signal would kill it when the parent
@@ -6305,14 +6310,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
             provider,
             infiniteProviderRetry: this.infiniteProviderRetry,
             thinkingLevel,
-            ...(this.delegationEscalationPolicy
-              ? {
-                  escalation: {
-                    provider: this.escalation?.provider ?? this.provider,
-                    policy: this.delegationEscalationPolicy,
-                  },
-                }
-              : {}),
+            idleWatchdogMs: delegateIdleWatchdogMs,
             ...(thinkingOverride !== undefined ? { thinkingOverride: thinkingOverride as SubagentThinkingLevel } : {}),
             fallbackModels: fallbacks.slice(lastFallback + 1).map((pin) => ({
               key: subagentModelKey(pin),

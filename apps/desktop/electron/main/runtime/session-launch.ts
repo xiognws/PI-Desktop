@@ -1124,19 +1124,9 @@ export function createSessionLaunchRuntime({
               },
             }
           : {}),
-        // A `Task` child on the delegation default model that keeps producing
-        // tool errors hands the rest of its run to the strong half with the
-        // same thresholds, instead of hanging or burning its whole budget.
-        ...(smartDelegationKey && smartPlan?.snapshot.policy.delegateToSub
-          ? {
-              delegationEscalationPolicy: {
-                afterToolErrors: smartPlan.snapshot.policy.escalateAfterToolErrors,
-                afterTotalToolErrors: smartPlan.snapshot.policy.escalateAfterTotalToolErrors,
-                afterSteps: smartPlan.snapshot.policy.escalateAfterSteps,
-                afterBudgetUsed: smartPlan.snapshot.policy.escalateAfterBudgetUsed,
-              },
-            }
-          : {}),
+        // Task subagents keep their frozen delegation model binding: they never
+        // escalate to the main model. Smart-mode escalation stays turn-level, for
+        // the main agent's own sub -> main promotion.
       },
     };
   }
