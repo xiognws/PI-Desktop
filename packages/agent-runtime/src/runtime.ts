@@ -25,6 +25,7 @@ import { resolveMcpToolSelection } from "./mcp-tool-selection.js";
 import { concreteResponseModel } from "./response-model.js";
 import { BatchPlanner, withBatchTurn } from "./batch-planner.js";
 import { SteeringAdmission } from "./steering-admission.js";
+import { SteeringWindow } from "./steering-window.js";
 import { TOOL_EXECUTION_SPECS, resolveBatchExecutionMode, toolExecutionMode, withDynamicTaskExecutionMode } from "./tool-execution-policy.js";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { TOOL_ACTIVATION_SECTION, toolDeclarationPolicy, toolActivationSection, restoredToolActivation, syncToolActivation, type ToolDeclarationPolicy } from "./fixed-tool-declarations.js";
@@ -186,7 +187,6 @@ import {
   withoutReasoningReplayPlaceholder,
 } from "@pi-desktop/shared";
 import { createStreamCoalescer, type StreamCoalescer } from "./stream-coalescer.js";
-import { checkGenUiFragment, genUiFragmentCheckNote, isGenUiFragmentPath } from "./gen-ui-fragment-check.js";
 import type { RuntimeHost } from "./host-client.js";
 import { classifyAgentError } from "./agent-errors.js";
 import {
@@ -422,6 +422,7 @@ export type RuntimePromptAttachment = Omit<AgentPromptAttachment, "kind"> & {
 
 export type RuntimePrompt = {
   text: string;
+  immediateSend?: boolean;
   cacheWarmingEligible?: boolean;
   /** Trusted Main delivery, already recorded as a tool row. */
   backgroundCompletion?: UiMessage;
@@ -2129,7 +2130,8 @@ export class DesktopAgentRuntime {
   private pendingUserMessageId?: string;
   private acceptingSteering = false;
   private steeringContinuation = false;
-  private pendingSteering = new Map<AgentMessage, { id: string; toolNames: string[]; delegationPrompt?: DelegationUserPrompt }>();
+  private readonly steeringWindow = new SteeringWindow();
+  private readonly pendingSteering = this.steeringWindow.pending;
   private pendingOverflow = false;
   private overflowRecoveryAttempted = false;
   private overflowRecoveryInProgress = false;
@@ -2599,6 +2601,10 @@ export class DesktopAgentRuntime {
       transformContext: (messages) => this.extensionContext(messages),
       prepareNextTurnWithContext: async (turn, signal) => {
         await this.prepareUpcomingModelRequest((turn.toolResults.length || turn.message.stopReason === "toolUse") ? "active_turn" : "completed_turn", [], signal);
+        if (this.steeringWindow.latest) await this.steeringWindow.handOff(this.agent);
+        // A Stop during preparation missed finishTurn. No call is running here.
+        if (this.gracefulStopRequested) this.agent.abort();
+        signal?.throwIfAborted();
         return { context: this.rebuiltAgentContext() };
       },
       afterToolCall: async (context) => this.projectInstructionUpdates.deliver(context, await this.afterToolCall(context)),
@@ -2618,14 +2624,14 @@ export class DesktopAgentRuntime {
       // execution. Any sequential member still makes the whole batch sequential.
       toolExecution: "parallel",
       steeringMode: "all",
-      // pi-agent-core 0.87 replaces shouldStopAfterTurn with finishTurn. A
-      // queued renderer prompt ends a completed turn at the next boundary,
-      // without treating an error or abort as a graceful stop.
+      // Ask core to prepare another request without draining before compaction.
       finishTurn: async ({ message, toolResults }) => {
         if (message.stopReason === "error" || message.stopReason === "aborted") return;
         // A paused run's turn has used its wrap-up requests (ADR mode-definitions).
         if (this.modeState.closeoutExhausted()) return { action: "end" };
+        if (this.recoveryPending && this.pendingSteering.size) return { action: "end" };
         if (!this.gracefulStopRequested) {
+          if (this.pendingSteering.size && this.acceptingSteering) return { action: "continue" };
           if (this.mode === "agent" && !this.pendingSteering.size && !this.runCancelled &&
             this.backgroundHandoff.shouldEnd(toolResults)) return { action: "end" };
           return;
@@ -4866,14 +4872,19 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
         if (!result.ok) this.failedHostToolCalls.add(toolCallId);
         // A visualization fragment gets one cheap static check in its Write
         // result, so a broken card is fixed in one Edit instead of left blank.
+        // This optional check loads on demand to keep it out of the sidecar entry.
         if (
           toolName === "Write" &&
           result.ok &&
           typeof recordParams?.content === "string" &&
-          isGenUiFragmentPath(recordParams.path, this.visualizationsDir)
+          typeof recordParams.path === "string" &&
+          recordParams.path.toLowerCase().endsWith(".html")
         ) {
-          const issues = checkGenUiFragment(recordParams.content);
-          if (issues.length > 0) text += `\n${genUiFragmentCheckNote(issues)}`;
+          const { checkGenUiFragment, genUiFragmentCheckNote, isGenUiFragmentPath } = await import("./gen-ui-fragment-check.js");
+          if (isGenUiFragmentPath(recordParams.path, this.visualizationsDir)) {
+            const issues = checkGenUiFragment(recordParams.content);
+            if (issues.length > 0) text += `\n${genUiFragmentCheckNote(issues)}`;
+          }
         }
         if (scripted && !result.ok && result.errorCode === "TOOL_TURN_CANCELLED") {
           if (dispatchTurnId && dispatchTurnId === this.turnId && !signal?.aborted && !this.runCancelled) this.cancelTurnWork();
@@ -7731,9 +7742,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
       // The failed attempt has already finished. Only its lifecycle events
       // are suppressed; the retry must close the visible run normally.
       this.suppressProviderRetryRunEnd = false;
-      await this.prepareUpcomingModelRequest("active_turn");
-      await this.agent.continue();
-      await this.waitForIdleAndSteering();
+      await this.continueAndSettle();
     } finally {
       this.providerRetryAbort = undefined;
       this.activeProviderRetryAttempt = 0;
@@ -7769,9 +7778,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     this.setAgentActivity({ phase: "recovering", since: Date.now() });
     try {
       if (this.disposed) throw new Error("runtime disposed");
-      await this.prepareUpcomingModelRequest("active_turn");
-      await this.agent.continue();
-      await this.waitForIdleAndSteering();
+      await this.continueAndSettle();
     } finally {
       if (this.agentSystemPromptContent() === promptWithNudge) {
         this.setAgentSystemPrompt(promptBefore);
@@ -7842,8 +7849,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
           this.turnHadError = false;
           this.requestStartedAt = Date.now();
           this.pendingModelCompaction = false;
-          await this.agent.continue();
-          await this.waitForIdleAndSteering();
+          await this.dispatchAndSettle();
         } finally {
           this.overflowRecoveryInProgress = false;
         }
@@ -7884,9 +7890,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     try {
       if (this.disposed) throw new Error("runtime disposed");
       this.suppressProgressTurnRunEnd = false;
-      await this.prepareUpcomingModelRequest("active_turn");
-      await this.agent.continue();
-      await this.waitForIdleAndSteering();
+      await this.continueAndSettle();
     } finally {
       if (this.agentSystemPromptContent() === promptWithNudge) {
         this.setAgentSystemPrompt(promptBefore);
@@ -8862,30 +8866,25 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     this.emit({ type: "message_update", message: this.currentAssistant });
   }
 
+  private get recoveryPending(): boolean {
+    return this.suppressOverflowRunEnd || this.suppressProviderRetryRunEnd ||
+      this.suppressSilentTurnRunEnd || this.suppressProgressTurnRunEnd;
+  }
+
+  private get recovering(): boolean {
+    return this.providerRetryInProgress || this.overflowRecoveryInProgress ||
+      this.silentTurnRerunInProgress || this.progressTurnRerunInProgress;
+  }
+
   private async handleAgentEvent(event: AgentEvent) {
     this.forwardAgentEventToExtensions(event);
     switch (event.type) {
       case "agent_start":
-        if (this.steeringContinuation) break;
-        if (
-          this.providerRetryInProgress ||
-          this.overflowRecoveryInProgress ||
-          this.silentTurnRerunInProgress ||
-          this.progressTurnRerunInProgress
-        ) {
-          break;
-        }
+        if (this.steeringContinuation || this.recovering) break;
         this.emit({ type: "agent_start" });
         break;
       case "turn_start":
-        if (
-          this.providerRetryInProgress ||
-          this.overflowRecoveryInProgress ||
-          this.silentTurnRerunInProgress ||
-          this.progressTurnRerunInProgress
-        ) {
-          break;
-        }
+        if (this.recovering) break;
         this.emit({ type: "turn_start" });
         break;
       case "message_start": {
@@ -8893,13 +8892,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
           this.clearAgentActivity();
           this.streamStartedAt = Date.now();
           const content = assistantContent(event.message.content);
-          const retryingAssistant =
-            this.providerRetryInProgress ||
-            this.overflowRecoveryInProgress ||
-            this.silentTurnRerunInProgress ||
-            this.progressTurnRerunInProgress
-              ? this.currentAssistant
-              : undefined;
+          const retryingAssistant = this.recovering ? this.currentAssistant : undefined;
           const requestWaitMs =
             this.requestStartedAt !== undefined
               ? Math.max(0, Date.now() - this.requestStartedAt)
@@ -9021,7 +9014,6 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
               this.setAgentTools();
             }
             this.pendingSteering.delete(event.message);
-            if (!this.pendingSteering.size) this.emit({ type: "status", status: this.getStatus() });
             this.delegationRetries.newUserTurn();
             this.backgroundHandoff.reset();
             const prompt = steering.delegationPrompt;
@@ -9034,6 +9026,10 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
             this.pendingUserMessageId = undefined;
           }
           this.appendLiveEntry(id, event.message);
+          if (!this.pendingSteering.size && this.steeringWindow.latest) {
+            this.steeringWindow.reset();
+            this.emit({ type: "status", status: this.getStatus() });
+          }
           break;
         }
         if (event.message.role === "toolResult") {
@@ -9533,28 +9529,12 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
         break;
       case "turn_end":
         this.batchPlanner.settleBatch(event.message);
-        if (
-          this.suppressOverflowRunEnd ||
-          this.suppressProviderRetryRunEnd ||
-          this.suppressSilentTurnRunEnd ||
-          this.suppressProgressTurnRunEnd ||
-          this.suppressExpertCheckRunEnd
-        )
-          break;
-        this.emit({
-          type: "turn_end",
-        });
+        if (this.recoveryPending || this.suppressExpertCheckRunEnd) break;
+        this.emit({ type: "turn_end" });
         break;
       case "agent_end":
         if (this.pendingSteering.size && this.acceptingSteering && !this.runCancelled && !this.turnHadError) break;
-        if (
-          this.suppressOverflowRunEnd ||
-          this.suppressProviderRetryRunEnd ||
-          this.suppressSilentTurnRunEnd ||
-          this.suppressProgressTurnRunEnd ||
-          this.suppressExpertCheckRunEnd
-        )
-          break;
+        if (this.recoveryPending || this.suppressExpertCheckRunEnd) break;
         this.acceptingSteering = false;
         this.retainPendingSteering();
         this.autonomousExecution = false;
@@ -9779,8 +9759,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
       } else this.failCurrentPreflight(classifyAgentError(error));
       return { turnId: this.turnId };
     }
-    await this.agent.continue();
-    await this.waitForIdleAndSteering();
+    await this.dispatchAndSettle();
     // Same recovery contract as a user prompt: a plan execution that overflows,
     // hits a retriable stream failure, or comes back silent must not end as a
     // run with no end events at all.
@@ -9939,6 +9918,8 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
       Boolean(origin.messageId?.trim() && origin.replyToMessageId?.trim());
     this.turnEpoch += 1;
     this.requestStartedAt = Date.now();
+    const immediateSend = typeof input !== "string" && input.immediateSend === true && !input.backgroundCompletion;
+    if (immediateSend) this.steeringWindow.accept(this.pendingUserMessageId ??= randomUUID());
     this.setAgentActivity({ phase: "starting", since: Date.now() });
     try {
       // Publish turn ownership before the first await. Status polling and Stop
@@ -9992,31 +9973,22 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
       if (completion) {
         for (const entry of completionEntries) this.appendLiveEntry(entry.id, entry.message);
         this.setAgentMessages([...this.agent.state.messages, ...incomingMessages]);
-        await this.agent.continue();
-      } else {
-        // Durable notes travel with the user message, not the system prompt
-        // (ADR 0337 / 0393). Recall is the only way memory enters a turn, so
-        // what it returns is what the model knows — the store can hold
-        // thousands of memories at a fixed context cost. A host without the
-        // optional recall member, or a non-agent mode, yields no prefix.
-        const memoryPrefix = await this.recalledMemoryContext(modelInput);
-        if (typeof modelInput === "string") {
-          await this.agent.prompt(memoryPrefix ? `${memoryPrefix}\n\n${modelInput}` : modelInput);
-        } else {
-          // pi's `(text, images)` form appends every image after the text; the
-          // message form keeps an inline image block where the user placed it,
-          // which is the same content `promptContent` already built above.
-          await this.agent.prompt(
-            memoryPrefix
-              ? {
-                  ...incomingUserMessage,
-                  content: prependMemoryContext(incomingUserMessage.content, memoryPrefix),
-                }
-              : incomingUserMessage,
-          );
-        }
       }
-      await this.waitForIdleAndSteering();
+      // Durable notes travel with the user message, not the system prompt
+      // (ADR 0337 / 0393). Recall is the only way memory enters a turn, so
+      // what it returns is what the model knows — the store can hold
+      // thousands of memories at a fixed context cost. A host without the
+      // optional recall member, or a non-agent mode, yields no prefix.
+      const memoryPrefix = completion ? undefined : await this.recalledMemoryContext(modelInput);
+      // Match core's normalization for text; preserve inline image positions for rich prompts.
+      if (typeof modelInput === "string") incomingUserMessage.content = [{ type: "text", text: modelInput }];
+      // pi's `(text, images)` form appends every image after the text; the
+      // message form keeps an inline image block where the user placed it,
+      // which is the same content `promptContent` already built above.
+      const dispatchedMessage: AgentMessage = memoryPrefix
+        ? { ...incomingUserMessage, content: prependMemoryContext(incomingUserMessage.content, memoryPrefix) }
+        : incomingUserMessage;
+      await this.dispatchAndSettle(completion ? undefined : dispatchedMessage);
       void this.extensionRunner?.emit("agent_settled", { type: "agent_settled" });
 
       if (!(await this.runPendingRecoveries())) return { turnId: this.turnId };
@@ -10027,6 +9999,9 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
       await this.runExpertDeliveryCheck();
     } catch (err) {
       const classifiedError = classifyAgentError(err);
+      if (immediateSend && this.pendingUserMessageId && classifiedError.code === "TURN_ABORTED") {
+        this.keepPreflightUserMessage({ role: "user", content: promptContent(modelInput), timestamp: Date.now() });
+      }
       const diagnosticError =
         classifiedError.code === "TURN_ABORTED"
           ? classifiedError
@@ -10073,9 +10048,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
           continueWithRevision: async (rev, feedback) => {
             this.appendLiveEntry(`expert-revise:${this.turnId}:${rev}`, feedback);
             this.setAgentMessages(this.liveSessionContext().messages);
-            await this.prepareUpcomingModelRequest("active_turn");
-            await this.agent.continue();
-            await this.waitForIdleAndSteering();
+            await this.continueAndSettle();
             if (!(await this.runPendingRecoveries())) return false;
             if (this.turnHadError) { this.terminateParentTurn(); return false; }
             return !this.runCancelled && !this.turnHadError && !this.disposed;
@@ -10210,7 +10183,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     const toolNames = this.selectedMcpTools(input);
     this.pendingSteering.set(queued, { id: message.id, toolNames, delegationPrompt: delegationUserPrompt(message) });
     this.delegationRetries.invalidate();
-    this.agent.steer(queued);
+    this.steeringWindow.accept(message.id);
     this.expertFinishGate?.invalidateInFlight();
     this.steeringAdmission.invalidate(this.host, this.sessionId);
     this.emit({ type: "status", status: this.getStatus() });
@@ -10225,6 +10198,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
   }
 
   private retainPendingSteering(): void {
+    this.steeringWindow.reset();
     this.agent.clearSteeringQueue();
     for (const [message, pending] of this.pendingSteering) {
       if (!this.agent.state.messages.includes(message)) this.setAgentMessages([...this.agent.state.messages, message]);
@@ -10232,33 +10206,49 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     }
     this.pendingSteering.clear();
     this.steeringAdmission.reset();
-
   }
+
+  private async continueAndSettle(): Promise<void> {
+    await this.prepareUpcomingModelRequest("active_turn");
+    await this.dispatchAndSettle();
+  }
+
+  private async dispatchAndSettle(prompt?: AgentMessage): Promise<void> {
+    await this.dispatchAfterQuiet(prompt);
+    await this.waitForIdleAndSteering();
+  }
+
+  private async dispatchAfterQuiet(prompt?: AgentMessage): Promise<void> {
+    if (this.steeringWindow.latest) await this.steeringWindow.handOff(this.agent);
+    if (this.runCancelled || this.disposed || this.gracefulStopRequested) {
+      if (prompt) this.keepPreflightUserMessage(prompt);
+      this.suppressExpertCheckRunEnd = false;
+      this.autonomousExecution = false;
+      this.retainPendingSteering();
+      this.clearAgentActivity();
+      this.finalizeCurrentAssistant("aborted");
+      if (!this.steeringContinuation) this.emit({ type: "turn_end" });
+      this.emit({ type: "agent_end", messageIds: [] });
+      return;
+    }
+    if (prompt === undefined) await this.agent.continue();
+    else await this.agent.prompt(prompt);
+  }
+
   private async waitForIdleAndSteering(): Promise<void> {
     await this.agent.waitForIdle();
     if (!this.acceptingSteering || this.runCancelled || this.turnHadError) {
       this.retainPendingSteering();
       return;
     }
-    // Recovery owns the next request when the previous response failed. Its
-    // continuation will consume steering after repairing the context/backoff.
-    if (this.suppressOverflowRunEnd || this.suppressProviderRetryRunEnd ||
-        this.suppressSilentTurnRunEnd || this.suppressProgressTurnRunEnd) return;
+    // Recovery owns the next request until it repairs the failed assistant tail.
     while (this.pendingSteering.size && this.acceptingSteering && !this.runCancelled && !this.turnHadError) {
+      if (this.recoveryPending) return;
       this.steeringContinuation = true;
       try {
         await this.prepareUpcomingModelRequest("active_turn");
-        await this.agent.continue();
+        await this.dispatchAfterQuiet();
         await this.agent.waitForIdle();
-        // The steering continuation may itself finish with a recoverable
-        // provider/silent/overflow/progress failure. Let runPendingRecoveries
-        // repair that assistant tail before another steering continuation.
-        if (
-          this.suppressOverflowRunEnd ||
-          this.suppressProviderRetryRunEnd ||
-          this.suppressSilentTurnRunEnd ||
-          this.suppressProgressTurnRunEnd
-        ) return;
       } finally {
         this.steeringContinuation = false;
       }
@@ -10281,6 +10271,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
 
   private cancelTurnWork(): void {
     this.acceptingSteering = false;
+    this.steeringWindow.reset();
     this.gracefulStopRequested = false;
     this.runCancelled = true;
     this.suppressExpertCheckRunEnd = false;
@@ -10353,9 +10344,8 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
 
   /** Ask pi-agent-core to stop after the current assistant/tool turn. */
   requestGracefulStop(): { requested: boolean } {
-    if (this.disposed || !this.agent.state.isStreaming) {
-      return { requested: false };
-    }
+    if (this.disposed || (!this.agent.state.isStreaming && !this.steeringWindow.latest)) return { requested: false };
+    this.steeringWindow.reset();
     this.acceptingSteering = false;
     this.gracefulStopRequested = true;
     this.delegationRetries.invalidate();
@@ -10363,9 +10353,9 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
   }
 
   getStatus(): AgentStatus {
-    const input = this.pendingSteering.keys().next().value;
-    const activity: AgentActivity | undefined = input?.role === "user" && !this.runCancelled && this.agentActivity?.phase !== "compacting"
-      ? { phase: "steering-pending", since: input.timestamp, toolName: this.activeToolCalls.values().next().value?.toolName }
+    const input = this.steeringWindow.latest;
+    const activity: AgentActivity | undefined = input && !this.runCancelled && this.agentActivity?.phase !== "compacting"
+      ? { phase: "steering-pending", ...input, toolName: this.activeToolCalls.values().next().value?.toolName }
       : this.agentActivity;
     return {
       sessionId: this.sessionId,
@@ -10373,7 +10363,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
         this.aborting !== undefined ||
         this.agent.state.isStreaming ||
         this.compactionInProgress ||
-        this.agentActivity !== undefined,
+        activity !== undefined,
       activeSubagentCount: this.runningDelegations().length,
       currentTurnId: this.turnId,
       modelId: this.provider.modelId,
@@ -10397,6 +10387,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     this.archivedTaskIndexLoaded = false;
     this.archiveIndexLoad = undefined;
     this.acceptingSteering = false;
+    this.steeringWindow.reset();
     this.runCancelled = true;
     this.skillReviewAbort?.abort();
     this.turnToolCalls = 0;

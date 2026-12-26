@@ -181,6 +181,7 @@ export function SkillReviewAnnotatedHistory({
   liveDelegations,
   liveTurnId,
   activeEntries,
+  pendingSteering,
 }: {
   entries: TranscriptEntry[];
   tailEntry?: TranscriptEntry;
@@ -192,6 +193,8 @@ export function SkillReviewAnnotatedHistory({
   liveDelegations?: ReadonlyMap<string, true>;
   liveTurnId?: string;
   activeEntries?: ReadonlySet<string>;
+  /** A steering message awaiting its turn; only the newest slice may show it. */
+  pendingSteering?: Extract<AgentActivity, { phase: "steering-pending" }>;
 }) {
   const layout = useMemo(
     () => layoutSkillReviews(entries, tailEntry, notices),
@@ -199,7 +202,7 @@ export function SkillReviewAnnotatedHistory({
   );
   return (
     <>
-      {layout.segments.map((segment) => (
+      {layout.segments.map((segment, index) => (
         <Fragment key={segment.key}>
           {segment.entries.length > 0 ? (
             <TranscriptHistory
@@ -208,6 +211,7 @@ export function SkillReviewAnnotatedHistory({
               liveDelegations={liveDelegations}
               liveTurnId={liveTurnId}
               activeEntries={activeEntries}
+              pendingSteering={index === layout.segments.length - 1 ? pendingSteering : undefined}
             />
           ) : null}
           {segment.notices.map((notice) => (
