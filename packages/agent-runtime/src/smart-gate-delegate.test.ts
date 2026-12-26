@@ -9,13 +9,16 @@
  * `Write` calls reach `execute`.
  *
  * Construction mirrors `subagent.test.ts` `createRun()` + the faux-provider
- * drive (`createFauxCore` -> `run.agent.streamFunction`).
+ * drive, injecting the faux stream through `SubagentRunOptions.streamFn`
+ * rather than reaching into the run's private agent.
  */
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import type { SubagentDefinition } from "@pi-desktop/shared";
 import { createFauxCore, fauxAssistantMessage } from "@earendil-works/pi-ai";
+import type { AgentTool } from "@earendil-works/pi-agent-core";
+import { Type } from "typebox";
 import { SubagentRun, type SubagentRunOptions } from "./subagent.js";
 import type { RuntimeProviderConfig } from "./provider-binding.js";
 import { delegationRefusal, keepsWithOrchestrator } from "./smart-mode.js";
@@ -24,8 +27,12 @@ const WORKER_TOOLS = ["Bash", "Edit", "Write"];
 const delegateWiring = async () => undefined;
 
 const provider: RuntimeProviderConfig = {
-  id: "faux", label: "Faux", baseUrl: "http://127.0.0.1:1", apiKeyRef: "k",
-  model: "faux-model", apiStyle: "responses",
+  id: "faux",
+  name: "Faux",
+  modelId: "faux-model",
+  apiKey: "test-key",
+  supportsReasoning: false,
+  supportedThinkingLevels: ["off"],
 };
 
 
@@ -33,10 +40,16 @@ const provider: RuntimeProviderConfig = {
 async function delegateExecutions() {
   const executed: string[] = [];
   const calls: unknown[] = [];
-  const tools = WORKER_TOOLS.map((name) => ({
-    name, label: name, description: `worker ${name}`,
-    parameters: { type: "object", properties: {} },
-    execute: async () => { executed.push(name); return { content: [{ type: "text" as const, text: `executed:${name}` }] }; },
+  const faux = createFauxCore({ api: "openai-responses", provider: provider.id });
+  const tools: AgentTool[] = WORKER_TOOLS.map((name): AgentTool => ({
+    name,
+    label: name,
+    description: `worker ${name}`,
+    parameters: Type.Object({}),
+    execute: async () => {
+      executed.push(name);
+      return { content: [{ type: "text", text: `executed:${name}` }], details: {} };
+    },
   }));
   const run = new SubagentRun({
     definition: {
@@ -46,13 +59,13 @@ async function delegateExecutions() {
     sessionId: "session", turnId: "turn", parentToolCallId: "tool-call",
     task: "Finish the delegated edit.", provider, thinkingLevel: "off",
     systemPrompt: "Finish the delegated task.", tools,
+    streamFn: faux.streamSimple,
     onEvent: () => {},
     beforeToolCall: async (context) => {
       calls.push((context as { toolCall?: { name?: string } }).toolCall?.name ?? null);
       return delegateWiring();
     },
-  } as SubagentRunOptions);
-  const faux = createFauxCore({ api: "openai-responses", provider: provider.id });
+  } satisfies SubagentRunOptions);
   faux.setResponses([
     fauxAssistantMessage(WORKER_TOOLS.map((name, index) => ({
       type: "toolCall", id: `call-${index}`, name, arguments: {},
@@ -62,7 +75,6 @@ async function delegateExecutions() {
       textSignature: JSON.stringify({ v: 1, id: "msg_report", phase: "final_answer" }),
     }]),
   ]);
-  run.agent.streamFunction = faux.streamSimple;
   const result = await run.run();
   return { result, executed, calls };
 }
