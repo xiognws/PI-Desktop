@@ -1,7 +1,8 @@
-import { app } from "electron";
+import { app, dialog } from "electron";
 import { join } from "node:path";
 import { homedir } from "node:os";
 import { APP_ID, APP_NAME } from "@pi-desktop/shared";
+import { catalogs, resolveLocale } from "@pi-desktop/i18n";
 import {
   adoptLegacyHomeProfile,
   applyDevelopmentUserData,
@@ -14,6 +15,7 @@ import { installMainProcessErrorHandlers } from "./main-process-errors";
 import { hasGpuFallbackMarker } from "./renderer-crash-loop";
 import { isHardwareAccelerationDisabled } from "./gpu-preferences";
 import { applyPlatformChromiumSwitches } from "./chromium-switches";
+import { acquireLeaderLock } from "./instance-guard";
 
 // Complete identity and locking synchronously, before the ready promise or any writer.
 ignoreBrokenStdio();
@@ -62,6 +64,37 @@ export const defaultDataDir = desktopDataDir(isDevelopmentBuild);
 /** True when the caller named the data directory, before the build published its own root. */
 export const explicitDataDir = dataDirWasExplicit;
 if (!hasSingleInstanceLock) app.quit();
+// The Electron single-instance lock above only separates installations
+// (`userData`), and is skipped entirely when the caller names a data
+// directory, so it cannot tell whether this launch is joining a directory
+// another copy already owns. host-core keeps a single-writer SQLite database
+// in that directory, so the per-directory lock below runs before host-core is
+// spawned and before any writer resolves a path. A launch that finds a live
+// owner is told and exits; it never runs storage preparation on a database it
+// does not own (`entry.ts` boots only when both locks are held).
+export const instanceLockRoot = dataRoot ?? defaultDataDir;
+export const hasDataDirLock = (() => {
+  if (!hasSingleInstanceLock) return false; // quitting via the lock above
+  const claim = acquireLeaderLock({
+    dataRoot: instanceLockRoot,
+    startedAt: new Date().toISOString(),
+  });
+  if (claim.leader) return true;
+  console.warn(
+    `[instance-guard] data directory already owned by pid ${claim.lock?.pid ?? "unknown"}: ${claim.path}`,
+  );
+  const copy = catalogs[resolveLocale(app.getLocale())].instanceGuard;
+  dialog.showMessageBoxSync({
+    type: "error",
+    title: copy.title,
+    message: copy.message,
+    detail: copy.detail.replace("{{path}}", instanceLockRoot),
+    buttons: [copy.ok],
+    noLink: true,
+  });
+  app.exit(1);
+  return false;
+})();
 
 // Preserve the existing Chromium accessibility crash workaround before ready.
 applyPlatformChromiumSwitches(app.commandLine);
