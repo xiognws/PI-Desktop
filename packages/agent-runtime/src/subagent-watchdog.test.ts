@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { createServer, type ServerResponse } from "node:http";
 import { afterEach, describe, expect, it } from "vitest";
 import type { AgentTool } from "@earendil-works/pi-agent-core";
@@ -157,5 +158,38 @@ describe("subagent escalation fallback", () => {
     expect(changes).toEqual([]);
     expect(result.status).toBe("completed");
     expect(f.requests.every((request) => request.model === "primary")).toBe(true);
+  });
+});
+
+describe("smart delegation model binding", () => {
+  // Regression guard for the delegation-level escalation injection that used
+  // to repoint a Task subagent at the main model mid-run. A delegate's model
+  // is a frozen binding key (`workerKey`), so the session runtime must build
+  // the SubagentRun without any escalation binding; the pair's strong half is
+  // only ever reached via the parent turn's own promotion.
+  const runtimeSource = readFileSync(new URL("./runtime.ts", import.meta.url), "utf8");
+
+  /**
+   * The object literal passed to the delegation path's `new SubagentRun(...)`.
+   * Anchored on the assignment to `subagentRun`: runtime.ts also builds a
+   * SubagentRun for skill review, and that one is not a Task delegation.
+   */
+  function delegationRunOptions(): string {
+    const start = runtimeSource.indexOf("subagentRun = new SubagentRun({");
+    if (start < 0) throw new Error("no delegation SubagentRun construction found in runtime.ts");
+    const end = runtimeSource.indexOf("\n          });", start);
+    if (end < 0) throw new Error("could not delimit the delegation options literal");
+    return runtimeSource.slice(start, end);
+  }
+
+  it("builds Task delegations without an escalation binding", () => {
+    expect(delegationRunOptions()).not.toMatch(/\bescalation\s*:/);
+  });
+
+  it("still forwards the definition's idle timeout to the delegation watchdog", () => {
+    const options = delegationRunOptions();
+    expect(options).toMatch(/\bidleWatchdogMs\s*:/);
+    // The value must come from the resolved definition, not the hard default.
+    expect(runtimeSource).toMatch(/definition\.idleTimeoutSeconds/);
   });
 });
