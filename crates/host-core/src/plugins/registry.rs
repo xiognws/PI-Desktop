@@ -144,22 +144,14 @@ impl PluginManager {
         self.bundled_ids = shipped.iter().map(|p| p.id.clone()).collect();
         self.drop_missing_builtin(&shipped)?;
         for summary in shipped {
-            // An install the user made over a bundled plugin is theirs to keep:
-            // it stays registered unless this build ships something newer.
-            let user_copy = self
-                .runtime
-                .iter()
-                .find(|p| p.id == summary.id && p.source != "builtin")
-                .filter(|p| compare_plugin_versions(&p.version, &summary.version) != Ordering::Less)
-                .cloned();
+            // The bundled copy is the single source of truth for a bundled id:
+            // a user install of the same id converges onto the bundled version
+            // instead of shadowing it, so only one copy of the id stays
+            // registered. The plugin's user data lives in the separate
+            // `plugins/data/<id>/` directory, which this never touches, so no
+            // settings or state is lost when the code copy converges.
             self.runtime.retain(|p| p.id != summary.id);
-            self.runtime.push(match user_copy {
-                Some(existing) => PluginSummary {
-                    bundled: true,
-                    ..existing
-                },
-                None => summary,
-            });
+            self.runtime.push(summary);
         }
         // What this build ships decides the flag, not what the row says: a
         // plugin dropped from a newer build stops being bundled on the same

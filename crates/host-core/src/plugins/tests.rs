@@ -1323,10 +1323,11 @@ fn bundled_plugin_can_default_to_disabled_without_overwriting_user_state() {
     assert!(after.enabled, "an explicit enable survives the next launch");
 }
 
-/// The user updates a bundled plugin; the update must outlive the next launch
-/// while the plugin stays uninstallable (ADR 0241).
+/// A bundled plugin has exactly one source of truth: the copy this build
+/// ships. A user install of the same id — even a newer version — converges
+/// onto the shipped copy on the next launch instead of shadowing it.
 #[test]
-fn a_bundled_plugin_keeps_the_update_the_user_installed() {
+fn a_bundled_plugin_is_replaced_by_the_shipped_version_even_if_the_user_installed_newer() {
     let ship = tempdir().unwrap();
     let shipped = ship.path().join("pi.view");
     let shipped_manifest = |version: &str| {
@@ -1364,17 +1365,25 @@ fn a_bundled_plugin_keeps_the_update_the_user_installed() {
         "updating does not stop a plugin from being bundled"
     );
 
-    // The next launch reconciles against the shipped 1.0.0 again.
+    // The next launch reconciles against the shipped 1.0.0 again: the bundled
+    // copy is the only copy of the id, so the user's 1.1.0 does not survive.
     let mut mgr = PluginManager::new(data.path(), MarketChannel::Official, None);
     mgr.sync_builtin(Some(ship.path())).unwrap();
     let after = mgr.get("pi.view").unwrap();
     assert_eq!(
-        after.version, "1.1.0",
-        "the user's update is not rolled back"
+        after.version, "1.0.0",
+        "the bundled copy is the single source of truth for its id"
     );
-    assert_eq!(after.source, "marketplace");
+    assert_eq!(after.source, "builtin");
     assert!(after.bundled);
-    assert_eq!(after.path, installed.plugin.path);
+    let shipped_path = shipped.to_string_lossy().to_string();
+    assert_eq!(
+        after.path.as_deref(),
+        Some(shipped_path.as_str()),
+        "the registered copy is the one this build ships"
+    );
+    let rows = mgr.list().into_iter().filter(|p| p.id == "pi.view").count();
+    assert_eq!(rows, 1, "one row per id, not two competing copies");
 
     // Updating is allowed; removing is still not.
     assert!(mgr
@@ -2801,7 +2810,25 @@ fn a_valid_id_cannot_take_over_a_legacy_plugin_stored_under_its_sanitized_name()
 
     assert_eq!(fs::read_to_string(installed_main).unwrap(), "// first\n");
     assert_eq!(fs::read_to_string(owner_file).unwrap(), "legacy data");
-    assert_eq!(fs::read_to_string(&registry_path).unwrap(), registry);
+    // `sync_builtin` re-registers the shipped plugins after the retained
+    // entries, so neither the row order nor the bundled rows' timestamps of
+    // the persisted registry are stable; compare the rows by id and ignore
+    // the volatile bookkeeping fields.
+    let sorted_rows = |json: &str| -> Vec<serde_json::Value> {
+        let mut rows: Vec<serde_json::Value> = serde_json::from_str(json).unwrap();
+        for row in &mut rows {
+            if let Some(object) = row.as_object_mut() {
+                object.remove("installedAt");
+                object.remove("updatedAt");
+            }
+        }
+        rows.sort_by_key(|row| row["id"].as_str().unwrap_or_default().to_string());
+        rows
+    };
+    assert_eq!(
+        sorted_rows(&fs::read_to_string(&registry_path).unwrap()),
+        sorted_rows(&registry)
+    );
     assert_eq!(ids(&mgr), ["e2e.foo!bar"]);
 }
 
