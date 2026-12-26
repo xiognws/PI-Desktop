@@ -1,5 +1,8 @@
 use super::*;
 
+use std::pin::Pin;
+use std::task::Context;
+
 pub(crate) async fn spawn_bash_runner(
     mut config: ToolRunnerStartConfig,
     shell: &str,
@@ -94,7 +97,12 @@ pub(super) async fn tool_bash(
         env_path: shell::user_login_path().map(str::to_string),
         extra_env: options.extra_env.clone(),
     };
-    let (early, mut early_result) = oneshot::channel();
+    let (early, early_result) = oneshot::channel();
+    // A oneshot receiver panics ("called after complete") when it is polled
+    // again after it has resolved. The sender vanishes whenever the handoff is
+    // abandoned, so the receiver must leave the poll set the moment it
+    // resolves instead of being polled again on every later wake.
+    let mut handoff = Some(early_result);
     let mut execution = Box::pin(run_foreground_bash(
         config,
         scratch.map(Path::to_path_buf),
@@ -106,13 +114,7 @@ pub(super) async fn tool_bash(
     let yielded = poll_fn(|cx| {
         // Observe the handoff in the same poll that performs it. Dropping an
         // outstanding request must not strand a registered job with no owner.
-        if let Poll::Ready(result) = execution.as_mut().poll(cx) {
-            return Poll::Ready(Err(result));
-        }
-        match std::pin::Pin::new(&mut early_result).poll(cx) {
-            Poll::Ready(Ok(result)) => Poll::Ready(Ok(result)),
-            Poll::Ready(Err(_)) | Poll::Pending => Poll::Pending,
-        }
+        poll_execution_or_handoff(execution.as_mut(), &mut handoff, cx)
     })
     .await;
     match yielded {
@@ -122,5 +124,60 @@ pub(super) async fn tool_bash(
             Ok(result)
         }
         Err(finished) => finished,
+    }
+}
+
+/// Polls the running command together with the optional early handoff.
+///
+/// A oneshot receiver panics with "called after complete" when it is polled
+/// again after it has resolved, so a receiver that completes with an error
+/// (the handoff was abandoned, e.g. the job could not be published) leaves the
+/// poll set and the command keeps running to its normal result.
+fn poll_execution_or_handoff<F>(
+    mut execution: Pin<&mut F>,
+    handoff: &mut Option<oneshot::Receiver<Value>>,
+    cx: &mut Context<'_>,
+) -> Poll<Result<Value, F::Output>>
+where
+    F: Future,
+{
+    if let Poll::Ready(result) = execution.as_mut().poll(cx) {
+        return Poll::Ready(Err(result));
+    }
+    let Some(receiver) = handoff.as_mut() else {
+        return Poll::Pending;
+    };
+    match Pin::new(receiver).poll(cx) {
+        Poll::Ready(Ok(result)) => Poll::Ready(Ok(result)),
+        Poll::Ready(Err(_)) => {
+            *handoff = None;
+            Poll::Pending
+        }
+        Poll::Pending => Poll::Pending,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn abandoned_handoff_keeps_polling_without_panicking() {
+        let (sender, receiver) = oneshot::channel::<Value>();
+        let mut handoff = Some(receiver);
+        drop(sender);
+
+        let mut execution = Box::pin(std::future::pending::<Result<Value, (String, String)>>());
+
+        for _ in 0..3 {
+            std::future::poll_fn(|cx| {
+                let polled = poll_execution_or_handoff(execution.as_mut(), &mut handoff, cx);
+                assert!(polled.is_pending(), "abandoned handoff must stay pending");
+                Poll::Ready(())
+            })
+            .await;
+        }
+
+        assert!(handoff.is_none(), "resolved handoff leaves the poll set");
     }
 }

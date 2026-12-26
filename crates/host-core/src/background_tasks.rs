@@ -36,7 +36,7 @@ const RING_MAX_BYTES: usize = 256 * 1024;
 /// Upper bound on concurrently running background tasks **per session**. Each
 /// task holds a process tree and two pipe readers, so a session that loops on
 /// spawning servers must fail fast instead of exhausting the host.
-pub(crate) const MAX_RUNNING_TASKS_PER_SESSION: usize = 10;
+pub(crate) const MAX_RUNNING_TASKS_PER_SESSION: usize = 30;
 /// Process-wide ceiling across every session. It exists only to keep many
 /// sessions from adding up to an exhausted host; it is not a per-session
 /// limit and its refusal is reported separately so the cause stays readable.

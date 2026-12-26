@@ -3153,7 +3153,6 @@ async fn run_foreground_bash(
             _ = &mut initial_wait, if may_yield => {
                 may_yield = false;
                 let Some(state) = options.app_state.as_ref() else { continue };
-                let Some(early) = early.take() else { continue };
                 match crate::background_tasks::yielded::register_yielded_task(
                     state, &options.session_id, &command, &options.command_shell_id,
                     started_at, cancellation.as_ref(), [stdout.snapshot(), stderr.snapshot()],
@@ -3168,7 +3167,13 @@ async fn run_foreground_bash(
                         job = Some(task);
                         notifier.finish();
                         notifier.tx = None;
-                        let _ = early.send(result);
+                        // Consume the handoff sender only once the job is really
+                        // published. Dropping it while the command keeps running
+                        // resolves the oneshot, and polling that resolved receiver
+                        // again panics with "called after complete".
+                        if let Some(sender) = early.take() {
+                            let _ = sender.send(result);
+                        }
                         tokio::task::yield_now().await;
                     }
                     Ok(None) => {}
