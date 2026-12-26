@@ -489,16 +489,21 @@ journeys cover successful reads, saves and directory browsing.
 
 - **Preconditions**: Agent mode; project open; the OS user has a login shell
   (default on macOS) whose profile exports at least one tool not on the app's
-  minimal GUI PATH (e.g. nvm/Homebrew).
+  minimal GUI PATH (e.g. nvm/Homebrew). On Windows, the user has a toolchain
+  installed outside the bundled shell directory (e.g. nvm-managed Node).
 - **Steps**: 1) Ask the agent to print `$PATH` and run a toolchain check such
   as `command -v node && node -v`. 2) Compare with the PATH a fresh terminal
   shows for the same user. 3) Optionally remove `~/.bash_profile` temporarily
   and repeat on a machine where only `.zshrc` initializes the toolchain.
+  4) On Windows, additionally run `command -v bash git` and confirm they still
+  resolve inside the bundled `minigit` directory.
 - **Expected**: The Bash tool resolves tools the user's own login shell
   exports (nvm, pnpm, Homebrew) even though commands run through bash; the
   probed login PATH is a subset of the effective child PATH (bash profile may
   prepend/dedupe). A missing or wedged user shell degrades to the host PATH
-  without failing the tool.
+  without failing the tool. On Windows the child PATH begins with the bundled
+  bin directory and keeps the inherited user entries behind it, so bundled
+  `bash`/`git` still win while user toolchains resolve.
 - **Specs linked**: `03-runtime/03-tools-and-permissions.md §5`, `08-meta/decisions-log.md` (D181), ADR 0045
 - **Acceptance**: E (user toolchain visible in Bash tool)
 - **Milestone**: M5
