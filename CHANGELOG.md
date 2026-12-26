@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- The Composer shows a single Enhance prompt (增强提示词) button again. The app no
+  longer bundles the legacy `pi.prompt-enhancement` plugin, whose action
+  duplicated the built-in `pi.official-enhancements` one. Existing plugin
+  settings are untouched, and the app no longer copies old prompt-enhancement
+  preferences into that plugin when it loads.
+
 - Reading busy background logs no longer holds up session operations. Output
   updates reuse existing conversation history and keep the final task result
   visible if a late progress event arrives (#3155).

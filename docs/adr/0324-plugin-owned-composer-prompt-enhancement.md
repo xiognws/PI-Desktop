@@ -45,3 +45,14 @@ plugin values authoritative and the old host settings for rollback.
   still receive it by default and two enhancement paths could drift.
 - A renderer slot callback: rejected, the transform needs the isolated plugin
   process and a bounded, audited host invocation.
+
+## Amendments
+
+- 2026-12-26: the build no longer bundles a copy of `pi.prompt-enhancement`. The
+  bundled copy registered the same `enhance` id and the same `增强提示词` title as
+  the host's own `pi.official-enhancements` plugin, so the Composer rendered a
+  duplicate action and depended on a plugin this decision says it must not depend
+  on. Removing that copy also removes Decision 4's first-load copy into the
+  standalone plugin's private `settings.json`: the host now only retains the
+  legacy keys for rollback and downgrade compatibility and never migrates them.
+  Everything else above still stands.

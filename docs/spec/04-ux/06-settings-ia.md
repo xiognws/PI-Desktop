@@ -421,10 +421,10 @@ model's input, not its permissions.
   BrowserPreview, OAuth, and Feedback keep their existing destinations.
 - Composer text actions are contributed by explicitly installed plugins and
   appear only while their plugin is enabled and its `composer.transform`
-  permission is granted. The host does not include a prompt-enhancement card or
-  install the standalone `pi.prompt-enhancement` plugin by default. Plugin-owned
-  settings are edited on the Plugins page; the one-time migration of legacy
-  prompt-enhancement preferences is specified in
+  permission is granted. The host does not include a prompt-enhancement card, and
+  it neither ships nor installs the standalone `pi.prompt-enhancement` plugin.
+  Plugin-owned settings are edited on the Plugins page; the legacy
+  prompt-enhancement preferences are no longer migrated and are specified in
   `04-ux/12-prompt-enhancement.md`.
 - **Show thinking** is a toggle that persists as the optional `showThinking`
   boolean in host-owned settings. Off leaves the current `Thinking` row as a
