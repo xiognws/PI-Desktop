@@ -40,6 +40,7 @@ import {
   type AgentLoopTurnUpdate,
   type AgentMessage,
   type AgentTool,
+  type AgentOptions,
   type PrepareNextTurnContext,
 } from "@earendil-works/pi-agent-core";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
@@ -239,6 +240,16 @@ export type SubagentRunOptions = {
    * execution counts as activity and cannot trip it.
    */
   idleWatchdogMs?: number;
+  /**
+   * Provider transport override for this run.
+   *
+   * Production code leaves this unset and the transport is built from
+   * `provider`; tests supply a deterministic faux stream so a delegation can
+   * be driven through its real execution path without an HTTP endpoint. It
+   * cannot change which model the run is bound to (that stays frozen in
+   * `workerKey`), only how that model's responses are produced.
+   */
+  streamFn?: AgentOptions["streamFn"];
 };
 
 /**
@@ -364,7 +375,8 @@ export class SubagentRun {
       // Dispatch on the run's current provider, so an escalation (or a fallback
       // between prompt calls) reaches the right transport without rebuilding
       // the loop config; the model itself travels through `prepareRequest`.
-      streamFn: (model, context, options) => this.currentBinding.streamFn(model, context, options),
+      streamFn: (model, context, options) =>
+        (this.opts.streamFn ?? ((m, c, o) => this.currentBinding.streamFn(m, c, o)))(model, context, options),
       getApiKey: () => this.currentBinding.getApiKey?.(),
       convertToLlm: (messages) => convertToLlm(boundLargeToolResults(
         elideStaleToolResults(this.dedupeToolCalls(messages), { enabled: toolResultElisionEnabled() }),
