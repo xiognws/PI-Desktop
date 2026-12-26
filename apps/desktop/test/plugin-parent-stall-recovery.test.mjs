@@ -46,13 +46,13 @@ function writePlugin({
 function createFakeProcess() {
   let onMessage = () => {};
   let onExit = () => {};
-  const state = { killed: 0, posted: [], exited: false };
+  const state = { killed: 0, posted: [], exited: false, stallCalls: false };
   return {
     state,
     handle: {
       postMessage(message) {
         state.posted.push(message);
-        if (message?.t === "init" || message?.t === "call") {
+        if (!state.stallCalls && (message?.t === "init" || message?.t === "call")) {
           queueMicrotask(() => onMessage({ t: "res", id: message.id, ok: true, value: null }));
         }
       },
@@ -226,22 +226,15 @@ test("shutdown stops a reload whose child finishes spawning after cancellation",
   assert.equal(audits.some((entry) => entry.api === "plugin.load.success"), false);
 });
 
-test("shutdown cancels a load waiting on asynchronous legacy settings", async (t) => {
+test("shutdown cancels a reload waiting on the previous instance's unload", async (t) => {
   const audits = [];
-  let resolveSettings;
-  let settingsRequested = false;
-  let spawnCalls = 0;
+  const spawned = [];
   const runtime = new PluginRuntime({
     hostEntry: hostProcessEntry,
     spawnProcess: async () => {
-      spawnCalls += 1;
-      return createFakeProcess().handle;
-    },
-    getLegacyPromptEnhancementSettings: () => {
-      settingsRequested = true;
-      return new Promise((resolve) => {
-        resolveSettings = resolve;
-      });
+      const fake = createFakeProcess();
+      spawned.push(fake);
+      return fake.handle;
     },
     audit: (entry) => audits.push(entry),
   });
@@ -249,7 +242,7 @@ test("shutdown cancels a load waiting on asynchronous legacy settings", async (t
     await runtime.disposeAll();
   });
   const dir = writePlugin({
-    id: "pi.prompt-enhancement",
+    id: "pi.official-enhancements",
     permissions: ["composer.transform"],
     contributes: {
       composerTransforms: [
@@ -261,15 +254,25 @@ test("shutdown cancels a load waiting on asynchronous legacy settings", async (t
       ],
     },
   });
+  await runtime.loadFromPath(dir);
+  // The only await between claiming the load epoch and spawning is unloading
+  // the live instance; a child that stops answering every channel message
+  // keeps that await suspended so shutdown can be observed there.
+  spawned[0].state.stallCalls = true;
+  const auditsBeforeReload = audits.length;
   const loading = runtime.loadFromPath(dir);
-  await waitFor(() => settingsRequested);
+  await waitFor(() =>
+    spawned[0].state.posted.some((message) => message?.method === "lifecycle.unload"),
+  );
   await runtime.disposeAll();
-  resolveSettings(null);
 
   await assert.rejects(loading, { code: "PLUGIN_UNLOADED" });
-  assert.equal(spawnCalls, 0, "no host may spawn after shutdown");
+  assert.equal(spawned.length, 1, "no host may spawn after shutdown");
   assert.equal(runtime.listLoaded().length, 0);
-  assert.equal(audits.some((entry) => entry.api === "plugin.load.success"), false);
+  assert.equal(
+    audits.slice(auditsBeforeReload).some((entry) => entry.api === "plugin.load.success"),
+    false,
+  );
 });
 
 test("the restart limit gives up with a crash toast and no further spawn", async (t) => {

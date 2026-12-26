@@ -133,15 +133,15 @@ export type AppSettings = {
   smartModeDelegateToSub?: boolean;
   /** Configured command shell for the agent Bash protocol tool. */
   defaultCommandShell?: CommandShellId;
-  /** @deprecated Retained for one-time migration into pi.prompt-enhancement. */
+  /** @deprecated Legacy host key; the retired bundled prompt-enhancement plugin read it once at first load. */
   promptEnhancementCustomTemplate?: boolean;
-  /** @deprecated Retained for one-time migration into pi.prompt-enhancement. */
+  /** @deprecated Legacy host key; the retired bundled prompt-enhancement plugin read it once at first load. */
   promptEnhancementUserTemplate?: string;
-  /** @deprecated Retained for one-time migration into pi.prompt-enhancement. */
+  /** @deprecated Legacy host key; the retired bundled prompt-enhancement plugin read it once at first load. */
   promptEnhancementProviderId?: string;
-  /** @deprecated Retained for one-time migration into pi.prompt-enhancement. */
+  /** @deprecated Legacy host key; the retired bundled prompt-enhancement plugin read it once at first load. */
   promptEnhancementModelId?: string;
-  /** @deprecated Retained for one-time migration into pi.prompt-enhancement. */
+  /** @deprecated Legacy host key; the retired bundled prompt-enhancement plugin read it once at first load. */
   promptEnhancementThinkingLevel?: ThinkingLevel;
   defaultPermissionMode?: GlobalPermissionMode;
   theme: ThemePreference;

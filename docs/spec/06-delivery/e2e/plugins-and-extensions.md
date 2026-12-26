@@ -2573,35 +2573,35 @@ window; opening a normal panel afterward must still work.
 - **Milestone**: M6+
 - **Status**: Unit/source-contract-covered; full UI journey Draft (run only in a capable environment when this surface changes)
 
-## E2E-259: Installing the prompt-enhancement plugin migrates preferences once
+## E2E-259: The Composer ships one prompt-enhancement action
 
 - **Preconditions**: The profile contains legacy host prompt-enhancement
-  settings and has no `pi.prompt-enhancement` plugin data. The standalone plugin
-  is available from a configured catalog or repository; a Composer session is
+  settings from an older build. The build ships exactly one Composer transform
+  titled `增强提示词`, contributed by the bundled `pi.official-enhancements`
+  plugin, and ships no `pi.prompt-enhancement` copy. A Composer session is
   ready.
-- **Steps**: 1) With the plugin absent, inspect the Composer and Settings and
-  confirm there is no prompt-enhancement action or settings card. 2) Install the
-  plugin explicitly and grant its requested permissions. 3) Inspect the
-  plugin-owned settings and confirm valid legacy model, thinking, and enabled
-  custom-template values were copied before the plugin loaded. 4) Transform a
-  draft, undo it, and send it; confirm the action does not create a transcript
-  row. 5) Clear a migrated plugin value, reload the plugin, and confirm the
-  migration does not restore it. 6) Uninstall the plugin and confirm legacy host
-  values remain.
-- **Expected**: Installing the plugin is the only path that exposes the action.
-  Existing plugin settings win over legacy values; invalid or inactive custom
-  templates are skipped. A private marker makes migration one-time. Clearing a
-  plugin setting does not cause a later import, and uninstalling the plugin does
-  not delete legacy host values. Plugin transforms preserve draft/session race
-  safety and attachment chip positions.
+- **Steps**: 1) Open the Composer and confirm there is exactly one
+  `增强提示词` action, and that Settings has no prompt-enhancement card. 2) Read
+  the host settings and record the legacy model, thinking, and enabled
+  custom-template values. 3) Transform a draft, undo it, and send it; confirm
+  the action does not create a transcript row. 4) Install a plugin from a
+  configured catalog or repository that registers the same transform id and
+  title, and grant its requested permissions. 5) Reload the window and inspect
+  the Composer again. 6) Uninstall that plugin and read the host settings again.
+- **Expected**: Exactly one `增强提示词` action ships, and the host dedupes a
+  second plugin's identical id plus title, so the Composer never shows two. The
+  host copies nothing into plugin-private settings and writes no migration
+  marker: the recorded legacy values are identical before and after, and the
+  plugin's own settings are the only source of truth for the transform. Plugin
+  transforms preserve draft/session race safety and attachment chip positions.
 - **Specs linked**: `04-ux/12-prompt-enhancement.md`,
   `04-ux/06-settings-ia.md`, `03-runtime/04-data-storage.md`,
   `07-plugins/03-plugin-api.md`, ADR 0324
 - **Acceptance**: C (conversation & stream), Quality, compatibility
 - **Milestone**: M6+
-- **Status**: Migration and plugin-runtime integration tests cover the copy,
-  precedence, one-time marker, permission gate, and callback; full UI journey
-  Draft (run only in a capable environment when this surface changes)
+- **Status**: Composer transform registration, title dedupe, and plugin-runtime
+  integration tests cover the single action and the absent migration; full UI
+  journey Draft (run only in a capable environment when this surface changes)
 
 ## E2E-220: Local MCP control drives a running desktop
 

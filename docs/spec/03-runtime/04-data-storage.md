@@ -625,11 +625,12 @@ nor change the database schema.
 
 The settings blob may still contain legacy prompt-enhancement keys from an
 earlier release. They are retained for rollback and downgrade compatibility,
-but the host no longer reads or writes them as active preferences. When the
-user installs and grants the standalone `pi.prompt-enhancement` plugin, Electron
-copies valid legacy values into that plugin's private settings once (see
-`04-ux/12-prompt-enhancement.md`). The migration marker is also stored in the
-plugin's private data directory; the host settings schema does not change.
+but the host no longer reads or writes them as active preferences and performs
+no migration of them. The app ships no copy of the standalone
+`pi.prompt-enhancement` plugin; when a user installs it, that plugin keeps its
+own model, thinking level, and user template in its private data directory, and
+Electron neither seeds nor rewrites them. The host settings schema does not
+change.
 
 New config domains (e.g. MCP servers) start as a namespace; they graduate to
 tables only when they need relations or indexes.

@@ -28,7 +28,6 @@ import {
   createPluginCompletion,
   readPluginSessionContext,
 } from "../plugin-agent-complete";
-import type { LegacyPromptEnhancementSettings } from "../plugin-prompt-enhancement-migration";
 import { createFsConsentService } from "../plugin-fs-consent";
 import { pluginWorkspaceInfo, projectFolderPaths } from "../workspace-roots";
 import { createDesktopConsentService } from "../plugin-desktop-consent";
@@ -283,18 +282,6 @@ export function createPluginServices({
     getWorkspacePath: () => {
       // Filled after host boots; temporary stub until services rebinding.
       return null;
-    },
-    getLegacyPromptEnhancementSettings: async (): Promise<LegacyPromptEnhancementSettings | null> => {
-      const host = getHost();
-      if (!host?.isAvailable()) return null;
-      const settings = await host.call<AppSettings>("settings.get");
-      return {
-        promptEnhancementProviderId: settings.promptEnhancementProviderId,
-        promptEnhancementModelId: settings.promptEnhancementModelId,
-        promptEnhancementThinkingLevel: settings.promptEnhancementThinkingLevel,
-        promptEnhancementCustomTemplate: settings.promptEnhancementCustomTemplate,
-        promptEnhancementUserTemplate: settings.promptEnhancementUserTemplate,
-      };
     },
     showToast: (message) => sendToRenderer(IPC.event.toast, { message }),
     notify: (input) =>
