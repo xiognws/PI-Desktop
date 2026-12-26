@@ -2697,7 +2697,6 @@ export class DesktopAgentRuntime {
   setMode(mode: Mode, definition?: ModeDefinition, forceRebuild = false): void {
     if (this.disposed) throw new Error("runtime disposed");
     const kind = proposalKindForMode(mode);
-    const previousMode = this.mode;
     const planningState: PlanningState = kind || this.planTaskActive ? "planning" : "inactive";
     const details = kind ? { kind } : this.planTaskActive ? { kind: "plan" as const } : {};
     if (!this.modeState.setMode(mode, definition) && !forceRebuild) {

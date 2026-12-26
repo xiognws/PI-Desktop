@@ -13,6 +13,11 @@
 			"apps/desktop/electron/main/runtime/session-launch.ts",
 			"apps/desktop/electron/main/ipc/workspace-ipc.ts",
 			"packages/shared/src/types/**/*.ts",
+			"packages/shared/src/smart-mode.ts",
+			"packages/shared/src/smart-mode.test.ts",
+			"packages/agent-runtime/src/runtime.ts",
+			"packages/agent-runtime/src/smart-turn-recovery.ts",
+			"packages/agent-runtime/src/smart-turn-recovery.test.ts",
 			"scripts/check-architecture.mjs",
 			"scripts/e2e/*.mjs"
 		]
