@@ -1232,6 +1232,18 @@ app.on("web-contents-created", (_event, contents) => {
   contents.on("will-attach-webview", (event) => { event.preventDefault(); });
 });
 
+// A GPU process that dies and is recreated leaves no trace in the per-window
+// renderer logs, which is exactly the signal missing when a machine reports
+// repeated renderer crashes with no crash dump and no display-driver event.
+// Diagnostics only: Electron recreates the process on its own.
+app.on("child-process-gone", (_event, details) => {
+  if (details.type !== "GPU") return;
+  logger.app("diagnostics", "warn", "child process exited", {
+    event: "childProcessGone",
+    data: { type: details.type, reason: details.reason, exitCode: details.exitCode },
+  });
+});
+
 const liveLifecycleWindows = new WeakSet<BrowserWindow>();
 app.on("browser-window-created", (_event, window) => {
   queueMicrotask(() => {

@@ -586,11 +586,11 @@ export async function createWindow({
       webContentsDestroyed: window.webContents.isDestroyed(),
       reload: () => window.webContents.reload(),
       onCrashLoopDetected: crashLoopFallback.crashLoopDetected,
-      log: ({ reason, exitCode }, reloaded) => logger.app(
+      log: ({ reason, exitCode }, reloaded, breaker) => logger.app(
         "diagnostics",
         reason === "clean-exit" ? "info" : "warn",
         "renderer process exited",
-        { event: "rendererProcessGone", data: { reason, exitCode, reloaded } },
+        { event: "rendererProcessGone", data: { reason, exitCode, reloaded, breaker } },
       ),
     });
   });
