@@ -1,0 +1,15 @@
+# 依赖与构建中间产物
+node_modules/
+renderer-src/node_modules/
+renderer-src/dist/
+
+# 插件打包产物
+dist/
+
+# Nubo 本地状态
+.pi/
+
+# 系统与编辑器
+.DS_Store
+Thumbs.db
+*.log
