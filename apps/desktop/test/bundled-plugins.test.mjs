@@ -195,6 +195,14 @@ test("the cloud memory plugin is no longer bundled", () => {
   assert.equal(existsSync(resolve("resources/plugins/in.memcode.memory")), false);
 });
 
+test("the ThinkRail spec plugin is no longer bundled", () => {
+  // SPEC tooling moved out of the shipped build: the plugin registered
+  // `spec_*` agent tools that the orchestrator gate kept, and its spec store
+  // wrote into the workspace even when no project opted in.
+  // host-core drops the stale registry row through `drop_missing_builtin`.
+  assert.equal(existsSync(resolve("resources/plugins/pi.thinkrail")), false);
+});
+
 
 test("bundled plugins are packaged and located at runtime", () => {
   assert.ok(
