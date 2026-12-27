@@ -37,6 +37,7 @@ import { PluginShortcutRegistry } from "../plugin-shortcut-registry";
 import { reportPluginCrash, reportPluginRecovered } from "./plugin-host-events";
 import { PluginWebSocketRegistry } from "../plugin-websocket";
 import { hostGlobalShortcutBindings } from "../bootstrap/launcher";
+import { createPluginRunService } from "../plugin-agent-run";
 import { UserMcpRuntime } from "../user-mcp";
 import {
   MCP_CALL_TIMEOUT_MS,
@@ -90,6 +91,7 @@ export type PluginServicesDependencies = {
   getPluginPanelTheme: () => "light" | "dark";
   getAppearance: () => PluginAppearance;
   getWorkspacePath: () => string | null;
+  resolveSessionModel: import("../runtime/session-model-resolution").SessionModelResolver;
   resolveAgentRuntimeLaunch: (...args: any[]) => Promise<any>;
   vendorOAuth: VendorOAuth;
   /** The live turn of one session, read from the host's own turn map. */
@@ -130,6 +132,7 @@ export function createPluginServices({
   getPluginPanelTheme,
   getAppearance,
   getWorkspacePath,
+  resolveSessionModel,
   resolveAgentRuntimeLaunch,
   vendorOAuth,
   getActiveTurn,
@@ -436,6 +439,8 @@ export function createPluginServices({
       listTurns: (pluginId, input) =>
         callPluginSessionHost("plugin.usage.listTurns", pluginId, input),
     },
+    runAgent: createPluginRunService({ getHost, resolveSessionModel, vendorOAuth, dataDir },
+      (pluginId, sessionId) => sendToRenderer(IPC.event.sessionsChanged, { reason: "pluginAgent.save", pluginId, sessionId })),
     complete: createPluginCompletion({ getHost, resolveAgentRuntimeLaunch, vendorOAuth }),
     onPluginSettingsChanged: () => { void invalidateCacheWarming(); },
     // A crash is contained: the runtime already cleaned contributions and

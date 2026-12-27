@@ -62,7 +62,11 @@ import type { RuntimeState } from "./context";
 import { probeModelList } from "../model-discovery";
 import type { RuntimeProvider } from "./provider-catalog";
 import { prepareExpertForTurnLaunch, type ExpertServices, type ExpertSidecarPayload } from "../experts/index";
-import { normalizeBaseMode, type SessionExpertBinding } from "@pi-desktop/shared";
+import {
+  normalizeBaseMode,
+  normalizeProviderRetryRules,
+  type SessionExpertBinding,
+} from "@pi-desktop/shared";
 import {
   type SmartCapabilities,
   type SmartTier,
@@ -1008,10 +1012,10 @@ export function createSessionLaunchRuntime({
         ...(planTaskActive ? { planTaskActive: true } : {}),
         ...(overrides.turnId ? { turnId: overrides.turnId } : {}),
         thinkingLevel,
+        providerRetryRules: normalizeProviderRetryRules(settings.providerRetryRules),
         infiniteProviderRetry: settings.infiniteProviderRetry === true,
         backgroundJobContinuationEnabled: settings.backgroundJobContinuationEnabled !== false && mode === "agent",
-        // The session `/fast` switch only reaches a model the user allowed it
-        // for in model settings (ADR 0334).
+        // Honor `/fast` only for models allowed in settings (ADR 0334).
         fastMode: session.fastMode === true && storedModel?.fastModeAllowed === true,
         // The background review runs inside the runtime — that is where the
         // agent loop and its tools are — so its policy travels with the launch.

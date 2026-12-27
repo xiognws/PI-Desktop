@@ -27,13 +27,10 @@ import { getSidecarHealth } from "./sidecar-health.js";
 import { SubagentScheduler } from "./subagent-scheduler.js";
 import { dispatchSubagentSchedulerRpc } from "./sidecar-subagent-rpc.js";
 import type { PluginSkillDef } from "./plugin-skills-prompt.js";
-import type { SessionMessageOrigin, TrustedExtensionSpec } from "@pi-desktop/shared";
+import type { ProviderRetryRule, SessionMessageOrigin, TrustedExtensionSpec } from "@pi-desktop/shared";
 import type { ProjectInstructions } from "./project-instructions.js";
 import type { CustomSystemPrompt } from "./custom-system-prompt.js";
-import {
-  normalizeSupportedThinkingLevels,
-  normalizeThinkingLevel,
-} from "./sidecar-config.js";
+import { normalizeSupportedThinkingLevels, normalizeThinkingLevel } from "./sidecar-config.js";
 import { matchesExpectedTurnId } from "./turn-target.js";
 import { applyNodeNetworkProxy, applyProviderTlsHostOverrides } from "./node-proxy.js";
 import { applyAdditiveDefaultCaCertificates } from "./system-ca.js";
@@ -146,6 +143,7 @@ type RuntimeParams = {
   turnId?: string;
   pluginModelContextEnabled?: boolean;
   thinkingLevel?: SessionThinkingLevel;
+  providerRetryRules?: ProviderRetryRule[];
   infiniteProviderRetry?: boolean;
   backgroundJobContinuationEnabled?: boolean;
   backgroundCompletion?: UiMessage;
@@ -344,6 +342,7 @@ async function runtimeFor(
     reusable.setPluginSkills(pluginSkills);
     reusable.setCompactionSettings(params.compactionSettings);
     reusable.setInfiniteProviderRetry(params.infiniteProviderRetry === true);
+    reusable.setProviderRetryRules(params.providerRetryRules);
     reusable.setBackgroundJobContinuationEnabled(params.backgroundJobContinuationEnabled === true);
     reusable.setFastMode(params.fastMode === true);
     reusable.setMode(mode, modeDefinition);
@@ -403,6 +402,7 @@ async function runtimeFor(
     commandShell: params.commandShell,
     thinkingLevel,
     infiniteProviderRetry: params.infiniteProviderRetry === true,
+    providerRetryRules: params.providerRetryRules,
     backgroundJobContinuationEnabled: params.backgroundJobContinuationEnabled === true,
     fastMode: params.fastMode === true,
     // The review runs where the agent loop and its tools are; the policy

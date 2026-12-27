@@ -38,6 +38,7 @@ pub mod ignore_rules;
 mod image_dimensions;
 #[cfg(test)]
 mod native_text_tests;
+pub(crate) mod plugin_agent;
 #[cfg(any(unix, test))]
 mod process_group;
 pub mod shell;

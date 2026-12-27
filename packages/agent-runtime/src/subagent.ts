@@ -52,6 +52,7 @@ import {
   subagentToolsLabel,
   type AgentEventEnvelope,
   type MessageUsage,
+  type ProviderRetryRule,
   type SubagentDefinition,
   type SubagentRunStatus as SharedSubagentRunStatus,
   type SubagentThinkingLevel,
@@ -89,6 +90,7 @@ import {
 import { removeTrailingAssistantMessages } from "./system-transcript.js";
 import { smartEscalationReason, toolFailureIsEnvironment, type SmartEscalationPolicy } from "./smart-mode.js";
 import {
+  matchesAdditionalProviderRetry,
   classifyProviderError,
   delayWithAbort,
   PROVIDER_RATE_LIMIT_MAX_RETRIES,
@@ -179,7 +181,8 @@ export type SubagentRunOptions = {
   /** Provider resolved by Electron main (the definition's pin, or the
    * session's provider when the definition pins nothing). */
   provider: RuntimeProviderConfig;
-  /** Inherited session policy for retrying transient provider failures. */
+  /** Inherited session policy for retrying provider failures. */
+  providerRetryRules?: ProviderRetryRule[];
   infiniteProviderRetry?: boolean;
   thinkingLevel: SubagentThinkingLevel;
   /** Per-run `Task.thinkingLevel` override; wins over fallback pin levels. */
@@ -729,23 +732,20 @@ export class SubagentRun {
 
   private claimProviderRetry(
     error: ReturnType<typeof classifyAgentError>,
-    phase: "request" | "stream",
+    _phase: "request" | "stream",
   ): number | undefined {
-    if (!error.retriable) return undefined;
+    if (error.details?.origin === "local") return undefined;
     const infinite = this.opts.infiniteProviderRetry === true;
-    if (error.code === "PROVIDER_RATE_LIMITED") {
-      if (!infinite && this.providerRateLimitRetryAttempt >= PROVIDER_RATE_LIMIT_MAX_RETRIES) {
-        return undefined;
-      }
+    if (error.retriable && error.code === "PROVIDER_RATE_LIMITED") {
+      if (!infinite && this.providerRateLimitRetryAttempt >= PROVIDER_RATE_LIMIT_MAX_RETRIES) return undefined;
       return ++this.providerRateLimitRetryAttempt;
     }
-    // Setup and stream failures share one bounded budget, exactly as the main
-    // session does, so a delegate is not abandoned on a single gateway 502.
-    void phase;
-    if (!isTransientProviderRetryCode(error.code)) return undefined;
-    if (!infinite && this.providerTransientRetryAttempt >= PROVIDER_TRANSIENT_MAX_RETRIES) {
+    // As in the parent, rule matches spend the shared setup/stream budget.
+    if (!(error.retriable && isTransientProviderRetryCode(error.code)) &&
+        !matchesAdditionalProviderRetry(error, this.opts.providerRetryRules, this.provider.id, this.retryState.status)) {
       return undefined;
     }
+    if (!infinite && this.providerTransientRetryAttempt >= PROVIDER_TRANSIENT_MAX_RETRIES) return undefined;
     return ++this.providerTransientRetryAttempt;
   }
 
