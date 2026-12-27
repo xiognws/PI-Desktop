@@ -1,5 +1,6 @@
 mod background_continuations;
 mod background_jobs;
+mod autotest_rpc;
 mod browser_keychain_rpc;
 mod computer_rpc;
 mod config_sync_rpc;
@@ -2020,6 +2021,10 @@ pub(crate) async fn handle_request(
 
     if method.starts_with("memory.") {
         return memory_rpc::handle(state, method, params).await;
+    }
+
+    if method.starts_with("autotest.") {
+        return autotest_rpc::handle(state, method, params).await;
     }
 
     if method.starts_with("goals.") {

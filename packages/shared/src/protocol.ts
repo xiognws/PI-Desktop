@@ -603,8 +603,24 @@ export const IPC = {
     taskEnterPlan: "pi-desktop/task/enterPlan",
     taskExitPlan: "pi-desktop/task/exitPlan",
     taskStartGoal: "pi-desktop/task/startGoal",
+
+    autotestInsertContext: "pi-desktop/autotest/insertContext",
+
+    autotestCall: "pi-desktop/autotest/call",
+    autotestWorkbenchAttach: "pi-desktop/autotest/workbench/attach",
+    autotestWorkbenchDetach: "pi-desktop/autotest/workbench/detach",
+    autotestWorkbenchBounds: "pi-desktop/autotest/workbench/bounds",
+    autotestWorkbenchStatus: "pi-desktop/autotest/workbench/status",
+    autotestWorkbenchRestart: "pi-desktop/autotest/workbench/restart",
+    autotestWorkbenchNavigate: "pi-desktop/autotest/workbench/navigate",
+    autotestWorkbenchLocation: "pi-desktop/autotest/workbench/location",
+    autotestWorkbenchFetch: "pi-desktop/autotest/workbench/fetch",
+    autotestWorkbenchOpenWindow: "pi-desktop/autotest/workbench/openWindow",
   },
+
   event: {
+    /** The AutoTest workbench handed a text fragment to the composer. */
+    autotestContextInsert: "pi-desktop/autotest/event/contextInsert",
     lanWebUiCatalogChanged: "pi-desktop/lan-webui/catalogChanged",
     /** LAN WebUI listener, pairing or device list changed; refetch the admin view. */
     lanWebUiChanged: "pi-desktop/lan-webui/changed",

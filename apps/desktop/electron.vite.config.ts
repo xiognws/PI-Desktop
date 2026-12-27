@@ -139,9 +139,11 @@ export default defineConfig({
         input: {
           index: resolve(__dirname, "electron/preload/index.ts"),
           "plugin-panel": resolve(__dirname, "electron/preload/plugin-panel.ts"),
+          // The AutoTest workbench is an external page, so it gets its own
+          // minimal preload exposing only the channels it needs.
+          autotest: resolve(__dirname, "electron/preload/autotest.ts"),
         },
         output: {
-          format: "cjs",
           // Main window preload stays .cjs; plugin panels use .js as referenced by panel host.
           entryFileNames: (chunk) =>
             chunk.name === "plugin-panel" ? "[name].js" : "[name].cjs",

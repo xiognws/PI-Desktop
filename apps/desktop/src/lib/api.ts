@@ -178,6 +178,7 @@ import type {
   BrowserCookieImportResult,
   BrowserCookieImportStatus,
   ProxyRouteInfo,
+  AutotestWorkbenchSnapshot,
 } from "@pi-desktop/shared";
 import {
   defaultCommandShellForPlatform,
@@ -1855,6 +1856,56 @@ export const api = {
    */
   listPluginViews: () => invoke<PluginViewMeta[]>(IPC.invoke.pluginViews),
   ...createPluginViewApi(invoke),
+  /**
+   * The AutoTest surface composite: main owns the workbench view and the
+   * service behind it, the renderer only says "show it here" and "hide it".
+   * `attach` brings the service up when it is stopped — opening the interface
+   * is itself the first use, exactly as opening the old window was.
+   */
+  autotestWorkbenchStatus: () =>
+    invoke<AutotestWorkbenchSnapshot>(IPC.invoke.autotestWorkbenchStatus),
+  /**
+   * `theme` is the window's resolved palette: the workbench page is a separate
+   * process and cannot read the shell's `data-theme`, so the surface forwards it
+   * and main hands it to the page.
+   */
+  autotestWorkbenchAttach: (payload?: { theme?: "light" | "dark" }) =>
+    invoke<AutotestWorkbenchSnapshot>(IPC.invoke.autotestWorkbenchAttach, payload),
+  autotestWorkbenchDetach: () => invoke<void>(IPC.invoke.autotestWorkbenchDetach),
+  autotestWorkbenchBounds: (bounds: {
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+  }) => invoke<void>(IPC.invoke.autotestWorkbenchBounds, bounds),
+  autotestWorkbenchRestart: () =>
+    invoke<AutotestWorkbenchSnapshot>(IPC.invoke.autotestWorkbenchRestart),
+  /**
+   * The workbench's own navigation lives inside its page; the surface draws the
+   * menu in its sidebar instead, so it needs to read where the page is and to
+   * send it somewhere.
+   */
+  autotestWorkbenchLocation: () => invoke<{ path: string }>(IPC.invoke.autotestWorkbenchLocation),
+  autotestWorkbenchFetch: (path: string) =>
+    invoke<{ status: number; body: string }>(IPC.invoke.autotestWorkbenchFetch, { path }),
+  /** AutoTest RPC answered by host-core. */
+  autotestCall: <T = unknown>(method: string, params: Record<string, unknown> = {}) =>
+    invoke<T>(IPC.invoke.autotestCall, { method, params }),
+  autotestWorkbenchNavigate: (path: string) =>
+    invoke<{ path: string }>(IPC.invoke.autotestWorkbenchNavigate, { path }),
+  autotestWorkbenchOpenWindow: () => invoke<void>(IPC.invoke.autotestWorkbenchOpenWindow),
+  /**
+   * The workbench hands a text fragment to the main window's composer: text
+   * only, and anything that is not a string is dropped — this message crosses
+   * a window boundary, so the sender is not assumed to be well behaved.
+   */
+  onAutotestContext: (listener: (payload: { text: string }) => void) => {
+    if (!window.piDesktop?.on) return () => undefined;
+    return window.piDesktop.on(IPC.event.autotestContextInsert, (payload) => {
+      const text = (payload as { text?: unknown })?.text;
+      if (typeof text === "string" && text.length > 0) listener({ text });
+    });
+  },
   marketRefresh: (force = true) =>
     invoke<{
       providerId: string;

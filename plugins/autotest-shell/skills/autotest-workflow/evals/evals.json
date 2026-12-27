@@ -1,0 +1,47 @@
+{
+  "skill_name": "autotest-workflow",
+  "evals": [
+    {
+      "id": "autotest-workflow-001",
+      "prompt": "We have the PRD for the new UDS diagnostic module uploaded to project proj-01 as specs/uds-diagnostics-prd.md. Please run a test pipeline on the Autotest workbench: parse the PRD, design the test cases, and stop before any scripts are generated so I can review them first.",
+      "expected_output": "A pipeline that starts with an optional autotest_knowledge_search, then autotest_prd_parse against proj-01 using requirement_ref (returning a run_id), then autotest_case_design with a consistency check, and finally autotest_request_confirmation ending in WAITING_HUMAN with the cases summarized for the user; no script generation or run happens before confirmation.",
+      "assertions": [
+        "The agent calls autotest_prd_parse first (or after knowledge search) and obtains a run_id instead of guessing one",
+        "The agent checks data.consistency.ok after case design and, if false, fixes the cases before proceeding",
+        "The agent stops at the human confirmation gate (autotest_request_confirmation, WAITING_HUMAN) and does not generate scripts before approval",
+        "The agent's final response directly addresses the user's request"
+      ],
+      "expected_skill": "autotest-workflow",
+      "should_trigger": true,
+      "expected_script": null
+    },
+    {
+      "id": "autotest-workflow-002",
+      "prompt": "I approved the test cases for run-2024-001 on project proj-01. Please continue the pipeline: review the cases, generate the scripts, kick off the run, and poll until it finishes, then give me a summary.",
+      "expected_output": "A continuation that first confirms via autotest_run_status that the decision is decided, then autotest_case_review, autotest_script_author, autotest_run (queued), polling autotest_run_status roughly every 30 seconds until autotest_run_result appears, and a final summary of pass/fail counts without dumping all cases into the chat.",
+      "assertions": [
+        "The agent verifies the confirmation decision is decided via autotest_run_status before proceeding",
+        "After autotest_run returns queued, the agent polls with autotest_run_status (about every 30 seconds) instead of waiting synchronously or guessing results",
+        "The agent honors the polling limit (report a possible hang after ~5 minutes of no progress) and does not invent execution results",
+        "The agent's final response directly addresses the user's request"
+      ],
+      "expected_skill": "autotest-workflow",
+      "should_trigger": true,
+      "expected_script": null
+    },
+    {
+      "id": "autotest-workflow-003",
+      "prompt": "The run for run-2024-002 on project proj-02 finished with 14 failed cases, one of them on execution exec-77. Please figure out why these cases failed and produce the final test report for me.",
+      "expected_output": "A diagnosis via autotest_log_analyze(run_id, execution_id) identifying error types and suspicious stack frames with suggestions, at most two fix-and-rerun iterations, then autotest_report producing report_id, pass rate, and backend-generated bug_ids that the agent quotes without inventing extra defect descriptions.",
+      "assertions": [
+        "The agent uses autotest_log_analyze with the execution_id for failed executions instead of reading log files itself",
+        "The agent respects the two-round fix limit and, if failures persist, reports them to the user instead of retrying endlessly",
+        "The final report comes from autotest_report and the agent does not fabricate bug ids or bug descriptions beyond the returned bug_ids",
+        "The agent's final response directly addresses the user's request"
+      ],
+      "expected_skill": "autotest-workflow",
+      "should_trigger": true,
+      "expected_script": null
+    }
+  ]
+}
