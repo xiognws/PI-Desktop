@@ -2,6 +2,50 @@ import React from 'react';
 
 let dispose;
 
+const POLL_DELAYS_MS = [1500, 3000, 6000, 10000, 16000, 25000, 40000, 60000];
+
+function labels() {
+  const zh = /^zh/i.test((typeof navigator !== 'undefined' && navigator.language) || '');
+  return zh
+    ? { title: '建议下一句', insert: '填入', dismiss: '忽略' }
+    : { title: 'Suggested next reply', insert: 'Insert', dismiss: 'Dismiss' };
+}
+
+const cardStyle = {
+  marginTop: '8px',
+  padding: '10px 12px',
+  borderRadius: '8px',
+  border: '1px solid var(--ds-border-subtle, rgba(127,127,127,0.28))',
+  background: 'var(--ds-surface-subtle, rgba(127,127,127,0.07))',
+  fontSize: '0.86em',
+  lineHeight: 1.5,
+  opacity: 0.92
+};
+
+const titleStyle = {
+  display: 'block',
+  marginBottom: '4px',
+  fontSize: '0.82em',
+  letterSpacing: '0.02em',
+  opacity: 0.72
+};
+
+const textStyle = { margin: '0 0 8px' };
+
+const rowStyle = { display: 'flex', gap: '8px' };
+
+function buttonStyle(primary) {
+  return {
+    padding: '2px 10px',
+    borderRadius: '6px',
+    border: '1px solid var(--ds-border-subtle, rgba(127,127,127,0.32))',
+    background: primary ? 'var(--ds-accent-subtle, rgba(96,165,250,0.18))' : 'transparent',
+    color: 'inherit',
+    font: 'inherit',
+    cursor: 'pointer'
+  };
+}
+
 export function onLoad(pi) {
   const messages = new Map();
   let updateTimer;
@@ -31,9 +75,85 @@ export function onLoad(pi) {
     return null;
   }
 
+  function SuggestionCard(props) {
+    const { message, sessionId } = props;
+    const [entry, setEntry] = React.useState(null);
+    const [hidden, setHidden] = React.useState(false);
+    const messageId = message?.id ?? null;
+    const text = labels();
+
+    React.useEffect(() => {
+      if (message?.role && message.role !== 'assistant') return undefined;
+      let cancelled = false;
+      let index = 0;
+      let timer;
+
+      const finish = next => {
+        if (cancelled) return;
+        setEntry(next);
+      };
+
+      const poll = () => {
+        pi.dispatch('plugin.call', { method: 'suggestion.get', args: { sessionId } })
+          .then(found => {
+            if (cancelled) return;
+            const matches = found && found.text && (!found.messageId || !messageId || found.messageId === messageId);
+            if (matches) {
+              finish(found);
+              return;
+            }
+            if (index >= POLL_DELAYS_MS.length) return;
+            timer = setTimeout(poll, POLL_DELAYS_MS[index++]);
+          })
+          .catch(() => {
+            if (cancelled || index >= POLL_DELAYS_MS.length) return;
+            timer = setTimeout(poll, POLL_DELAYS_MS[index++]);
+          });
+      };
+
+      timer = setTimeout(poll, POLL_DELAYS_MS[index++]);
+
+      return () => {
+        cancelled = true;
+        clearTimeout(timer);
+      };
+    }, [sessionId, messageId, message?.role]);
+
+    if (!entry || hidden) return null;
+
+    return React.createElement(
+      'div',
+      { style: cardStyle, 'data-plugin': 'local.next-reply' },
+      React.createElement('span', { style: titleStyle }, text.title),
+      React.createElement('p', { style: textStyle }, entry.text),
+      React.createElement(
+        'div',
+        { style: rowStyle },
+        React.createElement(
+          'button',
+          {
+            type: 'button',
+            style: buttonStyle(true),
+            onClick: () => {
+              pi.dispatch('composer.insertText', { text: entry.text }).catch(() => {});
+              setHidden(true);
+            }
+          },
+          text.insert
+        ),
+        React.createElement(
+          'button',
+          { type: 'button', style: buttonStyle(false), onClick: () => setHidden(true) },
+          text.dismiss
+        )
+      )
+    );
+  }
+
   const slots = [
     pi.slots.register({ slot: 'userAction', positions: ['left'], component: Capture }),
-    pi.slots.register({ slot: 'assistantAction', positions: ['left'], component: Capture })
+    pi.slots.register({ slot: 'assistantAction', positions: ['left'], component: Capture }),
+    pi.slots.register({ slot: 'entryExtra', component: SuggestionCard })
   ];
 
   dispose = () => {
