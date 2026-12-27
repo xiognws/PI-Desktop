@@ -24,6 +24,7 @@ import { DESKTOP_AGENT_IDENTITY } from "./agent-identity.js";
 import { resolveMcpToolSelection } from "./mcp-tool-selection.js";
 import { concreteResponseModel } from "./response-model.js";
 import { BatchPlanner, withBatchTurn } from "./batch-planner.js";
+import { hostPlatformGuidance } from "./host-platform.js";
 import { SteeringAdmission } from "./steering-admission.js";
 import { SteeringWindow } from "./steering-window.js";
 import { TOOL_EXECUTION_SPECS, resolveBatchExecutionMode, toolExecutionMode, withDynamicTaskExecutionMode } from "./tool-execution-policy.js";
@@ -1350,11 +1351,11 @@ function shellScratchVariable(shell: CommandShellOption): string {
 function shellSyntaxGuidance(shell: CommandShellOption): string {
   switch (shell.dialect) {
     case "powershell":
-      return "Use native Windows PowerShell syntax and Windows paths such as `C:\\work\\file.txt` or `.\\file.txt`.";
+      return hostPlatformGuidance(shell) + " Use native Windows PowerShell syntax and Windows paths such as `C:\\work\\file.txt` or `.\\file.txt`.";
     case "cmd":
-      return "Use native cmd.exe syntax and Windows paths such as `C:\\work\\file.txt` or `.\\file.txt`.";
+      return hostPlatformGuidance(shell) + " Use native cmd.exe syntax and Windows paths such as `C:\\work\\file.txt` or `.\\file.txt`.";
     case "posix":
-      return "Use native POSIX shell syntax and forward-slash paths such as `/work/file.txt` or `./file.txt`.";
+      return hostPlatformGuidance(shell) + " Use native POSIX shell syntax and forward-slash paths such as `/work/file.txt` or `./file.txt`.";
   }
 }
 
