@@ -2,15 +2,15 @@
 
 - **Status:** Accepted
 - **Date:** 2026-12-12
-- **Amends:** 0057 (portable native search), 0462 (Linux ships a pinned `rg`)
+- **Amends:** 0057 (portable native search)
 
 ## Context
 
 ADR 0057 (amended by D315) made Grep prefer a user-installed `rg` on the process
 PATH or the Unix login PATH, and fall back to the in-process `ignore` + `regex`
-walker when it was missing or failed. ADR 0462 then added a Linux `rg` pin so a
-Linux release would stage its own copy, mirroring how Windows assembled
-`rg.exe` from `scripts/ripgrep.lock.json`.
+walker when it was missing or failed. A later Linux packaging change then added
+a Linux `rg` pin so a Linux release would stage its own copy, mirroring how
+Windows assembled `scripts/ripgrep.lock.json`.
 
 Both shapes share one property: Grep executes an unsigned child process. On
 installs this product actually ships to, endpoint protection cannot be satisfied
@@ -57,6 +57,6 @@ path or exports an environment variable for it.
 - `PI_DESKTOP_RG` and `PI_DESKTOP_DISABLE_RG` are gone. Nothing user-visible or
   protocol-visible depended on them; the E2E scenario that exercised both is
   simplified to the single in-process walker.
-- The Linux pack lane no longer stages an `rg`; ADR 0462's pinned-cli rule still
-  covers `agent-browser`, which is a real child process the AutoTest executor
-  must spawn.
+- The Linux pack lane no longer stages an `rg`; the pinned-cli rule for staged
+  binaries still covers `agent-browser`, which is a real child process the
+  AutoTest executor must spawn.
