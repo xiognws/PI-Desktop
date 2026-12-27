@@ -27,6 +27,39 @@ export function applyContextWindowPercent(ceiling: number, preference?: number |
 export const PI_DESKTOP_COMPACTION_RESERVE_FLOOR_TOKENS = 16_000;
 export const PI_DESKTOP_COMPACTION_RESERVE_RATIO = 0.15;
 export const PI_DESKTOP_COMPACTION_MAX_RESERVE_RATIO = 0.25;
+/**
+ * Window-size tier cap for the PI-Desktop automatic compaction trigger
+ * (token-budget work). On large windows the pure window-minus-reserve
+ * trigger lets the transcript grow so tall that every later reply re-reads
+ * the whole context (cache reads are re-billed every turn), so the trigger
+ * is capped by the model's context window:
+ *   - windows >= 1M  cap the trigger at 300,000 tokens
+ *   - windows >= 300K cap the trigger at 200,000 tokens
+ *   - smaller windows keep the pure reserve formula (the caps sit far above
+ *     the reserve there, so small windows are unaffected).
+ *
+ * The cap basis is the model's context window, not the effective input
+ * limit: input limits scale below the window and would push 1M-class models
+ * into the 300K tier. Applied in agent-runtime `automaticCompactionThresholdFor`,
+ * the single place that sees the full `ContextBudget`.
+ */
+export const PI_DESKTOP_COMPACTION_TRIGGER_CAP_1M_TOKENS = 300_000;
+export const PI_DESKTOP_COMPACTION_TRIGGER_CAP_300K_TOKENS = 200_000;
+export const PI_DESKTOP_COMPACTION_TRIGGER_CAP_MIN_WINDOW = 300_000;
+export const PI_DESKTOP_COMPACTION_TRIGGER_CAP_1M_WINDOW = 1_000_000;
+
+export function piDesktopAutoCompactionTriggerCap(
+  contextWindow: number,
+): number | null {
+  const window = Math.max(1, Math.round(contextWindow));
+  if (window >= PI_DESKTOP_COMPACTION_TRIGGER_CAP_1M_WINDOW) {
+    return PI_DESKTOP_COMPACTION_TRIGGER_CAP_1M_TOKENS;
+  }
+  if (window >= PI_DESKTOP_COMPACTION_TRIGGER_CAP_MIN_WINDOW) {
+    return PI_DESKTOP_COMPACTION_TRIGGER_CAP_300K_TOKENS;
+  }
+  return null;
+}
 /** Codex style automatic compaction triggers at 90% of the effective window. */
 export const CODEX_AUTO_COMPACTION_TRIGGER_RATIO = 0.9;
 
