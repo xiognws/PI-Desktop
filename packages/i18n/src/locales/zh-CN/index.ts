@@ -2118,6 +2118,8 @@ sklm: {
     foregroundCacheWarmingDesc: "一轮对话结束后，为当前选中的对话续缓存。主 Agent 等待子 Agent 时，切换页面也会继续保活。刷新会消耗供应商额度。",
     backgroundJobContinuation: "后台任务完成后续跑",
     backgroundJobContinuationDesc: "允许助手在安排的本地测试或构建结束后接回原会话，仍遵循现有权限模式。默认关闭；关闭时撤销待续跑任务，不停止后台进程。",
+    backgroundJobAutoResume: "重启后自动恢复",
+    backgroundJobAutoResumeDesc: "应用启动时，重新运行上次会话结束时仍在运行的后台任务与被中断的子代理委托，并在相关会话中补一条中断说明。每个项目都会出现在通知里。关闭则只保留报告，不再自动重跑。",
     infiniteProviderRetry: "无尽重试",
     infiniteProviderRetryDesc: "网络或临时服务故障会一直重试直到成功。仍可随时停止，但开启后可能持续消耗 API 用量。",
     sessionContextDefaultOpen: "默认展开会话上下文卡片",

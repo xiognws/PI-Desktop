@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Work interrupted by an app restart is no longer lost silently. On the next
+  start, background tasks and subagent delegations that were still running
+  leave an unread notification, the interrupted delegation shows a clear
+  result in the conversation instead of a stuck spinner, and — by default —
+  the task re-runs and the delegation is re-run in its session
+  (Settings → Agent Behavior → "Resume after restart" / 重启后自动恢复).
+
 - The Composer shows a single Enhance prompt (增强提示词) button again. The app no
   longer bundles the legacy `pi.prompt-enhancement` plugin, whose action
   duplicated the built-in `pi.official-enhancements` one. Existing plugin

@@ -57,6 +57,7 @@ mod plugin_sessions;
 mod plugin_usage;
 mod plugins;
 mod providers;
+mod restart_recovery;
 mod retired_settings;
 mod review;
 mod rpc;

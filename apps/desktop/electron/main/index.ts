@@ -1,4 +1,5 @@
 import { createAsyncContinuationServices } from "./runtime/subagent-continuations";
+import { createRestartRecovery } from "./runtime/restart-recovery";
 import {
   app,
   BrowserWindow,
@@ -791,6 +792,21 @@ const continuationServices = createAsyncContinuationServices({
   onSessionDrained: onBackgroundWorkDrained,
 });
 const { circuitBreaker: continuationCircuitBreaker, hasPendingBackgroundWork, backgroundContinuations, subagentContinuations } = continuationServices;
+// Finish the restart recovery the host began before any RPC was served:
+// report (and, when `backgroundJobAutoResumeEnabled` allows, auto-resume)
+// background tasks and subagent delegations the previous session left running.
+const restartRecovery = createRestartRecovery({
+  getHost,
+  startModeContinuation: (sessionId, content) => {
+    if (!mainState.agentHostBridge) {
+      return Promise.reject(new Error("Agent Host unavailable"));
+    }
+    return mainState.agentHostBridge.startModeContinuation(sessionId, "host", content);
+  },
+  isQuitting: () => mainState.quitting,
+  log: (message, error) => logger.app("session", "warn", message, { data: String(error) }),
+});
+void restartRecovery.run();
 
 const modeServices = createModeServices({
   getHost,

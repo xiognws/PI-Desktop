@@ -2145,6 +2145,8 @@ sklm: {
     foregroundCacheWarmingDesc: "Keep the selected conversation’s prompt cache warm after a turn. While the main agent waits for subagents, it can refresh the cache even if you switch pages. Refreshes use provider quota.",
     backgroundJobContinuation: "Continue after background jobs",
     backgroundJobContinuationDesc: "Allow the assistant to resume a local conversation after requested tests or builds finish, using the existing permission mode. Off by default. Turning this off cancels pending continuations, not their processes.",
+    backgroundJobAutoResume: "Resume after restart",
+    backgroundJobAutoResumeDesc: "When the app starts, re-run background tasks and interrupted subagent delegations that the previous session left running, and add an interruption note to the affected conversation. Every item is reported in Notifications. Turn off to keep only the reports.",
     infiniteProviderRetry: "Retry until success",
     infiniteProviderRetryDesc: "Keep retrying network and transient provider failures until the request succeeds. You can still stop the turn; API usage may continue while enabled.",
     sessionContextDefaultOpen: "Open the session context card by default",

@@ -172,6 +172,12 @@ impl AppState {
             Ok(count) => tracing::info!(count, "paused running goal tasks on boot"),
             Err(error) => tracing::error!(%error, "running goal startup recovery failed"),
         }
+        // Background tasks and subagent delegations that outlived the previous
+        // process: settle them durably (notifications, transcript repair) and
+        // record restart candidates in the restart tables for the desktop.
+        if let Err(error) = crate::restart_recovery::recover(&db) {
+            tracing::error!(%error, "restart recovery sweep failed");
+        }
         let secrets = SecretStore::open(data_dir)?;
         // The marketplace channel is read before the manager builds its first
         // catalog, so a source configured for networks without GitHub access

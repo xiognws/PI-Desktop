@@ -3907,8 +3907,14 @@ pub(crate) async fn handle_request(
         "backgroundTasks.list"
         | "backgroundTasks.output"
         | "backgroundTasks.stop"
-        | "backgroundTasks.stopSession" => {
+        | "backgroundTasks.stopSession"
+        | "backgroundTasks.pendingResume"
+        | "backgroundTasks.resumePending"
+        | "backgroundTasks.dismissPendingResume" => {
             background_jobs::handle_background_task(&state, method, &params).await
+        }
+        "subagentTasks.pendingRestart" | "subagentTasks.clearPendingRestart" => {
+            background_jobs::handle_restart_recovery(&state, method, &params).await
         }
         "tools.execute" => {
             let call_started = std::time::Instant::now();
