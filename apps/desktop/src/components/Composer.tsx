@@ -616,10 +616,14 @@ export function Composer({
 
   // Both submit entry points (the composer's Enter and the toolbar's Send)
   // leave history browsing before the draft is cleared.
-  const submitFromComposer = (steering?: boolean, promoteDraft?: boolean) => {
+  const submitFromComposer = (
+    steering?: boolean,
+    promoteDraft?: boolean,
+    overrideText?: string,
+  ) => {
     inputHistory.exitBrowsing();
     const steeringTurn = revisionPlan ? false : steering;
-    return submit(steeringTurn, !steeringTurn && promoteDraft === true);
+    return submit(steeringTurn, !steeringTurn && promoteDraft === true, overrideText);
   };
 
   // Keep the legacy listener for already-started or IPC-owned Dictation, but
@@ -652,7 +656,12 @@ export function Composer({
   });
 
   // Plugin draft and attachment actions reach this composer while it takes input.
-  usePluginComposerBridge({ ...draft, inputBlocked: inputBlocked || approvalPending, enabled: localToolsAllowed });
+  usePluginComposerBridge({
+    ...draft,
+    inputBlocked: inputBlocked || approvalPending,
+    enabled: localToolsAllowed,
+    submitText: (text) => submitFromComposer(false, false, text),
+  });
 
   // Keep the transcript's bottom reserve in sync with the composer's real
   // height (it grows with multi-line input) so the last message sits just
@@ -847,7 +856,9 @@ export function Composer({
             runActive={runActive}
             hasDraftContent={hasDraftContent}
             abort={abort}
-            submit={submitFromComposer}
+            submit={async () => {
+              await submitFromComposer();
+            }}
             workSessionId={activeSessionId ?? undefined}
             workSessionLabel={activeSessionSummary?.title}
           />

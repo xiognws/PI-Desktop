@@ -25,6 +25,8 @@ type BridgeSource = {
   composing: boolean;
   inputBlocked: boolean;
   enabled?: boolean;
+  /** Sends `text` as the next message; false when the composer cannot send. */
+  submitText?: (text: string) => Promise<boolean> | boolean;
   applyEditorDraft: (
     text: string,
     references: ComposerFileReference[],
@@ -80,6 +82,11 @@ export function usePluginComposerBridge(source: BridgeSource): void {
         const staged = result.files[0];
         if (!staged) throw new Error("the host staged no file");
         return staged;
+      },
+      async submit(nextText: string) {
+        const { enabled, inputBlocked, submitText } = latest.current;
+        if (enabled === false || inputBlocked || !submitText) return false;
+        return submitText(nextText);
       },
     };
     handleRef.current = handle;
