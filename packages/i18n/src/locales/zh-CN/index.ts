@@ -46,6 +46,11 @@ export const zhCN = {
     empty: "还没有内容——添加一条笔记或导入文档。",
     untitled: "未命名",
     selectHint: "选择一条内容以查看。",
+    migration: {
+      done: "已从项目知识库插件导入 {{count}} 条笔记。",
+      partial: "已导入 {{imported}} 条，已有 {{skipped}} 条，失败 {{failed}} 条。插件保持启用。",
+      failed: "无法导入项目知识库插件的笔记：{{reason}}",
+    },
   },
   worktree: {
     menu: { group: "Git" },
