@@ -2128,7 +2128,6 @@ export function Sidebar({
       openSessionRowMenu(id, event.currentTarget);
     },
   };
-  const today = new Date().setHours(0, 0, 0, 0);
   const renderSessionRow = (session: SessionSummary, options: RowOptions, { attention, hasRunningWorker }: CollaborationRowParts = {}) => {
     const { id, worktree } = session;
     const meta = sessionMeta[id];
@@ -2192,7 +2191,6 @@ export function Sidebar({
         menuOpen={sessionMenu === id}
         hovered={sessionHoverCard?.session.id === id}
         updatedAt={options.showLastReplyDate ? session.updatedAt : undefined}
-        today={options.showLastReplyDate ? today : undefined}
         creator={hasRunningWorker !== undefined}
         view={statusView}
       />
