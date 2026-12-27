@@ -31,13 +31,13 @@ const RECORD_TYPES = ["note", "rule", "contract", "exemplar"] as const;
 type RecordType = (typeof RECORD_TYPES)[number];
 
 const SCOPES = ["project", "personal"] as const;
-type KnowledgeScope = (typeof SCOPES)[number];
+export type KnowledgeScope = (typeof SCOPES)[number];
 
 const KNOWLEDGE_DESCRIPTION = [
   "Save one durable knowledge record into this workspace's knowledge base.",
   "Use it for facts worth keeping across sessions: project rules, contracts,",
   "worked examples, or plain notes. The record appears in the Knowledge page.",
-  "It cannot read or search the knowledge base; that stays with the page.",
+  "It cannot read or search the knowledge base; call `knowledge_search` for that.",
 ].join(" ");
 
 const KNOWLEDGE_PARAMETERS = Type.Object({
@@ -89,7 +89,7 @@ interface KnowledgeParameters {
   scope?: KnowledgeScope;
 }
 
-interface ProjectListPayload {
+export interface ProjectListPayload {
   projects?: Array<{ id?: number | string; path?: string | null }>;
 }
 
@@ -104,12 +104,12 @@ interface SavedRecordPayload {
  * keeps whatever absolute form the user opened, and Windows paths arrive with
  * either separator and either case.
  */
-function normalizePath(value: string): string {
+export function normalizePath(value: string): string {
   return value.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
 }
 
 /** Map this session's project path onto a registered project id, if any. */
-async function resolveProjectId(
+export async function resolveProjectId(
   host: KnowledgeToolHost,
   projectPath: string | undefined,
 ): Promise<string | undefined> {
@@ -132,7 +132,7 @@ async function resolveProjectId(
   return String(match.id);
 }
 
-function textResult(text: string, isError = false) {
+export function textResult(text: string, isError = false) {
   return {
     content: [{ type: "text" as const, text }],
     details: {},

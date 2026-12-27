@@ -46,8 +46,9 @@ The page is the human entry point; sessions needed a machine one. A built-in
 `knowledge.records.save`, with two restrictions that keep it from widening the
 surface beyond "record what you learned":
 
-- it can only create records. Reading and searching stay with the page, so the
-  tool never becomes an invisible retrieval channel with no provenance.
+- writing stays separate from reading: this tool still only creates records,
+  and retrieval is a second, read-only tool (`knowledge_search`) described
+  below.
 - the scope is resolved from the session's own project path via
   `projects.list`, not chosen freely by the model, so a session cannot write
   into another project's knowledge base by guessing an id.
@@ -55,6 +56,30 @@ surface beyond "record what you learned":
 An explicit `scope: "personal"` stays available because personal knowledge is
 not tied to a project. The tool is registered in agent mode only, and is skipped
 when a plugin already declares a tool named `knowledge`.
+
+### Agent read path
+
+A write-only channel lets a session record what it learned but never benefit
+from what earlier sessions recorded, which is the wrong half of the bargain.
+`knowledge_search` (`packages/agent-runtime/src/knowledge-search-tool.ts`) wraps
+the same `knowledge.records.search` the page uses, and resolves scope from the
+session's own project path the same way, so:
+
+- results carry their id, module, tags and `source_ref`, so a hit can be traced
+  and corrected instead of being silently trusted — provenance is what keeps
+  this from becoming the invisible channel the write-only rule was guarding
+  against;
+- retired records stay filtered out exactly as in the page, so the read path
+  inherits the correction semantics instead of inventing its own;
+- it is read-only and agent-mode only, and is skipped when a plugin already
+  declares `knowledge_search`.
+
+When to call either tool is deliberately not in the tool descriptions. That
+policy is one paragraph of the system prompt
+(`packages/agent-runtime/src/knowledge-prompt.ts`), injected under the same
+conditions as the tools themselves: search before trusting a convention you did
+not read from the source, search before recording, prefer the source when a hit
+is stale, and correct through `supersedes` rather than duplicating.
 
 ### A correction is a new record
 
