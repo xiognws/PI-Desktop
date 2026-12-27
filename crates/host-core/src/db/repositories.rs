@@ -231,6 +231,7 @@ impl Database {
                 // retained-output ledger. Both initialize idempotently.
                 super::epoch_migration::initialize(&tx)?;
                 super::session_artifacts_migration::initialize(&tx)?;
+                super::knowledge_migration::migrate_v49_to_v50_tx(&tx)?;
                 tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
                 tx.commit()?;
             }
@@ -452,6 +453,9 @@ impl Database {
         }
         if conn.query_row("PRAGMA user_version", [], |row| row.get::<_, i64>(0))? == 48 {
             super::shell_default_migration::migrate_v48_to_v49(&conn, path)?;
+        }
+        if conn.query_row("PRAGMA user_version", [], |row| row.get::<_, i64>(0))? == 49 {
+            super::knowledge_migration::migrate_v49_to_v50(&conn, path)?;
         }
         let db = Self { conn, data_dir };
         db.boot_maintenance()?;

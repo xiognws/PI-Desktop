@@ -1,0 +1,67 @@
+# ADR 0478: Knowledge base lives in the host database, scoped by a column
+
+- Status: Accepted
+- Date: 2026-12-27
+
+## Context
+
+The knowledge base (documents, extracted text, chunks, search index, recipes)
+was ported from the PiPiAgent autotest service. In that fork every autotest
+project owned its own SQLite file
+(`autotest-data/projects/<id>/data.db`), and the knowledge tables were created
+lazily the first time a project's knowledge page was opened. A separate
+"personal" scope used the host's main database.
+
+PI-Desktop has one database per install, owned exclusively by the Rust host
+core, and no autotest engine. Carrying the per-project file model across would
+have introduced several things this repository does not want:
+
+- a second migration path outside `crates/host-core/src/db/`, so a user's
+  knowledge schema version could silently diverge from the app's;
+- tables created on a read path, so a first `documents.list` would perform DDL
+  and could fail under a read-only backup or a lock;
+- a filesystem-layout dependency (`autotest-data/projects/...`) that does not
+  exist here, making project scope unresolvable.
+
+## Decision
+
+Keep **one database**. A scope is a value, not a file:
+
+- `knowledge_*` tables live in the host database and are created by schema
+  migration v50, both on the fresh-install path and on the v49 → v50 upgrade
+  path, so no read path performs DDL;
+- every knowledge row carries `project_id`; the reserved key `__personal__`
+  marks personal knowledge and a project scope writes the project's own id;
+- `open_conn` is the single place that turns a scope into a connection plus a
+  scope key, and returns both together so a caller cannot pair one scope's rows
+  with another scope's filter.
+
+Uploaded originals live under `<dataDir>/knowledge/<projectId>/`, keyed by the
+same id, so files and rows stay consistent.
+
+## Consequences
+
+- One backup, one migration chain, one schema version. Knowledge data inherits
+  the host's existing durability and upgrade guarantees.
+- Cross-scope isolation is an ordinary `WHERE project_id = ?` filter, covered by
+  a test that asserts two scopes resolve to the same file while remaining
+  invisible to each other.
+- A project-scoped knowledge base cannot outlive a deleted project's row scope
+  without cleanup; deleting a project should remove its knowledge rows and its
+  `<dataDir>/knowledge/<projectId>/` directory together. That cleanup is not part
+  of this change.
+- The original per-project database could be copied or handed to another machine
+  independently. That is lost; sharing knowledge between installs now requires
+  exporting rows. Acceptable: nothing in the product used that property.
+
+## Alternatives
+
+- **Per-project database files, as in PiPiAgent.** Rejected: a second migration
+  path, DDL on reads, and a filesystem layout this repository does not have.
+- **A separate `knowledge.sqlite` next to the host database.** Rejected: still a
+  second migration path, and it would need its own backup and version story for
+  no isolation benefit over a column.
+- **Reusing the `axc00.project-knowledge` plugin's `.workflow/knowhow` store.**
+  Rejected as the storage model: it is a per-project markdown tree with no
+  chunking, no full-text index, and no personal scope. `knowledge.import.knowhow`
+  imports those notes once so the plugin's content is not lost.
