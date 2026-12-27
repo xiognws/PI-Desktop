@@ -2449,7 +2449,28 @@ controls remain usable. Transport and Host failures propagate.
 
 ### Shared prefix and scratch identity (#1926)
 
-The base runtime system section keeps shell dialect, scratch-variable syntax and temporary-file policy stable across sessions. The exact scratch directory is appended after project/memory context rather than embedded twice in the leading runtime rules. Bash tool descriptions retain their exact path guidance. This preserves a shared system-text prefix, without promising provider cache hits or changing history reconstruction.
+The base runtime system section keeps shell dialect, host platform identity, scratch-variable syntax and temporary-file policy stable across sessions. The exact scratch directory is appended after project/memory context rather than embedded twice in the leading runtime rules. Bash tool descriptions retain their exact path guidance. This preserves a shared system-text prefix, without promising provider cache hits or changing history reconstruction.
+### Host platform facts in instructions
+
+The base runtime system section states the host operating system explicitly,
+detected from `process.platform` / `process.arch` in the agent sidecar and
+never hard-coded. Stating the shell dialect alone is not enough: on Windows the
+selected shell is usually Git Bash, whose POSIX syntax read as a Linux host and
+produced Linux-only commands, paths and scripts that failed at execution time.
+
+- `hostPlatformGuidance(shell)` appends a platform paragraph to the shell
+  guidance used by the main system prompt and by subagent instructions.
+- `hostPlatformSummary()` appends one sentence to the `Bash` tool description.
+- Windows hosts receive the traps that break there (`sudo`, `apt-get`,
+  `systemctl`, `/tmp` and `/usr/bin`, `python3`, `kill -9`) with the
+  replacements that work (`winget`, `sc.exe`/`Get-Service`, `tasklist`,
+  `taskkill //PID <pid> //F`, `/c/...` paths, `.cmd`/`.ps1`/`node` entry
+  points, UTF-8 with `-Encoding utf8` for PowerShell 5.1).
+- POSIX hosts state instead that no Windows path or Windows-only command
+  applies, including when a Windows shell dialect is selected.
+
+The paragraph carries only platform identity, so it stays stable across
+sessions on one machine and leaves the shared system prefix intact.
 
 
 ### Automatic background continuation (supersedes opt-in #2143)
