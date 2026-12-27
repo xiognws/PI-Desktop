@@ -81,7 +81,7 @@
     "appId": "net.aiuo.pi-desktop",
     "productName": "Pi Workspace",
     "directories": {
-      "output": "release"
+      "output": "out/release"
     },
     "extraMetadata": {
       "piDistribution": "installed"

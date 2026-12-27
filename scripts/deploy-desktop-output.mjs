@@ -1,15 +1,22 @@
-import { cp, mkdir, open, readdir, rename, rm, stat } from "node:fs/promises";
+import { constants, copyFile, mkdir, rename, rm, stat } from "node:fs/promises";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
+import {
+  LOCAL_WINDOWS_OUTPUT_DIR,
+  checkPathWritable,
+} from "./build-desktop-release-paths.mjs";
 
 export const DEFAULT_DEPLOY_DIR = "D:\\PiExe";
 export const WINDOWS_EXECUTABLE_NAME = "PI-Workspace.exe";
+export const DEFAULT_SOURCE_DIR = LOCAL_WINDOWS_OUTPUT_DIR;
 
-const RELEASE_DIR = fileURLToPath(
-  new URL("../apps/desktop/release/", import.meta.url),
-);
+/** Windows error codes that mean "another process holds this file open". */
 const OCCUPIED_CODES = new Set(["EBUSY", "EPERM", "EACCES", "ENOTEMPTY"]);
+
+function isOccupied(error) {
+  return OCCUPIED_CODES.has(error?.code);
+}
 
 async function pathExists(target) {
   try {
@@ -21,53 +28,25 @@ async function pathExists(target) {
   }
 }
 
-async function listFiles(dir) {
-  const files = [];
-  const entries = await readdir(dir, { withFileTypes: true });
-  for (const entry of entries) {
-    const fullPath = path.join(dir, entry.name);
-    if (entry.isDirectory()) {
-      files.push(...(await listFiles(fullPath)));
-    } else if (entry.isFile()) {
-      files.push(fullPath);
-    }
-  }
-  return files;
+async function removeIfPresent(target) {
+  await rm(target, { force: true }).catch(() => undefined);
 }
 
-async function hasOccupiedFile(dir) {
-  let files;
-  try {
-    files = await listFiles(dir);
-  } catch (error) {
-    if (OCCUPIED_CODES.has(error?.code)) return true;
-    throw error;
-  }
-  for (const file of files) {
-    let handle;
-    try {
-      handle = await open(file, "r+");
-    } catch (error) {
-      if (error?.code === "ENOENT") continue;
-      if (OCCUPIED_CODES.has(error?.code)) return true;
-      throw error;
-    } finally {
-      await handle?.close();
-    }
-  }
-  return false;
-}
-
-function logOccupied(destDir, log) {
-  log(`[deploy] ${destDir} is occupied; skipping deployment.`);
+function logOccupied(target, log) {
+  log(`[deploy] ${target} is occupied; skipping deployment.`);
 }
 
 /**
  * Deploy the single PI-Workspace.exe Windows package to D:\PiExe by default.
- * The destination directory is replaced only when it is not occupied.
+ *
+ * Only `<destDir>/PI-Workspace.exe` is written. Every other file in the
+ * destination belongs to the user and is left untouched: the new binary is
+ * copied to a temporary sibling and moved into place with a same-directory
+ * rename, so the existing executable either is fully replaced or stays intact.
+ * A locked target is reported and skipped, never forced.
  */
 export async function deployWindowsOutput({
-  sourceDir = RELEASE_DIR,
+  sourceDir = process.env.PI_DESKTOP_BUILD_OUTPUT_DIR || DEFAULT_SOURCE_DIR,
   destDir = process.env.PI_DESKTOP_DEPLOY_DIR || DEFAULT_DEPLOY_DIR,
   log = console.log,
 } = {}) {
@@ -79,75 +58,67 @@ export async function deployWindowsOutput({
     return { status: "skipped", reason: "no-output" };
   }
 
-  const destExists = await pathExists(destDir);
-  if (destExists) {
+  const destPath = path.join(destDir, WINDOWS_EXECUTABLE_NAME);
+  const stagingPath = path.join(destDir, `.${WINDOWS_EXECUTABLE_NAME}.tmp`);
+
+  if (await pathExists(destDir)) {
     const info = await stat(destDir);
     if (!info.isDirectory()) {
       logOccupied(destDir, log);
       return { status: "skipped", reason: "occupied" };
     }
-    if (await hasOccupiedFile(destDir)) {
-      logOccupied(destDir, log);
+  } else {
+    await mkdir(destDir, { recursive: true });
+  }
+
+  if (await pathExists(destPath)) {
+    const { writable, code } = await checkPathWritable(destPath);
+    if (!writable) {
+      log(
+        `[deploy] ${destPath} is in use (${code}): Close all running PI Workspace instances and retry.`,
+      );
+      logOccupied(destPath, log);
       return { status: "skipped", reason: "occupied" };
     }
   }
 
-  const parentDir = path.dirname(destDir);
-  if (!(await pathExists(parentDir))) {
-    await mkdir(parentDir, { recursive: true });
-  }
-  const suffix = `${process.pid}-${Date.now()}`;
-  const stagingDir = path.join(
-    parentDir,
-    `.${path.basename(destDir)}-staging-${suffix}`,
-  );
-  const backupDir = path.join(
-    parentDir,
-    `.${path.basename(destDir)}-backup-${suffix}`,
-  );
-
   try {
-    await mkdir(stagingDir, { recursive: true });
-    await cp(artifactPath, path.join(stagingDir, WINDOWS_EXECUTABLE_NAME));
+    await copyFile(artifactPath, stagingPath, constants.COPYFILE_FICLONE);
   } catch (error) {
-    await rm(stagingDir, { recursive: true, force: true });
+    await removeIfPresent(stagingPath);
+    if (isOccupied(error)) {
+      logOccupied(destPath, log);
+      return { status: "skipped", reason: "occupied" };
+    }
     throw error;
   }
 
-  let movedExisting = false;
-  if (destExists) {
+  try {
+    // Same-directory rename replaces the target atomically; when the target is
+    // locked by a running instance the rename fails and the old file survives.
+    await rename(stagingPath, destPath);
+  } catch (error) {
+    if (isOccupied(error)) {
+      await removeIfPresent(stagingPath);
+      logOccupied(destPath, log);
+      return { status: "skipped", reason: "occupied" };
+    }
+    // Filesystems that reject rename-over-existing: copy in place instead. A
+    // failed copy still leaves the previous executable valid.
     try {
-      await rename(destDir, backupDir);
-      movedExisting = true;
-    } catch (error) {
-      await rm(stagingDir, { recursive: true, force: true });
-      if (OCCUPIED_CODES.has(error?.code)) {
-        logOccupied(destDir, log);
+      await copyFile(artifactPath, destPath);
+    } catch (copyError) {
+      await removeIfPresent(stagingPath);
+      if (isOccupied(copyError)) {
+        logOccupied(destPath, log);
         return { status: "skipped", reason: "occupied" };
       }
-      throw error;
+      throw copyError;
     }
+  } finally {
+    await removeIfPresent(stagingPath);
   }
 
-  try {
-    await rename(stagingDir, destDir);
-  } catch (error) {
-    if (movedExisting) {
-      await rename(backupDir, destDir).catch(() => undefined);
-    }
-    await rm(stagingDir, { recursive: true, force: true });
-    if (OCCUPIED_CODES.has(error?.code)) {
-      logOccupied(destDir, log);
-      return { status: "skipped", reason: "occupied" };
-    }
-    throw error;
-  }
-
-  if (movedExisting) {
-    await rm(backupDir, { recursive: true, force: true }).catch((error) => {
-      log(`[deploy] Could not remove old deployment ${backupDir}: ${error.message}`);
-    });
-  }
   log(`[deploy] Deployed ${WINDOWS_EXECUTABLE_NAME} to ${destDir}`);
   return {
     status: "deployed",
