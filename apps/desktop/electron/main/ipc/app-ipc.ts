@@ -13,6 +13,7 @@ import {
   IPC,
   PROTOCOL_VERSION,
 } from "@pi-desktop/shared";
+import type { AppFeatures } from "@pi-desktop/shared";
 import { globalInstructionPath } from "@pi-desktop/agent-runtime";
 import type { HostProcess } from "../host-process";
 import type { AppUpdaterController } from "../updater";
@@ -25,6 +26,8 @@ export type AppIpcDependencies = {
   togglePluginLauncher: () => Promise<void>;
   safeOpenExternal: (url: unknown) => Promise<void>;
   updater: AppUpdaterController;
+  /** Optional surfaces this build carries, as resolved at startup. */
+  appFeatures: AppFeatures;
 };
 
 /** Register app, instruction, launcher and update channels. */
@@ -35,6 +38,7 @@ export function registerAppIpc({
   togglePluginLauncher,
   safeOpenExternal,
   updater,
+  appFeatures,
 }: AppIpcDependencies): void {
   const { handle, handleWithEvent } = registrar;
 
@@ -69,6 +73,13 @@ export function registerAppIpc({
       arch: process.arch,
     };
   });
+
+  /**
+   * Which optional surfaces this build carries. Resolved once at startup from
+   * what is on disk, so a renderer entry never offers a surface that cannot
+   * actually open on this build.
+   */
+  handle(IPC.invoke.appGetFeatures, async () => appFeatures);
 
   handle(IPC.invoke.appHealth, async () => {
     const host = getHost();

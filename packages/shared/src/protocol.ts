@@ -124,6 +124,12 @@ export const IPC = {
     browserCookiesImport: "pi-desktop/browserCookies/import",
     browserCookiesClear: "pi-desktop/browserCookies/clear",
     appGetVersion: "pi-desktop/app/getVersion",
+    /**
+     * Which optional surfaces this build carries. The main process decides it
+     * from what is on disk; the renderer only reads it, so an entry for a
+     * surface this build cannot open is never offered.
+     */
+    appGetFeatures: "pi-desktop/app/getFeatures",
     appOpenFeedback: "pi-desktop/app/openFeedback",
     appHealth: "pi-desktop/app/health",
     appGetOnboarding: "pi-desktop/app/getOnboarding",
