@@ -1,5 +1,16 @@
 import { contextBridge, ipcRenderer } from "electron";
-import { IPC } from "@pi-desktop/shared/protocol";
+
+/**
+ * Channels this preload may reach. Spelled out instead of imported from
+ * `@pi-desktop/shared/protocol`: a sandboxed preload cannot `require` an
+ * arbitrary file, so any module shared with another preload entry would be
+ * emitted as a separate chunk and the whole preload would fail to load.
+ * `test/preload-channel-literals.test.mjs` keeps these equal to the protocol.
+ */
+const CHANNELS = {
+  insertContext: "pi-desktop/autotest/insertContext",
+  call: "pi-desktop/autotest/call",
+} as const;
 
 /**
  * Preload for the AutoTest workbench window.
@@ -14,7 +25,7 @@ import { IPC } from "@pi-desktop/shared/protocol";
 const api = {
   /** Insert text into the current session composer; resolves to { ok, error? }. */
   insertContext: (text: string): Promise<{ ok: boolean; error?: string }> =>
-    ipcRenderer.invoke(IPC.invoke.autotestInsertContext, text) as Promise<{
+    ipcRenderer.invoke(CHANNELS.insertContext, text) as Promise<{
       ok: boolean;
       error?: string;
     }>,
@@ -29,7 +40,7 @@ const api = {
    * falls back to `/api/...`.
    */
   read: (method: string, params: Record<string, unknown> = {}): Promise<unknown> =>
-    ipcRenderer.invoke(IPC.invoke.autotestCall, { method, params }) as Promise<unknown>,
+    ipcRenderer.invoke(CHANNELS.call, { method, params }) as Promise<unknown>,
   /**
    * Write one AutoTest project.
    *
@@ -39,7 +50,7 @@ const api = {
    * original `/api/...` write requests.
    */
   write: (method: string, params: Record<string, unknown> = {}): Promise<unknown> =>
-    ipcRenderer.invoke(IPC.invoke.autotestCall, { method, params }) as Promise<unknown>,
+    ipcRenderer.invoke(CHANNELS.call, { method, params }) as Promise<unknown>,
 };
 
 contextBridge.exposeInMainWorld("autotestHost", api);

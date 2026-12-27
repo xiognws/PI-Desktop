@@ -57,7 +57,7 @@ test("the workbench preload exposes only insertContext, the keep-listed read/wri
   // ADR 0413 step B: the page's read bridge rides the same `autotestCall`
   // channel the native pages use, so main's keep-list is the whole surface.
   assert.match(source, /read:\s*\(method: string/);
-  assert.match(source, /ipcRenderer\.invoke\(IPC\.invoke\.autotestCall/);
+  assert.match(source, /ipcRenderer\.invoke\(CHANNELS\.call/);
   assert.ok(IPC_WHITELIST.has(IPC.invoke.autotestCall));
   // ADR 0413 step D: the write bridge rides the same channel; main decides on a
   // separate write keep-list, so this exit adds no capability by itself.
@@ -68,4 +68,16 @@ test("the workbench preload exposes only insertContext, the keep-listed read/wri
   // 通用 invoke 会把整条白名单交出去，这里不能有
   assert.doesNotMatch(source, /exposeInMainWorld\("nuboDesktop"/);
   assert.doesNotMatch(source, /exposeInMainWorld\("ipcRenderer"/);
+});
+
+// A sandboxed preload cannot require an arbitrary file, so the workbench
+// preload spells its two channels as literals instead of importing
+// `@pi-desktop/shared/protocol`. Importing it would emit a shared chunk and
+// break every preload in the build, not just this one.
+test("the workbench preload channel literals match the protocol", () => {
+  const source = readFileSync(join(here, "..", "preload", "autotest.ts"), "utf8");
+
+  assert.doesNotMatch(source, /from "@pi-desktop\/shared/);
+  assert.match(source, new RegExp(`"${IPC.invoke.autotestInsertContext}"`));
+  assert.match(source, new RegExp(`"${IPC.invoke.autotestCall}"`));
 });

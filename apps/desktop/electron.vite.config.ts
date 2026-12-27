@@ -144,6 +144,12 @@ export default defineConfig({
           autotest: resolve(__dirname, "electron/preload/autotest.ts"),
         },
         output: {
+          // Electron only loads a preload as ESM when the file ends in .mjs, so
+          // this package's `type: module` makes electron-vite emit ESM and
+          // rewrite every entry to .mjs, while Main loads these preloads by
+          // their .cjs / .js names. Pin CJS so the emitted files stay loadable
+          // as sandboxed preloads under the names Main expects.
+          format: "cjs",
           // Main window preload stays .cjs; plugin panels use .js as referenced by panel host.
           entryFileNames: (chunk) =>
             chunk.name === "plugin-panel" ? "[name].js" : "[name].cjs",
