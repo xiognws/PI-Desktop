@@ -6,6 +6,7 @@ import { useTranslation } from "react-i18next";
 import type { SessionWorktreeSummary } from "@pi-desktop/shared";
 import { CreatorControl } from "../features/sessions/SidebarCollaborationList";
 import { WorktreeBadge } from "../features/worktree/WorktreeSidebarParts";
+import { useSessionTimeAnchor } from "../hooks/use-session-time-anchor";
 import { formatSessionLastReplyDate } from "../lib/sidebar-session-date";
 import type { SidebarSessionStatus } from "../lib/sidebar-session-status";
 import type { SessionStatusView } from "../features/chat/session-status/session-status-view";
@@ -65,7 +66,6 @@ type RowProps = {
   menuOpen: boolean;
   hovered: boolean;
   updatedAt?: string;
-  today?: number;
   creator: boolean;
 };
 
@@ -103,7 +103,7 @@ const STATUS_LABEL_FALLBACKS: Record<SidebarSessionStatus, string> = {
 export const SidebarSessionRow = memo(function SidebarSessionRow({
   id, title, active, selected, dragging, draggable, deleting, pinned, archived, temporary,
   recentProject, owningProject, native, remote, remoteHostLabel, branch, worktreeStatus,
-  setupStatus, view, menuOpen, hovered, updatedAt, today, creator,
+  setupStatus, view, menuOpen, hovered, updatedAt, creator,
 }: RowProps) {
   const { t, i18n } = useTranslation();
   const actions = useContext(RowActions);
@@ -127,8 +127,10 @@ export const SidebarSessionRow = memo(function SidebarSessionRow({
     waitingForAnswer: t("nav.sessionNeedsInput", { defaultValue: "Waiting for your answer" }),
   };
   const menuLabel = t("nav.sessionActions", { defaultValue: "Session actions" });
-  const lastReplyDate = updatedAt && today !== undefined
-    ? formatSessionLastReplyDate(updatedAt, new Date(today), i18n.resolvedLanguage ?? i18n.language) : "";
+  const now = useSessionTimeAnchor(Boolean(updatedAt));
+  const lastReplyDate = updatedAt
+    ? formatSessionLastReplyDate(updatedAt, new Date(now), i18n.resolvedLanguage ?? i18n.language)
+    : "";
   return (
     <div
       className={`thread-item ${active ? "active" : ""} ${archived ? "archived" : ""} ${dragging ? "is-dragging" : ""} ${selected ? "selected" : ""} ${recentProject ? "recent-project-session" : ""}`}
