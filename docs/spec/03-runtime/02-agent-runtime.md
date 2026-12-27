@@ -2136,6 +2136,11 @@ in the same directory do not perform another IPC request. Claims are discarded
 at the next prompt, allowing edits and newly created instruction files to take
 effect without a stale cross-message cache.
 
+The composed system prompt also states the session's project root once, as its
+absolute path, in a `# Project` block that precedes any `# Project instructions`
+section, so the model resolves project-relative paths against a known directory.
+A session without a project root adds no such block.
+
 Path-specific resolution is best-effort and has a 2-second deadline. If the
 resolver or its host RPC is unavailable or exceeds that deadline, the file
 tool continues with the runtime's base/root chain rather than waiting for the

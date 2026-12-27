@@ -3357,7 +3357,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
   }
 
   private composeSystemPrompt(): string {
-    const projectPrompt = projectInstructionsPrompt(this.projectInstructions);
+    const projectPrompt = projectInstructionsPrompt(this.projectInstructions, this.projectPath);
     const memoryPrompt = projectMemoryPrompt(this.projectMemory);
     const optional = optionalToolsPrompt(this.toolCatalog, this.deferredToolNames, this.isEffectiveAgentLevel() && this.modeState.usesPtc());
     this.composedSections = {
