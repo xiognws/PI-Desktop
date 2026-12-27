@@ -11,10 +11,10 @@ export const en = {
     scope: {
       label: "Knowledge base",
       personal: "Personal",
-      project: "AutoTest project",
-      projectSelect: "AutoTest project",
+      project: "Project",
+      projectSelect: "Project",
       selectProject: "Select a project",
-      selectProjectHint: "Select an AutoTest project to view its knowledge base.",
+      selectProjectHint: "Select a project to view its knowledge base.",
     },
     search: "Search knowledge",
     import: "Add a note",

@@ -13,10 +13,10 @@ export const zhCN = {
     scope: {
       label: "知识库",
       personal: "个人",
-      project: "AutoTest 项目",
-      projectSelect: "AutoTest 项目",
+      project: "项目",
+      projectSelect: "项目",
       selectProject: "选择项目",
-      selectProjectHint: "选择一个 AutoTest 项目以查看其知识库。",
+      selectProjectHint: "选择一个项目以查看其知识库。",
     },
     search: "搜索知识库",
     import: "添加笔记",

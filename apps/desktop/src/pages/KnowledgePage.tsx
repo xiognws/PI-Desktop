@@ -25,7 +25,7 @@ type Section = "contract" | "exemplars" | "rules" | "records";
 /**
  * The knowledge-book wiki in the chat surface. It serves two independent lines
  * through one host implementation: `personal` (the main database, for the
- * session) and `project` (an AutoTest project database). The scope selector
+ * session) and `project` (a registered project's own database). The scope selector
  * switches which store the same host RPC reads; it does not link the two books.
  */
 export function KnowledgePage() {
