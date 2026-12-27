@@ -1,12 +1,13 @@
 import { spawn } from "node:child_process";
 import { rm } from "node:fs/promises";
 import process from "node:process";
-import { fileURLToPath } from "node:url";
+import {
+  LOCAL_WINDOWS_OUTPUT_DIR,
+  assertOutputNotInUse,
+} from "./build-desktop-release-paths.mjs";
 import { deployWindowsOutput } from "./deploy-desktop-output.mjs";
 
-const WINDOWS_RELEASE_DIR = fileURLToPath(
-  new URL("../apps/desktop/release", import.meta.url),
-);
+export { LOCAL_WINDOWS_OUTPUT_DIR, assertOutputNotInUse };
 
 const forwardedArgs = process.argv.slice(2);
 
@@ -54,7 +55,10 @@ function runBuilder(args) {
 }
 
 if (target === "win") {
-  await rm(WINDOWS_RELEASE_DIR, { recursive: true, force: true });
+  await assertOutputNotInUse({ outputDir: LOCAL_WINDOWS_OUTPUT_DIR });
+  // Only the directory this build is about to write is cleaned; the shared
+  // `release/` tree a running portable client may live in is never touched.
+  await rm(LOCAL_WINDOWS_OUTPUT_DIR, { recursive: true, force: true });
   await runBuilder([
     "--win",
     "portable",
@@ -62,9 +66,10 @@ if (target === "win") {
     "never",
     ...forwardedArgs,
     "-c.extraMetadata.piDistribution=portable",
+    `-c.directories.output=${LOCAL_WINDOWS_OUTPUT_DIR}`,
   ]);
   if (process.platform === "win32") {
-    await deployWindowsOutput();
+    await deployWindowsOutput({ sourceDir: LOCAL_WINDOWS_OUTPUT_DIR });
   }
 } else {
   await runBuilder([
