@@ -64,6 +64,12 @@ const KNOWLEDGE_PARAMETERS = Type.Object({
       description: "Where this came from: a file path, URL, or session hint.",
     }),
   ),
+  supersedes: Type.Optional(
+    Type.Array(Type.Number(), {
+      description:
+        "Ids of existing records this one replaces. The database stays the authority: older records are kept as history but retired from retrieval.",
+    }),
+  ),
   scope: Type.Optional(
     Type.Union(SCOPES.map((value) => Type.Literal(value)), {
       description:
@@ -79,11 +85,18 @@ interface KnowledgeParameters {
   module?: string;
   tags?: string[];
   sourceRef?: string;
+  supersedes?: number[];
   scope?: KnowledgeScope;
 }
 
 interface ProjectListPayload {
   projects?: Array<{ id?: number | string; path?: string | null }>;
+}
+
+interface SavedRecordPayload {
+  id?: number | string;
+  /** Number of earlier records the host retired on this write. */
+  superseded?: number;
 }
 
 /**
@@ -162,7 +175,13 @@ export function createKnowledgeTool(
             .join(",")
         : "";
 
-      const saved = await host.call<{ id?: number | string }>(
+      const supersedes = Array.isArray(params.supersedes)
+        ? params.supersedes
+            .map((value) => Number(value))
+            .filter((value) => Number.isInteger(value) && value > 0)
+        : [];
+
+      const saved = await host.call<SavedRecordPayload>(
         "knowledge.records.save",
         {
           scope,
@@ -173,12 +192,17 @@ export function createKnowledgeTool(
           ...(params.module ? { module: String(params.module) } : {}),
           ...(tags ? { tags } : {}),
           ...(params.sourceRef ? { sourceRef: String(params.sourceRef) } : {}),
+          ...(supersedes.length > 0 ? { supersedes } : {}),
         },
       );
 
       const id = saved?.id;
+      const retired =
+        typeof saved?.superseded === "number" ? saved.superseded : 0;
+      const retiredNote =
+        retired > 0 ? `, and retired ${retired} earlier record(s)` : "";
       return textResult(
-        `Saved knowledge record${id === undefined ? "" : ` #${String(id)}`} to the ${scope} knowledge base: ${title}`,
+        `Saved knowledge record${id === undefined ? "" : ` #${String(id)}`} to the ${scope} knowledge base: ${title}${retiredNote}`,
       );
     },
   };

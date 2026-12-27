@@ -49,7 +49,9 @@ CREATE TABLE IF NOT EXISTS knowledge_records (
     content TEXT DEFAULT '',
     tags TEXT DEFAULT '',
     source_ref TEXT DEFAULT '',
-    created_at TEXT
+    created_at TEXT,
+    status TEXT DEFAULT 'active',
+    superseded_by INTEGER
 );
 ";
 
@@ -138,6 +140,22 @@ pub fn ensure_knowledge_tables(conn: &Connection) -> ApiResult<()> {
     if !columns.iter().any(|name| name == "sha256") {
         conn.execute(
             "ALTER TABLE knowledge_docs ADD COLUMN sha256 TEXT DEFAULT ''",
+            [],
+        )?;
+    }
+    // Knowledge lifecycle: the database is the authority, so a record is never
+    // overwritten in place. A correction inserts a new row and points the old one
+    // at it, which keeps history readable and lets retrieval hide stale answers.
+    let record_columns = db::table_columns(conn, "knowledge_records")?;
+    if !record_columns.iter().any(|name| name == "status") {
+        conn.execute(
+            "ALTER TABLE knowledge_records ADD COLUMN status TEXT DEFAULT 'active'",
+            [],
+        )?;
+    }
+    if !record_columns.iter().any(|name| name == "superseded_by") {
+        conn.execute(
+            "ALTER TABLE knowledge_records ADD COLUMN superseded_by INTEGER",
             [],
         )?;
     }
@@ -509,6 +527,29 @@ pub fn save_knowledge(
     let record_id = conn.last_insert_rowid();
     super::search_index::index_record(conn, record_id, title, content)?;
     Ok(record_id)
+}
+
+/// Marks earlier records as replaced by `superseded_by`.
+///
+/// Only records of the same project are touched, so a caller cannot retire
+/// another project's knowledge by guessing ids. Rows that are already
+/// superseded are left alone, which makes the call idempotent. Returns how many
+/// rows changed.
+pub fn mark_superseded(
+    conn: &Connection,
+    project_id: &str,
+    record_ids: &[i64],
+    superseded_by: i64,
+) -> ApiResult<usize> {
+    let mut changed = 0;
+    for id in record_ids {
+        changed += conn.execute(
+            "UPDATE knowledge_records SET status = 'superseded', superseded_by = ?1 \
+             WHERE id = ?2 AND project_id = ?3 AND COALESCE(superseded_by, 0) = 0",
+            rusqlite::params![superseded_by, id, project_id],
+        )?;
+    }
+    Ok(changed)
 }
 
 #[cfg(test)]

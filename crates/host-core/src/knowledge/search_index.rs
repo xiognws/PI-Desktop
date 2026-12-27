@@ -405,6 +405,7 @@ fn run(
     let mut where_clause = vec![
         "r.project_id = ?".to_string(),
         "knowledge_fts_seg MATCH ?".to_string(),
+        "COALESCE(r.superseded_by, 0) = 0".to_string(),
     ];
     let mut values: Vec<rusqlite::types::Value> =
         vec![project_id.to_string().into(), matcher.to_string().into()];

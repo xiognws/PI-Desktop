@@ -87,7 +87,12 @@ pub fn search_knowledge(
     tags: &str,
     limit: i64,
 ) -> ApiResult<Vec<Value>> {
-    let mut where_clause = vec!["project_id = ?".to_string()];
+    let mut where_clause = vec![
+        "project_id = ?".to_string(),
+        // Superseded records stay in the table as history but never surface as
+        // current knowledge.
+        "COALESCE(superseded_by, 0) = 0".to_string(),
+    ];
     let mut values: Vec<rusqlite::types::Value> = vec![project_id.to_string().into()];
     if !module.is_empty() {
         where_clause.push("module = ?".to_string());
@@ -173,6 +178,7 @@ pub fn search_records(
     let mut where_clause = vec![
         "r.project_id = ?".to_string(),
         "knowledge_fts MATCH ?".to_string(),
+        "COALESCE(r.superseded_by, 0) = 0".to_string(),
     ];
     let mut values: Vec<rusqlite::types::Value> = vec![project_id.to_string().into(), fts.into()];
     if !module.is_empty() {
@@ -270,5 +276,76 @@ mod tests {
             .unwrap();
         let rows = search_records(&conn, "p2", "alpha", "", "", 20).unwrap();
         assert!(rows.is_empty(), "another project's record must not leak");
+    }
+
+    #[test]
+    fn superseded_records_drop_out_of_search() {
+        let conn = seeded();
+        let old = super::super::store::save_knowledge(
+            &conn,
+            "p1",
+            "rule",
+            "阈值取 18V",
+            "过压保护阈值取 18V",
+            "",
+            &[],
+            "",
+        )
+        .unwrap();
+        let new = super::super::store::save_knowledge(
+            &conn,
+            "p1",
+            "rule",
+            "阈值取 20V",
+            "过压保护阈值改为 20V，18V 会误报",
+            "",
+            &[],
+            "",
+        )
+        .unwrap();
+        assert_eq!(
+            search_records(&conn, "p1", "过压保护", "", "", 20)
+                .unwrap()
+                .len(),
+            2
+        );
+
+        assert_eq!(
+            super::super::store::mark_superseded(&conn, "p1", &[old], new).unwrap(),
+            1
+        );
+
+        let rows = search_records(&conn, "p1", "过压保护", "", "", 20).unwrap();
+        assert_eq!(rows.len(), 1, "the retired record must not surface");
+        assert!(rows[0].to_string().contains("20V"));
+
+        // Retiring the same record twice is a no-op, not an error.
+        assert_eq!(
+            super::super::store::mark_superseded(&conn, "p1", &[old], new).unwrap(),
+            0
+        );
+    }
+
+    #[test]
+    fn superseding_cannot_reach_another_project() {
+        let conn = seeded();
+        let foreign =
+            super::super::store::save_knowledge(&conn, "p2", "rule", "beta", "beta", "", &[], "")
+                .unwrap();
+        let mine =
+            super::super::store::save_knowledge(&conn, "p1", "rule", "alpha", "alpha", "", &[], "")
+                .unwrap();
+
+        assert_eq!(
+            super::super::store::mark_superseded(&conn, "p1", &[foreign], mine).unwrap(),
+            0,
+            "a guessed id from another project must not be retired"
+        );
+        assert_eq!(
+            search_records(&conn, "p2", "beta", "", "", 20)
+                .unwrap()
+                .len(),
+            1
+        );
     }
 }
