@@ -44,6 +44,7 @@ mod file_batches;
 mod file_resources;
 mod file_time;
 mod keyboard;
+mod knowledge;
 mod mcp_servers;
 mod memory;
 mod mode_runs;

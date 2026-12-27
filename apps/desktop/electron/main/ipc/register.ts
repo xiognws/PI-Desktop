@@ -13,6 +13,7 @@ import { registerAgentIpc } from "./agent-ipc";
 import { registerAppIpc } from "./app-ipc";
 import { registerDiagnosticsIpc } from "./diagnostics-ipc";
 import { registerMarketIpc } from "./market-ipc";
+import { registerKnowledgeIpc } from "./knowledge-ipc";
 import { registerMcpIpc } from "./mcp-ipc";
 import { registerMemoryIpc } from "./memory-ipc";
 import type { McpOAuthManager } from "../mcp-oauth";
@@ -402,6 +403,7 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     registrar,
     getHost,
   });
+  registerKnowledgeIpc({ registrar, getHost });
   const invalidateCacheWarming = async () => {
     await getSidecar()?.call("agent.invalidateCacheWarming", { all: true }).catch(() => undefined);
   };

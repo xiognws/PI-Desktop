@@ -6,7 +6,7 @@ import {
   useHasSidebarPluginEntries,
 } from "../features/plugin-pages/SidebarPluginEntries";
 import { useAppStore } from "../stores/app-store";
-import { IconClock, IconNewSession, IconPlug, IconSettings } from "./icons";
+import { IconBookOpen, IconClock, IconNewSession, IconPlug, IconSettings } from "./icons";
 import { cx } from "./ui";
 
 /**
@@ -72,6 +72,19 @@ export function SidebarPrimaryNav({
           <span className="sidebar-primary-label">{t("scheduled.title")}</span>
         </button>
       )}
+      <button
+        type="button"
+        className={cx("sidebar-primary-item", page === "knowledge" && "active")}
+        data-nav="knowledge"
+        aria-current={page === "knowledge" ? "page" : undefined}
+        onClick={() => {
+          onBeforeNavigate?.();
+          setPage("knowledge");
+        }}
+      >
+        <IconBookOpen size={15} aria-hidden />
+        <span className="sidebar-primary-label">{t("nav.knowledge")}</span>
+      </button>
       {showPluginMarket && (
         <button
           type="button"

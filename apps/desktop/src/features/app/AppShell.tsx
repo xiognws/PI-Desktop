@@ -42,6 +42,11 @@ const PluginPage = lazy(() =>
     default: module.PluginPage,
   })),
 );
+const KnowledgePage = lazy(() =>
+  import("../../pages/KnowledgePage").then((module) => ({
+    default: module.KnowledgePage,
+  })),
+);
 const PluginsPage = lazy(() =>
   import("../../pages/PluginsPage").then((module) => ({
     default: module.PluginsPage,
@@ -282,6 +287,10 @@ export function AppShell() {
                 ) : page === "plugins" ? (
                   <div className="route-surface route-page">
                     <PluginsPage />
+                  </div>
+                ) : page === "knowledge" ? (
+                  <div className="route-surface route-page">
+                    <KnowledgePage />
                   </div>
                 ) : page === "pluginView" ? (
                   <div className="route-surface route-page">

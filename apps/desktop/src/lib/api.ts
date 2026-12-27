@@ -1404,6 +1404,12 @@ export const api = {
       id,
       replacementId,
     }),
+  /**
+   * Knowledge base RPC. Mirrors the host's `knowledge.*` methods so the
+   * renderer never hard-codes a per-method channel.
+   */
+  knowledgeCall: <T>(method: string, params?: unknown) =>
+    invoke<T>(IPC.invoke.knowledgeCall, { method, params }),
   cloneProject: (url: string) =>
     invoke<{ workspace: ProjectWorkspace | null; canceled?: boolean }>(
       IPC.invoke.projectClone,

@@ -2024,6 +2024,15 @@ pub(crate) async fn handle_request(
         return memory_rpc::handle(state, method, params).await;
     }
 
+    if method.starts_with("knowledge.") {
+        // `knowledge_rpc` speaks the domain error type (`ApiError`) so the
+        // module stays usable outside the JSON-RPC transport; the envelope
+        // mapping belongs to this layer.
+        return crate::knowledge::knowledge_rpc::handle(state, method, params)
+            .await
+            .map_err(|err| rpc_err(i64::from(err.status), err.detail, "KNOWLEDGE"));
+    }
+
     if method.starts_with("goals.") {
         return goals_rpc::handle(state, &tx, method, params).await;
     }
