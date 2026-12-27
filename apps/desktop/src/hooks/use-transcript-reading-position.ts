@@ -28,30 +28,23 @@ export function useTranscriptReadingPosition({
   onRestore?: RestoreTranscriptReading;
   onMissing: () => void;
 }) {
-  const [initialPosition] = useState(() => getTranscriptReadingPosition(sessionId));
-  const pendingRef = useRef(initialPosition?.pinned === false ? initialPosition : undefined);
+  // Never resume an old bookmark on entry: entering a session always lands on
+  // the latest content instead of jumping back to a previously read position.
+  const pendingRef = useRef<TranscriptReadingPosition | undefined>(undefined);
   const requestRef = useRef<AbortController | null>(null);
   const completedRestoreRef = useRef<TranscriptReadingPosition | null>(null);
   const restoreReadyRef = useRef(!onRestore);
   const [restoreRevision, setRestoreRevision] = useState(0);
   const alignmentUntilRef = useRef(0);
   const wasVisibleRef = useRef(visible);
+  // A reveal never re-reads a stored bookmark: the pane always resumes at the
+  // newest turn, so alignment state only resets instead of restoring history.
   useLayoutEffect(() => {
     if (visible && !wasVisibleRef.current) {
-      const bookmark = getTranscriptReadingPosition(sessionId);
-      if (bookmark?.pinned === false) {
-        // The follow flag can still read `true` when a send or retry hid the
-        // pane; the recorded bookmark is the authoritative state for this
-        // reveal, so claim the edge instead of letting follow bottom it.
-        pendingRef.current = bookmark;
-        pinnedRef.current = false;
-      } else if (!pinnedRef.current) {
-        pendingRef.current = bookmark;
-      }
       alignmentUntilRef.current = 0;
     }
     wasVisibleRef.current = visible;
-  }, [pinnedRef, sessionId, visible]);
+  }, [visible]);
   const cancel = useCallback(() => {
     pendingRef.current = undefined;
     requestRef.current?.abort();
@@ -139,5 +132,5 @@ export function useTranscriptReadingPosition({
     return () => observer?.disconnect();
   }, [contentRef, remember, visible]);
 
-  return { initialPosition, pendingRef, remember, cancel };
+  return { pendingRef, remember, cancel };
 }
