@@ -1,3 +1,4 @@
+import { PI_DESKTOP_COMPACTION_TRIGGER_CAP_1M_TOKENS } from "@pi-desktop/shared";
 import { afterEach, describe, expect, it } from "vitest";
 import { contextBudgetLimitsFor } from "./context-budget.js";
 import { createExactBudgetRuntime, createRuntimeFixture } from "./context-strategy-budget-fixture.js";
@@ -19,7 +20,7 @@ describe("request preparation after a per-model cap", () => {
   for (const [ceiling, percent, window, desktop, codex] of [
     [1_000_000, 20, 200_000, 170_000, 180_000], [400_000, 32, 128_000, 108_800, 115_200],
     [200_000, 20, 128_000, 108_800, 115_200], [64_000, 20, 64_000, 48_000, 57_600],
-    [1_000_000, 100, 1_000_000, 850_000, 900_000],
+    [1_000_000, 100, 1_000_000, PI_DESKTOP_COMPACTION_TRIGGER_CAP_1M_TOKENS, 900_000],
   ] as const) {
     for (const [strategy, threshold] of [["pi-desktop", desktop], ["codex", codex]] as const) {
       it(`${ceiling} at ${percent}%: ${strategy} compacts at ${threshold}, not one token earlier`, async () => {

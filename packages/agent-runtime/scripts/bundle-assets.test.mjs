@@ -41,6 +41,8 @@ function onePixelPng() {
   ]);
 }
 
+// A full sidecar bundle (esbuild + WASM copies) plus a worker-thread round
+// trip exceeds the 5s default when the suite runs in parallel on Windows.
 it("bundles a runnable image-resize worker and its Photon WASM asset", async () => {
   const root = await mkdtemp(join(tmpdir(), "pi-runtime-image-resize-"));
   const bundle = join(root, "bundle");
@@ -75,4 +77,4 @@ it("bundles a runnable image-resize worker and its Photon WASM asset", async () 
   } finally {
     await rm(root, { recursive: true, force: true });
   }
-});
+}, 120_000);

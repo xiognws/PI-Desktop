@@ -17,6 +17,7 @@ import {
 } from "@earendil-works/pi-ai";
 import { applyMessageUpdate, deltaStreamPayloadFits, formatSessionMessage, type SessionMessageOrigin } from "@pi-desktop/shared";
 import { restoreAssistantProviderReplay } from "./assistant-provider-replay.js";
+import { CONTEXT_CALIBRATION_OVERHEAD_CAP } from "./context-calibration.js";
 import { estimateContextTokens as estimateTranscriptTokens } from "@earendil-works/pi-ai/utils/estimate";
 import { buildSessionContext } from "./session-context.js";
 import { textFromContent } from "./pi-runtime-messages.js";
@@ -6231,7 +6232,10 @@ describe("DesktopAgentRuntime plan transitions", () => {
     // leaves neither a bubble nor an error row behind.
     expect(events.filter((event) => event.type === "turn_end")).toHaveLength(1);
     expect(events.filter((event) => event.type === "agent_end")).toHaveLength(1);
-    expect(events.at(-1)?.type).toBe("agent_end");
+    // The skill review runs after the turn as a fire-and-forget fork, so a
+    // `skill_review` notice may land after `agent_end`; the turn's own chain is
+    // still what has to close with `agent_end`.
+    expect(events.filter((event) => event.type !== "skill_review").at(-1)?.type).toBe("agent_end");
     expect(events.some((event) => event.type === "error")).toBe(false);
     expect(
       events.filter(
@@ -8653,7 +8657,12 @@ describe("DesktopAgentRuntime assistant thinking events", () => {
           event.type === "message_end" && event.message?.status === "complete",
       ),
     ).toHaveLength(1);
-    expect(events.at(-1)?.type).toBe("agent_end");
+    // The skill review runs after the turn as a fire-and-forget fork, so a
+    // `skill_review` notice may land after `agent_end`; the turn's own chain
+    // still has to close with `agent_end`.
+    expect(
+      events.filter((event) => event.type !== "skill_review").at(-1)?.type,
+    ).toBe("agent_end");
     expect(events).toContainEqual(
       expect.objectContaining({
         type: "message_end",
@@ -14989,10 +14998,11 @@ describe("context estimate calibration", () => {
     expect(overhead()).toBe(0);
 
     // The third usable observation crosses the threshold: the two above plus
-    // this one, each measuring `3 * raw - raw`.
+    // this one, each measuring `3 * raw - raw`, clamped so a single huge
+    // reading cannot inflate the overhead estimate without limit.
     (runtime as any).inFlightContextEstimate = { ...parked };
     (runtime as any).recordContextCalibration(report(raw * 3), false);
-    expect(overhead()).toBe(raw * 2);
+    expect(overhead()).toBe(Math.min(CONTEXT_CALIBRATION_OVERHEAD_CAP, raw * 2));
 
     await runtime.dispose();
   });

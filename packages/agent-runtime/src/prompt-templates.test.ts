@@ -7,6 +7,7 @@ import {
   expandSlashInvocation,
   loadComposerTemplates,
 } from "./prompt-templates.js";
+import { agentDataHome } from "./pi-home.js";
 
 describe("expandSlashInvocation", () => {
   const templates = [
@@ -158,7 +159,9 @@ describe("loadComposerTemplates", () => {
   it("derives the project dir from the workspace root", () => {
     const dirs = composerTemplateDirs("/tmp/ws");
     expect(dirs.project).toBe(join("/tmp/ws", ".pi", "prompts"));
-    expect(dirs.user.endsWith(join(".pi", "agent", "prompts"))).toBe(true);
+    // The user dir follows the published agent data home, which honours
+    // `PI_HOME`; asserting a literal suffix fails wherever that is set.
+    expect(dirs.user).toBe(join(agentDataHome(), "agent", "prompts"));
     expect(composerTemplateDirs(null).project).toBeUndefined();
   });
 });
