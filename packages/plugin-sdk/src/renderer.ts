@@ -219,6 +219,7 @@ export const PLUGIN_RENDERER_ACTIONS = [
   "composer.insertText",
   "composer.readDraft",
   "composer.replaceDraft",
+  "composer.submit",
   "attachments.add",
   "attachments.list",
   "attachments.remove",
@@ -245,6 +246,21 @@ export type PluginCallPayload = {
 export type PluginInsertTextPayload = {
   readonly text: string;
 };
+/**
+ * `composer.submit`: send `text` as the user's next message, as if they had
+ * typed it and pressed send. It runs only inside a user's own input event
+ * (a click, not a timer, a network answer or a `plugin.call` reply), never
+ * while the agent is working or while the composer takes no input, and it
+ * refuses an empty text. The draft is left as it was: this sends the argument
+ * only, so a plugin can offer a suggestion without taking over what the user
+ * typed.
+ */
+export type PluginSubmitPayload = {
+  readonly text: string;
+};
+
+/** `composer.submit` answers once the message has been handed to the agent. */
+export type PluginSubmitResult = { readonly ok: true };
 
 /** Payload and result of every action word. */
 export type PluginRendererActionMap = {
@@ -252,6 +268,7 @@ export type PluginRendererActionMap = {
   "composer.insertText": { payload: PluginInsertTextPayload; result: PluginDraftWriteResult };
   "composer.readDraft": { payload: PluginReadDraftPayload; result: PluginDraftSnapshot };
   "composer.replaceDraft": { payload: PluginReplaceDraftPayload; result: PluginDraftWriteResult };
+  "composer.submit": { payload: PluginSubmitPayload; result: PluginSubmitResult };
   "attachments.add": { payload: PluginAttachmentAddPayload; result: PluginAttachmentRef };
   "attachments.list": {
     payload: PluginAttachmentListPayload;
@@ -385,6 +402,12 @@ export type PluginRendererErrorCode =
   | "PLUGIN_DRAFT_REMOTE"
   /** `composer.replaceDraft`: the replacement drops a host chip. */
   | "PLUGIN_DRAFT_ANCHOR"
+  /** `composer.submit`: not called inside a user's input event. */
+  | "PLUGIN_SUBMIT_REMOTE"
+  /** `composer.submit`: the text is empty or only whitespace. */
+  | "PLUGIN_SUBMIT_EMPTY"
+  /** `composer.submit`: the agent is working; the message cannot be sent now. */
+  | "PLUGIN_SUBMIT_BUSY"
   /** `attachments.add`: the content is a path or URL, not the file. */
   | "PLUGIN_ATTACHMENT_REFERENCE_REFUSED"
   /** `attachments.add`: over the size ceiling or this plugin's count. */

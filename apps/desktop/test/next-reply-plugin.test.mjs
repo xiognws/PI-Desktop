@@ -18,7 +18,7 @@ function loadMain(overrides = {}) {
   const handlers = {};
   const suggestions = [];
   const host = {
-    session: { getActive: async () => overrides.active ?? { sessionId: "s1", activeTurn: false } },
+    session: { getActive: overrides.getActive ?? (async () => overrides.active ?? { sessionId: "s1", activeTurn: false }) },
     models: { list: async () => overrides.catalog ?? [{ key: "m1", modelId: "m1", label: "M1", isDefault: true }] },
     agent: { complete: async () => ({ text: overrides.reply ?? "继续修复这个测试" }) },
     composer: {
@@ -84,16 +84,66 @@ test("every early return in suggest() reports a distinct drop reason", async () 
   // superseded by a newer turn. Every branch still reports a reason.
 });
 
-test("a completed turn produces one suggestion and stores it for the transcript", async () => {
-  const { mod, handlers, suggestions } = loadMain();
+test("a completed turn proposes two follow-ups and stores them for the transcript", async () => {
+  const { mod, handlers, suggestions } = loadMain({ reply: "继续修复这个测试\n再补一个回归用例" });
   await mod.onLoad();
   await mod.onRendererCall("context.update", viewOf("s1"));
   await handlers["session:turnEnded"][0]({ sessionId: "s1", turnId: "t1", reason: "completed" });
   assert.ok(await until(() => suggestions.length === 1), "suggestion was requested");
   assert.equal(suggestions[0].ttlMs, 120000);
+  assert.equal(suggestions[0].text, "继续修复这个测试", "the ghost hint takes the first option");
   const stored = await mod.onRendererCall("suggestion.get", { sessionId: "s1" });
-  assert.equal(stored.text, "继续修复这个测试");
+  assert.deepEqual(stored.texts, ["继续修复这个测试", "再补一个回归用例"]);
   assert.equal(stored.messageId, "a-s1", "card can be anchored to the assistant message");
+});
+
+test("list parsing keeps at most two deduplicated options", async () => {
+  const { mod } = loadMain();
+  assert.deepEqual(mod._test.cleanList("1. 继续修\n2. 继续修\n3. 第三步会被丢掉"), ["继续修", "第三步会被丢掉"]);
+  assert.deepEqual(mod._test.cleanList("- 先看日志\n* 再看代码\n- 第三条"), ["先看日志", "再看代码"]);
+  assert.deepEqual(mod._test.cleanList("只有一条"), ["只有一条"]);
+  assert.deepEqual(mod._test.cleanList("NONE"), []);
+  assert.deepEqual(mod._test.cleanList(""), []);
+});
+test("the turnEnded callback outliving its own active turn still lands a suggestion", async () => {
+  // The host broadcasts session:turnEnded before it clears its own active turn,
+  // so the first read still reports the turn that just ended.
+  let reads = 0;
+  const { mod, handlers, suggestions, logs } = loadMain({
+    getActive: async () => {
+      reads += 1;
+      if (reads <= 2) return { sessionId: "s1", activeTurn: { turnId: "t6" } };
+      return { sessionId: "s1", activeTurn: null };
+    },
+  });
+  await mod.onLoad();
+  await mod.onRendererCall("context.update", viewOf("s1"));
+  logs.length = 0;
+  await handlers["session:turnEnded"][0]({ sessionId: "s1", turnId: "t6", reason: "completed" });
+  assert.ok(await until(() => suggestions.length === 1), "the just-ended turn is not a conflict");
+  assert.equal(logs.filter((l) => l.includes('"reason":"active-turn"')).length, 0);
+});
+
+test("a genuinely different running turn and a session switch are reported", async () => {
+  const busy = loadMain({ active: { sessionId: "s1", activeTurn: { turnId: "other-turn" } } });
+  await busy.mod.onLoad();
+  busy.logs.length = 0;
+  await busy.handlers["session:turnEnded"][0]({ sessionId: "s1", turnId: "t6", reason: "completed" });
+  assert.ok(await until(() => busy.logs.some((l) => l.includes('"reason":"active-turn"'))));
+  assert.equal(busy.suggestions.length, 0);
+
+  const stuck = loadMain({ active: { sessionId: "s1", activeTurn: { turnId: "t7" } } });
+  await stuck.mod.onLoad();
+  stuck.logs.length = 0;
+  await stuck.handlers["session:turnEnded"][0]({ sessionId: "s1", turnId: "t7", reason: "completed" });
+  assert.ok(await until(() => stuck.logs.some((l) => l.includes("still-busy"))), "a turn that never clears is reported");
+  assert.equal(stuck.suggestions.length, 0);
+
+  const other = loadMain({ active: { sessionId: "other", activeTurn: false } });
+  await other.mod.onLoad();
+  other.logs.length = 0;
+  await other.handlers["session:turnEnded"][0]({ sessionId: "s1", turnId: "t8", reason: "completed" });
+  assert.ok(await until(() => other.logs.some((l) => l.includes('"reason":"session-mismatch"'))));
 });
 
 test("context is retained per session instead of only for the last one", async () => {
@@ -223,14 +273,15 @@ test("manifest declares exactly the renderer surface the code uses", async () =>
     assert.ok(manifest.rendererCallMethods.includes(method), `${method} is declared`);
     assert.match(mainSource, new RegExp(`method === '${method.replace(".", "\\.")}'`), `${method} is handled`);
   }
-  assert.equal(manifest.version, "1.1.0");
+  assert.equal(manifest.version, "1.2.0");
 });
 
 test("the transcript card mounts from entryExtra and never renders on a mismatch", async () => {
   assert.match(rendererSource, /slot: 'entryExtra'/);
   assert.doesNotMatch(rendererSource, /slot: 'entryExtra', positions/, "entryExtra takes no positions");
-  assert.match(rendererSource, /found\.messageId === messageId/);
+  assert.match(rendererSource, /found\.texts/);
   assert.match(rendererSource, /POLL_DELAYS_MS\[0\] >= 1000|POLL_DELAYS_MS = \[1500/);
   assert.match(rendererSource, /clearTimeout\(timer\)/, "poll timer is cleaned up on unmount");
-  assert.match(rendererSource, /composer\.insertText/);
+  assert.match(rendererSource, /composer\.submit/, "a click sends instead of filling the draft");
+  assert.doesNotMatch(rendererSource, /composer\.insertText/, "filling the draft is no longer the click action");
 });

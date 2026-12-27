@@ -47,6 +47,8 @@ export type ComposerDraftHandle = {
   write(text: string, references: ComposerFileReference[], caret: number, focus: boolean): void;
   /** Keep a file in the session's scratch space for the next message. */
   stage(sessionId: string, file: ComposerPasteFile): Promise<ComposerPastedFile>;
+  /** Send `text` as the user's next message; false when no send is possible. */
+  submit(text: string): Promise<boolean> | boolean;
 };
 
 /** `composer.replaceDraft`, its shape checked. */
@@ -163,6 +165,29 @@ export class ComposerDraftBridge {
     const plan = planDraftReplacement(live.draft, pluginId, input.text, input.marks);
     if ("code" in plan) refuse(plan.code, plan.message);
     return this.commit(live, plan.text, plan.references, plan.text.length, false);
+  }
+
+  /**
+   * Send `text` as the user's next message through the real composer submit
+   * path. The draft is left untouched: `text` is not written into it and not
+   * taken from it. Only a genuine user input event may send.
+   */
+  async submit(pluginId: string, text: string, userGesture: boolean): Promise<{ ok: true }> {
+    const { handle } = this.require();
+    if (!userGesture) {
+      refuse("PLUGIN_SUBMIT_REMOTE", "composer.submit runs only inside a user's input event");
+    }
+    if (!text.trim()) {
+      refuse("PLUGIN_SUBMIT_EMPTY", "there is nothing to send");
+    }
+    let sent: boolean;
+    try {
+      sent = await handle.submit(text);
+    } catch (error) {
+      refuse("PLUGIN_SUBMIT_BUSY", error instanceof Error ? error.message : String(error));
+    }
+    if (!sent) refuse("PLUGIN_SUBMIT_BUSY", "the composer cannot send right now");
+    return { ok: true };
   }
 
   listAttachments(pluginId: string): PluginAttachment[] {

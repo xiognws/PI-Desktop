@@ -25,7 +25,7 @@
       }
     ]
   },
-  "description": "回答结束后基于近期对话智能推荐用户的下一句回复，并以卡片形式显示在回复下方：可直接填入输入框、在输入框中按 Tab 接受或 Esc 忽略，也可通过命令手动生成，完全独立运行，无需文件打开组件。",
+  "description": "回答结束后基于近期对话智能推荐用户的下一句回复，并以卡片形式显示在回复下方：提供两条候选，点击任意一条即直接作为用户消息发送，也可通过命令手动生成，完全独立运行，无需文件打开组件。",
   "engines": {
     "piDesktop": ">=0.21.0"
   },
@@ -33,13 +33,13 @@
   "i18n": {
     "en": {
       "name": "Next Reply Suggestion",
-      "description": "Suggests the user's likely next reply after each assistant turn, shown both as a card under the assistant reply (insert or dismiss) and as a composer ghost hint (Tab to insert, Esc to dismiss), or trigger manually via command. Works standalone without any file-opening helper.",
-      "safetyNotes": "Calls the current session model (or a user-configured modelKey) after a completed turn or manual command, sending at most the latest 12 messages and 12,000 characters of visible conversation text, which incurs one normal model completion call. Never reads credentials or local files, makes no external network requests, and never auto-sends messages: the suggestion is only rendered as a card under the assistant reply and, when the user clicks Insert, as an editable composer draft. The renderer extension only syncs visible session messages inside the app window."
+      "description": "Suggests the user's likely next reply after each assistant turn, shown as a card under the assistant reply with two candidates: clicking one sends it immediately as the user's message. Also available as a composer ghost hint and a manual command. Works standalone without any file-opening helper.",
+      "safetyNotes": "Calls the current session model (or a user-configured modelKey) after a completed turn or manual command, sending at most the latest 12 messages and 12,000 characters of visible conversation text, which incurs one normal model completion call. Never reads credentials or local files, makes no external network requests. Never sends anything on its own: a suggestion is sent only when the user clicks that suggestion, which is a real input event, and the click sends exactly the clicked text while the composer draft stays untouched. The renderer extension only syncs visible session messages inside the app window."
     },
     "zh-CN": {
       "name": "下一句推荐",
-      "description": "回答结束后基于近期对话智能推荐用户的下一句回复，并以卡片形式显示在回复下方：可直接填入输入框、在输入框中按 Tab 接受或 Esc 忽略，也可通过命令手动生成，完全独立运行，无需文件打开组件。",
-      "safetyNotes": "仅在回合完成或手动触发时调用当前会话模型（或插件设置中指定的模型），最多发送当前会话最近 12 条、12000 字符的已加载对话文本，会产生一次常规模型调用费用。不读取任何密钥或本地文件，不发起外部网络请求，绝不自动发送消息：生成的建议仅以卡片形式显示在回复下方，点击“填入”后才成为可编辑的输入框草稿。渲染扩展仅用于在应用窗口内同步当前可见会话消息。"
+      "description": "回答结束后基于近期对话智能推荐用户的下一句回复，并以卡片形式显示在回复下方：提供两条候选，点击任意一条即直接作为用户消息发送，也可通过命令手动生成，完全独立运行，无需文件打开组件。",
+      "safetyNotes": "仅在回合完成或手动触发时调用当前会话模型（或插件设置中指定的模型），最多发送当前会话最近 12 条、12000 字符的已加载对话文本，会产生一次常规模型调用费用。不读取任何密钥或本地文件，不发起外部网络请求。绝不自行发送消息：只有当用户点击某条建议（真实输入事件）时才会把该条建议原样作为用户消息发出，输入框草稿保持不变。渲染扩展仅用于在应用窗口内同步当前可见会话消息。"
     }
   },
   "id": "local.next-reply",
@@ -55,13 +55,14 @@
   "renderer": "renderer.mjs",
   "rendererActions": [
     "plugin.call",
-    "composer.insertText"
+    "composer.insertText",
+    "composer.submit"
   ],
   "rendererCallMethods": [
     "context.update",
     "suggestion.get"
   ],
-  "safetyNotes": "仅在回合完成或手动触发时调用当前会话模型（或插件设置中指定的模型），最多发送当前会话最近 12 条、12000 字符的已加载对话文本，会产生一次常规模型调用费用。不读取任何密钥或本地文件，不发起外部网络请求，绝不自动发送消息：生成的建议仅以卡片形式显示在回复下方，点击“填入”后才成为可编辑的输入框草稿。渲染扩展仅用于在应用窗口内同步当前可见会话消息。",
+  "safetyNotes": "仅在回合完成或手动触发时调用当前会话模型（或插件设置中指定的模型），最多发送当前会话最近 12 条、12000 字符的已加载对话文本，会产生一次常规模型调用费用。不读取任何密钥或本地文件，不发起外部网络请求。绝不自行发送消息：只有当用户点击某条建议（真实输入事件）时才会把该条建议原样作为用户消息发出，输入框草稿保持不变。渲染扩展仅用于在应用窗口内同步当前可见会话消息。",
   "schemaVersion": 1,
-  "version": "1.1.0"
+  "version": "1.2.0"
 }

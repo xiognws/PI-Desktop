@@ -7,8 +7,14 @@ const POLL_DELAYS_MS = [1500, 3000, 6000, 10000, 16000, 25000, 40000, 60000];
 function labels() {
   const zh = /^zh/i.test((typeof navigator !== 'undefined' && navigator.language) || '');
   return zh
-    ? { title: '建议下一句', insert: '填入', dismiss: '忽略' }
-    : { title: 'Suggested next reply', insert: 'Insert', dismiss: 'Dismiss' };
+    ? { title: '建议下一句', send: '点一下直接发送', dismiss: '忽略', busy: '发送中…', failed: '没发出去' }
+    : {
+        title: 'Suggested next reply',
+        send: 'Click to send',
+        dismiss: 'Dismiss',
+        busy: 'Sending…',
+        failed: "Couldn't send"
+      };
 }
 
 const cardStyle = {
@@ -30,18 +36,21 @@ const titleStyle = {
   opacity: 0.72
 };
 
-const textStyle = { margin: '0 0 8px' };
+const listStyle = { display: 'flex', flexDirection: 'column', gap: '6px', margin: '0 0 8px' };
 
-const rowStyle = { display: 'flex', gap: '8px' };
+const rowStyle = { display: 'flex', gap: '8px', alignItems: 'center' };
+
+const errorStyle = { margin: 0, fontSize: '0.8em', opacity: 0.7 };
 
 function buttonStyle(primary) {
   return {
-    padding: '2px 10px',
+    padding: primary ? '6px 10px' : '2px 10px',
     borderRadius: '6px',
     border: '1px solid var(--ds-border-subtle, rgba(127,127,127,0.32))',
     background: primary ? 'var(--ds-accent-subtle, rgba(96,165,250,0.18))' : 'transparent',
     color: 'inherit',
     font: 'inherit',
+    textAlign: 'left',
     cursor: 'pointer'
   };
 }
@@ -81,6 +90,8 @@ export function onLoad(pi) {
     const [hidden, setHidden] = React.useState(false);
     const messageId = message?.id ?? null;
     const text = labels();
+    const [sending, setSending] = React.useState(null);
+    const [failed, setFailed] = React.useState(false);
 
     React.useEffect(() => {
       if (message?.role && message.role !== 'assistant') return undefined;
@@ -97,7 +108,7 @@ export function onLoad(pi) {
         pi.dispatch('plugin.call', { method: 'suggestion.get', args: { sessionId } })
           .then(found => {
             if (cancelled) return;
-            const matches = found && found.text && (!found.messageId || !messageId || found.messageId === messageId);
+            const matches = found && found.texts && found.texts.length > 0 && (!found.messageId || !messageId || found.messageId === messageId);
             if (matches) {
               finish(found);
               return;
@@ -120,27 +131,53 @@ export function onLoad(pi) {
     }, [sessionId, messageId, message?.role]);
 
     if (!entry || hidden) return null;
+    const options = (entry.texts || []).slice(0, 2);
+
+    const send = (option, index) => {
+      if (sending !== null) return;
+      setFailed(false);
+      setSending(index);
+      pi.dispatch('composer.submit', { text: option })
+        .then(result => {
+          if (result && result.ok) {
+            setHidden(true);
+            return;
+          }
+          setSending(null);
+          setFailed(true);
+        })
+        .catch(() => {
+          setSending(null);
+          setFailed(true);
+        });
+    };
 
     return React.createElement(
       'div',
       { style: cardStyle, 'data-plugin': 'local.next-reply' },
       React.createElement('span', { style: titleStyle }, text.title),
-      React.createElement('p', { style: textStyle }, entry.text),
+      React.createElement(
+        'div',
+        { style: listStyle },
+        options.map((option, index) =>
+          React.createElement(
+            'button',
+            {
+              key: index,
+              type: 'button',
+              style: buttonStyle(true),
+              disabled: sending !== null,
+              title: text.send,
+              onClick: () => send(option, index)
+            },
+            sending === index ? text.busy : option
+          )
+        )
+      ),
+      failed ? React.createElement('p', { style: errorStyle }, text.failed) : null,
       React.createElement(
         'div',
         { style: rowStyle },
-        React.createElement(
-          'button',
-          {
-            type: 'button',
-            style: buttonStyle(true),
-            onClick: () => {
-              pi.dispatch('composer.insertText', { text: entry.text }).catch(() => {});
-              setHidden(true);
-            }
-          },
-          text.insert
-        ),
         React.createElement(
           'button',
           { type: 'button', style: buttonStyle(false), onClick: () => setHidden(true) },
