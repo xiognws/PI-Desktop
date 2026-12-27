@@ -337,6 +337,8 @@ import type { CustomSystemPrompt } from "./custom-system-prompt.js";
 import { projectMemoryPrompt } from "./project-memory-prompt.js";
 import { memoryContextPrefix, prependMemoryContext } from "./memory-context.js";
 import { createKnowledgeTool } from "./knowledge-agent-tool.js";
+import { KNOWLEDGE_RECALL_RULES } from "./knowledge-prompt.js";
+import { createKnowledgeSearchTool, KNOWLEDGE_SEARCH_TOOL_NAME } from "./knowledge-search-tool.js";
 import { createMemoryTool } from "./memory-agent-tool.js";
 import {
   pluginSkillsPrompt,
@@ -3370,6 +3372,12 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
       // The library's writer needs a rule for what belongs in a skill: without
       // it every reusable procedure is lost with the session.
       ...(this.isEffectiveAgentLevel() ? { skillWriting: SKILL_WRITING_RULES } : {}),
+      // The knowledge base only earns its keep if sessions consult it and add
+      // to it, so that policy lives here once instead of in the tool
+      // descriptions. Gated like the tools: no tools, no rule.
+      ...(this.isEffectiveAgentLevel() && this.mode === "agent"
+        ? { knowledge: KNOWLEDGE_RECALL_RULES }
+        : {}),
       context: composeModeSystemPrompt(this.effectiveToolMode(), [
         ...(this.expert?.systemPrompt ? [this.expert.systemPrompt] : []),
         ...(this.customSystemPrompt?.append ? [this.customSystemPrompt.append] : []),
@@ -5057,12 +5065,21 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
             }),
           ]
         : [];
-    // The knowledge tool (ADR 0478): an agent session's single write path into
-    // the host knowledge base that the Knowledge page reads. Agent mode only,
-    // and skipped when a plugin already declared a `knowledge` tool.
+    // The knowledge tools (ADR 0478): `knowledge` is an agent session's single
+    // write path into the host knowledge base the Knowledge page reads, and
+    // `knowledge_search` is the read half, so a session can consult what earlier
+    // sessions recorded. Agent mode only, and each one is skipped when a plugin
+    // already declared a tool with the same name.
     const knowledgeTools: AgentTool[] =
-      effectiveAgentLevel && this.mode === "agent" && !allPluginTools.some((tool) => tool.name === "knowledge")
-        ? [createKnowledgeTool(this.host, this.projectPath ? { projectPath: this.projectPath } : {})]
+      effectiveAgentLevel && this.mode === "agent"
+        ? [
+            ...(allPluginTools.some((tool) => tool.name === "knowledge")
+              ? []
+              : [createKnowledgeTool(this.host, this.projectPath ? { projectPath: this.projectPath } : {})]),
+            ...(allPluginTools.some((tool) => tool.name === KNOWLEDGE_SEARCH_TOOL_NAME)
+              ? []
+              : [createKnowledgeSearchTool(this.host, this.projectPath ? { projectPath: this.projectPath } : {})]),
+          ]
         : [];
     const modeTools = [
       ...(effectiveAgentLevel && this.modeState.offersAgentModeOnlyTools() ? [this.buildEnterModeTool("plan")] : []),
