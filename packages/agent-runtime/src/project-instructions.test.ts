@@ -229,4 +229,33 @@ describe("projectInstructionsPrompt", () => {
       "## packages/api/AGENTS.md\n\nRun API tests.",
     );
   });
+  it("names the project root's absolute path ahead of the instruction chain", () => {
+    const instructions: ProjectInstructions = {
+      entries: [{ source: "AGENTS.md", content: "Run unit tests." }],
+    };
+
+    const prompt = projectInstructionsPrompt(instructions, "/work/app") ?? "";
+
+    expect(prompt.indexOf("# Project\n")).toBe(0);
+    expect(prompt).toContain(
+      "This session belongs to the project rooted at the absolute path `/work/app`.",
+    );
+    expect(prompt.indexOf("/work/app")).toBeLessThan(
+      prompt.indexOf("# Project instructions"),
+    );
+  });
+
+  it("keeps the project block when the project has no instruction files", () => {
+    expect(projectInstructionsPrompt({ entries: [] }, "/work/app")).toContain(
+      "`/work/app`",
+    );
+  });
+
+  it("adds no project block without a project root", () => {
+    const prompt =
+      projectInstructionsPrompt({ entries: [{ source: "AGENTS.md", content: "x" }] }) ?? "";
+
+    expect(prompt).not.toContain("# Project\n");
+    expect(projectInstructionsPrompt(undefined, "   ")).toBeUndefined();
+  });
 });

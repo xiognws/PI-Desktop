@@ -16428,6 +16428,29 @@ describe("inline visualization directory (ADR gen-ui-inline-visualization)", () 
     }
   });
 });
+describe("project root in the session prompt", () => {
+  const systemPrompt = (runtime: DesktopAgentRuntime): string =>
+    (runtime as unknown as { agent: { state: { systemPrompt: string } } }).agent.state
+      .systemPrompt;
+
+  it("names the project's absolute path for a session inside a project", async () => {
+    const runtime = createRuntime({ projectPath: "/work/app" });
+
+    expect(systemPrompt(runtime)).toContain(
+      "This session belongs to the project rooted at the absolute path `/work/app`.",
+    );
+    await runtime.dispose();
+  });
+
+  it("adds nothing to a temporary session without a project", async () => {
+    const runtime = createRuntime({});
+
+    expect(systemPrompt(runtime)).not.toContain(
+      "This session belongs to the project rooted at",
+    );
+    await runtime.dispose();
+  });
+});
 
 describe("isolated session workspace (ADR 0329)", () => {
   const systemPrompt = (runtime: DesktopAgentRuntime): string =>
