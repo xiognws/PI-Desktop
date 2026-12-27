@@ -36,6 +36,8 @@ mod file_lease_tests;
 pub mod hashline;
 pub mod ignore_rules;
 mod image_dimensions;
+#[cfg(test)]
+mod native_text_tests;
 #[cfg(any(unix, test))]
 mod process_group;
 pub mod shell;
@@ -1152,7 +1154,9 @@ impl<R: BufRead> LineReader<R> {
         if buf.last() == Some(&b'\r') {
             buf.pop();
         }
-        let text = String::from_utf8_lossy(&buf).into_owned();
+        // A child that never chose an encoding writes the ANSI code page, and a
+        // per-line lossy decode answered one replacement character per byte.
+        let text = native_text::decode_native_text(&buf);
         let (text, char_clipped) = clip_chars(text, max_chars);
         Ok(Some(ScannedLine {
             text,

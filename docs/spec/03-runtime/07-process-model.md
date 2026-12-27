@@ -115,6 +115,21 @@ Marketplace curl diagnostics prefer UTF-8 and fall back to the active Windows
 ANSI code page before crossing the UTF-8 RPC boundary, so localized Schannel
 errors remain readable instead of becoming replacement characters.
 
+### Decoding child-process output
+
+A child process that never chose an encoding writes the Windows ANSI code page.
+Host-core decodes that output through `crates/native-text`
+(`native_text::decode_native_text`) before it crosses the UTF-8 boundary, instead
+of judging it as UTF-8 and turning every Chinese character into replacement
+characters. A UTF-8 or UTF-16 byte-order mark decides the whole buffer; otherwise
+each line decides for itself, in order: valid UTF-8, the ANSI code page
+(`CP_ACP`, GBK / CP936 on a Chinese Windows install), then UTF-8 with
+replacement so a genuinely broken line still renders. Decoding is per line, not
+per buffer, because one capture can hold output from two programs. The
+`[truncated: ...]` note is appended after decoding, so it is never decoded. The
+two call sites are `LineReader::next_line` and `CapturedOutput::result` in
+`crates/host-core/src/tools/mod.rs`.
+
 ## 4. Crash policy
 
 | Crash | Policy |

@@ -365,6 +365,42 @@ under the newest transcript message observed at arrival. Turning off
 `AppSettings.skillReviewVisible` hides that row only; the log remains the
 durable record.
 
+### 2.5 Python runtime (ADR 0382)
+
+The installation ships its own CPython runtime and a pinned wheel set, so Python
+work does not depend on what happens to be installed, and nothing is downloaded
+at run time.
+
+- **Where the libraries come from.** `scripts/bundle-python-runtime.mjs` builds
+  `<resources>/python` (`runtime/`, `site-packages/`, `tools/`, `MANIFEST.json`)
+  from `scripts/python-runtime.lock.json`, for the self-versioned
+  `@pi-desktop/python-runtime` package. A tree whose `inputHash` already matches
+  is reused, and its files are verified against the manifest.
+  `PYTHONNOUSERSITE` keeps the customer's per-user `site-packages` out of the
+  bundled interpreter's import path.
+- **Which interpreter runs.** In order: an explicit `PI_DESKTOP_PYTHON` /
+  `PI_AUTOTEST_PYTHON`, `<data>/python/venv`, a CPython on `PATH`, then the
+  bundled tree. `pythonEnv` sets `PYTHONHOME` and `PYTHONNOUSERSITE` for the
+  bundled interpreter only; a customer's own interpreter keeps its libraries.
+- **Where the optional extras live.** `scripts/bundle-python-extras.mjs`
+  assembles the engineering stack into `<app dir>/python-extras/site-packages`,
+  beside the image rather than inside the installer. It joins `PYTHONPATH` only
+  when that folder exists and only for the bundled interpreter, whose CPython
+  version its wheels were built for; removing it disables the extras.
+- **Import layer order.** `PYTHONPATH` carries the user layer
+  (`<data>/python-site`) first, then `framework-deps`, then the extras, then the
+  interpreter's own `site-packages`, so a library the customer upgrades survives
+  an app update.
+- **IPC surface.** `pi-desktop/python/status` (the interpreter in use),
+  `pi-desktop/python/scan` (candidates on this machine, bundled tree included),
+  `pi-desktop/python/choose` (file dialog), `pi-desktop/python/setPath` (stores
+  the choice; `""` returns to automatic), `pi-desktop/python/capabilities`
+  (version and library probe for a path).
+- **Preference file.** The choice is mirrored to
+  `<data>/python-preferences.json` (`interpreterPath`), read synchronously at
+  launch before host-core answers; `settings.pythonInterpreterPath` stays the
+  durable copy.
+
 ## 3. Common Tool Constraints
 
 Every non-interactive workspace execution tool must have:

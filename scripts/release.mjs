@@ -49,10 +49,17 @@ if (!version || !/^\d+\.\d+\.\d+(\.\d+)?(-[0-9A-Za-z.]+)?$/.test(version)) {
 }
 
 const changed = [];
+
+// Self-versioned packages that must not be rewritten to the product version.
+// Keep this list in sync with scripts/check-release-docs.mjs:
+// @pi-desktop/python-runtime names a CPython tree with a pinned wheel set.
+const VERSION_INDEPENDENT_PACKAGES = new Set(["@pi-desktop/python-runtime"]);
+
 function bumpPackageJson(relPath) {
   const file = path.join(root, relPath);
   if (!existsSync(file)) return;
   const pkg = JSON.parse(readFileSync(file, "utf8"));
+  if (VERSION_INDEPENDENT_PACKAGES.has(pkg.name)) return;
   if (pkg.version === version) return;
   pkg.version = version;
   writeFileSync(file, JSON.stringify(pkg, null, 2) + "\n");

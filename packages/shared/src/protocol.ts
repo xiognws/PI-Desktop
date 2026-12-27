@@ -542,6 +542,12 @@ export const IPC = {
     commandPaletteSearch: "pi-desktop/commandPalette/search",
     commandPaletteExecute: "pi-desktop/commandPalette/execute",
     logOpenFolder: "pi-desktop/log/openFolder",
+    /** Python runtime selection: what the app runs now, what it can run, and the user's pick. */
+    pythonStatus: "pi-desktop/python/status",
+    pythonScan: "pi-desktop/python/scan",
+    pythonChoose: "pi-desktop/python/choose",
+    pythonSetPath: "pi-desktop/python/setPath",
+    pythonCapabilities: "pi-desktop/python/capabilities",
     devtoolsToggle: "pi-desktop/devtools/toggle",
     composerDropPluginFile: "pi-desktop/composer/dropPluginFile",
     composerPickFiles: "pi-desktop/composer/pickFiles",
@@ -600,8 +606,22 @@ export const IPC = {
     taskStartGoal: "pi-desktop/task/startGoal",
     appHardwareAccelerationGet: "pi-desktop/app/hardwareAcceleration/get",
     appHardwareAccelerationSet: "pi-desktop/app/hardwareAcceleration/set",
+    autotestInsertContext: "pi-desktop/autotest/insertContext",
+    autotestCall: "pi-desktop/autotest/call",
+    autotestWorkbenchAttach: "pi-desktop/autotest/workbench/attach",
+    autotestWorkbenchDetach: "pi-desktop/autotest/workbench/detach",
+    autotestWorkbenchBounds: "pi-desktop/autotest/workbench/bounds",
+    autotestWorkbenchStatus: "pi-desktop/autotest/workbench/status",
+    autotestWorkbenchRestart: "pi-desktop/autotest/workbench/restart",
+    autotestWorkbenchNavigate: "pi-desktop/autotest/workbench/navigate",
+    autotestWorkbenchLocation: "pi-desktop/autotest/workbench/location",
+    autotestWorkbenchFetch: "pi-desktop/autotest/workbench/fetch",
+    autotestWorkbenchOpenWindow: "pi-desktop/autotest/workbench/openWindow",
   },
+
   event: {
+    /** The AutoTest workbench handed a text fragment to the composer. */
+    autotestContextInsert: "pi-desktop/autotest/event/contextInsert",
     lanWebUiCatalogChanged: "pi-desktop/lan-webui/catalogChanged",
     /** LAN WebUI listener, pairing or device list changed; refetch the admin view. */
     lanWebUiChanged: "pi-desktop/lan-webui/changed",

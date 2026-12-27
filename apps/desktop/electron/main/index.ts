@@ -103,6 +103,9 @@ import { registerShutdownHandlers } from "./bootstrap/shutdown";
 import { createStartupResumeTracker } from "./runtime/startup-resume";
 import { stripWinLongPrefix } from "./path-utils";
 import { sendToLiveRenderer } from "./renderer-send";
+import { resolveAppFeatures } from "./app-features";
+import { AutotestService } from "../autotest/service";
+import { createAutotestWorkbench } from "./bootstrap/autotest-workbench";
 
 // Native resize streams can pause briefly while the pointer crosses a display
 // scale boundary. Keep recovery out of that gesture and only run it after the
@@ -1106,6 +1109,30 @@ const localApps: LocalAppCatalog = {
   diagnostics: () => localAppsCatalog?.diagnostics() ?? [],
 };
 
+/**
+ * Build-time feature switches. Resolved once, before any IPC channel exists:
+ * a feature that is off must never look like a channel that failed.
+ */
+const appFeatures = resolveAppFeatures();
+
+
+// The workbench is a static bundle served on `autotest://`; all data arrives
+// through host-core IPC, so the service object only resolves where that bundle
+// lives. Absent unless this build was packaged `--with-autotest`.
+const autotestService = appFeatures.autotest
+  ? new AutotestService({
+      dataDir,
+      resourcesPath: process.resourcesPath,
+      log: (message) => logger.app("runtime", "info", `[autotest] ${message}`),
+    })
+  : null;
+const autotestWorkbench = autotestService
+  ? createAutotestWorkbench({
+      service: autotestService,
+      getMainWindow,
+      log: (message) => logger.app("runtime", "info", `[autotest-workbench] ${message}`),
+    })
+  : null;
 function registerIpc() {
   return registerIpcHandlers({
     modeServices,
@@ -1239,6 +1266,16 @@ function registerIpc() {
     liveCallService,
     liveVoiceWidget,
     expertServices,
+    // AutoTest is optional: a build without the workbench stops the IPC bridge
+    // and the menu entry from existing at all.
+    autotest:
+      autotestService && autotestWorkbench
+        ? {
+            service: autotestService,
+            view: autotestWorkbench.view,
+            openWindow: autotestWorkbench.openWindow,
+          }
+        : undefined,
   });
 }
 

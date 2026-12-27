@@ -33,6 +33,7 @@ macro_rules! skip_without_recursive_removal {
 mod activation;
 mod agent_capabilities;
 mod artifacts;
+mod autotest;
 mod audit;
 mod background_tasks;
 mod browser_keychain;
@@ -45,6 +46,7 @@ mod file_resources;
 mod file_time;
 mod keyboard;
 mod knowledge;
+mod local_inference;
 mod mcp_servers;
 mod memory;
 mod mode_runs;

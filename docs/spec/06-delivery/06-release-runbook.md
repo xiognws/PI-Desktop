@@ -118,6 +118,13 @@ Surfaces in scope:
 | `packages/shared/src/protocol.ts` `APP_VERSION` | Same version |
 | `README.md`, `README.zh-CN.md` | Status section states the current `<major>.<minor>.x` release line; toolchain, command, and roadmap claims still true |
 
+Self-versioned package: `@pi-desktop/python-runtime` is outside the product
+version-surface gate and is never rewritten by `scripts/release.mjs`. It names a
+CPython tree with a pinned wheel set and carries its own version (`3.12.13`);
+`scripts/release.mjs` and `scripts/check-release-docs.mjs` both skip it through
+`VERSION_INDEPENDENT_PACKAGES`. Artifact consistency is guaranteed by its own
+bundle/verify tooling, not by this gate.
+
 Blocking steps:
 
 1. Refresh `apps/desktop/resources/models.dev/api.json` **before** tagging:

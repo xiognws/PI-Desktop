@@ -1,5 +1,6 @@
 mod background_continuations;
 mod background_jobs;
+mod autotest_rpc;
 mod browser_keychain_rpc;
 mod computer_rpc;
 mod config_sync_rpc;
@@ -10,6 +11,7 @@ mod gen_ui;
 mod git_branch_rpc;
 mod git_rpc;
 mod goals_rpc;
+mod local_inference_rpc;
 mod market_browse_rpc;
 mod market_install_rpc;
 mod memory_rpc;
@@ -2033,6 +2035,10 @@ pub(crate) async fn handle_request(
             .map_err(|err| rpc_err(i64::from(err.status), err.detail, "KNOWLEDGE"));
     }
 
+    if method.starts_with("autotest.") {
+        return autotest_rpc::handle(state, method, params).await;
+    }
+
     if method.starts_with("goals.") {
         return goals_rpc::handle(state, &tx, method, params).await;
     }
@@ -2119,6 +2125,7 @@ pub(crate) async fn handle_request(
         "window.setNativeCornerPreference" => window_corner_rpc::handle(params),
         "browser.chromeSafeStoragePassword" => browser_keychain_rpc::handle().await,
         "window.enableNativeSnap" => window_snap_rpc::handle(params),
+        "localInference.probe" => local_inference_rpc::handle(),
         "keyboard.setGlobalShortcut" => {
             let binding = params
                 .get("binding")

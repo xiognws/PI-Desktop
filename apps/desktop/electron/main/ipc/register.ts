@@ -12,6 +12,8 @@ import type { SessionSkillScopes } from "../runtime/session-skill-scopes";
 import { registerAgentIpc } from "./agent-ipc";
 import { registerAppIpc } from "./app-ipc";
 import { registerDiagnosticsIpc } from "./diagnostics-ipc";
+import { registerPythonIpc } from "./python-ipc";
+import { hostUnavailable } from "./host-unavailable";
 import { registerMarketIpc } from "./market-ipc";
 import { registerKnowledgeIpc } from "./knowledge-ipc";
 import { registerMcpIpc } from "./mcp-ipc";
@@ -57,6 +59,7 @@ import { registerComposerIpc } from "./composer-ipc";
 import { registerSpeechIpc } from "./speech-ipc";
 import { registerVoiceIpc } from "./voice-ipc";
 import { registerLiveVoiceIpc } from "./live-voice-ipc";
+import { registerAutotestIpc } from "./autotest-ipc";
 import type { LiveCallService } from "../live-voice/call-service";
 import type { ComposerSuggestionAnswer } from "../services/composer-suggestion";
 import type { LiveVoiceWidget } from "../live-voice/widget-window";
@@ -116,6 +119,11 @@ export type RegisterIpcDependencies = {
   markLifecycleDialogRendererReady: (window: BrowserWindow) => boolean;
   respondLifecycleDialog: (senderWindowId: number, requestId: unknown, choice: LifecycleDialogChoice) => boolean;
   [name: string]: any;
+  /**
+   * AutoTest workbench: the local runner service and its window, present only
+   * when this build was packaged `--with-autotest`.
+   */
+  autotest?: import("./autotest-ipc").AutotestWorkbenchBridge;
 };
 
 function wrap<T>(fn: () => Promise<T>): Promise<Result<T>> {
@@ -239,6 +247,7 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     voiceService,
     liveCallService,
     liveVoiceWidget,
+    autotest,
   } = dependencies;
 
 
@@ -668,6 +677,18 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     registerLiveVoiceIpc({ registrar, service: liveCallService, getMainWindow, widget: liveVoiceWidget });
   }
 
+  // AutoTest is a packaged-build feature: when the build has no workbench
+  // service there is nothing to attach the channels to.
+  if (autotest) {
+    registerAutotestIpc({
+      registrar,
+      service: autotest.service,
+      view: autotest.view,
+      openWindow: autotest.openWindow,
+      getHost,
+    });
+  }
+
   registerRemoteHostIpc({ registrar });
 
   registerMarketIpc({
@@ -687,6 +708,17 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     stripWinLongPrefix,
     isDeveloperMode,
     getMainWindow,
+  });
+
+  // Settings → System → Python: which interpreter the app runs.
+  registerPythonIpc({
+    registrar,
+    dataDir,
+    callHost: async (method, params) => {
+      const currentHost = getHost();
+      if (!currentHost) throw hostUnavailable();
+      return await currentHost.call(method, params);
+    },
   });
 
   const invokeInternal = async (channel: string, args: readonly unknown[] = []) => {

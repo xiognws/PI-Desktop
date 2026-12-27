@@ -1,0 +1,215 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  /* 读数与 id 用等宽：表格里的数字才对得齐（原来全站 tabular-nums 覆盖率为 0） */
+  --font-mono: "Cascadia Mono", "JetBrains Mono", Consolas, ui-monospace, monospace;
+
+  /* 两档圆角，按尺寸取：控件 8、卡片 12。不再出现 9999px 药丸 */
+  --radius-control: 8px;
+  --radius-card: 12px;
+
+  /* 字号只有三档：正文 13 / 次要 12 / 微标 11。
+   * 以前各页随便写 text-[12px]/text-[13px]，要整体调一档得全仓找；
+   * 现在只认这三个语义类（text-body / text-meta / text-micro）。
+   * 不在这里设 line-height：行高由各处的 leading-* 或继承决定，换类不改版面。 */
+  --text-body: 13px;
+  --text-meta: 12px;
+  --text-micro: 11px;
+}
+
+/*
+ * 语义色板：浅色就是原来那套（页面外观不变），深色是另一套。
+ * 组件里只写 bg-surface / text-fg / border-line 这类语义类，不再写 bg-white、
+ * text-gray-900 —— 否则每加一处深色都要去改几百处硬编码。
+ * `@theme inline` 让工具类引用 var()，所以切 .dark 只换变量，不重新生成样式。
+ */
+@theme inline {
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-surface-3: var(--surface-3);
+  --color-surface-4: var(--surface-4);
+
+  --color-fg: var(--fg);
+  --color-fg-2: var(--fg-2);
+  --color-fg-3: var(--fg-3);
+  --color-muted: var(--muted);
+  --color-muted-2: var(--muted-2);
+
+  --color-line: var(--line);
+  --color-line-soft: var(--line-soft);
+  --color-line-strong: var(--line-strong);
+
+  --color-accent: var(--accent);
+  --color-accent-solid: var(--accent-solid);
+  --color-accent-soft: var(--accent-soft);
+  --color-accent-line: var(--accent-line);
+
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
+  --color-danger-line: var(--danger-line);
+  --color-success: var(--success);
+  --color-success-soft: var(--success-soft);
+  --color-success-line: var(--success-line);
+  --color-warn: var(--warn);
+  --color-warn-soft: var(--warn-soft);
+  --color-warn-line: var(--warn-line);
+}
+
+/* 极淡天空蓝（沿用原有品牌色） */
+:root {
+  --color-blue-50: #fbfdff;
+  --color-blue-100: #f6faff;
+  --color-blue-200: #eef6ff;
+  --color-blue-300: #dceeff;
+  --color-blue-400: #c0e0ff;
+  --color-blue-500: #9ccdfc;
+  --color-blue-600: #7ab8f5;
+  --color-blue-700: #619fdf;
+  --color-blue-800: #5184b8;
+  --color-blue-900: #44688f;
+
+  color-scheme: light;
+
+  --surface: #ffffff;
+  --surface-2: #f9fafb;
+  --surface-3: #f3f4f6;
+  --surface-4: #e5e7eb;
+
+  --fg: #111827;
+  --fg-2: #374151;
+  --fg-3: #4b5563;
+  --muted: #5f6875;
+  --muted-2: #6b7280;
+
+  --line: #e5e7eb;
+  --line-soft: #f3f4f6;
+  --line-strong: #848b96;
+
+  --accent: #2f6fb2;
+  --accent-solid: #3377bd;
+  --accent-soft: #f6faff;
+  --accent-line: #dceeff;
+
+  --danger: #d02020;
+  --danger-soft: #fef2f2;
+  --danger-line: #fee2e2;
+  --success: #15803d;
+  --success-soft: #f0fdf4;
+  --success-line: #dcfce7;
+  --warn: #b45309;
+  --warn-soft: #fffbeb;
+  --warn-line: #fef3c7;
+}
+
+.dark {
+  color-scheme: dark;
+
+  --surface: #15171c;
+  --surface-2: #1b1e24;
+  --surface-3: #23272f;
+  --surface-4: #2c313a;
+
+  --fg: #e6e8eb;
+  --fg-2: #c8ccd2;
+  --fg-3: #b2b7bf;
+  --muted: #9aa1aa;
+  --muted-2: #8b929c;
+
+  --line: #2a2f37;
+  --line-soft: #23272f;
+  --line-strong: #687280;
+
+  --accent: #7fb9f7;
+  --accent-solid: #2c6da8;
+  --accent-soft: #17222f;
+  --accent-line: #2b5478;
+
+  --danger: #f87171;
+  --danger-soft: #2a1a1c;
+  --danger-line: #4a2b2f;
+  --success: #4ade80;
+  --success-soft: #15241a;
+  --success-line: #24422e;
+  --warn: #facc15;
+  --warn-soft: #262012;
+  --warn-line: #453a17;
+}
+
+/* 数字对齐：所有计数、通过率、耗时、id 都用它 */
+.num {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+}
+
+.mono {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 签名细节：状态左侧一根 3px 竖条，像仪表通道标识。全站只用这一处强调色 */
+.state-bar {
+  position: relative;
+  padding-left: 12px;
+}
+.state-bar::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 3px;
+  bottom: 3px;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--line-strong);
+}
+.state-bar[data-tone="accent"]::before { background: var(--accent-solid); }
+.state-bar[data-tone="success"]::before { background: var(--success); }
+.state-bar[data-tone="warn"]::before { background: var(--warn); }
+.state-bar[data-tone="danger"]::before { background: var(--danger); }
+
+html,
+body {
+  margin: 0;
+  font-family: var(--font-sans);
+  /* 深色切换的一瞬间先铺底色：只给根元素上色，不给每个组件加过渡 */
+  background: var(--surface-2);
+  color: var(--fg);
+}
+
+/* 正文基准 = 语义字号 text-body；没写字号的元素落到 13px，而不是浏览器默认 16px。
+ * 只设在 body 上：html 的字号是 rem 的基准（Tailwind 的间距/圆角全是 rem），
+ * 改 html 会把全站 padding 一起缩水 19%。 */
+body {
+  font-size: var(--text-body);
+}
+
+/* 键盘焦点：全站统一的可见焦点环（WCAG 2.4.7）。组件里的 focus:outline-none
+ * 不会盖掉它，因为这里用 :focus-visible 且带 outline-offset。 */
+:where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* 表格行版的状态竖条：<tr> 上不好画伪元素，改用首格内阴影。 */
+tr.state-row > td:first-child {
+  box-shadow: inset 3px 0 0 var(--line-strong);
+}
+tr.state-row[data-tone="accent"] > td:first-child { box-shadow: inset 3px 0 0 var(--accent-solid); }
+tr.state-row[data-tone="success"] > td:first-child { box-shadow: inset 3px 0 0 var(--success); }
+tr.state-row[data-tone="warn"] > td:first-child { box-shadow: inset 3px 0 0 var(--warn); }
+tr.state-row[data-tone="danger"] > td:first-child { box-shadow: inset 3px 0 0 var(--danger); }
+
+/* 重跑后新生成的行（列表里那条新执行）：闪一次底色，让用户跟得住它出现在哪。
+ * 纯装饰——同样的信息已经在 toast 和行号里；减少动效偏好下直接不闪。 */
+@keyframes row-fresh {
+  from { background-color: var(--accent-soft); }
+  to { background-color: transparent; }
+}
+tr.state-row[data-fresh="true"] {
+  animation: row-fresh 3.6s ease-out 1;
+}
+@media (prefers-reduced-motion: reduce) {
+  tr.state-row[data-fresh="true"] { animation: none; }
+}

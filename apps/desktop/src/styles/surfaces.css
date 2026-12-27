@@ -1,0 +1,1191 @@
+/* Window-level Chat/Editor switcher and the surfaces that are not chat.
+   The switcher sits centred in the 46px titlebar lane, clear of the native
+   window controls and the chat shell's own header controls; the chat shell
+   keeps its full width (no rail column). */
+
+.surface-switcher {
+  position: fixed;
+  top: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 1090;
+  width: var(--ds-surface-switcher-width);
+  height: var(--ds-toolbar-height);
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 0 8px;
+  background: var(--ds-bg-primary);
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+  pointer-events: auto;
+}
+
+.app-shell:has(.work-panel) > .surface-switcher {
+  background: var(--ds-bg-dock-raised);
+}
+
+.surface-switcher-button {
+  flex: 0 1 64px;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md, 8px);
+  background: transparent;
+  color: var(--ds-text-muted);
+  font-size: var(--text-sm);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.surface-switcher-button:hover {
+  background: var(--ds-bg-hover);
+  color: var(--ds-text-primary);
+}
+
+.surface-switcher-button:focus-visible {
+  outline: 2px solid var(--ds-focus);
+  outline-offset: 1px;
+}
+
+.surface-switcher-button.is-active {
+  background: var(--ds-bg-active);
+  border-color: var(--ds-border-subtle);
+  color: var(--ds-text-primary);
+}
+
+/* --- AutoTest surface ------------------------------------------------- */
+
+/* The window's top band for this surface. Same height as the chat topbar, so the
+   window buttons above it and the status bar below it sit where they always do;
+   the content is the project and the service, not a conversation. */
+.autotest-topbar {
+  flex: none;
+  height: 46px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 14px;
+  border-bottom: 1px solid var(--ds-border-subtle);
+  -webkit-app-region: drag;
+}
+
+.autotest-topbar-title {
+  font-size: var(--text-md);
+  font-weight: var(--font-weight-semibold);
+  color: var(--ds-text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.autotest-topbar-state {
+  flex: none;
+  font-size: var(--text-sm);
+  color: var(--ds-text-muted);
+}
+
+.autotest-topbar-state[data-state="failed"] {
+  color: var(--ds-danger, #e5484d);
+}
+
+/* The column's whole body: the seven stages, then the way back out. Nothing is
+   drawn above it any more — the service's row belongs to the window's bar. */
+.autotest-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow-y: auto;
+  min-height: 0;
+}
+
+.autotest-nav-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.autotest-nav-heading {
+  margin: 0 0 2px 8px;
+  font-size: var(--text-2xs);
+  color: var(--ds-text-muted);
+}
+
+/* A flex row, not the button default: the pipeline rows carry a numbered step
+   before the name, and an inline-block button left the number's 22px lane and
+   the label's gap unhonoured, so the step ran into the title. */
+.autotest-nav-item {
+  display: flex;
+  height: 28px;
+  align-items: center;
+  gap: 8px;
+  padding: 0 8px;
+  border: none;
+  border-radius: var(--radius-md, 8px);
+  background: transparent;
+  color: var(--ds-text-primary);
+  font-size: var(--text-md);
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color var(--motion-duration-fast) var(--motion-ease-out),
+    color var(--motion-duration-fast) var(--motion-ease-out);
+}
+
+.autotest-nav-item:hover:not([aria-disabled="true"]) {
+  background: var(--ds-bg-hover);
+}
+
+/* No project is open yet: the steps render, but they cannot go anywhere, so
+   they read as unavailable instead of borrowing the live hover. */
+.autotest-nav-item[aria-disabled="true"] {
+  color: var(--ds-text-muted);
+  cursor: default;
+}
+
+.autotest-nav-item:focus-visible {
+  outline: 2px solid var(--ds-focus);
+  outline-offset: 1px;
+}
+
+.autotest-nav-item.is-active {
+  background: var(--ds-bg-active);
+  font-weight: var(--font-weight-semibold);
+}
+
+.autotest-nav-item.is-back {
+  margin-top: 4px;
+  color: var(--ds-text-muted);
+}
+
+/* Pipeline step number: the page's own vocabulary, kept so the menu reads the same
+   way as the pipeline it drives. */
+.autotest-nav-step {
+  flex: none;
+  width: 22px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ds-text-muted);
+}
+
+.autotest-nav-item.is-active .autotest-nav-step {
+  color: var(--ds-text-primary);
+}
+
+/* Service maintenance sits at the foot of the column, out of the workflow. */
+.autotest-sidebar-footer {
+  margin-top: auto;
+  padding: 8px 0 2px;
+  border-top: 1px solid var(--ds-border-subtle);
+}
+
+.autotest-footer-action {
+  width: 100%;
+  height: 26px;
+  padding: 0 8px;
+  border: none;
+  border-radius: var(--radius-md, 8px);
+  background: transparent;
+  color: var(--ds-text-muted);
+  font-size: var(--text-sm);
+  text-align: left;
+  cursor: pointer;
+}
+
+.autotest-footer-action:hover:not(:disabled) {
+  background: var(--ds-bg-hover);
+  color: var(--ds-text-primary);
+}
+
+.autotest-footer-action:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.app-surface-autotest {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+  min-height: 0;
+  display: flex;
+}
+
+.app-surface-autotest[hidden] {
+  display: none;
+}
+
+.autotest-sidebar {
+  /* The chat sidebar's default width: two interfaces, one left column. */
+  flex: 0 0 275px;
+  width: 275px;
+  min-width: 0;
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--ds-bg-sidebar);
+  border-right: 1px solid var(--ds-border-subtle);
+}
+
+.autotest-sidebar-header {
+  flex: none;
+  height: 46px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 14px;
+  border-bottom: 1px solid var(--ds-border-subtle);
+}
+
+/* Collapsed: an icon column, the width the intent costs. It stays in flow (not
+   an overlay) so the embedded workbench keeps a stable, measurable rect. */
+.autotest-sidebar.is-collapsed {
+  flex: 0 0 44px;
+  width: 44px;
+  align-items: center;
+}
+
+.autotest-sidebar-rail {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding-top: 8px;
+}
+
+.autotest-sidebar-toggle {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: var(--radius-md, 8px);
+  background: transparent;
+  color: var(--ds-text-muted);
+  cursor: pointer;
+  transition:
+    background-color var(--motion-duration-fast) var(--motion-ease-out),
+    color var(--motion-duration-fast) var(--motion-ease-out);
+}
+
+.autotest-sidebar-toggle:hover {
+  background: var(--ds-bg-hover);
+  color: var(--ds-text-primary);
+}
+
+.autotest-sidebar-toggle:focus-visible {
+  outline: 2px solid var(--ds-focus);
+  outline-offset: 1px;
+}
+
+.autotest-sidebar-rail .autotest-service-dot {
+  width: 8px;
+  height: 8px;
+}
+
+.autotest-sidebar-title {
+  font-size: var(--text-md);
+  font-weight: var(--font-weight-semibold);
+  color: var(--ds-text-primary);
+}
+
+.autotest-sidebar-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 12px 16px;
+}
+
+.autotest-service-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: var(--radius-round, 999px);
+  background: var(--ds-text-faint);
+}
+
+.autotest-sidebar-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  margin-top: auto;
+}
+
+.autotest-main-pane {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+}
+
+.autotest-titlebar {
+  flex: none;
+  height: 46px;
+  display: flex;
+  align-items: center;
+  padding: 0 16px;
+}
+
+.autotest-titlebar-title {
+  font-size: var(--text-md);
+  color: var(--ds-text-secondary);
+}
+
+/* The rect the native workbench view is placed on. It keeps its own size when
+   the view is detached, so the placeholder and the embedded page share one
+   box and nothing jumps on attach. */
+.autotest-pane {
+  flex: 1 1 auto;
+  min-height: 0;
+  position: relative;
+  overflow: hidden;
+}
+
+.autotest-pane-placeholder {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 24px;
+  text-align: center;
+  color: var(--ds-text-secondary);
+}
+
+.autotest-pane-heading {
+  margin: 0;
+  font-size: var(--text-base);
+  font-weight: var(--font-weight-semibold);
+  color: var(--ds-text-primary);
+}
+
+.autotest-pane-detail {
+  margin: 0;
+  max-width: 460px;
+  font-size: var(--text-sm-plus);
+  line-height: var(--leading-chat);
+  color: var(--ds-text-muted);
+  word-break: break-word;
+}
+
+/* --- Editor surface ----------------------------------------------------
+ * Four columns in the reference's order: tasks, conversation, code, explorer,
+ * above a status bar. Column widths follow the reference's proportions and
+ * clamp so the code pane keeps a workable width on a narrow window.
+ * ---------------------------------------------------------------------- */
+
+.app-surface-editor {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.app-surface-editor[hidden] {
+  display: none;
+}
+
+.editor-tabbar {
+  flex: none;
+  height: 38px;
+  display: flex;
+  align-items: stretch;
+  padding: 0 8px;
+  border-bottom: 1px solid var(--ds-border-subtle);
+  background: var(--ds-bg-sidebar);
+}
+
+.editor-tabbar-tabs {
+  flex: none;
+  display: flex;
+  align-items: stretch;
+  border-right: 1px solid var(--ds-border-subtle);
+  margin-right: 8px;
+}
+
+.editor-tabbar-tab {
+  appearance: none;
+  border: none;
+  background: transparent;
+  padding: 0 12px;
+  font-size: var(--text-sm);
+  color: var(--ds-text-muted);
+  cursor: pointer;
+  border-bottom: 2px solid transparent;
+}
+
+.editor-tabbar-tab.is-active {
+  color: var(--ds-text-primary);
+  border-bottom-color: var(--ds-accent);
+}
+
+.editor-file-tabs {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: stretch;
+  overflow-x: auto;
+}
+
+.editor-file-tab {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 4px 0 10px;
+  border-right: 1px solid var(--ds-border-subtle);
+  color: var(--ds-text-muted);
+}
+
+.editor-file-tab.is-active {
+  color: var(--ds-text-primary);
+  background: var(--ds-bg-elevated, var(--ds-card));
+}
+
+.editor-file-tab-open {
+  appearance: none;
+  border: none;
+  background: transparent;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 0;
+  font-size: var(--text-sm);
+  color: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.editor-file-tab-close {
+  flex: none;
+}
+
+.editor-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+}
+
+.editor-body[data-editor-resizing="true"] {
+  cursor: col-resize;
+  user-select: none;
+}
+
+.editor-body[data-editor-resizing="true"] * {
+  cursor: col-resize !important;
+}
+
+/* Column widths: tasks ~10%, conversation ~22%, explorer ~14% of a wide
+   window, clamped so the code pane keeps its floor at every size. */
+.editor-tasks-pane,
+.editor-chat-pane,
+.editor-explorer-pane {
+  flex: none;
+  min-width: 0;
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--ds-bg-sidebar);
+}
+
+.editor-tasks-pane {
+  flex-basis: clamp(170px, 12vw, 240px);
+}
+
+.editor-chat-pane {
+  flex-basis: clamp(250px, 20vw, 380px);
+}
+
+.editor-explorer-pane {
+  flex-basis: clamp(200px, 15vw, 300px);
+}
+
+/* Every column boundary is a draggable vertical separator (pointer + keyboard;
+   double-click restores the CSS default width). The 7px hit area matches
+   EDITOR_RESIZER_WIDTH in editor-pane-layout.ts. */
+.editor-pane-resizer {
+  flex: 0 0 7px;
+  align-self: stretch;
+  min-width: 7px;
+  min-height: 0;
+  position: relative;
+  background: transparent;
+  cursor: col-resize;
+  touch-action: none;
+  outline: none;
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+}
+
+.editor-pane-resizer::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 3px;
+  width: 1px;
+  background: var(--ds-border-subtle);
+}
+
+.editor-pane-resizer:hover::before,
+.editor-pane-resizer:focus-visible::before,
+.editor-pane-resizer.is-dragging::before {
+  left: 2px;
+  width: 3px;
+  background: var(--ds-focus);
+}
+
+.editor-pane-header {
+  flex: none;
+  height: 40px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 10px;
+  border-bottom: 1px solid var(--ds-border-subtle);
+}
+
+.editor-pane-title {
+  font-size: var(--text-sm);
+  font-weight: var(--font-weight-semibold);
+  color: var(--ds-text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.editor-tasks-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: 6px;
+}
+
+.editor-task-row {
+  appearance: none;
+  border: none;
+  background: transparent;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 8px;
+  border-radius: var(--radius-md);
+  color: var(--ds-text-secondary);
+  font-size: var(--text-sm);
+  cursor: pointer;
+  text-align: left;
+}
+
+.editor-task-row:hover,
+.editor-task-row.is-active {
+  background: var(--ds-bg-hover, var(--ds-accent-soft, var(--ds-accent)));
+  color: var(--ds-text-primary);
+}
+
+.editor-task-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.editor-task-meta {
+  flex: none;
+  font-size: var(--text-xs);
+  color: var(--ds-text-muted);
+}
+
+.editor-chat-messages {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.editor-chat-message {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
+  border-radius: var(--radius-md);
+  background: var(--ds-card);
+}
+
+.editor-chat-message.is-user {
+  align-self: flex-end;
+  max-width: 92%;
+  background: var(--ds-accent-soft, var(--ds-accent));
+}
+
+.editor-chat-message.is-assistant {
+  align-self: stretch;
+}
+
+.editor-chat-role {
+  font-size: var(--text-xs);
+  color: var(--ds-text-muted);
+}
+
+.editor-chat-message p {
+  margin: 0;
+  font-size: var(--text-sm);
+  line-height: var(--leading-chat);
+  color: var(--ds-text-primary);
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 12;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.editor-chat-composer {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px;
+  border-top: 1px solid var(--ds-border-subtle);
+}
+
+.editor-chat-input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.editor-main-pane {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--ds-bg-sidebar);
+}
+
+.editor-breadcrumbs {
+  flex: none;
+  height: 30px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 14px;
+  font-size: var(--text-xs);
+  color: var(--ds-text-muted);
+  border-bottom: 1px solid var(--ds-border-subtle);
+}
+
+.editor-breadcrumbs-path {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* Saves the active file through the host's contained write (ADR 0500); quiet
+   while the tab is clean so it reads as an action on the file, not as part of
+   its path. */
+.editor-breadcrumbs-quick-open,
+.editor-breadcrumbs-save {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  font-size: var(--text-xs);
+  color: var(--ds-text-muted);
+}
+
+.editor-breadcrumbs-quick-open:hover:not(:disabled),
+.editor-breadcrumbs-save:hover:not(:disabled) {
+  color: var(--ds-text-primary);
+}
+
+.editor-breadcrumbs-quick-open:disabled,
+.editor-breadcrumbs-save:disabled {
+  opacity: 0.4;
+}
+
+.editor-code-area {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+}
+
+.editor-code-empty {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* Monaco owns its own container size; the pane only offers it the full box. */
+.editor-monaco {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+}
+
+.editor-file-tab-dirty {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-round);
+  background: var(--ds-accent);
+}
+
+.editor-explorer-tabs {
+  flex: none;
+  display: flex;
+  align-items: stretch;
+  border-bottom: 1px solid var(--ds-border-subtle);
+}
+
+.editor-explorer-tab {
+  appearance: none;
+  border: none;
+  background: transparent;
+  flex: 1 1 0;
+  padding: 8px 0;
+  font-size: var(--text-xs);
+  color: var(--ds-text-muted);
+  cursor: pointer;
+  border-bottom: 2px solid transparent;
+}
+
+.editor-explorer-tab.is-active {
+  color: var(--ds-text-primary);
+  border-bottom-color: var(--ds-accent);
+}
+
+.editor-explorer-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.editor-tree-toolbar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 2px;
+  padding: 2px 4px 6px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--ds-border-subtle);
+}
+
+.editor-tree-row-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.editor-tree-row {
+  appearance: none;
+  border: none;
+  background: transparent;
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  border-radius: var(--radius-md);
+  color: var(--ds-text-secondary);
+  font-size: var(--text-sm);
+  cursor: pointer;
+  text-align: left;
+}
+
+.editor-tree-actions {
+  position: absolute;
+  right: 2px;
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  padding-left: 8px;
+  background: var(--ds-bg-sidebar);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.editor-tree-row-wrap:hover .editor-tree-actions,
+.editor-tree-row-wrap:focus-within .editor-tree-actions {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.editor-tree-action {
+  padding: 2px 4px;
+  color: var(--ds-text-muted);
+}
+
+.editor-tree-action:hover {
+  color: var(--ds-text-primary);
+}
+
+.editor-tree-row:hover,
+.editor-tree-row.is-active {
+  background: var(--ds-bg-hover, var(--ds-accent-soft, var(--ds-accent)));
+  color: var(--ds-text-primary);
+}
+
+.editor-tree-indent {
+  width: 12px;
+  flex: none;
+}
+
+.editor-tree-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.editor-outline-row {
+  appearance: none;
+  border: none;
+  background: transparent;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: var(--radius-md);
+  color: var(--ds-text-secondary);
+  font-size: var(--text-sm);
+  cursor: pointer;
+  text-align: left;
+}
+
+.editor-outline-row:hover {
+  background: var(--ds-bg-hover, var(--ds-accent-soft, var(--ds-accent)));
+  color: var(--ds-text-primary);
+}
+
+.editor-outline-line {
+  flex: none;
+  font-size: var(--text-xs);
+  color: var(--ds-text-muted);
+}
+
+.editor-info-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 4px 6px;
+}
+
+.editor-info-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 2px;
+  border-bottom: 1px solid var(--ds-border-subtle);
+  font-size: var(--text-sm);
+}
+
+.editor-info-key {
+  flex: none;
+  color: var(--ds-text-muted);
+}
+
+.editor-info-value {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ds-text-secondary);
+  text-align: right;
+}
+
+.editor-quick-open-dialog {
+  width: min(100%, 520px);
+  padding: 10px;
+}
+
+.editor-quick-open-input {
+  width: 100%;
+}
+
+.editor-quick-open-results {
+  max-height: 320px;
+  overflow-y: auto;
+  margin-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.editor-quick-open-row {
+  appearance: none;
+  width: 100%;
+  border: none;
+  border-radius: var(--radius-md);
+  background: transparent;
+  padding: 6px 8px;
+  text-align: left;
+  font: inherit;
+  font-size: var(--text-sm);
+  color: var(--ds-text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.editor-quick-open-row.is-active,
+.editor-quick-open-row:hover {
+  background: var(--ds-bg-hover, var(--ds-accent-soft, var(--ds-accent)));
+  color: var(--ds-text-primary);
+}
+
+/* Git view in the explorer column (read-only working-tree status). */
+.editor-git-panel {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.editor-git-header {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 2px 4px 6px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--ds-border-subtle);
+}
+
+.editor-git-branch {
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--text-sm);
+  color: var(--ds-text-primary);
+}
+
+.editor-git-branch > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.editor-git-list {
+  flex: none;
+  max-height: 45%;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.editor-git-diff-wrap {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--ds-border-subtle);
+}
+
+.editor-git-diff-title {
+  flex: none;
+  margin-bottom: 4px;
+  font-size: var(--text-xs);
+  color: var(--ds-text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.editor-git-diff {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  margin: 0;
+  font-family: ui-monospace, "SFMono-Regular", Consolas, monospace;
+  font-size: 11px;
+  line-height: 1.5;
+  white-space: pre;
+  color: var(--ds-text-secondary);
+}
+
+.editor-git-diff-line {
+  display: block;
+  padding: 0 4px;
+}
+
+.editor-git-diff-line.is-add {
+  background: var(--ds-diff-add-bg);
+  color: var(--ds-diff-add-ink);
+}
+
+.editor-git-diff-line.is-del {
+  background: var(--ds-diff-del-bg);
+  color: var(--ds-diff-del-ink);
+}
+
+.editor-git-diff-line.is-hunk,
+.editor-git-diff-line.is-header {
+  color: var(--ds-text-muted);
+}
+
+.editor-git-line-decoration {
+  border-left: 2px solid var(--ds-diff-add);
+  margin-left: 4px;
+}
+
+.editor-git-badge {
+  flex: none;
+  font-size: var(--text-xs);
+  color: var(--ds-text-muted);
+}
+
+.editor-statusbar-changes {
+  appearance: none;
+  border: none;
+  background: transparent;
+  padding: 0;
+  font: inherit;
+  color: var(--ds-accent);
+  cursor: pointer;
+}
+
+.editor-statusbar-changes:hover {
+  text-decoration: underline;
+}
+
+.editor-statusbar {
+  flex: none;
+  height: 26px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 0 12px;
+  border-top: 1px solid var(--ds-border-subtle);
+  background: var(--ds-bg-sidebar);
+  font-size: var(--text-xs);
+  color: var(--ds-text-muted);
+}
+
+.editor-statusbar-branch {
+  color: var(--ds-text-secondary);
+}
+
+.editor-statusbar-item {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.editor-statusbar-spacer {
+  flex: 1 1 auto;
+}
+
+.editor-statusbar-error {
+  color: var(--ds-error);
+}
+
+.editor-unsaved-dialog {
+  width: min(100%, 460px);
+}
+
+.editor-conflict-dialog {
+  width: min(100%, 480px);
+}
+
+.editor-name-dialog {
+  width: min(100%, 420px);
+  padding: 16px;
+}
+
+.editor-name-title {
+  margin: 0 0 12px;
+  font-size: var(--text-lg);
+  color: var(--ds-text-primary);
+}
+
+.editor-name-label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: var(--text-sm);
+  color: var(--ds-text-secondary);
+}
+
+.editor-name-input {
+  width: 100%;
+}
+
+.editor-name-body {
+  margin: 0 0 12px;
+  font-size: var(--text-sm);
+  color: var(--ds-text-secondary);
+  line-height: 1.5;
+}
+
+.editor-unsaved-error {
+  margin: 8px 0 0;
+  color: var(--ds-error);
+  font-size: var(--text-sm-plus);
+}
+
+.editor-pane {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+}
+
+.editor-pane-detail {
+  margin: 0;
+  max-width: 460px;
+  text-align: center;
+  font-size: var(--text-sm-plus);
+  line-height: var(--leading-chat);
+  color: var(--ds-text-muted);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .autotest-sidebar-toggle {
+    transition: none;
+  }
+}

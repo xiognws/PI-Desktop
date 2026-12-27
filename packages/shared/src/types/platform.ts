@@ -13,6 +13,16 @@ export type AppVersionInfo = {
   arch: string;
 };
 
+/**
+ * Build-time feature switches resolved by the Electron main process from the
+ * environment the app was packaged with. A disabled feature hides its entry
+ * points and refuses its IPC channels.
+ */
+export type AppFeatures = {
+  /** AutoTest workbench: local test-automation runner, UI and plugin bridge. */
+  autotest: boolean;
+};
+
 export type HostHealth = {
   ok: boolean;
   protocolVersion: number;

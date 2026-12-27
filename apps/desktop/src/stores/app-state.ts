@@ -163,11 +163,44 @@ export type SkillReviewNotice = {
   afterMessageId?: string;
 };
 
+/**
+ * Where the embedded AutoTest workbench page is, as last read from it.
+ *
+ * The page runs in its own process and owns its router; the workbench window
+ * polls the route and publishes it here so the window's status band can name
+ * the project and the pipeline step without reaching into that page.
+ */
+export type AutotestRoute = {
+  projectId: string;
+  view: string;
+  projectName: string;
+};
+
+/**
+ * Liveness of the AutoTest runner service, owned by the window rather than the
+ * surface: the status band and the workbench window both read this row, so
+ * opening a second view cannot leave two versions of "is the service up".
+ * `idle` means nothing has asked the service anything yet.
+ */
+export type AutotestServiceState = {
+  status: "idle" | "starting" | "ready" | "failed";
+  port?: number;
+  error?: string;
+};
+
 export type AppState = {
   ready: boolean;
   version?: AppVersionInfo;
   healthOk: boolean;
   settings?: AppSettings;
+  /**
+   * AutoTest runner liveness and the project the workbench last opened. Absent
+   * when this build has no AutoTest workbench (`AppFeatures.autotest` false).
+   */
+  autotestService: AutotestServiceState;
+  autotestRoute: AutotestRoute | null;
+  /** Whether the AutoTest surface's own sidebar is collapsed. */
+  autotestSidebarCollapsed: boolean;
   sessions: SessionSummary[];
   /** Renderer-owned conversation presentation metadata. */
   sessionMeta: Record<string, SessionMeta>;
@@ -473,6 +506,18 @@ export type AppState = {
   closeSettings: () => void;
   /** Open the Settings dialog on `tab`, even when that tab is already shown. */
   setSettingsTab: (tab: AppState["settingsTab"]) => void;
+  /**
+   * Collapse or expand the AutoTest surface's own sidebar.
+   *
+   * The preference is persisted because the surface is re-mounted on every
+   * surface switch, and an un-persisted flag would pop the sidebar back open
+   * each time the user came back.
+   */
+  setAutotestSidebarCollapsed: (collapsed: boolean) => void;
+  /** Publish the AutoTest runner's liveness to the window. */
+  setAutotestService: (service: AutotestServiceState) => void;
+  /** Publish where the AutoTest workbench page currently is. */
+  setAutotestRoute: (route: Partial<AutotestRoute>) => void;
   setSettingsAnchor: (key: string | null) => void;
   navBack: () => void;
   navForward: () => void;

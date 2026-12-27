@@ -41,5 +41,7 @@
 @import "./plugins.css";
 @import "./plugin-pages.css";
 @import "./extensions.css";
+@import "./surfaces.css";
+@import "./autotest-native.css";
 @import "./plugin-launcher.css";
 @import "./responsive.css";

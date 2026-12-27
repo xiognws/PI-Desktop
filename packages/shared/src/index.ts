@@ -104,3 +104,4 @@ export * from "./browser-cookies.js";
 export * from "./session-experts.js";
 export { appendLocalFileReferenceContext } from "./local-file-references.js";
 export * from "./skill-review.js";
+export * from "./surfaces.js";
