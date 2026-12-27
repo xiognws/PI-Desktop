@@ -1,7 +1,7 @@
 import { registerSessionModelIpc } from "./session-model-ipc";
 import { join } from "node:path";
 import { dialog, shell, type BrowserWindow, type IpcMain, type IpcMainInvokeEvent } from "electron";
-import { err, ErrorCodes, IPC, ok, type LifecycleDialogChoice, type ModelInfo, type Result } from "@pi-desktop/shared";
+import { err, ErrorCodes, IPC, ok, type AppFeatures, type LifecycleDialogChoice, type ModelInfo, type Result } from "@pi-desktop/shared";
 import type { AgentHostBridge } from "../agent-host-bridge";
 import type { AgentSidecar } from "../agent-sidecar";
 import type { HostProcess } from "../host-process";
@@ -119,6 +119,8 @@ export type RegisterIpcDependencies = {
   markLifecycleDialogRendererReady: (window: BrowserWindow) => boolean;
   respondLifecycleDialog: (senderWindowId: number, requestId: unknown, choice: LifecycleDialogChoice) => boolean;
   [name: string]: any;
+  /** Optional surfaces this build carries, resolved once at startup. */
+  appFeatures: AppFeatures;
   /**
    * AutoTest workbench: the local runner service and its window, present only
    * when this build was packaged `--with-autotest`.
@@ -159,6 +161,7 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     openPluginMarket,
     safeOpenExternal,
     updater,
+    appFeatures,
     dataDir,
     activeTurns,
     completionNoticeTurns,
@@ -317,6 +320,7 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     togglePluginLauncher,
     safeOpenExternal,
     updater,
+    appFeatures,
   });
   registerStorageIpc({ registrar, getMainWindow, restart: dependencies.restartForStorage });
   registerBrowserCookiesIpc({ registrar, getHost });

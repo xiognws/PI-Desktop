@@ -996,6 +996,47 @@
   color: var(--ds-text-primary);
 }
 
+/* AutoTest entry: an optional surface, offered above the market list. */
+.plugins-autotest-entry {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px 16px;
+  flex-wrap: wrap;
+  padding: 12px 14px;
+  border: 1px solid var(--ds-border-default);
+  border-radius: var(--radius-md);
+  background: var(--ds-bg-hover);
+}
+
+.plugins-autotest-entry-copy {
+  flex: 1 1 320px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.plugins-autotest-entry-title {
+  margin: 0;
+  color: var(--ds-text-primary);
+  font-size: var(--text-md);
+  font-weight: var(--font-weight-semibold);
+}
+
+.plugins-autotest-entry-description {
+  margin: 0;
+  color: var(--ds-text-muted);
+  font-size: var(--text-xs);
+  line-height: var(--leading-relaxed);
+}
+
+.plugins-autotest-entry-error {
+  margin: 0;
+  color: var(--ds-error);
+  font-size: var(--text-xs);
+}
+
 /* Browse bar: category chips on the left, sort pills on the right. */
 .plugins-browse-bar {
   display: flex;

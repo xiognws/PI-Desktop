@@ -3036,6 +3036,12 @@ sklm: {
     moreActions: "更多操作",
     tabInstalled: "已安装",
     tabMarket: "插件市场",
+    autotestEntryTitle: "AutoTest 工作台",
+    autotestEntryDescription:
+      "在独立窗口中运行并查看本仓库的自动化测试，含实时进度、运行历史与生成的报告。",
+    autotestEntryOpen: "打开工作台",
+    autotestEntryOpening: "正在打开…",
+    autotestEntryFailed: "AutoTest 工作台未能打开。请查看应用日志后重试。",
     browseMarket: "浏览市场",
     checkUpdates: "检查更新",
     applyAutoUpdates: "应用自动更新",

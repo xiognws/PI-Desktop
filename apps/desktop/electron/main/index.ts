@@ -1266,8 +1266,9 @@ function registerIpc() {
     liveCallService,
     liveVoiceWidget,
     expertServices,
+    appFeatures,
     // AutoTest is optional: a build without the workbench stops the IPC bridge
-    // and the menu entry from existing at all.
+    // and the plugin-market entry from existing at all.
     autotest:
       autotestService && autotestWorkbench
         ? {
