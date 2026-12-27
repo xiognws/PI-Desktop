@@ -49,8 +49,7 @@
     "agent.complete",
     "session.read.all",
     "session.autoTitle",
-    "composer.suggest",
-    "agent.modelContext"
+    "composer.suggest"
   ],
   "engines": {
     "piDesktop": ">=0.25.0-beta.2"
