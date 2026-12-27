@@ -1,7 +1,14 @@
 'use strict';
 
+const MAX_VIEW_SESSIONS = 8;
+const MAX_SUGGEST_SESSIONS = 20;
+const SUGGEST_TTL_MS = 10 * 60 * 1000;
+const CONTEXT_POLL_ATTEMPTS = 6;
+const CONTEXT_POLL_INTERVAL_MS = 150;
+
 let viewContext = new Map();
 let sessionModels = new Map();
+let lastSuggestion = new Map();
 let serial = 0;
 let stopped = false;
 let settings = {};
@@ -17,7 +24,7 @@ function context(messages) {
     if (!['user', 'assistant'].includes(m.role)) continue;
     const s = String(m.content || '').slice(-Math.min(5000, left));
     if (s) {
-      out.unshift({ role: m.role, content: s });
+      out.unshift({ id: m.id, role: m.role, content: s });
       left -= s.length;
     }
     if (left <= 0 || out.length >= 12) break;
@@ -31,20 +38,87 @@ function clean(t) {
   return t.replace(/^["“]|["”]$/g, '').replace(/\s+/g, ' ').slice(0, 200);
 }
 
+function drop(reason, detail) {
+  console.log('[next-reply]', JSON.stringify({ state: 'dropped', reason, ...(detail ? { detail } : {}) }));
+}
+
+function rememberViewContext(sessionId, value) {
+  viewContext.delete(sessionId);
+  viewContext.set(sessionId, value);
+  while (viewContext.size > MAX_VIEW_SESSIONS) viewContext.delete(viewContext.keys().next().value);
+}
+
+function clearSuggestion(sessionId) {
+  if (sessionId === undefined) lastSuggestion.clear();
+  else lastSuggestion.delete(String(sessionId));
+}
+
+function rememberSuggestion(sessionId, messageId, text) {
+  lastSuggestion.delete(sessionId);
+  lastSuggestion.set(sessionId, { sessionId, messageId, text, createdAt: Date.now() });
+  while (lastSuggestion.size > MAX_SUGGEST_SESSIONS) lastSuggestion.delete(lastSuggestion.keys().next().value);
+}
+
+function readSuggestion(sessionId) {
+  const entry = lastSuggestion.get(String(sessionId || ''));
+  if (!entry) return null;
+  if (Date.now() - entry.createdAt > SUGGEST_TTL_MS) {
+    lastSuggestion.delete(entry.sessionId);
+    return null;
+  }
+  return { sessionId: entry.sessionId, messageId: entry.messageId, text: entry.text, createdAt: entry.createdAt };
+}
+
+async function waitForViewContext(sessionId, token) {
+  for (let attempt = 0; attempt < CONTEXT_POLL_ATTEMPTS; attempt++) {
+    const found = viewContext.get(sessionId);
+    if (found) return { aborted: false, value: found };
+    if (stopped || serial !== token) return { aborted: true };
+    await new Promise(r => setTimeout(r, CONTEXT_POLL_INTERVAL_MS));
+  }
+  return { aborted: false, value: viewContext.get(sessionId) };
+}
+
 async function suggest(event, manual = false) {
-  if (stopped || (settings.enabled === false && !manual) || (event?.reason && event.reason !== 'completed')) return;
+  if (stopped || (settings.enabled === false && !manual) || (event?.reason && event.reason !== 'completed')) {
+    drop('disabled', manual ? 'settings-disabled' : String(event?.reason || 'settings-disabled'));
+    return;
+  }
   const active = await pi.session.getActive();
-  if (!active || active.activeTurn || (event && active.sessionId !== event.sessionId)) return;
+  if (!active) {
+    drop('no-active');
+    return;
+  }
+  if (active.activeTurn) {
+    drop('active-turn', active.sessionId);
+    return;
+  }
+  if (event && active.sessionId !== event.sessionId) {
+    drop('session-mismatch', `${event.sessionId}->${active.sessionId}`);
+    return;
+  }
   const key = event?.turnId;
-  if (key && seen.has(key)) return;
+  if (key && seen.has(key)) {
+    drop('duplicate-turn', key);
+    return;
+  }
   if (key) {
     seen.add(key);
     if (seen.size > 100) seen.delete(seen.values().next().value);
   }
+  clearSuggestion(active.sessionId);
   const token = ++serial;
   await new Promise(r => setTimeout(r, 350));
-  const data = viewContext.get(active.sessionId);
-  if (!data) return;
+  const wait = await waitForViewContext(active.sessionId, token);
+  if (wait.aborted) {
+    drop('stale', active.sessionId);
+    return;
+  }
+  const data = wait.value;
+  if (!data) {
+    drop('no-context', active.sessionId);
+    return;
+  }
   const catalog = await pi.models.list();
   const selected = catalog.find(
     m => data.modelLabel && [m.modelId, m.label, m.alias].filter(Boolean).includes(data.modelLabel)
@@ -55,10 +129,18 @@ async function suggest(event, manual = false) {
     modelKey: sessionModels.get(active.sessionId) || selected?.key || catalog.find(m => m.isDefault)?.key
   };
   const modelKey = String(settings.modelKey || ctx.modelKey || '');
-  if (!modelKey) return;
+  if (!modelKey) {
+    drop('no-model', active.sessionId);
+    return;
+  }
   const messages = context(ctx.messages);
-  if (!messages.length || messages.at(-1).role !== 'assistant') return;
+  if (!messages.length || messages.at(-1).role !== 'assistant') {
+    drop('no-messages', active.sessionId);
+    return;
+  }
+  const suggestionMessageId = messages.at(-1).id ?? null;
   last = { state: 'generating', sessionId: ctx.sessionId, startedAt: Date.now() };
+  const startedAt = last.startedAt;
   try {
     const result = await pi.agent.complete({
       modelKey,
@@ -67,12 +149,19 @@ async function suggest(event, manual = false) {
       messages: [{ role: 'user', content: JSON.stringify(messages) }],
       includeSessionContext: false
     });
-    if (stopped || serial !== token) return;
+    if (stopped || serial !== token) {
+      drop('stale', 'superseded');
+      return;
+    }
     const now = await pi.session.getActive();
-    if (now?.sessionId !== ctx.sessionId || now.activeTurn) return;
+    if (now?.sessionId !== ctx.sessionId) {
+      drop('session-mismatch', `after-complete:${ctx.sessionId}->${now?.sessionId || 'none'}`);
+      return;
+    }
     const text = clean(result.text);
     if (!text) {
       last = { state: 'no-suggestion' };
+      drop('no-suggestion', ctx.sessionId);
       return;
     }
     const shown = await pi.composer.suggest({
@@ -81,7 +170,8 @@ async function suggest(event, manual = false) {
       text,
       ttlMs: 120000
     });
-    last = { state: 'done', ...shown, elapsedMs: Date.now() - last.startedAt };
+    rememberSuggestion(ctx.sessionId, suggestionMessageId, text);
+    last = { state: 'done', ...shown, elapsedMs: Date.now() - startedAt };
     console.log('[next-reply]', JSON.stringify(last));
   } catch (e) {
     last = { state: 'error', error: String(e.message || e) };
@@ -93,12 +183,14 @@ async function onRendererCall(method, args) {
   if (method === 'context.update') {
     const a = await pi.session.getActive();
     if (a?.sessionId !== args?.sessionId) return { ok: false };
-    viewContext.clear();
-    viewContext.set(args.sessionId, {
+    rememberViewContext(args.sessionId, {
       messages: context(args.messages || []),
       modelLabel: String(args.modelLabel || '')
     });
     return { ok: true };
+  }
+  if (method === 'suggestion.get') {
+    return readSuggestion(args?.sessionId);
   }
   throw Error('Unknown method');
 }
@@ -109,10 +201,14 @@ async function onLoad() {
   pi.events.on('plugin:settingsChanged', async () => {
     settings = await pi.plugin.getSettings();
     serial++;
-    if (settings.enabled === false) await pi.composer.clearSuggestion();
+    if (settings.enabled === false) {
+      clearSuggestion();
+      await pi.composer.clearSuggestion();
+    }
   });
-  pi.events.on('session:activated', () => {
+  pi.events.on('session:activated', e => {
     serial++;
+    if (e?.sessionId) clearSuggestion(e.sessionId);
   });
   pi.events.on('session:modelChanged', e => {
     sessionModels.set(e.sessionId, e.modelKey);
@@ -130,6 +226,7 @@ async function onLoad() {
 async function onUnload() {
   stopped = true;
   serial++;
+  clearSuggestion();
   await pi.composer.clearSuggestion();
 }
 
