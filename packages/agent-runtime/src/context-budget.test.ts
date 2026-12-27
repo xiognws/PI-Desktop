@@ -166,7 +166,9 @@ describe("contextBudgetFor", () => {
     });
 
     expect(budget.hardLimit).toBe(996_147);
-    expect(budget.autoCompactAt).toBe(891_290);
+    // Tier cap (>=1M -> 300K): without it a 1M window would carry ~199K
+    // tokens forward and every later reply would re-read them.
+    expect(budget.autoCompactAt).toBe(300_000);
     // Without the cap a 1M window would carry ~199K tokens forward.
     expect(budget.keepRecentTokens).toBe(COMPACTION_MAX_KEEP_RECENT_TOKENS);
   });

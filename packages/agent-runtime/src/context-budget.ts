@@ -210,10 +210,19 @@ export function contextBudgetLimitsFor(
   );
   const requestHeadroom = Math.min(inputLimit - 1, safetyReserve);
   const hardLimit = Math.max(1, inputLimit - requestHeadroom);
-  const autoCompactAt = Math.max(
+  const strategyThreshold = Math.max(
     1,
     Math.min(builtinAutoCompactionThresholdFor(inputLimit, strategy), hardLimit),
   );
+  // Token-economy tier cap (see piDesktopAutoCompactionTriggerCap): large
+  // windows compact early so later turns stop re-reading the whole
+  // transcript. Keys on the model's context window; PI-Desktop strategy only.
+  const cap =
+    resolveBuiltinContextStrategy(strategy) === DEFAULT_CONTEXT_STRATEGY
+      ? piDesktopAutoCompactionTriggerCap(contextWindow)
+      : null;
+  const autoCompactAt =
+    cap === null ? strategyThreshold : Math.max(1, Math.min(strategyThreshold, cap));
   const keepRecentTokens = Math.min(
     Math.max(
       COMPACTION_MIN_KEEP_RECENT_TOKENS,
