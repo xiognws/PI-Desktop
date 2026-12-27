@@ -124,7 +124,19 @@ const HOST_PROXY_ALLOWED = new Set([
   "session.fork",
   "session.queuePush",
   "session.queuePrioritize",
+  // Durable memory: the agent-runtime memory tool and the per-turn recall
+  // injection both route through these. host-core already implements them, so
+  // omitting them here rejected every memory read and write with
+  // "host method not allowed from sidecar".
+  "memory.remember",
+  "memory.recall",
+  "memory.update",
+  "memory.forget",
+  "memory.mark_used",
 ]);
+
+/** Read-only view of the sidecar host-method allowlist, for regression tests. */
+export const HOST_PROXY_ALLOWED_METHODS: ReadonlySet<string> = HOST_PROXY_ALLOWED;
 
 /** Host-side answers for Session Expert reverse-RPC methods from the sidecar. */
 export type ExpertSidecarBridge = {
