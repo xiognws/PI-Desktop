@@ -399,19 +399,17 @@ no eligible rows the sidebar does not request the collaboration list.
   `aria-busy` mark the wait, the composer stays non-interactive so a prompt cannot
   reach the session being left, and the destination session id is never paired
   with another session's messages. The destination is then revealed at its final
-  record without a top-of-history or empty-home flash on a first visit. An
-  evicted session instead restores its runtime reading bookmark: message id,
-  viewport offset, mounted-window budget, and explicit disclosure choices.
-  Reading bookmarks outlive DOM eviction and project switches, but not a
-  renderer/app restart; deleting the session releases them. If the bookmarked
-  message is outside the loaded page, read a bounded range around it using the
-  existing history API, without search focus or highlighting. If it is loaded
-  but outside the mounted row window, first restore the saved absolute scroll
-  offset; the user can grow the window to reach the anchor. Revalidation must
-  not replace that reading range with the latest page. Real scroll input, search
-  navigation, return-to-latest, and send/retry/regenerate take priority over
-  restoration; obsolete reads cannot reclaim the viewport. A missing anchor
-  falls back to latest, and read failures use the existing error notification.
+  record without a top-of-history or empty-home flash on a first visit. Entering
+  a session always reveals its live tail: a previously read position is never
+  restored, neither from a retained pane nor from the runtime bookmark store, so
+  switching back to a session cannot silently park the transcript mid-history.
+  The mounted window therefore starts collapsed to its minimum and tail-follow
+  starts pinned; only an explicit search navigation, unread later pages, or
+  deliberate upward scrolling may move the viewport off the tail. Retained panes
+  keep their live scroll offset for the duration of the switch itself, but that
+  offset is not treated as a reading position to restore. Bookmarks are still
+  captured so later turns can respect an explicit historical view within the
+  same visit; they no longer drive what a session entry displays.
 - New Task is not a cold switch. Creating a session reveals the empty home on
   the first frame (the previous conversation and retained panes clear before
   `session.create`). Reusing the target group's latest empty session commits
@@ -915,7 +913,8 @@ of their own targets.
 - Background sessions continue without adding progress chrome to the visible
   session or moving focus. Reduced motion therefore has no progress-card
   transitions to preserve.
-- A restored reading range that has reached the canonical live tail presents
+- A session entered at its live tail, or an explicit historical reading view that
+  is scrolled to the canonical live tail, presents
   the session's running phase, elapsed time, and interaction waits normally.
   Runtime `isRunning` state remains real rather than being faked stopped by a
   historical reading view; keeping a reading bookmark does not mean the turn has
