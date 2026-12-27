@@ -18,7 +18,6 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { connectControl, connectRenderer } from "../apps/desktop/test/e2e/plugin-ui-slots/clients.mjs";
 import { drive } from "../apps/desktop/test/e2e/plugin-ui-slots/drive.mjs";
-import { enhancementsScenario } from "../apps/desktop/test/e2e/plugin-ui-slots/enhancements.mjs";
 import { seed } from "../apps/desktop/test/e2e/plugin-ui-slots/seed.mjs";
 import { startStubModel } from "../apps/desktop/test/e2e/plugin-ui-slots/stub-model.mjs";
 import { assertDesktopBuild, pluginWindowArgs, repositoryRoot, resolveElectronBinary } from "./e2e/boot.mjs";
@@ -136,9 +135,7 @@ async function main() {
   assertDesktopBuild(root);
   mkdirSync(runRoot, { recursive: true });
 
-  const scenario = process.argv.includes("--enhancements")
-    ? enhancementsScenario(dataDir, !process.argv.includes("--memory-off"), process.argv.includes("--ptc")) : null;
-  const stub = await startStubModel(scenario?.respond);
+  const stub = await startStubModel();
   let electron;
   let renderer;
   try {
@@ -146,10 +143,10 @@ async function main() {
       hostBin,
       dataDir,
       runRoot,
-      labDir: scenario ? null : join(root, "examples", "plugins", "ui-slots-lab"),
+      labDir: join(root, "examples", "plugins", "ui-slots-lab"),
       stubPort: stub.port,
     });
-    scenario?.seedMemory(project);
+
     const mcpPort = await freePort();
     const cdpPort = await freePort();
     electron = launchElectron(electronBinary, hostBin, mcpPort, cdpPort);
@@ -161,8 +158,7 @@ async function main() {
       timer = setTimeout(() => reject(new Error(`drive exceeded ${timeoutMs}ms`)), timeoutMs);
     });
     try {
-      const journey = scenario?.drive ?? drive;
-      await Promise.race([journey({ control, renderer, check, project }), budget]);
+      await Promise.race([drive({ control, renderer, check, project }), budget]);
     } finally {
       clearTimeout(timer);
       const shot = join(runRoot, "final.png");
