@@ -56,6 +56,30 @@ An explicit `scope: "personal"` stays available because personal knowledge is
 not tied to a project. The tool is registered in agent mode only, and is skipped
 when a plugin already declares a tool named `knowledge`.
 
+### A correction is a new record
+
+Because the database is the authority, a record is never edited in place.
+Rewriting `content` would destroy the only copy of what this codebase believed
+before, and a later reader could no longer tell that a rule changed rather than
+always having read that way.
+
+`knowledge.records.save` accepts an optional `supersedes: [id, ...]`. The new row
+is inserted first, then each listed row of the same project is retired with
+`status = 'superseded'` and `superseded_by = <new id>`.
+
+What that shape buys:
+
+- all three retrieval paths (the `LIKE` tier, the record FTS tier, and the
+  segmented index) carry `COALESCE(superseded_by, 0) = 0`, so a retired record
+  stops surfacing in results without being deleted;
+- history stays inspectable, and restoring an earlier answer means clearing
+  `superseded_by`, not reconstructing text;
+- retiring is idempotent and project-bounded, so a guessed id cannot retire
+  another project's knowledge;
+- the columns are added by `ensure_knowledge_tables` on open, the same
+  idempotent path `sha256` already uses, so existing databases upgrade in place
+  with no manual step and no schema-version bump.
+
 ## Consequences
 
 - One backup, one migration chain, one schema version. Knowledge data inherits

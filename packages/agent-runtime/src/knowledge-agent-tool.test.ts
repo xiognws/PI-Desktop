@@ -9,7 +9,7 @@ interface Call {
 
 function stubHost(
   projects: Array<{ id: number; path: string }>,
-  saved: { id?: number } = { id: 7 },
+  saved: { id?: number; superseded?: number } = { id: 7 },
 ) {
   const calls: Call[] = [];
   const host: KnowledgeToolHost = {
@@ -129,5 +129,34 @@ describe("createKnowledgeTool", () => {
 
     expect(calls.length).toBe(0);
     expect((result as { isError?: boolean }).isError).toBe(true);
+  });
+
+  it("retires the records it replaces and reports the count", async () => {
+    const { host, calls } = stubHost([{ id: 4, path: "E:\\proj" }], {
+      id: 42,
+      superseded: 2,
+    });
+    const tool = createKnowledgeTool(host, { projectPath: "E:\\proj" });
+
+    const result = await tool.execute("call-7", {
+      title: "Host owns SQLite",
+      content: "Only host-core opens pi.sqlite.",
+      supersedes: [9, 0, 11],
+    });
+
+    const save = calls.find((call) => call.method === "knowledge.records.save");
+    expect(save?.params).toMatchObject({ supersedes: [9, 11] });
+    expect(textOf(result)).toContain("#42");
+    expect(textOf(result)).toContain("retired 2 earlier record(s)");
+  });
+
+  it("omits supersedes when nothing is being replaced", async () => {
+    const { host, calls } = stubHost([{ id: 4, path: "E:\\proj" }]);
+    const tool = createKnowledgeTool(host, { projectPath: "E:\\proj" });
+
+    await tool.execute("call-8", { title: "t", content: "c", supersedes: [] });
+
+    const save = calls.find((call) => call.method === "knowledge.records.save");
+    expect(save?.params).not.toHaveProperty("supersedes");
   });
 });

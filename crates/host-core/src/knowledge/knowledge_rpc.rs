@@ -110,6 +110,22 @@ fn parse_tags(raw: &str) -> Vec<String> {
         .collect()
 }
 
+/// Reads a JSON array of record ids, ignoring anything that is not a positive
+/// integer. Used by `records.save` to retire the records a new one replaces.
+fn int_array_param(params: &Value, key: &str) -> Vec<i64> {
+    params
+        .get(key)
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(|item| item.as_i64())
+                .filter(|id| *id > 0)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
 /// Import the plugin knowledge base (`<project>/.workflow/knowhow/*.md`)
 /// into a scope.
 ///
@@ -712,7 +728,11 @@ pub(crate) async fn handle(
                 &tags,
                 &source_ref,
             )?;
-            Ok(json!({ "ok": true, "data": { "id": id } }))
+            // A correction is a new row, not an overwrite: `supersedes` retires
+            // the records this one replaces so retrieval stops offering them.
+            let supersedes = int_array_param(&params, "supersedes");
+            let superseded = store::mark_superseded(&conn, &scope_id, &supersedes, id)?;
+            Ok(json!({ "ok": true, "data": { "id": id, "superseded": superseded } }))
         }
         "knowledge.records.search" => {
             let limit = int_param(&params, "limit", 20);
