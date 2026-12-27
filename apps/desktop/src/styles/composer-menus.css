@@ -139,9 +139,9 @@
   z-index: 60;
   /*
     Wide enough for a full model row plus six reasoning stops under the slider;
-    narrower values ellipsized the "medium" label into "medi…".
+    a narrow menu let the context window and trailing icons squeeze the name.
   */
-  width: min(320px, calc(100vw - 24px));
+  width: min(460px, calc(100vw - 24px));
   padding: 6px;
   border-radius: var(--radius-lg);
 }
@@ -149,7 +149,7 @@
 /* With several sources the menu becomes two panes: a text-only source rail on
    the left and the selected source's models on the right. */
 .composer-model-thinking-menu.has-rail {
-  width: min(420px, calc(100vw - 24px));
+  width: min(620px, calc(100vw - 24px));
 }
 
 /* Rises from the trigger: a short lift and a near-imperceptible scale, so the
@@ -160,7 +160,7 @@
 }
 
 .composer-model-thinking-chip {
-  max-width: min(320px, calc(100vw - 24px));
+  max-width: min(460px, calc(100vw - 24px));
   min-width: 0;
   /*
     One quiet label, one badge, one caret. The model name is the only element
@@ -210,7 +210,7 @@
 }
 
 .composer-model-thinking-model {
-  max-width: 170px;
+  max-width: 260px;
   color: var(--ds-text-primary);
   font-weight: var(--font-weight-medium);
 }
