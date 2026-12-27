@@ -18,3 +18,9 @@ must go through i18n).
 ## 范围之外
 
 Business rules that belong behind a service or the host core.
+## Decisions
+
+- 2026-12-26: A user setting disables hardware acceleration (default off).
+  It must be read before app ready, and while enabled the renderer
+  crash-loop fallback marker is not auto-cleared. Source task:
+  `.thinkrail/context/TASK-disable-hardware-acceleration.md`.
