@@ -335,6 +335,7 @@ import { appendExpertCompactionReminder, assembleExpertSubagentTools, createRunt
 import type { CustomSystemPrompt } from "./custom-system-prompt.js";
 import { projectMemoryPrompt } from "./project-memory-prompt.js";
 import { memoryContextPrefix, prependMemoryContext } from "./memory-context.js";
+import { createKnowledgeTool } from "./knowledge-agent-tool.js";
 import { createMemoryTool } from "./memory-agent-tool.js";
 import {
   pluginSkillsPrompt,
@@ -5055,6 +5056,13 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
             }),
           ]
         : [];
+    // The knowledge tool (ADR 0478): an agent session's single write path into
+    // the host knowledge base that the Knowledge page reads. Agent mode only,
+    // and skipped when a plugin already declared a `knowledge` tool.
+    const knowledgeTools: AgentTool[] =
+      effectiveAgentLevel && this.mode === "agent" && !allPluginTools.some((tool) => tool.name === "knowledge")
+        ? [createKnowledgeTool(this.host, this.projectPath ? { projectPath: this.projectPath } : {})]
+        : [];
     const modeTools = [
       ...(effectiveAgentLevel && this.modeState.offersAgentModeOnlyTools() ? [this.buildEnterModeTool("plan")] : []),
       ...(this.mode === "plan" || this.planTaskActive ? [this.buildSubmitTool("plan")] : []),
@@ -5098,6 +5106,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
       ...skillTools,
       ...skillAuthoringTools,
       ...memoryTools,
+      ...knowledgeTools,
       ...modeTools,
       ...subagentTools,
       ...contextTools,

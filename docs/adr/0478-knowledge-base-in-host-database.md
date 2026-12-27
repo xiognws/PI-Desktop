@@ -39,6 +39,23 @@ Keep **one database**. A scope is a value, not a file:
 Uploaded originals live under `<dataDir>/knowledge/<projectId>/`, keyed by the
 same id, so files and rows stay consistent.
 
+### Agent write path
+
+The page is the human entry point; sessions needed a machine one. A built-in
+`knowledge` tool (`packages/agent-runtime/src/knowledge-agent-tool.ts`) wraps
+`knowledge.records.save`, with two restrictions that keep it from widening the
+surface beyond "record what you learned":
+
+- it can only create records. Reading and searching stay with the page, so the
+  tool never becomes an invisible retrieval channel with no provenance.
+- the scope is resolved from the session's own project path via
+  `projects.list`, not chosen freely by the model, so a session cannot write
+  into another project's knowledge base by guessing an id.
+
+An explicit `scope: "personal"` stays available because personal knowledge is
+not tied to a project. The tool is registered in agent mode only, and is skipped
+when a plugin already declares a tool named `knowledge`.
+
 ## Consequences
 
 - One backup, one migration chain, one schema version. Knowledge data inherits
@@ -65,3 +82,7 @@ same id, so files and rows stay consistent.
   Rejected as the storage model: it is a per-project markdown tree with no
   chunking, no full-text index, and no personal scope. `knowledge.import.knowhow`
   imports those notes once so the plugin's content is not lost.
+- **Exposing the `knowledge.*` RPCs to the agent verbatim.** Rejected: the scope
+  is a caller-supplied string, so a session could write into any project's
+  knowledge base by guessing an id. The tool resolves scope on the model's
+  behalf instead.
