@@ -485,3 +485,4 @@ git history.
 | 0458 | [Ship a minimal bash](0458-ship-a-minimal-bash.md) | Accepted |
 | 0470 | [Grep runs in process](0470-grep-runs-in-process.md) | Accepted |
 | 0475 | [Prefer the bundled git](0475-prefer-the-bundled-git.md) | Accepted |
+| 0476 | [Adopt the previous product line’s database file on first open](0476-adopt-the-legacy-database-file.md) | Accepted |
