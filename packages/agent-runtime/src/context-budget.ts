@@ -14,7 +14,13 @@
 
 import type { Api, Model } from "@earendil-works/pi-ai";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
-import { builtinAutoCompactionThresholdFor, resolveEffectiveInputLimit } from "@pi-desktop/shared";
+import {
+  DEFAULT_CONTEXT_STRATEGY,
+  builtinAutoCompactionThresholdFor,
+  piDesktopAutoCompactionTriggerCap,
+  resolveBuiltinContextStrategy,
+  resolveEffectiveInputLimit,
+} from "@pi-desktop/shared";
 export {
   builtinAutoCompactionThresholdFor, resolveEffectiveInputLimit, resolveBuiltinContextStrategy,
   piDesktopAutoCompactionThreshold, codexAutoCompactionThreshold, type BuiltinContextStrategyId,
@@ -119,10 +125,21 @@ export function automaticCompactionThresholdFor(
         ? Math.max(1, Math.round(hardLimit + Math.max(0, budget.requestHeadroom)))
         : undefined);
     if (effectiveWindow !== undefined) {
-      return Math.max(
+      const threshold = Math.max(
         1,
         Math.min(builtinAutoCompactionThresholdFor(effectiveWindow, strategy), hardLimit),
       );
+      // Token-economy tier cap (see piDesktopAutoCompactionTriggerCap): large
+      // windows compact early so later turns stop re-reading the whole
+      // transcript. The cap keys on the model's context window (falling back
+      // to the effective window); only the PI-Desktop strategy is capped.
+      const windowBasis =
+        positiveTokenCount(budget.contextWindow) ?? effectiveWindow;
+      const cap =
+        resolveBuiltinContextStrategy(strategy) === DEFAULT_CONTEXT_STRATEGY
+          ? piDesktopAutoCompactionTriggerCap(windowBasis)
+          : null;
+      return cap === null ? threshold : Math.max(1, Math.min(threshold, cap));
     }
   }
   if (

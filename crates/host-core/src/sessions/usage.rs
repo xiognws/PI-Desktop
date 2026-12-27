@@ -178,6 +178,24 @@ pub(super) fn merge_usage(existing: Option<&Value>, incoming: &Value) -> Value {
     let Some(existing) = existing else {
         return incoming.clone();
     };
+    // A provider-reported measurement replaces a transcript estimate: the
+    // estimate only exists until real accounting shows up, and merging the
+    // two would double-count the same request. Two estimates never merge
+    // either (their synthetic ids differ only across estimator generations).
+    let existing_estimated =
+        existing.get("costStatus").and_then(Value::as_str) == Some("estimated");
+    let incoming_estimated =
+        incoming.get("costStatus").and_then(Value::as_str) == Some("estimated");
+    if existing_estimated != incoming_estimated {
+        return if incoming_estimated {
+            existing.clone()
+        } else {
+            incoming.clone()
+        };
+    }
+    if existing_estimated {
+        return existing.clone();
+    }
     let left = operations(existing);
     let right = operations(incoming);
     if left.is_empty() && right.is_empty() {
@@ -276,6 +294,55 @@ pub fn record_usage(db: &Database, session_id: &str, turn_id: &str, usage: &Valu
         params![merged.to_string(), count(&merged, "inputTokens"), count(&merged, "outputTokens"), turn_id, session_id],
     )?;
     Ok(true)
+}
+/// Providers that never report usage in streaming responses (some
+/// OpenAI-compatible relays omit it entirely) would otherwise leave turns
+/// with no token accounting at all, blinding every stats view for exactly
+/// those providers. Estimate from the persisted transcript: ~4 characters
+/// per token, assistant text counts as output, user prompts and tool results
+/// count as input. Flagged `costStatus: "estimated"` so consumers can
+/// exclude it; real provider-reported usage always replaces it in
+/// `merge_usage`.
+pub(crate) fn estimate_turn_usage(
+    db: &Database,
+    session_id: &str,
+    turn_id: &str,
+) -> Result<Option<Value>> {
+    let row: Option<(i64, i64)> = db
+        .conn()
+        .query_row(
+            "SELECT
+                COALESCE(SUM(CASE WHEN role = 'assistant' THEN LENGTH(COALESCE(text, '')) ELSE 0 END), 0),
+                COALESCE(SUM(CASE WHEN role <> 'assistant' THEN LENGTH(COALESCE(text, '')) ELSE 0 END), 0)
+            FROM messages WHERE turn_id = ?1 AND session_id = ?2",
+            params![turn_id, session_id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?;
+    let Some((assistant_chars, other_chars)) = row else {
+        return Ok(None);
+    };
+    if assistant_chars == 0 {
+        // Never guess a turn that produced no assistant content.
+        return Ok(None);
+    }
+    let output_tokens = (assistant_chars as f64 / 4.0).ceil() as i64;
+    let input_tokens = (other_chars as f64 / 4.0).ceil() as i64;
+    let total_tokens = input_tokens + output_tokens;
+    Ok(Some(json!({
+        "aggregation": "aggregate",
+        "costStatus": "estimated",
+        "inputTokens": input_tokens,
+        "outputTokens": output_tokens,
+        "totalTokens": total_tokens,
+        "operations": [{
+            "operationId": format!("estimated:{session_id}:{turn_id}"),
+            "inputTokens": input_tokens,
+            "outputTokens": output_tokens,
+            "totalTokens": total_tokens,
+            "costStatus": "estimated",
+        }],
+    })))
 }
 
 #[derive(Default)]
@@ -540,6 +607,77 @@ mod tests {
         assert_eq!(stored["totalTokens"], 30);
         assert_eq!(stored["cost"]["total"], 0.3);
         assert_eq!(stored["operations"].as_array().unwrap().len(), 2);
+        drop(db);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn estimate_yields_to_reported_usage_and_never_stacks() {
+        let estimated = json!({
+            "aggregation": "aggregate", "costStatus": "estimated",
+            "inputTokens": 100, "outputTokens": 10, "totalTokens": 110,
+            "operations": [{"operationId": "estimated:s:t",
+                "inputTokens": 100, "outputTokens": 10, "totalTokens": 110,
+                "costStatus": "estimated"}],
+        });
+        let real = operation("child", true);
+        // Real usage replaces the estimate wholesale.
+        let merged = merge_usage(Some(&estimated), &real);
+        assert_eq!(merged["totalTokens"], 15);
+        assert_eq!(merged["operationId"], "child");
+        // The estimate never clobbers real data, no matter the order.
+        assert_eq!(merge_usage(Some(&real), &estimated), real);
+        // Two estimates keep the first instead of double-counting.
+        assert_eq!(merge_usage(Some(&estimated), &estimated), estimated);
+    }
+
+    #[test]
+    fn end_turn_estimates_usage_when_the_provider_reports_none() {
+        let dir =
+            std::env::temp_dir().join(format!("pi-hostcore-usage-est-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let db = Database::open(&dir.join("usage-est.sqlite")).unwrap();
+        let session = crate::sessions::create_session(&db, None, None, None, None, None).unwrap();
+        let turn = crate::sessions::begin_turn(&db, &session.id, None, None).unwrap();
+        db.conn()
+            .execute(
+                "INSERT INTO messages (id, session_id, turn_id, seq, role, text, created_at)
+                 VALUES
+                   ('m-est-1', ?1, ?2, 0, 'user', 'hello world this is a user prompt', 1),
+                   ('m-est-2', ?1, ?2, 1, 'assistant', 'assistant answer text', 2)",
+                params![session.id, turn],
+            )
+            .unwrap();
+        crate::sessions::end_turn(&db, &turn, "completed", None, None, false).unwrap();
+        let stored: String = db
+            .conn()
+            .query_row(
+                "SELECT usage_json FROM turns WHERE id = ?1",
+                params![turn],
+                |row| row.get(0),
+            )
+            .unwrap();
+        let stored: Value = serde_json::from_str(&stored).unwrap();
+        assert_eq!(stored["costStatus"], "estimated");
+        assert_eq!(
+            stored["operations"][0]["operationId"],
+            format!("estimated:{}:{}", session.id, turn)
+        );
+        assert!(stored["inputTokens"].as_i64().unwrap() > 0);
+        assert!(stored["outputTokens"].as_i64().unwrap() > 0);
+        // Late real usage replaces the estimate instead of stacking on it.
+        record_usage(&db, &session.id, &turn, &operation("late", true)).unwrap();
+        let stored: String = db
+            .conn()
+            .query_row(
+                "SELECT usage_json FROM turns WHERE id = ?1",
+                params![turn],
+                |row| row.get(0),
+            )
+            .unwrap();
+        let stored: Value = serde_json::from_str(&stored).unwrap();
+        assert_eq!(stored["totalTokens"], 15);
+        assert_eq!(stored["usageOrigin"], "pi");
         drop(db);
         std::fs::remove_dir_all(dir).unwrap();
     }
