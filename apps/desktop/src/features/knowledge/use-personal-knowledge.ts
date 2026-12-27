@@ -66,7 +66,7 @@ function toEntries(data: PayloadShape["data"]): KBEntry[] {
  * Read one section of the knowledge book through the host RPC.
  *
  * Two independent lines share this one implementation: `personal` (the chat
- * sidebar book, main database) and `project` (an AutoTest project database).
+ * sidebar book, main database) and `project` (a registered project's database).
  * The host picks the store from `{scope, projectId}`; no filesystem path is
  * ever named here. `project` requires a projectId, and the host reports that
  * as an error if one is missing.
