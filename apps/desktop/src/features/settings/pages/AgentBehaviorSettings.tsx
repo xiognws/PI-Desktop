@@ -168,6 +168,16 @@ export function AgentBehaviorSettings({
           />
         </SettingsRow>
         <SettingsRow
+          title={t("settings.backgroundJobAutoResume")}
+          description={t("settings.backgroundJobAutoResumeDesc")}
+        >
+          <SettingsToggle
+            checked={settings.backgroundJobAutoResumeEnabled !== false}
+            label={t("settings.backgroundJobAutoResume")}
+            onChange={() => void saveSettings({ backgroundJobAutoResumeEnabled: settings.backgroundJobAutoResumeEnabled === false })}
+          />
+        </SettingsRow>
+        <SettingsRow
           title={t("settings.infiniteProviderRetry")}
           description={t("settings.infiniteProviderRetryDesc")}
         >

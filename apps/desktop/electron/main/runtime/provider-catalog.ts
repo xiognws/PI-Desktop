@@ -216,6 +216,7 @@ export function createProviderCatalogRuntime({
     return {
       ...withoutRetiredSettings(value),
       backgroundJobContinuationEnabled: (value as T & { backgroundJobContinuationEnabled?: unknown }).backgroundJobContinuationEnabled !== false,
+      backgroundJobAutoResumeEnabled: (value as T & { backgroundJobAutoResumeEnabled?: unknown }).backgroundJobAutoResumeEnabled !== false,
       infiniteProviderRetry: (value as T & { infiniteProviderRetry?: unknown })
         .infiniteProviderRetry === true,
       keepAwakeWhileRunning: (value as T & { keepAwakeWhileRunning?: unknown })
@@ -254,6 +255,7 @@ export function createProviderCatalogRuntime({
       defaultCommandShell?: unknown;
       infiniteProviderRetry?: unknown;
       backgroundJobContinuationEnabled?: unknown;
+      backgroundJobAutoResumeEnabled?: unknown;
       keepAwakeWhileRunning?: unknown;
       jevEnabled?: unknown;
       codemodeEnabled?: unknown;
@@ -278,6 +280,9 @@ export function createProviderCatalogRuntime({
     }
     if (Object.prototype.hasOwnProperty.call(value, "backgroundJobContinuationEnabled") && typeof value.backgroundJobContinuationEnabled !== "boolean") {
       throw Object.assign(new Error("backgroundJobContinuationEnabled is invalid"), { errorCode: "INVALID_ARGUMENT" });
+    }
+    if (Object.prototype.hasOwnProperty.call(value, "backgroundJobAutoResumeEnabled") && typeof value.backgroundJobAutoResumeEnabled !== "boolean") {
+      throw Object.assign(new Error("backgroundJobAutoResumeEnabled is invalid"), { errorCode: "INVALID_ARGUMENT" });
     }
     if (
       Object.prototype.hasOwnProperty.call(value, "codeFontFamily") &&

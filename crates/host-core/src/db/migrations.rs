@@ -69,6 +69,49 @@ impl Database {
             self.conn
                 .execute_batch("ALTER TABLE task_runs ADD COLUMN owns_session INTEGER")?;
         }
+        // Background tasks launched with a resume intent survive the host only
+        // as this table: the registry itself is in-memory and its processes die
+        // with the host. Rows that remain here at the next boot are exactly the
+        // tasks that were still running when the previous session ended, so
+        // restart recovery can report them and (when the setting allows) spawn
+        // them again. Rows are deleted when a task reaches a terminal state, so
+        // the table stays empty on a clean shutdown.
+        self.conn.execute_batch(
+            "CREATE TABLE IF NOT EXISTS background_task_resume (
+                id TEXT PRIMARY KEY,
+                session_id TEXT NOT NULL,
+                command TEXT NOT NULL,
+                command_shell_id TEXT NOT NULL,
+                workspace TEXT,
+                scratch_dir TEXT,
+                source_turn TEXT,
+                daemon INTEGER NOT NULL DEFAULT 0,
+                created_at INTEGER NOT NULL
+            )",
+        )?;
+        self.conn.execute_batch(
+            "CREATE INDEX IF NOT EXISTS idx_background_task_resume_session
+                ON background_task_resume(session_id)",
+        )?;
+        // Subagent delegations interrupted by a restart are recorded here after
+        // their Task tool row is repaired, and stay until the desktop resumes
+        // or dismisses them — a resume refused by a busy session retries on the
+        // next boot instead of dropping the work.
+        self.conn.execute_batch(
+            "CREATE TABLE IF NOT EXISTS subagent_task_restart (
+                tool_call_id TEXT PRIMARY KEY,
+                session_id TEXT NOT NULL,
+                turn_id TEXT,
+                delegation_id TEXT,
+                agent_name TEXT,
+                tool_args TEXT,
+                created_at INTEGER NOT NULL
+            )",
+        )?;
+        self.conn.execute_batch(
+            "CREATE INDEX IF NOT EXISTS idx_subagent_task_restart_session
+                ON subagent_task_restart(session_id)",
+        )?;
         let tx = self.conn.unchecked_transaction()?;
         let running_turn_ids: Vec<String> = {
             let mut stmt = tx.prepare("SELECT id FROM turns WHERE status = 'running'")?;

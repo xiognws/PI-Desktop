@@ -84,6 +84,13 @@ export type AppSettings = {
   infiniteProviderRetry?: boolean;
   /** Opt-in local background result delivery; absent means disabled. */
   backgroundJobContinuationEnabled?: boolean;
+  /**
+   * Re-spawn background tasks and re-run interrupted subagent delegations the
+   * previous session left running when the app starts. Absent and true
+   * auto-resume; the interrupted settlement (reports + notifications) happens
+   * regardless.
+   */
+  backgroundJobAutoResumeEnabled?: boolean;
   /** Allow Agent mode to call TypeSafe Jev for explicit structured classifications. */
   jevEnabled?: boolean;
   /**

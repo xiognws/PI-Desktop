@@ -202,6 +202,15 @@ impl BackgroundTaskRegistry {
             .count()
     }
 
+    /// Task ids that reached a terminal state — the resume intents to prune.
+    pub(crate) fn settled_task_ids(&self) -> Vec<String> {
+        self.tasks
+            .iter()
+            .filter(|(_, task)| !Self::is_running(task))
+            .map(|(id, _)| id.clone())
+            .collect()
+    }
+
     /// Stop signals for every running task of one session. Signal-only on
     /// purpose: the supervisor kills and reaps, and no output lock is taken
     /// here, so a caller holding the state mutex cannot deadlock against a
@@ -283,10 +292,33 @@ pub(crate) async fn spawn_background_task_with_continuation(
     scratch: Option<&std::path::Path>,
     launch: Launch<'_>,
 ) -> Result<String, (String, String)> {
+    let mut st = state.lock().await;
+    spawn_background_task_locked(
+        &mut st,
+        session_id,
+        command,
+        command_shell_id,
+        workspace,
+        scratch,
+        launch,
+    )
+    .await
+}
+
+/// Variant for callers that already hold the state lock: restart recovery
+/// re-spawning several interrupted tasks in one pass.
+pub(crate) async fn spawn_background_task_locked(
+    st: &mut crate::state::AppState,
+    session_id: &str,
+    command: &str,
+    command_shell_id: &str,
+    workspace: &std::path::Path,
+    scratch: Option<&std::path::Path>,
+    launch: Launch<'_>,
+) -> Result<String, (String, String)> {
     let on_changed: Arc<dyn Fn() + Send + Sync> = Arc::new(bump_change_counter);
     let config = resolve_runner_config(command_shell_id, command, workspace, scratch)?;
     let runner = tools::spawn_bash_runner(config, command_shell_id, launch.capture).await?;
-    let mut st = state.lock().await;
     // A task started for a session that no longer exists would belong to no
     // visible container and outlive the thing it was started from, so refuse it
     let session_alive = crate::sessions::session_exists(&st.db, session_id)
@@ -332,12 +364,79 @@ pub(crate) async fn spawn_background_task_with_continuation(
         runner,
         on_changed,
     );
-    continuations::register(&mut st, &task, launch.source_turn);
+    continuations::register(st, &task, launch.source_turn);
     // A start is a state change too. Without this bump the renderer would only
     // learn about the task once it finished, so the running-tasks bar would stay
     // empty for exactly as long as the process was alive.
     bump_change_counter();
+    record_resume_intent(
+        st,
+        &task.id,
+        session_id,
+        command,
+        command_shell_id,
+        workspace,
+        scratch,
+        launch.source_turn,
+    );
+    prune_settled_resume_intents(st);
     Ok(task.id)
+}
+
+/// Persist the launch spec so a host restart can report — and, when
+/// `backgroundJobAutoResumeEnabled` allows, re-spawn — a task that was still
+/// running when the previous session ended. The row is deleted when the task
+/// reaches a terminal state (`prune_settled_resume_intents`), so a clean
+/// shutdown leaves the table empty.
+#[allow(clippy::too_many_arguments)]
+fn record_resume_intent(
+    st: &crate::state::AppState,
+    task_id: &str,
+    session_id: &str,
+    command: &str,
+    command_shell_id: &str,
+    workspace: &std::path::Path,
+    scratch: Option<&std::path::Path>,
+    source_turn: Option<&str>,
+) {
+    let result = st.db.conn().execute(
+        "INSERT OR REPLACE INTO background_task_resume
+            (id, session_id, command, command_shell_id, workspace, scratch_dir,
+             source_turn, daemon, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+        rusqlite::params![
+            task_id,
+            session_id,
+            command,
+            command_shell_id,
+            workspace.to_string_lossy(),
+            scratch.map(|path| path.to_string_lossy()),
+            source_turn,
+            1, // every spawned task is a daemon today; kept for forward kinds
+            crate::db::now_ms(),
+        ],
+    );
+    if let Err(error) = result {
+        tracing::warn!(
+            task_id,
+            %error,
+            "failed to record background task resume intent"
+        );
+    }
+}
+
+/// Drop resume intents for tasks that reached a terminal state, so only tasks
+/// still running at shutdown survive into the next boot. Called from spawn and
+/// from the `backgroundTasks.list` read path, whose change-feed refresh sees
+/// every terminal transition shortly after it happens.
+pub(crate) fn prune_settled_resume_intents(st: &mut crate::state::AppState) {
+    let settled = st.background_tasks.settled_task_ids();
+    for id in settled {
+        let _ = st
+            .db
+            .conn()
+            .execute("DELETE FROM background_task_resume WHERE id = ?1", [&id]);
+    }
 }
 
 fn register_spawned_task(

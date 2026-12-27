@@ -3257,6 +3257,29 @@ permission-request UI below has isolated fixture automation.
   failures separately from protocol success.
 - Exercise a late stop with an already reaped child before the supervisor drains the pipes. Verify the original exit outcome, final output and stable elapsed time across reads. Stall capability discovery or the first Host observation to exercise the overall wait deadline. The Electron transcript fixture renders a pending Bash stop and a mixed job list.
 
+## E2E-TOOLS-restart-recovery
+
+A host restart while a background task and a subagent delegation run settles
+both durably, and auto-resumes them when
+`backgroundJobAutoResumeEnabled` allows (ADR 0477).
+
+- Entry: host-level — `cargo test -p host-core --locked restart_recovery`
+  (transcript repair, restart-candidate persistence, notification dedupe,
+  deleted-session drop, background-resume notification). Desktop-level — a
+  vitest for `restart-recovery.ts` covering setting-on/off, grouping, and
+  clear-after-offer. A full desktop journey (quit the app mid-task, restart
+  the desktop, observe) is outstanding.
+- Sequence: quit the app while `pnpm dev` runs as a background task and a
+  Task delegation is in flight; start the app again.
+- Expected: each interrupted item leaves one unread notification
+  (`RESTART_INTERRUPTED_BACKGROUND_TASK`, `SUBAGENT_RUNTIME_INTERRUPTED`); the
+  delegation's Task row reads failed/interrupted instead of running; the
+  background task re-runs (new task id, visible in the running-tasks bar,
+  completion reported into the session) and the delegation session receives
+  one resume turn re-running the brief. With the setting off, only the
+  settlement happens. Relaunching twice does not duplicate notifications or
+  resume turns.
+
 ## E2E-ISSUE-2162
 
 Closing the connected Browser tab clears its connection. Subsequent session-only tools use that session's selected replacement page. Explicit closed targets fail; navigation never revives an invisible old tab. Verify close/reopen/snapshot/fill/click/navigate and final closure with `browser-background-session.test.mjs` and `BROWSER_CLOSE_CONNECTION_ONLY=1 node scripts/e2e-browser-background.mjs`.
