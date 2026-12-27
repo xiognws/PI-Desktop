@@ -187,6 +187,15 @@ test("Advisor is temporarily not bundled", () => {
   assert.equal(existsSync(resolve("resources/plugins/pi.advisor")), false);
 });
 
+test("the cloud memory plugin is no longer bundled", () => {
+  // The built-in `memory` tool (host-core SQLite) is the only memory channel.
+  // This plugin registered a second, cloud-backed one; it never worked without
+  // `MEMCODE_API_KEY`, so shipping it only advertised a dead capability.
+  // host-core drops the stale registry row through `drop_missing_builtin`.
+  assert.equal(existsSync(resolve("resources/plugins/in.memcode.memory")), false);
+});
+
+
 test("bundled plugins are packaged and located at runtime", () => {
   assert.ok(
     packageJson.build.extraResources.some(
