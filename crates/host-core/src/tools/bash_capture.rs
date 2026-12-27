@@ -1,22 +1,32 @@
 //! Bounded foreground Bash capture. Keep metadata out of the bytes handed
 //! to background jobs, spilled to scratch or selected for the preview.
+//!
+//! The buffer holds the child's raw bytes, not decoded text. Windows shells and
+//! tools emit localized output in the ANSI code page (GBK on a Chinese system),
+//! so decoding per chunk into UTF-8 would replace every non-ASCII byte with U+FFFD
+//! before the budget rules ever see it. Both the budget accounting and the exits
+//! (`result`, `snapshot`, `preview`) therefore work on bytes and decode through
+//! `native_text`, which picks the code page per line.
 use std::collections::VecDeque;
 use std::path::Path;
 
 use super::{
-    clip_head, truncate_with_spill, Direction, OutputBudget, Utf8Decoder, CAPTURE_MAX_BYTES,
+    truncate_with_spill, Direction, OutputBudget, BUDGET_SHELL, CAPTURE_MAX_BYTES,
     CAPTURE_MAX_LINES, INTERNAL_RUNNER_ERROR_PREFIX,
 };
 
 pub(super) struct CapturedOutput {
     budget: OutputBudget,
-    decoder: Utf8Decoder,
     bytes: VecDeque<u8>,
     newlines: usize,
     omitted_bytes: u64,
     omitted_newlines: u64,
     omitted_partial_line: bool,
     runner_failed: bool,
+    /// Set when the caller knows the content was cut before reaching this
+    /// capture (a detached run, a resumed job). `result` reports it even when
+    /// this buffer itself dropped nothing.
+    pub(super) truncated: bool,
 }
 
 fn runner_error(text: &str) -> Option<(&str, &str)> {
@@ -27,37 +37,54 @@ fn runner_error(text: &str) -> Option<(&str, &str)> {
         .split_once('\t')
 }
 
+/// Byte counterpart of `clip_head`: keep at most `max` leading bytes without
+/// starting the result inside a UTF-8 sequence.
+fn clip_head_bytes(bytes: &[u8], max: usize) -> &[u8] {
+    if bytes.len() <= max {
+        return bytes;
+    }
+    let mut end = max;
+    while end > 0 && bytes[end] & 0xc0 == 0x80 {
+        end -= 1;
+    }
+    &bytes[..end]
+}
+
 impl CapturedOutput {
     pub(super) fn new(budget: OutputBudget) -> Self {
         Self {
             budget,
-            decoder: Utf8Decoder::default(),
             bytes: VecDeque::new(),
             newlines: 0,
             omitted_bytes: 0,
             omitted_newlines: 0,
             omitted_partial_line: false,
             runner_failed: false,
+            truncated: false,
         }
     }
 
     pub(super) fn push(&mut self, bytes: &[u8]) -> String {
-        let decoded = self.decoder.push(bytes);
-        self.retain(&decoded);
-        decoded
+        self.retain_bytes(bytes);
+        // Streaming consumers (job notifications, live output) want text now, so
+        // this one chunk is decoded on its own. A character split across two
+        // chunks can still degrade here; `result` decodes the whole buffer and is
+        // the authoritative text.
+        native_text::decode_native_text(bytes)
     }
 
     pub(super) fn finish(&mut self) -> String {
-        let decoded = self.decoder.finish();
-        self.retain(&decoded);
-        decoded
+        // Nothing is held back between chunks: `push` already forwarded each
+        // chunk's text, and the trailing partial character (if any) belongs to
+        // the next chunk rather than to a flush.
+        String::new()
     }
 
-    fn text(&mut self) -> &str {
-        std::str::from_utf8(self.bytes.make_contiguous()).expect("capture retains decoded UTF-8")
+    fn text(&mut self) -> String {
+        native_text::decode_native_text(self.bytes.make_contiguous())
     }
 
-    fn retain(&mut self, mut text: &str) {
+    fn retain_bytes(&mut self, mut text: &[u8]) {
         if text.is_empty() {
             return;
         }
@@ -66,41 +93,47 @@ impl CapturedOutput {
         // or interpreting arbitrary later command output as a runner error.
         if self.omitted_bytes == 0 {
             let mut head = if self.newlines == CAPTURE_MAX_LINES {
-                ""
+                &[][..]
             } else {
-                clip_head(text, CAPTURE_MAX_BYTES - self.bytes.len())
+                clip_head_bytes(text, CAPTURE_MAX_BYTES - self.bytes.len())
             };
-            for (index, _) in head.match_indices('\n') {
-                self.newlines += 1;
-                if self.newlines == CAPTURE_MAX_LINES {
-                    head = &head[..=index];
-                    break;
+            let mut consumed = 0;
+            for (index, &byte) in head.iter().enumerate() {
+                if byte == b'\n' {
+                    self.newlines += 1;
+                    if self.newlines == CAPTURE_MAX_LINES {
+                        consumed = index + 1;
+                        break;
+                    }
                 }
             }
-            self.bytes.extend(head.as_bytes());
+            if consumed > 0 {
+                head = &head[..consumed];
+            }
+            self.bytes.extend(head);
             text = &text[head.len()..];
             if text.is_empty() {
                 return;
             }
             if self.budget.direction == Direction::Tail {
-                self.runner_failed = runner_error(self.text()).is_some();
+                self.runner_failed = runner_error(&self.text()).is_some();
             }
         }
         if self.budget.direction == Direction::Head || self.runner_failed {
             self.omitted_bytes += text.len() as u64;
-            self.omitted_newlines += text.matches('\n').count() as u64;
-            self.omitted_partial_line = !text.ends_with('\n');
+            self.omitted_newlines += text.iter().filter(|&&byte| byte == b'\n').count() as u64;
+            self.omitted_partial_line = text.last() != Some(&b'\n');
             return;
         }
 
         // Evict before appending. Only scan the incoming and discarded
         // bytes, never shift or re-scan the retained window on each read.
-        self.newlines += text.matches('\n').count();
+        self.newlines += text.iter().filter(|&&byte| byte == b'\n').count();
         let mut len = self.bytes.len() + text.len();
-        let max_newlines = CAPTURE_MAX_LINES - usize::from(!text.ends_with('\n'));
+        let max_newlines = CAPTURE_MAX_LINES - usize::from(text.last() != Some(&b'\n'));
         let mut discard = 0;
         // A UTF-8 continuation byte (10xxxxxx) cannot start the suffix.
-        for &byte in self.bytes.iter().chain(text.as_bytes()) {
+        for &byte in self.bytes.iter().chain(text.iter()) {
             if len <= CAPTURE_MAX_BYTES && self.newlines <= max_newlines && byte & 0xc0 != 0x80 {
                 break;
             }
@@ -115,11 +148,32 @@ impl CapturedOutput {
         self.omitted_bytes += discard as u64;
         let buffered = discard.min(self.bytes.len());
         self.bytes.drain(..buffered);
-        self.bytes.extend(&text.as_bytes()[discard - buffered..]);
+        self.bytes.extend(&text[discard - buffered..]);
+    }
+
+    /// Authoritative text for this capture, plus whether it is incomplete.
+    ///
+    /// Unlike `snapshot` and `preview`, this decodes the whole retained buffer in
+    /// one pass, so a localized (GBK) character split across two chunks still
+    /// comes out right.
+    pub(super) fn result(&mut self) -> (String, bool) {
+        let mut text = self.text();
+        let truncated = self.truncated || self.omitted_bytes > 0;
+        if self.truncated {
+            let lines = self.omitted_newlines + u64::from(self.omitted_partial_line);
+            text.push_str(&format!(
+                "\n\n[truncated: output exceeded {}KB or {} lines; omitted {} bytes and {} lines]",
+                CAPTURE_MAX_BYTES / 1024,
+                CAPTURE_MAX_LINES,
+                self.omitted_bytes,
+                lines,
+            ));
+        }
+        (text, truncated)
     }
 
     pub(super) fn snapshot(&mut self) -> (String, bool) {
-        (self.text().to_owned(), self.omitted_bytes > 0)
+        (self.text(), self.omitted_bytes > 0)
     }
 
     pub(super) fn preview(
@@ -129,7 +183,8 @@ impl CapturedOutput {
     ) -> Result<(String, bool), (String, String)> {
         let budget = self.budget;
         if budget.direction == Direction::Tail && (self.omitted_bytes == 0 || self.runner_failed) {
-            if let Some((code, message)) = runner_error(self.text()) {
+            let decoded = self.text();
+            if let Some((code, message)) = runner_error(&decoded) {
                 return Err((code.to_owned(), message.to_owned()));
             }
         }
@@ -147,13 +202,23 @@ impl CapturedOutput {
                 CAPTURE_MAX_BYTES / 1024, CAPTURE_MAX_LINES,
             )
         });
+        let decoded = self.text();
         Ok(truncate_with_spill(
-            self.text(),
+            &decoded,
             budget,
             scratch,
             label,
             omission.as_deref(),
         ))
+    }
+}
+
+/// The default capture matches the foreground shell budget, so a caller that
+/// only needs decoding (a test, or a resumed job) gets the same ceilings as a
+/// live run instead of an unbounded buffer.
+impl Default for CapturedOutput {
+    fn default() -> Self {
+        Self::new(BUDGET_SHELL)
     }
 }
 
