@@ -15,6 +15,7 @@ import {
   knowledgeProjectLabel,
   useKnowledgeProjects,
 } from "../features/knowledge/use-knowledge-projects";
+import { useKnowhowMigration } from "../features/knowledge/use-knowhow-migration";
 import { api } from "../lib/api";
 import { useAppStore } from "../stores/app-store";
 import "../features/knowledge/knowledge.css";
@@ -43,6 +44,11 @@ export function KnowledgePage() {
   const [removingDoc, setRemovingDoc] = useState("");
   const book = usePersonalKnowledge(section, query, scope, projectId);
   const docs = useDocuments(scope, projectId);
+  // The plugin store migrates itself the first time a project scope is opened;
+  // `done` disables the plugin, so afterwards this is a no-op read of storage.
+  const scopePath =
+    projects.projects.find((item) => item.id === projectId)?.path ?? "";
+  const knowhow = useKnowhowMigration(projectId, scopePath);
 
   /** Download one document: original bytes when available, else rejoined text. */
   const download = async (docId: string, filename: string, original: boolean) => {
@@ -328,6 +334,24 @@ export function KnowledgePage() {
           </div>
           {importNote ? <p className="kb-error">{importNote}</p> : null}
         </Panel>
+      ) : null}
+
+      {knowhow.state.status === "partial" ? (
+        <p className="kb-error">
+          {t("knowledge.migration.partial", {
+            imported: knowhow.state.imported,
+            skipped: knowhow.state.skipped,
+            failed: knowhow.state.failed.length,
+          })}
+        </p>
+      ) : knowhow.state.status === "failed" ? (
+        <p className="kb-error">
+          {t("knowledge.migration.failed", { reason: knowhow.state.reason })}
+        </p>
+      ) : knowhow.state.status === "done" && knowhow.state.imported > 0 ? (
+        <p className="kb-note">
+          {t("knowledge.migration.done", { count: knowhow.state.imported })}
+        </p>
       ) : null}
 
       <div className="kb-toolbar kb-toolbar-scope">

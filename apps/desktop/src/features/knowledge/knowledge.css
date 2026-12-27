@@ -202,6 +202,7 @@
 
 .kb-placeholder { color: var(--ds-text-secondary); padding: 20px 0; }
 .kb-error { color: var(--ds-danger, #e00); }
+.kb-note { color: var(--ds-text-muted, #667); }
 
 @media (max-width: 720px) {
   .kb-body { grid-template-columns: 1fr; }

@@ -1091,4 +1091,59 @@ mod tests {
         .expect("list");
         assert_eq!(listed["data"]["total"], json!(0));
     }
+
+    #[test]
+    fn import_knowhow_reports_missing_directory_without_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        // `open_conn` requires the host database to exist; creating the file
+        // first mirrors how the host starts up before any RPC arrives.
+        Connection::open(crate::db::database_file_path(root)).unwrap();
+        let (conn, scope) = open_conn(root, "project", Some("p1")).unwrap();
+        // A project with no plugin store is a normal case, not a failure: the
+        // caller uses `missing` to decide there is nothing to migrate.
+        let out = import_knowhow(&conn, &scope, &json!({ "projectPath": root })).unwrap();
+        assert_eq!(out["imported"], json!(0));
+        assert_eq!(out["skipped"], json!(0));
+        assert_eq!(out["missing"], json!(true));
+    }
+
+    #[test]
+    fn import_knowhow_ingests_markdown_and_is_idempotent() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        // `open_conn` requires the host database to exist; creating the file
+        // first mirrors how the host starts up before any RPC arrives.
+        Connection::open(crate::db::database_file_path(root)).unwrap();
+        let project = root.join("proj");
+        let knowhow = project.join(".workflow").join("knowhow");
+        std::fs::create_dir_all(&knowhow).unwrap();
+        std::fs::write(
+            knowhow.join("TIP-1.md"),
+            "---
+title: one
+---
+The first note has enough text to chunk.",
+        )
+        .unwrap();
+        std::fs::write(knowhow.join("TIP-2.md"), "The second note is also a note.").unwrap();
+        // A non-markdown sibling must be ignored, not treated as a note.
+        std::fs::write(knowhow.join("notes.txt"), "ignored").unwrap();
+
+        let (conn, scope) = open_conn(root, "project", Some("p1")).unwrap();
+        let params = json!({ "projectPath": project });
+
+        let first = import_knowhow(&conn, &scope, &params).unwrap();
+        assert_eq!(first["imported"], json!(2), "both markdown files import");
+        assert_eq!(first["failed"], json!([]));
+
+        // Re-running must not duplicate: the digest makes the second pass skip.
+        let second = import_knowhow(&conn, &scope, &params).unwrap();
+        assert_eq!(
+            second["imported"],
+            json!(0),
+            "second run imports nothing new"
+        );
+        assert_eq!(second["skipped"], json!(2));
+    }
 }

@@ -44,6 +44,11 @@ export const en = {
     empty: "Nothing here yet — add a note or import a document.",
     untitled: "Untitled",
     selectHint: "Select an item to read it.",
+    migration: {
+      done: "Imported {{count}} note(s) from the project knowledge plugin.",
+      partial: "Imported {{imported}}, already present {{skipped}}, failed {{failed}}. The plugin stays enabled.",
+      failed: "Couldn't import the project knowledge plugin's notes: {{reason}}",
+    },
   },
   worktree: {
     menu: { group: "Git" },
