@@ -42,7 +42,6 @@ import { useUpwardWheelIntent } from "../../../../hooks/use-upward-wheel-intent"
 import { useDisclosureAnchor } from "../../../../hooks/use-disclosure-anchor";
 import type { TranscriptSearchTarget } from "../../../../lib/transcript-reading";
 import { useTranscriptSearchFocus } from "../../../../hooks/use-transcript-search-focus";
-import { transcriptRevealOwnership } from "../../../../lib/transcript-reading-position";
 import { useTranscriptReadingPosition, type RestoreTranscriptReading } from "../../../../hooks/use-transcript-reading-position";
 import { useFollowedHistoryTrim } from "./useFollowedHistoryTrim";
 import { useTurnCompletionScroll } from "./useTurnCompletionScroll";
