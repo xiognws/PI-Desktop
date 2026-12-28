@@ -20,6 +20,7 @@ export function ToolResultLimitsSettings() {
   const saveSettings = useAppStore((s) => s.saveSettings);
   const mutation = useSettingsMutation<Partial<AppSettings>>();
 
+  if (!settings) return null;
   // The pipeline stages are on by default, so an unset stored value renders as
   // on rather than off.
   const elision = settings.toolResultElision !== false;

@@ -87,6 +87,13 @@ export type AppSettings = {
   /** Opt-in local background result delivery; absent means disabled. */
   backgroundJobContinuationEnabled?: boolean;
   /**
+   * Transcript tool-result pipeline toggles consumed at session launch.
+   * Each stage defaults on in the pipeline; an explicit false opts out.
+   */
+  toolResultElision?: boolean;
+  toolResultBounding?: boolean;
+  toolResultDedup?: boolean;
+  /**
    * Re-spawn background tasks and re-run interrupted subagent delegations the
    * previous session left running when the app starts. Absent and true
    * auto-resume; the interrupted settlement (reports + notifications) happens
