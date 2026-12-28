@@ -1,4 +1,5 @@
 use super::*;
+use crate::memory::content_hash;
 
 pub(crate) const OBSOLETE_PLAN_APPROVAL_PERMISSION_MODE: &str = "planApprovalPermissionMode";
 
@@ -9,8 +10,11 @@ pub(crate) fn strip_obsolete_plan_approval_permission_mode(value: &mut Value) ->
         .is_some()
 }
 
-const PROJECT_MEMORY_NAMESPACE: &str = "projectMemory";
 pub(crate) const MAX_PROJECT_MEMORY_BYTES: usize = 32 * 1024;
+/// `memories.title` is capped at 200 characters by a `CHECK` constraint.
+const MAX_PROJECT_MEMORY_TITLE_CHARS: usize = 200;
+/// Fallback title for an entry that carries only body text.
+const DEFAULT_PROJECT_MEMORY_TITLE: &str = "Project memory";
 
 /// Strip a Windows extended-length prefix from an already separator-normalized
 /// path: `//?/C:/dir` → `C:/dir` and `//?/UNC/server/share` →
@@ -457,6 +461,9 @@ impl Database {
         if conn.query_row("PRAGMA user_version", [], |row| row.get::<_, i64>(0))? == 49 {
             super::knowledge_migration::migrate_v49_to_v50(&conn, path)?;
         }
+        if conn.query_row("PRAGMA user_version", [], |row| row.get::<_, i64>(0))? == 50 {
+            super::project_memory_migration::migrate_v50_to_v51(&conn, path)?;
+        }
         let db = Self { conn, data_dir };
         db.boot_maintenance()?;
         crate::session_collaboration::recover(&db)?;
@@ -665,28 +672,59 @@ impl Database {
     }
 
     /// Read an already verified registry key without resolving the directory again.
+    ///
+    /// The project memory panel and the session-prompt backfill both read this.
+    /// Since the entry point is a view over the `memories` table, it only reads
+    /// rows this entry point owns (`source = 'user'`, `scope = 'project'`), so
+    /// agent-written project memories stay untouched.
     pub(crate) fn project_memory_by_registered_path(
         &self,
         path: &str,
     ) -> Result<ProjectMemoryRecord> {
         let key = normalize_project_path(path)
             .ok_or_else(|| anyhow!("project path must not be blank"))?;
-        let value = self.kv_get(PROJECT_MEMORY_NAMESPACE, &key)?;
-        let content = value
-            .as_ref()
-            .and_then(|item| item.get("content"))
-            .and_then(Value::as_str)
-            .unwrap_or_default()
-            .to_string();
-        let updated_at = value
-            .as_ref()
-            .and_then(|item| item.get("updatedAt"))
-            .and_then(Value::as_i64)
-            .unwrap_or_default();
-        let entries = value.as_ref().and_then(parse_project_memory_entries);
+        let mut statement = self.conn.prepare_cached(
+            "SELECT id, title, body, updated_at FROM memories
+              WHERE scope = 'project' AND project_path = ?1 AND source = 'user'
+                AND superseded_by IS NULL
+              ORDER BY created_at ASC, rowid ASC",
+        )?;
+        let rows = statement.query_map(params![key], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+                row.get::<_, i64>(3)?,
+            ))
+        })?;
+        let mut entries = Vec::new();
+        let mut updated_at = 0;
+        for row in rows {
+            let (id, title, body, row_updated_at) = row?;
+            updated_at = updated_at.max(row_updated_at);
+            // The schema requires a non-empty title, so `project_memory_row_title`
+            // derives one from the body when an entry only carries text. Hide that
+            // derived value again on the way out, otherwise the rendered content
+            // repeats the first body line under a heading it never had.
+            let derived = project_memory_row_title("", &body);
+            let title = if title == derived { String::new() } else { title };
+            entries.push(ProjectMemoryEntryRecord {
+                id,
+                title,
+                content: body,
+            });
+        }
+        if entries.is_empty() {
+            return Ok(ProjectMemoryRecord {
+                content: String::new(),
+                entries: None,
+                updated_at: 0,
+            });
+        }
+        let content = render_project_memory_entries(&entries);
         Ok(ProjectMemoryRecord {
             content,
-            entries,
+            entries: Some(entries),
             updated_at,
         })
     }
@@ -696,31 +734,61 @@ impl Database {
     pub fn delete_project_memory(&self, path: &str) -> Result<()> {
         let path = canonical_project_path(path)
             .ok_or_else(|| anyhow!("project path must not be blank"))?;
-        self.kv_delete(PROJECT_MEMORY_NAMESPACE, &path)
+        let ids: Vec<String> = {
+            let mut statement = self.conn.prepare_cached(
+                "SELECT id FROM memories
+                  WHERE scope = 'project' AND project_path = ?1 AND source = 'user'",
+            )?;
+            let rows = statement.query_map(params![path], |row| row.get::<_, String>(0))?;
+            rows.collect::<rusqlite::Result<Vec<_>>>()?
+        };
+        for id in ids {
+            self.delete_project_memory_row(&id)?;
+        }
+        Ok(())
     }
 
+    /// Replace the project memory with one plain-text entry.
+    ///
+    /// Kept for callers that only carry rendered text (config sync apply and the
+    /// plain-text setter). It rewrites the single owned row so the entry point
+    /// never holds more than one implicit entry.
     pub fn set_project_memory(&self, path: &str, content: &str) -> Result<ProjectMemoryRecord> {
-        let project_path = canonical_project_path(path)
-            .ok_or_else(|| anyhow!("project path must not be blank"))?;
         if content.len() > MAX_PROJECT_MEMORY_BYTES {
             return Err(anyhow!(
                 "project memory exceeds {MAX_PROJECT_MEMORY_BYTES} bytes"
             ));
         }
-        self.ensure_project(&project_path, false)?;
-        let updated_at = now_ms();
-        self.kv_set(
-            PROJECT_MEMORY_NAMESPACE,
-            &project_path,
-            &serde_json::json!({ "content": content, "updatedAt": updated_at }),
-        )?;
-        Ok(ProjectMemoryRecord {
-            content: content.to_string(),
-            entries: None,
-            updated_at,
-        })
+        let entries = if content.trim().is_empty() {
+            Vec::new()
+        } else {
+            vec![ProjectMemoryEntryRecord {
+                id: uuid::Uuid::new_v4().to_string(),
+                title: String::new(),
+                content: content.to_string(),
+            }]
+        };
+        let value = Value::Array(
+            entries
+                .into_iter()
+                .map(|entry| {
+                    serde_json::json!({
+                        "id": entry.id,
+                        "title": entry.title,
+                        "content": entry.content,
+                    })
+                })
+                .collect(),
+        );
+        self.set_project_memory_entries(path, &value)
     }
 
+    /// Reconcile the panel's entries against the rows this entry point owns.
+    ///
+    /// Only `source = 'user'` project rows for this path are read or written;
+    /// agent-written memories for the same project are never touched. The panel
+    /// submits the whole table, so a missing id means delete, an existing id
+    /// means update, and a new id means insert.
     pub fn set_project_memory_entries(
         &self,
         path: &str,
@@ -736,22 +804,124 @@ impl Database {
             ));
         }
         self.ensure_project(&project_path, false)?;
-        let updated_at = now_ms();
-        self.kv_set(
-            PROJECT_MEMORY_NAMESPACE,
-            &project_path,
-            &serde_json::json!({
-                "format": "entries-v1",
-                "content": content,
-                "entries": entries,
-                "updatedAt": updated_at
-            }),
-        )?;
+        let now = now_ms();
+        // `memories.id` is a global primary key, while a panel entry id is only
+        // unique inside its own project payload. Keep the caller's id when the
+        // table does not already use it, and fall back to a fresh one when it
+        // does, so two projects cannot collide or adopt each other's rows.
+        let existing: Vec<String> = {
+            let mut statement = self.conn.prepare_cached(
+                "SELECT id FROM memories
+                  WHERE scope = 'project' AND project_path = ?1 AND source = 'user'",
+            )?;
+            let rows =
+                statement.query_map(params![project_path], |row| row.get::<_, String>(0))?;
+            rows.collect::<rusqlite::Result<Vec<_>>>()?
+        };
+        let mut kept = Vec::new();
+        let mut saved = Vec::new();
+        for entry in entries {
+            let title = project_memory_row_title(&entry.title, &entry.content);
+            let body = entry.content.trim().to_string();
+            let id = if kept.contains(&entry.id) || existing.iter().any(|id| *id == entry.id) {
+                self.conn.execute(
+                    "UPDATE memories
+                        SET title = ?1, body = ?2, content_hash = ?3, updated_at = ?4
+                      WHERE id = ?5",
+                    params![title, body, content_hash(&title, &body), now, entry.id],
+                )?;
+                entry.id.clone()
+            } else if self.memory_id_is_free(&entry.id)? {
+                self.conn.execute(
+                    "INSERT INTO memories (
+                        id, scope, project_path, session_id, kind, title, body, tags, source,
+                        confidence, pinned, content_hash, use_count, created_at, updated_at,
+                        last_used_at, valid_from, valid_until, superseded_by
+                     ) VALUES (?1, 'project', ?2, NULL, 'fact', ?3, ?4, '[]', 'user',
+                        0.7, 0, ?5, 0, ?6, ?6, NULL, ?6, NULL, NULL)",
+                    params![entry.id, project_path, title, body, content_hash(&title, &body), now],
+                )?;
+                entry.id
+            } else {
+                let id = uuid::Uuid::new_v4().to_string();
+                self.conn.execute(
+                    "INSERT INTO memories (
+                        id, scope, project_path, session_id, kind, title, body, tags, source,
+                        confidence, pinned, content_hash, use_count, created_at, updated_at,
+                        last_used_at, valid_from, valid_until, superseded_by)
+                     VALUES (?1, 'project', ?2, NULL, 'fact', ?3, ?4, '[]', 'user',
+                        0.7, 0, ?5, 0, ?6, ?6, NULL, ?6, NULL, NULL)",
+                    params![id, project_path, title, body, content_hash(&title, &body), now],
+                )?;
+                id
+            };
+            self.sync_fts_for(&id)?;
+            kept.push(id.clone());
+            // Mirror the read path: never hand back a title derived from the body.
+            let returned = if title == project_memory_row_title("", &body) {
+                String::new()
+            } else {
+                title
+            };
+            saved.push(ProjectMemoryEntryRecord {
+                id,
+                title: returned,
+                content: body,
+            });
+        }
+        for id in existing {
+            if !kept.contains(&id) {
+                self.delete_project_memory_row(&id)?;
+            }
+        }
         Ok(ProjectMemoryRecord {
-            content,
-            entries: Some(entries),
-            updated_at,
+            content: render_project_memory_entries(&saved),
+            entries: if saved.is_empty() { None } else { Some(saved) },
+            updated_at: now,
         })
+    }
+
+    /// Delete one owned project memory row and its keyword-index entry.
+    fn delete_project_memory_row(&self, id: &str) -> Result<()> {
+        self.conn.execute(
+            "DELETE FROM memories_fts WHERE rowid = (SELECT rowid FROM memories WHERE id = ?1)",
+            params![id],
+        )?;
+        self.conn
+            .execute("DELETE FROM memories WHERE id = ?1", params![id])?;
+        Ok(())
+    }
+
+    /// True when no `memories` row of any scope already uses this id.
+    fn memory_id_is_free(&self, id: &str) -> Result<bool> {
+        let taken: bool = self.conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM memories WHERE id = ?1)",
+            params![id],
+            |row| row.get(0),
+        )?;
+        Ok(!taken)
+    }
+}
+
+/// The `memories` table requires a non-empty title of at most 200 characters,
+/// while the project memory panel lets an entry carry only body text. Derive a
+/// stable title from the first line so the row satisfies the schema.
+pub(crate) fn project_memory_row_title(title: &str, body: &str) -> String {
+    let explicit = title.trim();
+    let source = if explicit.is_empty() {
+        body.trim()
+    } else {
+        explicit
+    };
+    let first_line = source.lines().next().unwrap_or_default().trim();
+    let truncated: String = first_line
+        .chars()
+        .take(MAX_PROJECT_MEMORY_TITLE_CHARS)
+        .collect();
+    if truncated.is_empty() {
+        DEFAULT_PROJECT_MEMORY_TITLE.to_string()
+    } else {
+        truncated
     }
 }
 

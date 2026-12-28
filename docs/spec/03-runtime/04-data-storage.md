@@ -184,7 +184,7 @@ Replacing the sole root of a legacy or stored single-root group is an explicit
 project relocation, not a detach, only when the old root no longer exists on
 disk. The host retains the original project id and updates its canonical path
 in the same transaction as the group edit, moves the old path's
-`projectMemory` key and bound scheduled-task `workspacePath`, and absorbs only
+`memories` rows scoped to the old path and bound scheduled-task `workspacePath`, and absorbs only
 an empty target project row. Existing chats and scheduled tasks therefore
 retain their owner. A target that already owns chats, tasks, or memory blocks
 the edit without changing either project. When the old root still exists, the
@@ -596,7 +596,8 @@ CREATE TABLE kv (
 | `ui` | non-critical UI state the renderer asks the host to keep |
 | `cache` | model-refresh stamps, recent model refs (spec 13 §3) |
 | `plugin:<id>` | per-plugin settings; uninstall = `DELETE WHERE ns = ?` |
-| `projectMemory` | durable user-authored context keyed by canonical project path; structured values contain `format: "entries-v1"`, visual `entries`, derived `content`, and `updatedAt` |
+| ~~`projectMemory`~~ | retired; project memory now lives in `memories` rows with `scope='project'` and `source='user'` (ADR 0479). The old kv rows are migrated on open (schema v51) and otherwise left untouched for downgrade safety |
+| `projectInstructions` | durable user-authored project instructions keyed by canonical project path |
 
 The app settings JSON optionally stores `showThinking` (boolean) for transcript
 reasoning visibility. It is a portable application preference and synchronizes
@@ -728,14 +729,18 @@ CREATE TABLE projects (
 - The *current* visible workspace is `kv(app, currentProjectId)` — no singleton
   table, no partial-unique flag. Retained tabs do not add more current-project
   fields.
-- Project memory is host-owned in `kv(ns='projectMemory', key=<canonical path>)`
-  rather than renderer preferences. It is independent for every project path,
-  capped at 32 KiB, and is loaded by Electron main when a project session
-  starts. Visual entries are normalized and rendered to plain `content` for
-  the runtime; legacy plain-text values remain readable and are shown as one
-  untitled entry when opened in the editor. The runtime labels it as
-  user-provided context so it cannot become a replacement for safety, tool, or
-  collaboration rules.
+- Project memory is host-owned in the durable memory store: `memories` rows with
+  `scope='project'`, `project_path=<canonical path>`, and `source='user'`. It is
+  independent for every project path, capped at 32 KiB, and is loaded by
+  Electron main when a project session starts. The renderer entry
+  (`project.memory.get` / `project.memory.set` and the project memory dialog) is
+  unchanged; only its backing store moved (ADR 0479). Entries are normalized and
+  rendered to plain `content` for the runtime; a row whose stored title is the
+  derived one renders as an untitled entry. Rows from the agent
+  (`source='agent'`) never appear in this editor and are never deleted by it, and
+  these rows are never pinned so they cannot consume the global pinned budget.
+  The runtime labels the text as user-provided context so it cannot become a
+  replacement for safety, tool, or collaboration rules.
 
 ### 4.3 providers
 
@@ -1774,7 +1779,7 @@ is the source of truth, the index is derived and self-healing.
 | session fork (`session.fork`) | write a new transcript with remapped message/tool-call ids; copy/remap the checkpoint only when its boundary is included | single tx: clone session configuration, insert child index rows, set `last_seq`; remove child file on failure |
 | import | write transcript file | one tx per session: session row + index rows; on failure the file is removed |
 | session delete | remove both session files after row delete | `DELETE FROM sessions` (cascades); Electron main drops that session's outbox entries (D318) |
-| project delete (`projects.remove`) | remove each owned session's files after its row delete | one tx per session (`DELETE FROM sessions`, cascades) plus the project row and its `projectMemory` kv entry; the project folder on disk is never touched |
+| project delete (`projects.remove`) | remove each owned session's files after its row delete | one tx per session (`DELETE FROM sessions`, cascades) plus the project row and its `memories` rows (`scope='project'`, `source='user'`); the project folder on disk is never touched |
 | orphaned session restore (boot / `session.appendMessage`, D318) | leave the live JSONL in place | reinsert the missing `sessions` row and rebuild index rows from the file; if the file is also gone, append inserts a stub row under the existing id so the outbox can drain |
 
 Rules: user message durable (fsync'd file line) before the turn starts;
