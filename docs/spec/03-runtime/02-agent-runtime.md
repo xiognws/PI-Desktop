@@ -1984,6 +1984,8 @@ sidecar's `Edit` schema is `{ path, tag, ops }`; `old_string` and `new_string` n
 longer exist, and the sidecar's tool description must stay byte-identical in
 substance to host-core's `builtin_tool_defs()` entry, because a model taught one
 
+### 7.0.2 Diagnostic investigation discipline
+
 For troubleshooting and root-cause requests, the composed base prompt also
 includes `DIAGNOSTIC_INVESTIGATION_BUDGET` and `TOOL_RESULT_FETCH_DISCIPLINE`
 from `packages/agent-runtime/src/investigation-discipline.ts`, appended after

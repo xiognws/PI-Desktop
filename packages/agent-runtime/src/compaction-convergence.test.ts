@@ -165,8 +165,8 @@ function toolLoop(rounds: number) {
     : { kind: "text", text: "Done." };
 }
 
+describe("diagnostic state in compaction summaries", () => {
   it("asks the summary model to preserve diagnostic hypothesis state and budget", async () => {
-
     const f = await fixture({
       turn: toolLoop(1),
       summary: () => ({ kind: "text", text: summaryText("diagnostic") }),
@@ -179,7 +179,7 @@ function toolLoop(rounds: number) {
     expect(prompt).toContain("tool rounds used out of <=15");
     expect(prompt).toContain("Do not re-refute ruled-out hypotheses or restart version archaeology");
   });
-
+});
 describe("compaction convergence across generations (#3099)", () => {
   it("compacts several times in one long turn, each checkpoint bounded and smaller than the context it replaced", async () => {
     const f = await fixture({ turn: toolLoop(3) });
