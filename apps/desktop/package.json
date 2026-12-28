@@ -246,6 +246,10 @@
         {
           "from": "resources/minigit",
           "to": "minigit"
+        },
+        {
+          "from": "../../target/release/pi-autotest.exe",
+          "to": "autotest/pi-autotest.exe"
         }
       ]
     },

@@ -1,6 +1,7 @@
 import { Button, Tooltip, cx } from "../../components/ui";
 import { IconCheck, IconSearch, IconShield } from "../../components/icons";
 import { PermissionChips, RatingChip } from "./presentation";
+import { AutotestEntry } from "./AutotestEntry";
 import { ReviewTicker } from "./ReviewTicker";
 import { MarketLoadMore } from "./MarketLoadMore";
 import { MARKET_SORTS, MARKET_SORT_LABEL_KEYS } from "./market-paging";
@@ -48,6 +49,7 @@ export function MarketplacePanel({
             aria-busy={marketLoading || undefined}
             className="plugins-panel"
           >
+            <AutotestEntry t={t} />
             <div className="plugins-browse-bar">
               {categories.length > 0 ? (
                 <div

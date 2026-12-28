@@ -22,14 +22,17 @@ test("sidebar lists autotest as a primary destination after the plugin marketpla
     "autotest must follow the plugin marketplace entry",
   );
 });
-
-test("the autotest sidebar entry is always shown and navigates to its page", () => {
+test("the autotest sidebar entry only appears when the build ships the workbench", () => {
   const autotestIndex = sidebarSource.indexOf('data-nav="autotest"');
   const entryBlock = sidebarSource.slice(autotestIndex - 200, autotestIndex + 600);
 
   assert.ok(
-    !entryBlock.includes("showAutotest"),
-    "the autotest entry must not be gated behind a feature flag",
+    entryBlock.includes("{showAutotest && ("),
+    "the autotest entry must render only when the build's features enable it",
+  );
+  assert.ok(
+    sidebarSource.includes("useAppFeatures()?.autotest === true"),
+    "the entry must read the build's resolved AppFeatures rather than assume availability",
   );
   assert.ok(
     entryBlock.includes('setPage("autotest")'),
@@ -41,6 +44,16 @@ test("the autotest sidebar entry is always shown and navigates to its page", () 
   );
 });
 
+test("the sidebar entry and the autotest page share one feature source", () => {
+  assert.ok(
+    pageSource.includes("useAppFeatures()"),
+    "the page must gate on the same resolved features as the sidebar entry",
+  );
+  assert.ok(
+    !pageSource.includes("getFeatures"),
+    "the page must not read features through its own separate request",
+  );
+});
 test("AppShell routes the autotest page to the AutotestPage component", () => {
   assert.ok(
     appShellSource.includes('import("../../pages/AutotestPage")'),
