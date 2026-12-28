@@ -639,6 +639,12 @@ Desktop model-only changes use E2E-MODEL-active-request-switch.
   canonical declaration translates a name the owner publishes under another ID
   without rewriting the served ID. Conflicting owner records do not supply
   guessed limits.
+  A credit multiplier the endpoint publishes on its model list (for example
+  `x0.03 credits`, `free`) is carried verbatim onto the model row, shown beside
+  the model name in the Composer picker and the provider model list, and is
+  descriptive only — it never changes what a request is charged. A row that
+  states no multiplier renders none and sorts after every priced model: an
+  unpriced model must not read as free, and its absence is not a zero rate.
 - **Specs linked**: `03-runtime/12-provider-config-schema.md`, `03-runtime/13-model-catalog-and-selection.md`
 - **Acceptance**: B (multi-model provider configuration)
 - **Milestone**: M2

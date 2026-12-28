@@ -75,6 +75,7 @@ import { contextBudgetFor } from "./context-budget.js";
 import { convertToLlm } from "./pi-runtime-messages.js";
 import { boundLargeToolResults, toolResultBoundingEnabled } from "./tool-result-bounding.js";
 import { elideStaleToolResults, toolResultElisionEnabled } from "./tool-result-elision.js";
+import { dedupeRepeatedToolResults, toolResultDedupEnabled } from "./tool-result-dedup.js";
 import {
   delegateRetentionMode,
   delegateSummaryModels,
@@ -382,7 +383,7 @@ export class SubagentRun {
         (this.opts.streamFn ?? ((m, c, o) => this.currentBinding.streamFn(m, c, o)))(model, context, options),
       getApiKey: () => this.currentBinding.getApiKey?.(),
       convertToLlm: (messages) => convertToLlm(boundLargeToolResults(
-        elideStaleToolResults(this.dedupeToolCalls(messages), { enabled: toolResultElisionEnabled() }),
+        dedupeRepeatedToolResults(elideStaleToolResults(this.dedupeToolCalls(messages), { enabled: toolResultElisionEnabled() }), { enabled: toolResultDedupEnabled() }),
         { enabled: toolResultBoundingEnabled() })),
       // The same turn-boundary context protection the session has (ADR 0299):
       // re-estimate at each boundary, compact before the next request, degrade

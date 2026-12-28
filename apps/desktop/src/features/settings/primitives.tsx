@@ -75,6 +75,8 @@ export function SettingsCard({
   title,
   caption,
   description,
+  icon,
+  footer,
   action,
   children,
 }: {
@@ -82,6 +84,10 @@ export function SettingsCard({
   /** One visible line of orientation under the heading. */
   caption?: string;
   description?: string;
+  /** Decorative mark rendered ahead of the heading; aria-hidden. */
+  icon?: string;
+  /** Note under the card's controls, e.g. the default-behavior footer. */
+  footer?: string;
   /** Card-level control rendered at the end of the heading line. */
   action?: ReactNode;
   children: ReactNode;
@@ -94,6 +100,11 @@ export function SettingsCard({
   const headline = (
     <div className="settings-card-headline">
       <div className="settings-card-heading-help">
+        {icon ? (
+          <span className="settings-card-heading-icon" aria-hidden="true">
+            {icon}
+          </span>
+        ) : null}
         <h3 className="settings-card-heading">{title}</h3>
         {description ? <HelpIcon label={description} /> : null}
       </div>
@@ -113,6 +124,7 @@ export function SettingsCard({
         )
       ) : null}
       <div className="settings-panel">{children}</div>
+      {footer ? <p className="settings-card-footer">{footer}</p> : null}
     </section>
   );
 }

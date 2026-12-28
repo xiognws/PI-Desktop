@@ -1,6 +1,6 @@
 # ADR 0234: Keep project memory host-owned and path-scoped
 
-- Status: Accepted
+- Status: Superseded by ADR 0479
 - Date: 2026-09-12
 
 ## Context

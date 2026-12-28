@@ -1013,6 +1013,7 @@ fn discovered_models_are_cached_without_overwriting_user_rows() {
                 capabilities: vec!["text".into()],
                 context_window: None,
                 reported_context_window: None,
+                reported_credits: None,
             },
             DiscoveredModelInput {
                 model_id: "model-a".into(),
@@ -1020,6 +1021,7 @@ fn discovered_models_are_cached_without_overwriting_user_rows() {
                 capabilities: vec!["text".into()],
                 context_window: Some(128_000),
                 reported_context_window: None,
+                reported_credits: None,
             },
         ],
         true,
@@ -1037,6 +1039,7 @@ fn discovered_models_are_cached_without_overwriting_user_rows() {
                 capabilities: vec!["text".into(), "reasoning".into()],
                 context_window: Some(256_000),
                 reported_context_window: None,
+                reported_credits: None,
             },
             DiscoveredModelInput {
                 model_id: "user-model".into(),
@@ -1044,6 +1047,7 @@ fn discovered_models_are_cached_without_overwriting_user_rows() {
                 capabilities: vec!["text".into()],
                 context_window: None,
                 reported_context_window: None,
+                reported_credits: None,
             },
         ],
         true,
@@ -1115,6 +1119,7 @@ fn deleting_a_binding_and_saving_forgets_its_cached_parameters() {
                 capabilities: vec!["text".into()],
                 context_window: Some(128_000),
                 reported_context_window: None,
+                reported_credits: None,
             },
             // The service spells it differently from the binding that drops it.
             DiscoveredModelInput {
@@ -1123,6 +1128,7 @@ fn deleting_a_binding_and_saving_forgets_its_cached_parameters() {
                 capabilities: vec!["text".into()],
                 context_window: Some(32_000),
                 reported_context_window: None,
+                reported_credits: None,
             },
             DiscoveredModelInput {
                 model_id: "model-c".into(),
@@ -1130,6 +1136,7 @@ fn deleting_a_binding_and_saving_forgets_its_cached_parameters() {
                 capabilities: vec!["text".into()],
                 context_window: Some(64_000),
                 reported_context_window: None,
+                reported_credits: None,
             },
         ],
         true,
@@ -1225,6 +1232,7 @@ fn a_probe_answer_forgets_models_it_no_longer_publishes() {
                 capabilities: vec!["text".into()],
                 context_window: Some(64_000),
                 reported_context_window: None,
+                reported_credits: None,
             })
             .collect()
     };
@@ -1366,6 +1374,7 @@ fn changing_the_endpoint_forgets_the_discovered_answer() {
                 capabilities: vec!["text".into()],
                 context_window: Some(128_000),
                 reported_context_window: Some(128_000),
+                reported_credits: None,
             },
             DiscoveredModelInput {
                 model_id: "model-b".into(),
@@ -1373,6 +1382,7 @@ fn changing_the_endpoint_forgets_the_discovered_answer() {
                 capabilities: vec!["text".into()],
                 context_window: Some(32_000),
                 reported_context_window: Some(32_000),
+                reported_credits: None,
             },
         ],
         true,
@@ -1430,6 +1440,7 @@ fn changing_the_endpoint_forgets_the_discovered_answer() {
             capabilities: vec![],
             context_window: None,
             reported_context_window: None,
+            reported_credits: None,
         }],
         true,
     )

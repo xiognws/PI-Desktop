@@ -49,6 +49,7 @@ export * from "./skill-catalog.js";
 export * from "./skill-catalog-builtin.js";
 export * from "./skill-authoring.js";
 export * from "./model-config-import.js";
+export * from "./credit-multiplier.js";
 export * from "./theme.js";
 export * from "./thinking-levels.js";
 export * from "./command-shells.js";

@@ -79,6 +79,17 @@ The rules below govern every change to the PI-Desktop codebase and documentation
   user, fetch `origin/main` and make it an ancestor of the request head
   (`git merge-base --is-ancestor origin/main HEAD` or `pnpm check:pr-base`);
   do not open or update a PR that is behind `origin/main`.
+- Pushing local `main` enforces a structural tripwire,
+  `pnpm check:merge-integrity`, from inside `scripts/git-proxy.mjs`. It catches
+  the two merge damages that git auto-merges without a conflict report and that
+  otherwise only surface later as a type or build error: a relative module
+  specifier whose target file was never committed, and one member declared
+  twice inside a single interface or type literal after two independent
+  additions of it. It is a one-second structural check, not a substitute for
+  the authoritative `pnpm typecheck` or `pnpm build:js`, which still gate the
+  change on its own terms. A push refuses to publish `main` while the check
+  reports a problem; fix the reported specifier or duplicate member rather than
+  bypassing the proxy.
 - When a push or other remote delivery is authorized in local fork mode, the
   fixed delivery order in `AGENTS.md` applies: commit the task branch, run
   task-candidate E2E in the worktree, merge the task branch into local `main`,
@@ -95,6 +106,21 @@ The rules below govern every change to the PI-Desktop codebase and documentation
   local integration is complete), remove the worktree and delete the merged
   task branch. Verify the merge commits are present in local `main` first.
   Remove only your own worktree and branch.
+- A worktree that shares the primary checkout's `node_modules` also shares its
+  pnpm bin shims. Shims written from inside the worktree record absolute
+  worktree paths, so removing the worktree silently breaks `tsc`, `electron`,
+  `vitest`, `electron-builder`, and every other package script in the primary
+  checkout. Before removing a worktree, confirm no shim still references one:
+
+  ```bash
+  grep -h "worktrees/" node_modules/.bin/* apps/*/node_modules/.bin/* \
+    packages/*/node_modules/.bin/* | grep -v "^# cmd-shim-target="
+  ```
+
+  The command must print nothing. If it does, rewrite the offending shims back
+  to the primary checkout path, then verify `tsc --version` and
+  `electron --version` actually run. Never delete the worktree first and leave
+  the shared shims dangling.
 - If the user requests a launch after delivery, build and start the app from
   the integrated local `main` checkout and its development environment.
 
@@ -874,3 +900,47 @@ workflow bot. The mention workflow prefers it; an invalid or expired value
 does not fall back. Rotate it or delete the secret and revoke the token to
 return to the built-in path. For a long-lived integration, mint short-lived
 GitHub App tokens at runtime instead of storing an installation token.
+
+---
+
+## Refactor Decision Guide
+
+`AGENTS.md` § 6 states the rule in one line. This section carries the decision
+detail behind it.
+
+Aim for the simplest maintainable solution inside task scope; structural changes
+the task needs rank equal with feature work. Prefer small diff, clear
+responsibility, one purpose, easy review, easy rollback. Avoid feature +
+unrelated refactor, drive-by cleanup, mass formatting, unrelated dependency
+upgrades, giant commits, and big-bang rewrites. Large refactors use incremental
+behavior-preserving extraction; every stage stays buildable and testable.
+
+Refactor first, within task scope, when new behavior would violate package
+boundaries, dependency direction, public exports, or clear ownership; when a
+rule / state / transition would be duplicated into a second source of truth or
+execution path; when the target module already mixes responsibilities and this
+change adds more; when a direct fix needs special branches, temporary flags,
+compat patches, circular deps, catch-all `Options`, or stringly-typed
+conventions; when core selection / validation / state / error mapping cannot be
+tested reliably because of I/O, global state, or a large UI tree; when a known
+variation axis (provider, host, storage backend, protocol version, policy) lands
+on a growing switch chain; when the root cause is unclear ownership, lifecycle,
+concurrency, or error propagation and a surface fix would leave the same failure
+class; or when a contract or persisted model cannot evolve without a version
+boundary, adapter, or migration.
+
+Do not refactor for taste, naming, or formatting when the shape is clear and
+consistent; when the change is local with direct logic, correct ownership, easy
+tests, and no new duplication or special path; when speculating about a future
+need; when the finding is unrelated and does not block a correct implementation
+(report it in delivery); when the benefit is not dependency simplification,
+responsibility narrowing, duplication removal, testability, or lower extension
+cost; or when it drags in unrelated public API, user-visible, data format, or
+large migration changes — shrink scope, and brief the user if unavoidable.
+
+When refactoring: name the structural problem, preserved invariants, scope, and
+completion criteria; separate the behavior-preserving stage from the behavior
+change into verifiable stages (baseline or tests first, then refactor, then
+implement); delete replaced paths, temporary adapters, and dead code rather than
+leaving old and new coexisting; brief the user on rationale, alternatives,
+risks, and validation plan before crossing packages, contracts, or migrations.

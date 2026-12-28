@@ -234,6 +234,8 @@ type RuntimeModelBinding = {
   maxTokens?: number;
   contextWindowSource?: string;
   maxTokensSource?: string;
+  /** The vendor's own price multiplier, verbatim (for example "x0.29 credits"). */
+  credits?: string;
   thinkingLevels?: string[];
   defaultThinkingLevel?: string | null;
   thinkingProtocol?: string;

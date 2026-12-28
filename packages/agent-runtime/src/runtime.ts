@@ -15,6 +15,7 @@ import {
   buildBashJobTools,
 } from "./bash-job-tools.js";
 import { BACKGROUND_HANDOFF, BACKGROUND_WORKFLOW, BackgroundHandoff } from "./background-handoff.js";
+import { DIAGNOSTIC_INVESTIGATION_BUDGET, TOOL_RESULT_FETCH_DISCIPLINE } from "./investigation-discipline.js";
 import { SubagentScheduler } from "./subagent-scheduler.js";
 import {
   BASH_PATCH_FAILURE_KEY, MutationRecoveryGuard, mutationFailureKey, isPatchCommand,
@@ -231,6 +232,7 @@ import { convertToLlm } from "./pi-runtime-messages.js";
 import { RuntimeCompactionControl, toolResultLedgerCeiling } from "./compaction-runtime.js";
 import { boundLargeToolResults, toolResultBoundingEnabled } from "./tool-result-bounding.js";
 import { elideStaleToolResults, toolResultElisionEnabled } from "./tool-result-elision.js";
+import { dedupeRepeatedToolResults, toolResultDedupEnabled } from "./tool-result-dedup.js";
 import { READ_TOOL_RESULT_TOOL_NAME, readToolResultDescription, readToolResultParameters } from "./read-tool-result-tool.js";
 import { contextAnchor, preparePluginModelContext, readAuthorizedContext, type ReadPluginModelContext } from "./plugin-model-context.js";
 import { hasOpaqueCachePrefixHooks, SessionInstructions } from "./extensions/session-instructions.js";
@@ -1094,6 +1096,13 @@ export type AgentRuntimeOptions = {
   compactionSettings?: ContextCompactionSettings;
   contextStrategy?: string;
   /**
+   * Tool-result content controls from the stored app settings. `undefined`
+   * means unset: the pipeline keeps its own default and any env override.
+   */
+  toolResultElision?: boolean;
+  toolResultBounding?: boolean;
+  toolResultDedup?: boolean;
+  /**
    * Which compaction family to use. Tests set it explicitly; production reads
    * `PI_DESKTOP_COMPACTION_STRATEGY` and otherwise summarizes.
    */
@@ -1938,6 +1947,8 @@ export class DesktopAgentRuntime {
   private consecutiveToolErrors = 0;
   private totalToolErrors = 0;
   private smartTurnSteps = 0;
+  /** Per-turn tool-call counter for L3 observability. */
+  private toolCallCount = 0;
   private smartEscalated = false;
   /** Calls refused by the delegation gate: not the tool's failure. */
   private readonly delegationGateRefusals = new Set<string>();
@@ -2078,6 +2089,14 @@ export class DesktopAgentRuntime {
   private jevApiKey?: string;
   private computerUseEnabled = false;
   private codemodeEnabled = false;
+  /**
+   * Tool-result content controls. Resolved once from the host settings at
+   * construction: `undefined` means no stored preference, so each stage keeps
+   * its own default and any env override still decides.
+   */
+  private toolResultElision?: boolean;
+  private toolResultBounding?: boolean;
+  private toolResultDedup?: boolean;
   private activeProviderRetryAttempt = 0;
   private providerRetryInProgress = false;
   private suppressProviderRetryRunEnd = false;
@@ -2235,6 +2254,9 @@ export class DesktopAgentRuntime {
     this.jevApiKey = opts.jevApiKey;
     this.computerUseEnabled = opts.computerUseEnabled === true;
     this.codemodeEnabled = acceptsCodemodePreference(opts.mode) && opts.codemodeEnabled === true;
+    this.toolResultElision = opts.toolResultElision;
+    this.toolResultBounding = opts.toolResultBounding;
+    this.toolResultDedup = opts.toolResultDedup;
     this.host = opts.host;
     this.subagentScheduler = opts.subagentScheduler ?? new SubagentScheduler<DelegationRecord>();
     this.delegations = this.subagentScheduler.sessionDelegations(this.sessionId);
@@ -2469,7 +2491,7 @@ export class DesktopAgentRuntime {
               : models.streamSimple(m, input, timedOptions), {
               providerId: provider.id,
               nativeCost: provider.modelConfig?.nativeCost,
-              onUsage: (usage) => this.emit({ type: "usage", usage }, usageTurnId),
+              onUsage: (usage) => this.emit({ type: "usage", usage, toolCallCount: this.toolCallCount }, usageTurnId),
             });
           const idleEligible = this.idleCacheWarming.isForeground;
           if (this.coordinator.usesCheckpoints && usageTurnId && usageTurnId === this.cacheWarmingTurnId &&
@@ -2941,9 +2963,15 @@ export class DesktopAgentRuntime {
 
   private modelRequestMessages(messages: AgentMessage[]): ReturnType<typeof convertToLlm> {
     // Provider view only: the journal keeps full results, the wire gets bounded/elided text.
+    // A stored setting decides; with none stored the env rollback switch does.
     const wire = boundLargeToolResults(
-      elideStaleToolResults(this.sessionInstructions.project(messages), { enabled: toolResultElisionEnabled() }),
-      { enabled: toolResultBoundingEnabled() },
+      dedupeRepeatedToolResults(
+        elideStaleToolResults(this.sessionInstructions.project(messages), {
+          enabled: this.toolResultElision ?? toolResultElisionEnabled(),
+        }),
+        { enabled: this.toolResultDedup ?? toolResultDedupEnabled() },
+      ),
+      { enabled: this.toolResultBounding ?? toolResultBoundingEnabled() },
     );
     return alignRetainedReasoningIdentity(convertToLlm(wire), this.reasoningReplayIdentity());
   }
@@ -3343,7 +3371,16 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
       this.personaPrompt,
       // Workflow rules.
       "Complete the requested work and relevant checks without expanding scope. Preserve unrelated user changes. Resolve recoverable blockers yourself.",
-      BACKGROUND_WORKFLOW,
+      // Only spend prompt budget on the background-handoff rules when this
+      // session can actually detach a background run. Background handoff lives
+      // entirely on the Bash tool (`runInBackground` is a fixed field of its
+      // schema), so a session without Bash declared can never produce a
+      // backgroundTaskId and these rules are inert text for it.
+      ...(this.canDetachBackgroundWork() ? [BACKGROUND_WORKFLOW] : []),
+      // Diagnostic discipline is tool-independent behavior guidance, so it stays
+      // unconditional next to the background rules.
+      DIAGNOSTIC_INVESTIGATION_BUDGET,
+      TOOL_RESULT_FETCH_DISCIPLINE,
       // Visibility rules.
       "Before each tool batch, briefly state its purpose. Keep the user informed during long work. The final response must state the outcome, verification, and remaining blockers. Never claim actions or checks you did not perform.",
       // File-reference formatting.
@@ -5270,6 +5307,19 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
   }
 
   private isEffectiveAgentLevel(): boolean { return this.modeState.isAgentLevel() && !this.planTaskActive; }
+
+  /**
+   * Whether this session can actually detach a background run.
+   *
+   * Background handoff lives entirely on the Bash tool: `runInBackground` is a
+   * fixed field of its schema, so a session without Bash declared has no way to
+   * produce a backgroundTaskId. Declaring the handoff rules for such a session
+   * would only spend prompt budget on rules it can never exercise.
+   */
+  private canDetachBackgroundWork(): boolean {
+    return this.toolCatalog.has("Bash");
+  }
+
   private effectiveToolMode(): Mode { return this.planTaskActive ? "plan" : this.mode; }
   private isPlanSafePluginTool(name: string): boolean {
     return mergeMainExpertPluginTools(this.pluginTools, this.expert).some((def) => def.name === name && isPlanSafeToolDef(def));
@@ -5930,9 +5980,9 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
       description: [
         orchestrator
           ? "Start one subagent in the background and return immediately. Agent mode delivers its final report automatically after this turn ends.\n\nSmart mode: this turn is the pair's orchestrating half. Dispatch the mechanical work with Task — omit `model` to run on the pair's worker — instead of using worker tools yourself; the harness refuses those tools on this half."
-          : "Start one subagent in the background and return immediately. Agent mode delivers its final report automatically after this turn ends.\n\nPrefer doing the work yourself. Only delegate when it saves significant context or enables genuine parallelism — not for tasks you can finish in a few tool calls.",
+          : "Do the work yourself. Delegate only when a subagent saves significant context or enables genuine parallelism — not for tasks you can finish in a few tool calls. Start one subagent in the background and return immediately when you do delegate; Agent mode delivers its final report automatically after this turn ends.",
         "Use it only when the work is genuinely separable and substantial: parallel exploration of independent directions that each need many tool calls (one Task per direction in the same assistant message), a large multi-file implementation with a complete spec (fixer), an adversarial read-only review of a non-trivial change you already finished (code-reviewer), or a wide search whose raw output would fill this context (explorer, test-runner). A single file lookup or a small edit does not warrant delegation.",
-        "Do not delegate what you can finish in a couple of tool calls, and do not delegate anything that needs the user — a subagent cannot ask a question or propose a plan on your behalf.",
+        "Do not delegate anything that needs the user — a subagent cannot ask a question or propose a plan on your behalf.",
         ...(this.availableSubagentModelKeys().length
           ? [
               "Only pass `model` to intentionally use a listed delegation model or the session's exact model. Repeating the role's own Default model key keeps the pin. Changing a mode-private role's pinned model requires explicit user confirmation for this Task.",
@@ -9055,6 +9105,8 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
           }
           break;
         }
+      // L3: Count tool calls for per-turn observability
+      if (event.message.role === "toolResult") this.toolCallCount++;
         if (event.message.role === "toolResult") {
           // Tool output is re-sent on every later request, so the ledger has to
           // see it: it is what makes the tool-result-share trigger possible.
@@ -9810,6 +9862,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     this.consecutiveToolErrors = 0;
     this.totalToolErrors = 0;
     this.smartTurnSteps = 0;
+    this.toolCallCount = 0;
     this.smartEscalated = false;
     this.delegationGateRefusals.clear();
     this.modelSwitch.clearEscalation();

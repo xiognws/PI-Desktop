@@ -2413,6 +2413,25 @@ describe("custom system prompt files (issue #542)", () => {
     expect(prompt).toContain("to display an image in the chat instead, put ! before the link");
     expect(prompt).toContain("Editing workflow: inside the advertised workspace");
     expect(prompt).toContain("You are operating in Agent mode.");
+    expect(prompt).toContain("## Diagnostic Investigation Budget");
+    expect(prompt).toContain("<=15 tool rounds to an intermediate conclusion");
+    expect(prompt).toContain("Stop when the requested work is complete and relevant checks pass");
+    expect(prompt).toContain("Never raise a tool-result output limit as a workaround");
+
+    await runtime.dispose();
+  });
+
+  it("keeps diagnostic rules in the default base prompt", async () => {
+    const runtime = createRuntime({});
+    const prompt = promptOf(runtime);
+
+    expect(prompt).toContain("## Diagnostic Investigation Budget");
+    expect(prompt).toContain("<=15 tool rounds to an intermediate conclusion");
+    expect(prompt).toContain("Maintain three explicit lists in working notes: confirmed, ruled out");
+    expect(prompt).toContain("do not start version bisection, git archaeology");
+    expect(prompt).toContain("## Tool Result Fetch Discipline");
+    expect(prompt).toContain("ReadToolResult(callId, offset, limit)");
+    expect(prompt).toContain("Never raise a tool-result output limit as a workaround");
 
     await runtime.dispose();
   });

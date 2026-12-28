@@ -306,6 +306,9 @@ export const en = {
     failed: "This page could not be loaded. Check that the plugin is still running, then try again.",
     retry: "Try again",
   },
+  surface: {
+    autotest: "Autotest",
+  },
   nav: {
     "pinnedSessions": "Pinned",
     "pluginPages": "Plugins",
@@ -315,6 +318,7 @@ export const en = {
     "pluginEntries": "Plugin pages",
     primary: "Primary navigation",
     pluginMarket: "Plugin marketplace",
+    autotest: "Autotest",
     home: "Home",
     newTask: "New task",
     newProject: "New project",
@@ -998,6 +1002,8 @@ deleteRunningSessionBlocked: "Stop the running session before deleting it.",
     contextCompactNext: "Compacts before next request",
     contextOverLimit: "Over context limit",
     modelBadgeVision: "vision",
+    modelCreditsBadge: "{{multiplier}} credits",
+    modelCreditsTitle: "This model costs {{multiplier}} credits per call",
     permissionMode: "Permission mode",
     reasoningLevel: "Reasoning level",
     fastModeBadge: "Fast",
@@ -3724,6 +3730,26 @@ importConfirm: "Imported extensions run inside the agent process with the same a
     actionFailed: "Couldn't update notifications.",
     justNow: "Just now",
   },
+  toolResultLimits: {
+    title: "Tool output trimming",
+    description:
+      "Tool results from the agent are often large. These three switches process that content in order before a request is sent, and each is independent: turning one off does not change what the others do.",
+    dedup: {
+      label: "Collapse repeated output",
+      description:
+        "When the same tool is called again with the same arguments and returns the same text, collapse it to one note and let the agent call it again when it needs the content.",
+    },
+    elision: {
+      label: "Elide stale output",
+      description: "Drop tool output from earlier turns as the conversation grows, keeping the most recent turns intact.",
+    },
+    bounding: {
+      label: "Bound single results",
+      description: "Truncate one tool result to a character limit so a single oversized result cannot fill the context.",
+    },
+    footer:
+      "All three are on by default, which is the existing behavior. Turning one off is only a rollback path for when the model needs to see raw tool output.",
+  },
   computerUse: {
     title: "Computer use",
     description:
@@ -4217,6 +4243,11 @@ importConfirm: "Imported extensions run inside the agent process with the same a
       "The backend did not answer /api/health. Retrying starts it again; if it still fails, the reason is written to the application log.",
     retry: "Retry Start",
     close: "Close",
+    page: {
+      unavailableTitle: "Autotest page unavailable",
+      unavailableDetail:
+        "This build does not include the Autotest workbench. Build the Autotest UI and engine, then restart the app.",
+    },
   },
 } as const;
 

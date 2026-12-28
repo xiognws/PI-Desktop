@@ -194,6 +194,11 @@ export type AppState = {
   healthOk: boolean;
   settings?: AppSettings;
   /**
+   * Merge a patch into the hydrated settings, persist the result and refresh
+   * derived provider state. A no-op while settings have not hydrated.
+   */
+  saveSettings: (patch: Partial<AppSettings>) => Promise<void>;
+  /**
    * AutoTest runner liveness and the project the workbench last opened. Absent
    * when this build has no AutoTest workbench (`AppFeatures.autotest` false).
    */
@@ -296,7 +301,7 @@ export type AppState = {
   toasts: ToastItem[];
   notifications: AppNotification[];
   unreadNotificationCount: number;
-  page: "chat" | "scheduled" | "plugins" | "pluginView" | "knowledge";
+  page: "chat" | "scheduled" | "plugins" | "pluginView" | "knowledge" | "autotest";
   /**
    * `<pluginId>/<viewId>` of the sidebar plugin view the `pluginView` route
    * shows; null on every other route.

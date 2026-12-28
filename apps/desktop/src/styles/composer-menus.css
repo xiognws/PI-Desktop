@@ -865,6 +865,17 @@
   white-space: nowrap;
 }
 
+/* What a call costs, in the provider's own credit currency. It sits with the
+   capability markers because it is the same kind of statement about the model,
+   but it keeps a numeral so rows can be compared at a glance. */
+.composer-model-option-credits {
+  flex: 0 0 auto;
+  color: var(--ds-text-faint);
+  font-size: var(--text-2xs);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
 .composer-model-row {
   position: relative;
   display: flex;

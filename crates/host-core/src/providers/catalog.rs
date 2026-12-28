@@ -296,7 +296,8 @@ pub fn list_models(db: &Database, provider_id: Option<&str>) -> Result<Vec<Model
     let (sql, bind_provider) = match provider_id {
         Some(id) => (
             "SELECT provider_id, model_id, display_name, source,
-                capabilities_json, context_window, discovery_state, reported_context_window
+                capabilities_json, context_window, discovery_state, reported_context_window,
+                reported_credits
          FROM models
          WHERE provider_id = ?1
          ORDER BY display_name COLLATE NOCASE, model_id",
@@ -304,7 +305,8 @@ pub fn list_models(db: &Database, provider_id: Option<&str>) -> Result<Vec<Model
         ),
         None => (
             "SELECT provider_id, model_id, display_name, source,
-                capabilities_json, context_window, discovery_state, reported_context_window
+                capabilities_json, context_window, discovery_state, reported_context_window,
+                reported_credits
          FROM models
          ORDER BY provider_id, display_name COLLATE NOCASE, model_id",
             None,
@@ -327,6 +329,7 @@ pub fn list_models(db: &Database, provider_id: Option<&str>) -> Result<Vec<Model
             reported_context_window: row
                 .get::<_, Option<i64>>(7)?
                 .and_then(|value| u32::try_from(value).ok()),
+            reported_credits: row.get(8)?,
         })
     };
     let rows = if let Some(id) = bind_provider {
@@ -365,13 +368,15 @@ pub fn cache_discovered_models(
         let mut stmt = tx.prepare_cached(
             "INSERT INTO models (
             provider_id, model_id, display_name, source,
-            capabilities_json, context_window, updated_at, discovery_state, reported_context_window
-         ) VALUES (?1, ?2, ?3, 'discovered', ?4, ?5, ?6, 'published', ?7)
+            capabilities_json, context_window, updated_at, discovery_state, reported_context_window,
+            reported_credits
+         ) VALUES (?1, ?2, ?3, 'discovered', ?4, ?5, ?6, 'published', ?7, ?8)
          ON CONFLICT(provider_id, model_id) DO UPDATE SET
             display_name = excluded.display_name,
             capabilities_json = excluded.capabilities_json,
             context_window = excluded.context_window,
             reported_context_window = excluded.reported_context_window,
+            reported_credits = excluded.reported_credits,
             updated_at = excluded.updated_at,
             discovery_state = 'published'
          WHERE models.source != 'user'",
@@ -390,10 +395,16 @@ pub fn cache_discovered_models(
             // Bindings compare complete wire ids case-insensitively. A casing
             // change must not leave an older spelling marked as unlisted.
             tx.execute(
-                "UPDATE models SET discovery_state = 'published', reported_context_window = ?3
-                WHERE provider_id = ?1 AND lower(model_id) = lower(?2)
-                AND source = 'discovered'",
-                params![provider_id, model_id, model.reported_context_window],
+                "UPDATE models SET discovery_state = 'published', reported_context_window = ?3,
+                    reported_credits = ?4
+                 WHERE provider_id = ?1 AND lower(model_id) = lower(?2)
+                 AND source = 'discovered'",
+                params![
+                    provider_id,
+                    model_id,
+                    model.reported_context_window,
+                    model.reported_credits
+                ],
             )?;
             changed += stmt.execute(params![
                 provider_id,
@@ -403,6 +414,7 @@ pub fn cache_discovered_models(
                 model.context_window,
                 now,
                 model.reported_context_window,
+                model.reported_credits,
             ])?;
         }
     }

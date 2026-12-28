@@ -1082,6 +1082,12 @@ export function createSessionLaunchRuntime({
         pluginSkills: [...pluginSkills, ...(expertPayload?.mainSkills ?? [])],
         ...(expertPayload ? { expert: expertPayload } : {}),
         contextStrategy: settings.contextStrategy,
+        // Tool-result content controls. A stored value reaches the runtime so
+        // it beats the runtime default; an absent one is left out so the
+        // runtime keeps its default and any env override.
+        ...(settings.toolResultElision !== undefined ? { toolResultElision: settings.toolResultElision } : {}),
+        ...(settings.toolResultBounding !== undefined ? { toolResultBounding: settings.toolResultBounding } : {}),
+        ...(settings.toolResultDedup !== undefined ? { toolResultDedup: settings.toolResultDedup } : {}),
         trustedExtensions: plugins
           .getAgentExtensions()
           .filter((extension) => pluginActiveInProject(extension.pluginId, projectPath))

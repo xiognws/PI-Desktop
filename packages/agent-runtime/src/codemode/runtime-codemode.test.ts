@@ -196,8 +196,12 @@ describe("codemode through the session runtime", () => {
 
   it("exposes decoupled Bash controls without TaskWait or notifyOnExit across Agent and PTC", async () => {
     const modes = ["agent", "ptc", "agent"] as const;
+    // Each attempt inspects the same schema, but the code must differ: identical
+    // tool call arguments with identical output are collapsed to a re-run marker
+    // in the provider view, which would hand the later turns the marker instead
+    // of the schema this case asserts on.
     const model = await fixtureModel(modes.flatMap((mode, index) => [
-      { call: { id: `inspect-${index}`, name: "codemode", args: { code: 'return await api("Bash");' } } },
+      { call: { id: `inspect-${index}`, name: "codemode", args: { code: `return await api("Bash"); // inspect-${index}` } } },
       { text: `Checked ${mode}` },
     ]));
     const { runtime } = runtimeFixture(model.provider, { codemodeEnabled: true });

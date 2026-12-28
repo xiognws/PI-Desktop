@@ -47,6 +47,11 @@ const KnowledgePage = lazy(() =>
     default: module.KnowledgePage,
   })),
 );
+const AutotestPage = lazy(() =>
+  import("../../pages/AutotestPage").then((module) => ({
+    default: module.AutotestPage,
+  })),
+);
 const PluginsPage = lazy(() =>
   import("../../pages/PluginsPage").then((module) => ({
     default: module.PluginsPage,
@@ -287,6 +292,10 @@ export function AppShell() {
                 ) : page === "plugins" ? (
                   <div className="route-surface route-page">
                     <PluginsPage />
+                  </div>
+                ) : page === "autotest" ? (
+                  <div className="route-surface route-page">
+                    <AutotestPage overlaysOpen={searchOpen} />
                   </div>
                 ) : page === "knowledge" ? (
                   <div className="route-surface route-page">

@@ -301,6 +301,9 @@ export const zhCN = {
     failed: "这个页面没有加载出来。请确认插件仍在运行，然后重试。",
     retry: "重试",
   },
+  surface: {
+    autotest: "Autotest",
+  },
   nav: {
     pinnedSessions: "置顶",
     pluginPages: "插件",
@@ -310,6 +313,7 @@ export const zhCN = {
     pluginEntries: "插件页面",
     primary: "主导航",
     pluginMarket: "插件市场",
+    autotest: "Autotest",
     home: "首页",
     newTask: "新建任务",
     newProject: "新建项目",
@@ -989,6 +993,8 @@ deleteRunningSessionBlocked: "请先停止运行中的会话，再删除它。",
     contextCompactNext: "下次请求前自动压缩",
     contextOverLimit: "已超过上下文上限",
     modelBadgeVision: "视觉",
+    modelCreditsBadge: "{{multiplier}} 积分",
+    modelCreditsTitle: "该模型每次调用消耗 {{multiplier}} 积分",
     permissionMode: "权限模式",
     reasoningLevel: "推理等级",
     fastModeBadge: "Fast",
@@ -3662,6 +3668,24 @@ sklm: {
     actionFailed: "无法更新通知。",
     justNow: "刚刚",
   },
+  toolResultLimits: {
+    title: "工具输出精简",
+    description:
+      "Agent 的工具返回常常很大。以下三个开关在请求发出前依次处理这些内容，各自独立，关掉其中一个不会改变另外两个的行为。",
+    dedup: {
+      label: "折叠重复输出",
+      description: "同一工具用相同参数再次返回同样内容时，折叠成一行说明，需要时让 Agent 重新调用。",
+    },
+    elision: {
+      label: "省略陈旧输出",
+      description: "对话变长后省略较早轮次的工具输出，保留最近若干轮的完整内容。",
+    },
+    bounding: {
+      label: "限制单条输出",
+      description: "把单条工具输出截断到字符上限，避免一次超长返回占满上下文。",
+    },
+    footer: "三项默认开启，也就是此前的行为。关闭仅作为回退手段：需要让模型看到未经处理的原始工具输出时再关。",
+  },
   computerUse: {
     title: "电脑操作",
     description: "让 Agent 读取并操作你电脑上的应用。默认关闭，随时可以用“停止”结束一次运行。",
@@ -4133,6 +4157,11 @@ sklm: {
       "后端没有响应 /api/health。点「重试启动」会重新拉起服务；仍然失败时原因会写进应用日志。",
     retry: "重试启动",
     close: "关闭",
+    page: {
+      unavailableTitle: "Autotest 页面不可用",
+      unavailableDetail:
+        "当前构建未包含 Autotest 工作台。请先构建 Autotest 界面与引擎，然后重启应用。",
+    },
   },
 } satisfies EnglishCatalog;
 

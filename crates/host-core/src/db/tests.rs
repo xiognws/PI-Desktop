@@ -2034,12 +2034,8 @@ fn single_root_replacement_refuses_orphaned_target_memory() {
         .unwrap();
     let source = db.ensure_project(&old.to_string_lossy(), false).unwrap();
     let canonical_new = crate::db::canonical_project_path(&new.to_string_lossy()).unwrap();
-    db.kv_set(
-        "projectMemory",
-        &canonical_new,
-        &serde_json::json!({"content":"Independent memory"}),
-    )
-    .unwrap();
+    db.set_project_memory(&canonical_new, "Independent memory")
+        .unwrap();
     std::fs::remove_dir(&old).unwrap();
 
     assert!(db

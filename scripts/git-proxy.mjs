@@ -35,6 +35,20 @@ function runGit(args, env) {
   }
 }
 
+/**
+ * Run a repository script with the current node, so the tripwire uses the same
+ * runtime as the caller and needs no shell.
+ */
+function runNode(args) {
+  const result = spawnSync(process.execPath, args, { cwd: root, stdio: "inherit" });
+  if (result.error) {
+    fail(`Failed to run node ${args.join(" ")}: ${result.error.message}`);
+  }
+  if (result.status !== 0) {
+    fail(`\`node ${args.join(" ")}\` failed; fix the reported problems before pushing.`);
+  }
+}
+
 function readCurrentBranch() {
   const result = spawnSync("git", ["rev-parse", "--abbrev-ref", "HEAD"], {
     cwd: root,
@@ -83,6 +97,14 @@ if (!token) {
 const env = buildGitEnv(token);
 
 if (action === "push") {
+  // Publishing main is the only step that can put unbuildable code in front of
+  // every other checkout, so the structural tripwire runs here. It is a
+  // one-second check on top of the authoritative `pnpm typecheck`, aimed at the
+  // merge damage that git auto-merges without a conflict: a module that was
+  // never committed, and one member added twice in one type.
+  if (branch === "main") {
+    runNode(["scripts/check-merge-integrity.mjs"]);
+  }
   runGit(["push", PROXY_URL, `${branch}:refs/heads/${branch}`], env);
   process.exit(0);
 }

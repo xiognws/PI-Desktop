@@ -34,6 +34,12 @@ export type DiscoveredModel = {
    */
   contextWindow?: number;
   maxTokens?: number;
+  /**
+   * Credit multiplier the service reported on its model-list row, kept as the
+   * service spelled it (for example `x0.03 credits`). Absent means the service
+   * stated nothing — the multiplier is unknown, not free.
+   */
+  credits?: string;
 };
 
 export const DISCOVERY_TIMEOUT_MS = 10_000;
@@ -172,6 +178,24 @@ export function reportedModelLimits(row: unknown): {
 }
 
 /**
+ * Credit multiplier a model-list row states, in the spellings the endpoints
+ * use. Exported for the same reason as `reportedModelLimits`: discovery and the
+ * built-in provider supervisor read one list of keys.
+ *
+ * Only a non-empty string is accepted. A row that says nothing yields nothing —
+ * an unknown multiplier must not collapse into "free".
+ */
+export function reportedCredits(row: unknown): { credits?: string } {
+  const record = asRecord(row);
+  if (!record) return {};
+  for (const key of ["credits", "credit_multiplier", "creditMultiplier"]) {
+    const value = record[key];
+    if (typeof value === "string" && value.trim()) return { credits: value.trim() };
+  }
+  return {};
+}
+
+/**
  * Normalize a model-list response body. Pure.
  *
  * `style` is either a wire API style or a discovery style; both name the same
@@ -199,12 +223,14 @@ export function normalizeModelList(
             : modelId;
         const contextWindow = reportedContextWindow(item);
         const maxTokens = reportedMaxTokens(item);
+        const { credits } = reportedCredits(item);
         return [
           {
             modelId,
             displayName,
             ...(contextWindow !== undefined ? { contextWindow } : {}),
             ...(maxTokens !== undefined ? { maxTokens } : {}),
+            ...(credits !== undefined ? { credits } : {}),
           },
         ];
       }),
@@ -230,12 +256,14 @@ export function normalizeModelList(
           : modelId;
       const contextWindow = reportedContextWindow(item);
       const maxTokens = reportedMaxTokens(item);
+      const { credits } = reportedCredits(item);
       return [
         {
           modelId,
           displayName,
           ...(contextWindow !== undefined ? { contextWindow } : {}),
           ...(maxTokens !== undefined ? { maxTokens } : {}),
+          ...(credits !== undefined ? { credits } : {}),
         },
       ];
     }),
