@@ -3724,6 +3724,26 @@ importConfirm: "Imported extensions run inside the agent process with the same a
     actionFailed: "Couldn't update notifications.",
     justNow: "Just now",
   },
+  toolResultLimits: {
+    title: "Tool output trimming",
+    description:
+      "Tool results from the agent are often large. These three switches process that content in order before a request is sent, and each is independent: turning one off does not change what the others do.",
+    dedup: {
+      label: "Collapse repeated output",
+      description:
+        "When the same tool is called again with the same arguments and returns the same text, collapse it to one note and let the agent call it again when it needs the content.",
+    },
+    elision: {
+      label: "Elide stale output",
+      description: "Drop tool output from earlier turns as the conversation grows, keeping the most recent turns intact.",
+    },
+    bounding: {
+      label: "Bound single results",
+      description: "Truncate one tool result to a character limit so a single oversized result cannot fill the context.",
+    },
+    footer:
+      "All three are on by default, which is the existing behavior. Turning one off is only a rollback path for when the model needs to see raw tool output.",
+  },
   computerUse: {
     title: "Computer use",
     description:

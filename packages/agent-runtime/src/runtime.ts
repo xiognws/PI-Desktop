@@ -1095,6 +1095,13 @@ export type AgentRuntimeOptions = {
   compactionSettings?: ContextCompactionSettings;
   contextStrategy?: string;
   /**
+   * Tool-result content controls from the stored app settings. `undefined`
+   * means unset: the pipeline keeps its own default and any env override.
+   */
+  toolResultElision?: boolean;
+  toolResultBounding?: boolean;
+  toolResultDedup?: boolean;
+  /**
    * Which compaction family to use. Tests set it explicitly; production reads
    * `PI_DESKTOP_COMPACTION_STRATEGY` and otherwise summarizes.
    */
@@ -2079,6 +2086,14 @@ export class DesktopAgentRuntime {
   private jevApiKey?: string;
   private computerUseEnabled = false;
   private codemodeEnabled = false;
+  /**
+   * Tool-result content controls. Resolved once from the host settings at
+   * construction: `undefined` means no stored preference, so each stage keeps
+   * its own default and any env override still decides.
+   */
+  private toolResultElision?: boolean;
+  private toolResultBounding?: boolean;
+  private toolResultDedup?: boolean;
   private activeProviderRetryAttempt = 0;
   private providerRetryInProgress = false;
   private suppressProviderRetryRunEnd = false;
@@ -2236,6 +2251,9 @@ export class DesktopAgentRuntime {
     this.jevApiKey = opts.jevApiKey;
     this.computerUseEnabled = opts.computerUseEnabled === true;
     this.codemodeEnabled = acceptsCodemodePreference(opts.mode) && opts.codemodeEnabled === true;
+    this.toolResultElision = opts.toolResultElision;
+    this.toolResultBounding = opts.toolResultBounding;
+    this.toolResultDedup = opts.toolResultDedup;
     this.host = opts.host;
     this.subagentScheduler = opts.subagentScheduler ?? new SubagentScheduler<DelegationRecord>();
     this.delegations = this.subagentScheduler.sessionDelegations(this.sessionId);
@@ -2942,9 +2960,15 @@ export class DesktopAgentRuntime {
 
   private modelRequestMessages(messages: AgentMessage[]): ReturnType<typeof convertToLlm> {
     // Provider view only: the journal keeps full results, the wire gets bounded/elided text.
+    // A stored setting decides; with none stored the env rollback switch does.
     const wire = boundLargeToolResults(
-      dedupeRepeatedToolResults(elideStaleToolResults(this.sessionInstructions.project(messages), { enabled: toolResultElisionEnabled() }), { enabled: toolResultDedupEnabled() }),
-      { enabled: toolResultBoundingEnabled() },
+      dedupeRepeatedToolResults(
+        elideStaleToolResults(this.sessionInstructions.project(messages), {
+          enabled: this.toolResultElision ?? toolResultElisionEnabled(),
+        }),
+        { enabled: this.toolResultDedup ?? toolResultDedupEnabled() },
+      ),
+      { enabled: this.toolResultBounding ?? toolResultBoundingEnabled() },
     );
     return alignRetainedReasoningIdentity(convertToLlm(wire), this.reasoningReplayIdentity());
   }

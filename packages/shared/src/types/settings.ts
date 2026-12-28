@@ -265,6 +265,17 @@ export type AppSettings = {
    */
   contextCompaction?: ContextCompactionSettings;
   contextStrategy?: string;
+  /**
+   * Tool-result content controls, applied before a request is sent.
+   * All three default to on, which is how the pipeline already behaved,
+   * so upgrading never silently removes the protection. A same-named env
+   * var still overrides the stored value for a host that needs to force one.
+   */
+  toolResultElision?: boolean;
+  /** Bound a single tool result by character count. */
+  toolResultBounding?: boolean;
+  /** Fold a tool result that repeats an earlier one with the same call. */
+  toolResultDedup?: boolean;
   /** User overrides for the shared application shortcut map. */
   keybindings?: KeybindingOverrides;
   /** Unlocks the devtools console (settings button, F12, macOS View menu). */
