@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { watchAppearance } from "./appearance.js";
 import { panelCopy, panelError, panelLocale } from "./copy.js";
-import { MemoryPanel } from "./MemoryPanel.jsx";
 
 const bridge = window.pluginBridge;
 const EXPECTED_API = 4;
@@ -230,7 +229,6 @@ function App() {
       </div>
     </header>
 
-    <MemoryPanel bridge={bridge} disabled={stale} locale={locale} />
     <Capability copy={copy} title={copy.suggestion} description={copy.suggestionDescription}
       enabled={settings.predictionsEnabled} busy={busy} onToggle={toggle("predictionsEnabled")}>
       {picker("prediction", copy.sessionModel(sessionLabel), copy.suggestionHint(state.suggestionsPerMinute ?? 3))}
