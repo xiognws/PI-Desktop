@@ -33,6 +33,7 @@ export function createCatalogSlice({
 }: CatalogSliceDependencies): Pick<
   AppState,
   | "rememberModel"
+  | "saveSettings"
   | "refreshProviders"
   | "refreshProviderList"
   | "setModelContextPercent"
@@ -63,6 +64,15 @@ export function createCatalogSlice({
         console.warn("Could not persist recent model selection", error);
       }
     },
+    saveSettings: async (patch) => {
+      const settings = get().settings;
+      if (!settings) return;
+      const nextSettings = { ...settings, ...patch };
+      await api.setSettings(nextSettings);
+      set({ settings: nextSettings });
+      await get().refreshProviders();
+    },
+
     refreshProviders: async () => {
       const refreshStartedAt = Date.now();
       const generation = catalogRuntime.beginProviderRefresh();

@@ -306,6 +306,9 @@ export const en = {
     failed: "This page could not be loaded. Check that the plugin is still running, then try again.",
     retry: "Try again",
   },
+  surface: {
+    autotest: "Autotest",
+  },
   nav: {
     "pinnedSessions": "Pinned",
     "pluginPages": "Plugins",
@@ -315,6 +318,7 @@ export const en = {
     "pluginEntries": "Plugin pages",
     primary: "Primary navigation",
     pluginMarket: "Plugin marketplace",
+    autotest: "Autotest",
     home: "Home",
     newTask: "New task",
     newProject: "New project",
@@ -4239,6 +4243,11 @@ importConfirm: "Imported extensions run inside the agent process with the same a
       "The backend did not answer /api/health. Retrying starts it again; if it still fails, the reason is written to the application log.",
     retry: "Retry Start",
     close: "Close",
+    page: {
+      unavailableTitle: "Autotest page unavailable",
+      unavailableDetail:
+        "This build does not include the Autotest workbench. Build the Autotest UI and engine, then restart the app.",
+    },
   },
 } as const;
 

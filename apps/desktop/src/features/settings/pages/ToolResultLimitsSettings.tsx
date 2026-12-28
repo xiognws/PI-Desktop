@@ -1,8 +1,9 @@
 import { useTranslation } from "react-i18next";
+import type { AppSettings } from "@pi-desktop/shared";
 import { SettingsCard } from "../primitives";
 import { SettingsToggle } from "../../../components/ui";
 import { useAppStore } from "../../../stores/app-store";
-import { useLiveCardSettings } from "../../../features/updates/use-live-card-settings";
+import { useSettingsMutation } from "../hooks";
 
 /**
  * Tool-result content controls.
@@ -15,26 +16,30 @@ import { useLiveCardSettings } from "../../../features/updates/use-live-card-set
  */
 export function ToolResultLimitsSettings() {
   const { t } = useTranslation();
-  const settings = useAppStore((state) => state.settings);
-  const saveSettings = useLiveCardSettings();
+  const settings = useAppStore((s) => s.settings);
+  const saveSettings = useAppStore((s) => s.saveSettings);
+  const mutation = useSettingsMutation<Partial<AppSettings>>();
 
+  if (!settings) return null;
   // The pipeline stages are on by default, so an unset stored value renders as
   // on rather than off.
-  const elision = settings?.toolResultElision !== false;
-  const bounding = settings?.toolResultBounding !== false;
-  const dedup = settings?.toolResultDedup !== false;
+  const elision = settings.toolResultElision !== false;
+  const bounding = settings.toolResultBounding !== false;
+  const dedup = settings.toolResultDedup !== false;
 
   const set = (
     key: "toolResultElision" | "toolResultBounding" | "toolResultDedup",
     value: boolean,
   ) => {
-    void saveSettings({ [key]: value });
+    mutation.mutate({ [key]: value }, { onSettled: saveSettings });
   };
 
   return (
     <SettingsCard
+      icon="✂️"
       title={t("toolResultLimits.title")}
-      description={`${t("toolResultLimits.description")} ${t("toolResultLimits.footer")}`}
+      description={t("toolResultLimits.description")}
+      footer={t("toolResultLimits.footer")}
     >
       <SettingsToggle
         checked={dedup}

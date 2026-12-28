@@ -301,6 +301,9 @@ export const zhCN = {
     failed: "这个页面没有加载出来。请确认插件仍在运行，然后重试。",
     retry: "重试",
   },
+  surface: {
+    autotest: "Autotest",
+  },
   nav: {
     pinnedSessions: "置顶",
     pluginPages: "插件",
@@ -310,6 +313,7 @@ export const zhCN = {
     pluginEntries: "插件页面",
     primary: "主导航",
     pluginMarket: "插件市场",
+    autotest: "Autotest",
     home: "首页",
     newTask: "新建任务",
     newProject: "新建项目",
@@ -4153,6 +4157,11 @@ sklm: {
       "后端没有响应 /api/health。点「重试启动」会重新拉起服务；仍然失败时原因会写进应用日志。",
     retry: "重试启动",
     close: "关闭",
+    page: {
+      unavailableTitle: "Autotest 页面不可用",
+      unavailableDetail:
+        "当前构建未包含 Autotest 工作台。请先构建 Autotest 界面与引擎，然后重启应用。",
+    },
   },
 } satisfies EnglishCatalog;
 
