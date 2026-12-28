@@ -14,6 +14,22 @@ fn lock_market_env() -> std::sync::MutexGuard<'static, ()> {
     MARKET_ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+/// Serializes tests whose outcome depends on the bundled plugins dir.
+///
+/// `PI_DESKTOP_BUILTIN_PLUGINS_DIR` is process-global, and a value inherited
+/// from the ambient shell — a packaged app exports its own to the host it
+/// spawns — would make `PluginManager::new` prune against that build's
+/// plugins instead of the test fixture. Tests asserting on sync behaviour
+/// clear it first and hold the lock while the manager is built.
+fn lock_bundled_env() -> std::sync::MutexGuard<'static, ()> {
+    let guard = MARKET_ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    // Safety: test-only process env mutation.
+    unsafe {
+        std::env::remove_var("PI_DESKTOP_BUILTIN_PLUGINS_DIR");
+    }
+    guard
+}
+
 pub(super) fn with_local_market<T>(f: impl FnOnce() -> T) -> T {
     let _guard = lock_market_env();
     // Force offline/local fallback path for deterministic unit tests.
@@ -1481,6 +1497,146 @@ fn a_plugin_a_build_stops_shipping_is_no_longer_bundled() {
         "a plugin this build does not ship is not advertised as bundled"
     );
     assert!(mgr.uninstall("pi.view").unwrap());
+}
+
+/// Older builds wrote bundled rows with `source: "preinstalled"` and paths
+/// pointing at a previous install directory. On upgrade, a build that no
+/// longer ships such a plugin must drop the leftover row instead of showing it
+/// in the UI, while still converging shipped ids to `source: "builtin"` and
+/// leaving user-installed rows untouched.
+#[test]
+fn sync_builtin_cleans_legacy_preinstalled_rows_and_keeps_user_installs() {
+    let _env = lock_bundled_env();
+    let ship = tempdir().unwrap();
+    write_plugin(
+        &ship.path().join("pi.still-shipped"),
+        json!({
+            "schemaVersion": 1,
+            "id": "pi.still-shipped",
+            "name": "Still Shipped",
+            "version": "2.0.0",
+            "main": "main.js",
+            "permissions": ["ui.panel"],
+        }),
+        &[],
+    );
+
+    let data = tempdir().unwrap();
+    let registry_path = data.path().join("plugins").join("registry.json");
+    fs::create_dir_all(registry_path.parent().unwrap()).unwrap();
+    let legacy_rows = json!([
+        {
+            "id": "pi.still-shipped",
+            "name": "Still Shipped",
+            "version": "1.0.0",
+            "source": "preinstalled",
+            "bundled": true,
+            "enabled": true,
+            "status": "enabled",
+            "path": "C:\\Pi\\build\\previous\\resources\\plugins\\pi.still-shipped",
+            "permissions": []
+        },
+        {
+            "id": "pi.removed",
+            "name": "Removed",
+            "version": "1.0.0",
+            "source": "preinstalled",
+            "bundled": true,
+            "enabled": true,
+            "status": "enabled",
+            "path": "C:\\Pi\\build\\previous\\resources\\plugins\\pi.removed",
+            "permissions": []
+        },
+        {
+            "id": "pi.user-installed",
+            "name": "User Installed",
+            "version": "1.1.0",
+            "source": "marketplace",
+            "bundled": false,
+            "enabled": false,
+            "status": "disabled",
+            "path": "D:\\PiWorkspace\\data\\plugins\\installed\\pi.user-installed",
+            "permissions": []
+        }
+    ]);
+    fs::write(
+        &registry_path,
+        serde_json::to_string_pretty(&legacy_rows).unwrap(),
+    )
+    .unwrap();
+
+    let mut mgr = PluginManager::new(data.path(), MarketChannel::Official, None);
+    mgr.sync_builtin(Some(ship.path())).unwrap();
+
+    let listed = mgr.list();
+    let ids: Vec<&str> = listed.iter().map(|p| p.id.as_str()).collect();
+    assert_eq!(ids.len(), 2, "stale preinstalled row must be removed");
+    assert!(ids.contains(&"pi.still-shipped"));
+    assert!(ids.contains(&"pi.user-installed"));
+    assert!(!ids.contains(&"pi.removed"));
+
+    let shipped = mgr.get("pi.still-shipped").unwrap();
+    assert_eq!(shipped.source, "builtin");
+    assert_eq!(shipped.version, "2.0.0");
+    assert!(shipped.bundled);
+
+    let user = mgr.get("pi.user-installed").unwrap();
+    assert_eq!(user.source, "marketplace");
+    assert!(!user.bundled);
+    assert!(!user.enabled);
+
+    let on_disk: Vec<serde_json::Value> =
+        serde_json::from_str(&fs::read_to_string(&registry_path).unwrap()).unwrap();
+    let disk_ids: Vec<&str> = on_disk.iter().map(|p| p["id"].as_str().unwrap()).collect();
+    assert_eq!(disk_ids.len(), 2);
+    assert!(!disk_ids.contains(&"pi.removed"));
+    assert_eq!(
+        on_disk
+            .iter()
+            .find(|p| p["id"] == "pi.still-shipped")
+            .unwrap()["source"],
+        "builtin"
+    );
+}
+
+/// When no bundled plugins dir is available there is no authoritative list of
+/// shipped plugins, so legacy rows must survive untouched: an abnormal or dev
+/// launch must never be able to wipe the user's plugin registry.
+#[test]
+fn sync_builtin_without_dir_preserves_legacy_rows() {
+    let _env = lock_bundled_env();
+    let data = tempdir().unwrap();
+    let registry_path = data.path().join("plugins").join("registry.json");
+    fs::create_dir_all(registry_path.parent().unwrap()).unwrap();
+    let legacy_rows = json!([
+        {
+            "id": "pi.legacy",
+            "name": "Legacy",
+            "version": "1.0.0",
+            "source": "preinstalled",
+            "bundled": true,
+            "enabled": true,
+            "status": "enabled",
+            "path": "C:\\Pi\\build\\previous\\resources\\plugins\\pi.legacy",
+            "permissions": []
+        }
+    ]);
+    fs::write(
+        &registry_path,
+        serde_json::to_string_pretty(&legacy_rows).unwrap(),
+    )
+    .unwrap();
+
+    let mgr = PluginManager::new(data.path(), MarketChannel::Official, None);
+    let on_disk: Vec<serde_json::Value> =
+        serde_json::from_str(&fs::read_to_string(&registry_path).unwrap()).unwrap();
+    let legacy = on_disk
+        .iter()
+        .find(|row| row["id"] == "pi.legacy")
+        .expect("legacy preinstalled row must be preserved");
+    assert_eq!(legacy["source"], "preinstalled");
+    assert_eq!(legacy["bundled"], true);
+    assert!(mgr.list().iter().any(|p| p.id == "pi.legacy"));
 }
 
 #[test]
