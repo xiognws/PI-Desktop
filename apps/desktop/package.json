@@ -91,6 +91,8 @@
     },
     "files": [
       "out/**/*",
+      "!out/release*/**",
+      "!out/release*",
       "package.json",
       "!**/*.map",
       "!**/node_modules/*/{test,tests,__tests__,powered-test,example,examples}/**",
