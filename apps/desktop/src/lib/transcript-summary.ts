@@ -136,8 +136,35 @@ export function getAssistantTurnSummary(entry: AssistantTurnEntry): AssistantTur
       }
     }
   };
-  const last = entry.parts.at(-1);
-  const answer = last?.kind === "message" && messageContentFacts(last.message).hasContent ? last : undefined;
+  // The answer is the trailing run of answer prose, not only the last part:
+  // a finished turn often ends with several plain paragraphs (summary,
+  // evidence, next step) that must stay readable outside the process
+  // disclosure. Marked commentary is progress, so it never joins that run,
+  // and a row that carries commentary marks the end of the run: only its own
+  // reply is an answer, never the plain rows written before it.
+  const replyOf = (part: Extract<AssistantTurnPart, { kind: "message" }>) => {
+    const message = part.message;
+    const projection = projectAssistantCommentary(message);
+    // A commented row keeps its error/truncated notice: that notice is not
+    // answer prose and must not open or extend the trailing answer run.
+    const reply = projection?.reply ?? part;
+    const carriesNotice = Boolean(message.error) || Boolean(message.outputTruncated);
+    return {
+      reply,
+      projection,
+      carriesNotice,
+      hasReply: messageContentFacts(reply.message).hasContent,
+    };
+  };
+  const answerParts = new Set<AssistantTurnPart>();
+  for (let index = entry.parts.length - 1; index >= 0; index -= 1) {
+    const part = entry.parts[index];
+    if (part.kind !== "message") break;
+    const { projection, carriesNotice, hasReply } = replyOf(part);
+    if (carriesNotice || !hasReply) break;
+    answerParts.add(part);
+    if (projection) break;
+  }
   for (const part of entry.parts) {
     if (part.kind === "activity") {
       result.process.push(part);
@@ -160,13 +187,14 @@ export function getAssistantTurnSummary(entry: AssistantTurnEntry): AssistantTur
     if (projection) {
       for (const progress of projection.progress) result.process.push(progress);
     }
-    const reply = projection?.reply ?? part;
-    const hasReply = messageContentFacts(reply.message).hasContent;
+    const { reply, carriesNotice, hasReply } = replyOf(part);
     // Only the marked prose moves. A notice/error still belongs to its row,
     // and usage and timing below count the source message, not display parts.
-    if (!projection || hasReply || message.error || message.outputTruncated) {
-      if (part === answer || message.error) result.responses.push(reply);
-      else result.process.push(reply);
+    if (!projection || hasReply || carriesNotice) {
+      // A row whose reply was entirely commentary keeps its notice on the
+      // response row; an empty process row would only repeat its progress.
+      if (answerParts.has(part) || message.error || (projection && carriesNotice)) result.responses.push(reply);
+      else if (!projection || hasReply) result.process.push(reply);
     }
     if (hasReply) {
       result.actionMessage = reply.message;

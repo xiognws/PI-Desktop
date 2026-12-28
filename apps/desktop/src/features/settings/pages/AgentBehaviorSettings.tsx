@@ -14,6 +14,7 @@ import { SettingsMenuSelect } from "../../../components/settings/SettingsMenuSel
 import { useAppStore } from "../../../stores/app-store";
 import { resolveSessionAutoArchiveDays, SESSION_AUTO_ARCHIVE_DAYS } from "../../../lib/session-auto-archive";
 import { ComputerUseSettings } from "../computer-use/ComputerUseSettings";
+import { ToolResultLimitsSettings } from "./ToolResultLimitsSettings";
 import { CommandShellRow, SettingsCard, SettingsRow } from "../primitives";
 import { ProviderRetrySettings } from "./ProviderRetrySettings";
 
@@ -190,6 +191,8 @@ export function AgentBehaviorSettings({
       <ProviderRetrySettings rules={settings.providerRetryRules ?? []} saveSettings={saveSettings} />
 
       <ComputerUseSettings t={t} settings={settings} saveSettings={saveSettings} />
+
+      <ToolResultLimitsSettings />
     </div>
   );
 }
