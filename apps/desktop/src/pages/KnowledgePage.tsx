@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { IconBookOpen, IconRefresh } from "../components/icons";
 import { Button, Input, Panel, SegmentedControl, Select, Textarea, TooltipButton } from "../components/ui";
 import {
+  harvestExemplars,
   usePersonalKnowledge,
   type KBEntry,
   type KnowledgeScope,
@@ -42,6 +43,8 @@ export function KnowledgePage() {
   const [importing, setImporting] = useState(false);
   const [importNote, setImportNote] = useState("");
   const [removingDoc, setRemovingDoc] = useState("");
+  const [harvesting, setHarvesting] = useState(false);
+  const [harvestNote, setHarvestNote] = useState("");
   const book = usePersonalKnowledge(section, query, scope, projectId);
   const docs = useDocuments(scope, projectId);
   // The plugin store migrates itself the first time a project scope is opened;
@@ -86,6 +89,20 @@ export function KnowledgePage() {
       setImportNote(error instanceof Error ? error.message : String(error));
     } finally {
       setRemovingDoc("");
+    }
+  };
+
+  /** Pull passing script runs into the exemplars section, then reload it. */
+  const runHarvest = async () => {
+    setHarvesting(true);
+    try {
+      const report = await harvestExemplars(scope, projectId);
+      setHarvestNote(t("knowledge.harvest.done", report));
+      book.reload();
+    } catch (error) {
+      setHarvestNote(error instanceof Error ? error.message : String(error));
+    } finally {
+      setHarvesting(false);
     }
   };
 
@@ -404,6 +421,15 @@ export function KnowledgePage() {
             { value: "records", label: t("knowledge.sections.records") },
           ]}
         />
+        {section === "exemplars" ? (
+          <Button
+            type="button"
+            disabled={harvesting || (scope === "project" && !projectId)}
+            onClick={runHarvest}
+          >
+            {t("knowledge.harvest.action")}
+          </Button>
+        ) : null}
         <Input
           value={query}
           placeholder={t("knowledge.search")}
@@ -411,6 +437,7 @@ export function KnowledgePage() {
           onChange={(event) => setQuery(event.target.value)}
         />
       </div>
+      {harvestNote ? <p className="kb-note">{harvestNote}</p> : null}
 
       {section === "records" && !(scope === "project" && !projectId) && docs.documents.length ? (
         <Panel className="kb-documents" data-nav="knowledge-documents">

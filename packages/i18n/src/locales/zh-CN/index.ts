@@ -41,6 +41,10 @@ export const zhCN = {
     saving: "正在保存…",
     cancel: "取消",
     refresh: "刷新",
+    harvest: {
+      action: "从脚本运行采集",
+      done: "已扫描 {{harvested}} 次通过的脚本运行，清理 {{pruned}} 条失效范例。",
+    },
     loading: "正在加载知识库…",
     loadFailed: "知识库加载失败",
     empty: "还没有内容——添加一条笔记或导入文档。",

@@ -122,3 +122,20 @@ export function usePersonalKnowledge(
 
   return state;
 }
+
+/** One harvest pass over passing script runs, for the exemplars section. */
+export async function harvestExemplars(
+  scope: KnowledgeScope,
+  projectId?: string,
+): Promise<{ harvested: number; pruned: number }> {
+  const params: Record<string, unknown> = { scope };
+  if (scope === "project" && projectId) params.projectId = projectId;
+  const reply = await api.knowledgeCall<{
+    ok?: boolean;
+    data?: { harvested?: number; pruned?: number };
+  }>("knowledge.recipe.harvest", params);
+  return {
+    harvested: reply?.data?.harvested ?? 0,
+    pruned: reply?.data?.pruned ?? 0,
+  };
+}

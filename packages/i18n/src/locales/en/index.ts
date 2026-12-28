@@ -38,6 +38,10 @@ export const en = {
     save: "Save",
     saving: "Saving…",
     cancel: "Cancel",
+    harvest: {
+      action: "Harvest from script runs",
+      done: "Scanned {{harvested}} passing run(s), pruned {{pruned}} stale exemplar(s).",
+    },
     refresh: "Refresh",
     loading: "Loading the knowledge base…",
     loadFailed: "Couldn't load the knowledge base",

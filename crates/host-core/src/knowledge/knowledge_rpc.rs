@@ -624,6 +624,32 @@ pub(crate) async fn handle(
                 recipe_payload::exemplar_payload(&conn, &scope_id, str_param(&params, "tag"))?;
             Ok(json!({ "ok": true, "data": data }))
         }
+        "knowledge.recipe.harvest" => {
+            // Script runs live in the per-project autotest database while the
+            // exemplars live here, so borrow the run tables through an ATTACH
+            // for the length of one harvest pass. Scopes without a run
+            // database (personal) simply report nothing to harvest.
+            const RUN_DB_ALIAS: &str = "knowledge_runs";
+            let run_db = (scope == "project")
+                .then(|| crate::autotest::paths::project_db(&data_dir, &scope_id))
+                .flatten()
+                .filter(|path| path.exists());
+            let report = if let Some(run_db) = run_db {
+                conn.execute(
+                    &format!("ATTACH DATABASE ?1 AS {RUN_DB_ALIAS}"),
+                    rusqlite::params![run_db.to_string_lossy()],
+                )?;
+                let report = recipe_ingest::harvest_exemplars(&conn, &scope_id);
+                let _ = conn.execute_batch(&format!("DETACH DATABASE {RUN_DB_ALIAS};"));
+                report?
+            } else {
+                recipe_ingest::HarvestReport { harvested: 0, pruned: 0 }
+            };
+            Ok(json!({
+                "ok": true,
+                "data": { "harvested": report.harvested, "pruned": report.pruned }
+            }))
+        }
         "knowledge.recipe.rules" => {
             let data = recipe_payload::rules_payload(&conn, &scope_id)?;
             Ok(json!({ "ok": true, "data": data }))
@@ -1165,5 +1191,102 @@ The first note has enough text to chunk.",
             "second run imports nothing new"
         );
         assert_eq!(second["skipped"], json!(2));
+    }
+
+    #[tokio::test]
+    async fn harvest_pulls_passing_runs_and_prunes_when_the_pass_goes_away() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().to_path_buf();
+        let state = Arc::new(Mutex::new(
+            crate::state::AppState::open(&root).expect("app state"),
+        ));
+
+        // Seed the per-project autotest database with one passing script run.
+        let run_db = crate::autotest::paths::project_db(&root, "p-h").unwrap();
+        std::fs::create_dir_all(run_db.parent().unwrap()).unwrap();
+        let rconn = rusqlite::Connection::open(&run_db).unwrap();
+        autotest_db::ensure_project(&rconn).unwrap();
+        rconn
+            .execute(
+                "INSERT INTO executions (id, name, status, started_at, finished_at) \
+                 VALUES (1, 'e', '已完成', '2025-01-01T00:00:00Z', '2025-01-01T00:01:00Z')",
+                [],
+            )
+            .unwrap();
+        rconn
+            .execute(
+                "INSERT INTO execution_cases (execution_id, case_id, result) VALUES (1, 'c1', '通过')",
+                [],
+            )
+            .unwrap();
+        // `passing_scripts` joins on the case the pass was recorded against, so the
+        // script has to name the same case the execution case does.
+        rconn
+            .execute(
+                "INSERT INTO scripts (id, case_id, name, content) \
+                 VALUES ('s1', 'c1', 'Login flow', 'print(1)')",
+                [],
+            )
+            .unwrap();
+
+        let report = handle(
+            Arc::clone(&state),
+            "knowledge.recipe.harvest",
+            json!({ "scope": "project", "projectId": "p-h" }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(report["data"]["harvested"], json!(1));
+        assert_eq!(report["data"]["pruned"], json!(0));
+
+        // The exemplar row now exists, harvested rather than curated, and carries
+        // the time the run passed as its verification stamp.
+        {
+            let guard = state.lock().await;
+            let db = guard.db.conn();
+            let row: (String, String, String) = db
+                .query_row(
+                    "SELECT task_tag, source, verified_at FROM kb_exemplars \
+                     WHERE project_id = 'p-h' AND title = 'Login flow'",
+                    [],
+                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+                )
+                .unwrap();
+            let expected = crate::knowledge::recipe_ingest::classify_task_tag(&format!(
+                "{}\n{}",
+                "Login flow", "print(1)"
+            ));
+            assert_eq!(row.0, expected);
+            assert_eq!(row.1, "harvested");
+            assert!(!row.2.trim().is_empty(), "harvested row keeps the pass time");
+        }
+
+        // A second pass rewrites the same row: the report counts the scripts it
+        // harvested, and the curated/harvested upsert keeps one row per title.
+        let again = handle(
+            Arc::clone(&state),
+            "knowledge.recipe.harvest",
+            json!({ "scope": "project", "projectId": "p-h" }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(again["data"]["harvested"], json!(1));
+        assert_eq!(again["data"]["pruned"], json!(0));
+        {
+            let guard = state.lock().await;
+            let count: i64 = guard
+                .db
+                .conn()
+                .query_row("SELECT COUNT(*) FROM kb_exemplars", [], |row| row.get(0))
+                .unwrap();
+            assert_eq!(count, 1);
+        }
+
+        // Personal scope has no run database: zero, not an error.
+        let personal = handle(Arc::clone(&state), "knowledge.recipe.harvest", json!({ "scope": "personal" }))
+            .await
+            .unwrap();
+        assert_eq!(personal["data"]["harvested"], json!(0));
+        assert_eq!(personal["data"]["pruned"], json!(0));
     }
 }

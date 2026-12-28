@@ -120,6 +120,27 @@ What that shape buys:
   independently. That is lost; sharing knowledge between installs now requires
   exporting rows. Acceptable: nothing in the product used that property.
 
+### Exemplar harvesting reads the run history across databases
+
+`knowledge.recipe.harvest` fills the exemplar tab from script runs that already
+passed. Those runs are not knowledge rows: `scripts`, `executions` and
+`execution_cases` belong to the project's autotest database
+(`autotest-data/projects/<id>/data.db`), while `kb_exemplars` lives here.
+
+The one-database decision is kept. Harvest attaches the project's run database
+as `knowledge_runs` for the length of a single pass, calls
+`recipe_ingest::harvest_exemplars`, then detaches. Unqualified table names in
+`passing_scripts` and `prune_harvested` resolve against the attached database
+without either query learning about the split, so the ingestion rules stay in
+one place and remain covered by their existing tests.
+
+A personal scope, or a project with no run database, reports
+`{harvested: 0, pruned: 0}` rather than failing: "nothing has passed yet" is a
+normal state for the exemplar tab, not an error. Every write still goes through
+`insert_exemplar`, so provenance (`source = 'harvested'`, `verified_at` taken
+from the run's finish time) and the project-scoped upsert on
+`(project_id, title)` are unchanged.
+
 ## Alternatives
 
 - **Per-project database files, as in PiPiAgent.** Rejected: a second migration
