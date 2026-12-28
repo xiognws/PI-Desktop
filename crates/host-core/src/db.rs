@@ -35,6 +35,7 @@ mod migrations;
 mod mode_run_elapsed_migration;
 mod mode_runs_migration;
 mod model;
+mod model_credits_migration;
 mod model_discovery_migration;
 mod plugin_providers_migration;
 mod project_groups;

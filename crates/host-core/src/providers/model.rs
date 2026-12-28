@@ -200,6 +200,10 @@ pub struct ModelCatalogItem {
     pub context_window: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reported_context_window: Option<u32>,
+    /// Credit multiplier the provider reported, verbatim (for example
+    /// "x0.29 credits"). Absent when the provider reported none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reported_credits: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -213,4 +217,6 @@ pub struct DiscoveredModelInput {
     pub context_window: Option<u32>,
     #[serde(default)]
     pub reported_context_window: Option<u32>,
+    #[serde(default)]
+    pub reported_credits: Option<String>,
 }

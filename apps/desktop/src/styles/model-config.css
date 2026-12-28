@@ -849,6 +849,17 @@
   line-height: var(--leading-normal);
 }
 
+/* The provider's own price multiplier: same quiet register as the limits it
+   sits beside, so a long model row stays scannable. */
+.provider-models-row-credits {
+  flex: none;
+  color: var(--ds-text-faint);
+  font-size: var(--text-3xs);
+  font-variant-numeric: tabular-nums;
+  line-height: var(--leading-normal);
+  white-space: nowrap;
+}
+
 /* --------------------------------------------------------- chosen models */
 
 .provider-chosen {

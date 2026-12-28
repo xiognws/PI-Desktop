@@ -286,6 +286,12 @@ export type ModelBinding = {
    * any published endpoint metadata.
    */
   allowEmptyThinkingSignature?: boolean;
+  /**
+   * Price multiplier the provider published for this model, verbatim (for
+   * example `x0.03 credits`). Absent means the provider stated nothing, which
+   * is not the same as free — see `parseCreditMultiplier`.
+   */
+  credits?: string;
 };
 
 export const MODEL_MODALITIES = ["text", "image", "audio", "video", "pdf"] as const;
@@ -368,6 +374,18 @@ export type ModelInfo = {
   /** Convenience values retained for existing UI and cache consumers. */
   contextWindow?: number;
   maxTokens?: number;
+  /**
+   * Price multiplier the provider published for this model, verbatim (for
+   * example `x0.03 credits`). Absent means the provider stated nothing, which
+   * is not the same as free — see `parseCreditMultiplier`.
+   */
+  credits?: string;
+  /**
+   * What the stored discovery row recorded verbatim when the provider last
+   * listed its models. Kept beside `credits` because cache reads pass the row
+   * straight through without decorating it.
+   */
+  reportedCredits?: string;
   capabilities: Array<
     | "text"
     | "tools"
