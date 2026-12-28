@@ -161,6 +161,43 @@ describe("dedupeRepeatedToolResults", () => {
     expect(dedupeRepeatedToolResults(messages)).toBe(messages);
   });
 
+  it("keeps the copy when the marker would be longer than it", () => {
+    // A result just above the minimum can produce a marker as long as itself,
+    // and trading one for the other buys nothing. The marker is only worth
+    // making when it is shorter, so this one stays whole.
+    const body = "x".repeat(TOOL_RESULT_DEDUPE_MIN_CHARS);
+    const messages = [
+      { role: "user", content: "run it" },
+      assistantCall("c1", "SomeVerilyLongToolName", { command: "a" }),
+      result("c1", "SomeVerilyLongToolName", body),
+      { role: "assistant", content: [{ type: "text", text: "again" }] },
+      assistantCall("c2", "SomeVerilyLongToolName", { command: "a" }),
+      result("c2", "SomeVerilyLongToolName", body),
+    ] as AgentMessage[];
+
+    const out = textOf(dedupeRepeatedToolResults(messages));
+
+    expect(out[1]).toBe(body);
+  });
+
+  it("leaves a repeat whose text sits below the minimum alone", () => {
+    // The minimum exists so the module never spends a marker on text too small
+    // to be worth replacing; a repeat of such text is not a candidate at all.
+    const tiny = "same short answer";
+    const messages = [
+      { role: "user", content: "run it" },
+      assistantCall("c1", "Bash", { command: "npm test" }),
+      result("c1", "Bash", tiny),
+      { role: "assistant", content: [{ type: "text", text: "again" }] },
+      assistantCall("c2", "Bash", { command: "npm test" }),
+      result("c2", "Bash", tiny),
+    ] as AgentMessage[];
+
+    const out = textOf(dedupeRepeatedToolResults(messages));
+
+    expect(out).toEqual([tiny, tiny]);
+  });
+
   it("is a no-op when disabled", () => {
     const messages = retryPair();
 
