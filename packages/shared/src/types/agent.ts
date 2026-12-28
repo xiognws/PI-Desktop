@@ -298,7 +298,7 @@ export type AgentEvent =
   | { type: "agent_end"; messageIds: string[] }
   | { type: "request_idle" }
   | { type: "turn_start" }
-  | { type: "usage"; usage: MessageUsage }
+  | { type: "usage"; usage: MessageUsage; toolCallCount?: number }
   | { type: "subagent_usage"; delegationId: string; originTurnId?: string; usage: MessageUsage }
   | { type: "turn_end"; subagentUsage?: MessageUsage }
   | { type: "message_start"; message: UiMessage }

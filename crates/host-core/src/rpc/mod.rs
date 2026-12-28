@@ -11184,7 +11184,8 @@ mod tests {
                         "displayName": "Model A",
                         "capabilities": ["text"],
                         "contextWindow": 500000,
-                        "reportedContextWindow": 500000
+                        "reportedContextWindow": 500000,
+                        "reportedCredits": "x0.03 credits"
                     },
                     {
                         "modelId": "model-b",
@@ -11212,8 +11213,12 @@ mod tests {
         assert_eq!(listed["models"][1]["modelId"], "model-b");
         assert_eq!(listed["models"][1]["capabilities"][1], "reasoning");
         assert_eq!(listed["models"][0]["reportedContextWindow"], 500000);
+        assert_eq!(listed["models"][0]["reportedCredits"], "x0.03 credits");
         assert_eq!(listed["models"][1]["contextWindow"], 128000);
         assert!(listed["models"][1].get("reportedContextWindow").is_none());
+        // A model the provider never priced carries no multiplier, rather than
+        // a default that would read as free.
+        assert!(listed["models"][1].get("reportedCredits").is_none());
 
         handle_request(
             state.clone(),

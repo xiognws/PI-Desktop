@@ -129,6 +129,16 @@ fn repair_legacy_schema(conn: &Connection, schema_version: i64) -> Result<()> {
                 tx.execute_batch("ALTER TABLE models ADD COLUMN reported_context_window INTEGER;")?;
             }
         }
+        if schema_version >= 51 {
+            let has_credits: bool = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM pragma_table_info('models') WHERE name='reported_credits')",
+                [],
+                |row| row.get(0),
+            )?;
+            if !has_credits {
+                tx.execute_batch("ALTER TABLE models ADD COLUMN reported_credits TEXT;")?;
+            }
+        }
         if schema_version >= 35 {
             super::turn_permission_ceiling_migration::initialize(&tx)?;
         }
@@ -463,6 +473,9 @@ impl Database {
         }
         if conn.query_row("PRAGMA user_version", [], |row| row.get::<_, i64>(0))? == 50 {
             super::project_memory_migration::migrate_v50_to_v51(&conn, path)?;
+        }
+        if conn.query_row("PRAGMA user_version", [], |row| row.get::<_, i64>(0))? == 51 {
+            super::model_credits_migration::migrate_v51_to_v52(&conn, path)?;
         }
         let db = Self { conn, data_dir };
         db.boot_maintenance()?;

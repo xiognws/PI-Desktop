@@ -470,6 +470,9 @@ export function registerProviderIpc({
           input?: readonly ("text" | "image")[];
           contextWindow?: number;
           maxTokens?: number;
+          credits?: string;
+          /** Stored discovery row: the endpoint stated this multiplier once. */
+          reportedCredits?: string;
           source?: "bundled" | "discovered" | "user";
           discoveryState?: ModelInfo["discoveryState"];
         },
@@ -530,6 +533,13 @@ export function registerProviderIpc({
           // nothing — an omission is never a guess).
           contextWindow: model.contextWindow ?? operationMetadata?.contextWindow ?? modelConfig.contextWindow,
           maxTokens: model.maxTokens ?? operationMetadata?.maxTokens ?? modelConfig.maxTokens,
+          // The vendor's published multiplier is evidence from its own
+          // endpoint. Nothing local can stand in for it, so an omitted field
+          // stays omitted rather than defaulting to a made-up rate. A cached
+          // discovery row carries it as `reportedCredits`.
+          ...((model.credits ?? model.reportedCredits) !== undefined
+            ? { credits: model.credits ?? model.reportedCredits }
+            : {}),
           // Published modalities, taken before the binding is applied. This
           // record is what the settings panel compares its checkboxes against,
           // so letting a stored override shape it would make the override its

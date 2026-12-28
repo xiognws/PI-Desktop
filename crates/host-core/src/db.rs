@@ -15,7 +15,7 @@ pub(crate) use std::path::{Path, PathBuf};
 // inherited Windows PowerShell default (ADR 0456), which the fork had
 // numbered v48 before sharing the range with upstream.
 /// Current SQLite schema version.
-pub const SCHEMA_VERSION: i64 = 51;
+pub const SCHEMA_VERSION: i64 = 52;
 
 /// Absolute approval deadline for a newly submitted Plan or Goal proposal.
 pub const PLAN_APPROVAL_TIMEOUT_MS: i64 = 30 * 60 * 1000;
@@ -35,6 +35,7 @@ mod migrations;
 mod mode_run_elapsed_migration;
 mod mode_runs_migration;
 mod model;
+mod model_credits_migration;
 mod model_discovery_migration;
 mod plugin_providers_migration;
 mod project_groups;
