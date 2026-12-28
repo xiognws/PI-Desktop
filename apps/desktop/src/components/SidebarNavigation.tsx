@@ -6,14 +6,14 @@ import {
   useHasSidebarPluginEntries,
 } from "../features/plugin-pages/SidebarPluginEntries";
 import { useAppStore } from "../stores/app-store";
-import { IconBookOpen, IconClock, IconNewSession, IconPlug, IconSettings } from "./icons";
+import { IconBookOpen, IconClock, IconNewSession, IconPlug, IconSettings, IconTarget } from "./icons";
 import { cx } from "./ui";
 
 /**
  * The sidebar's primary destinations, above the session lists: start a new
- * task, the Scheduled page, the plugin marketplace, then plugin pages.
- * Labelled rows rather than footer icons, so each destination reads without
- * a tooltip.
+ * task, the Scheduled page, Knowledge, the plugin marketplace, Autotest, then
+ * plugin pages. Labelled rows rather than footer icons, so each destination
+ * reads without a tooltip.
  */
 export function SidebarPrimaryNav({
   onNewTask,
@@ -106,6 +106,24 @@ export function SidebarPrimaryNav({
           <span className="sidebar-primary-label">{t("nav.pluginMarket")}</span>
         </button>
       )}
+      <button
+        type="button"
+        className={cx("sidebar-primary-item", page === "autotest" && "active")}
+        data-nav="autotest"
+        aria-current={page === "autotest" ? "page" : undefined}
+        onClick={() => {
+          onBeforeNavigate?.();
+          if (page === "autotest") {
+            if (canNavBack()) navBack();
+            else setPage("chat");
+            return;
+          }
+          setPage("autotest");
+        }}
+      >
+        <IconTarget size={15} aria-hidden />
+        <span className="sidebar-primary-label">{t("nav.autotest")}</span>
+      </button>
       {showPluginEntries && <SidebarPluginEntries onBeforeNavigate={onBeforeNavigate} />}
     </nav>
   );
