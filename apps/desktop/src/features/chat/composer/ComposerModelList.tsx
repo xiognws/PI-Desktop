@@ -6,6 +6,7 @@ import { TooltipButton } from "../../../components/ui";
 import {
   composerModelBadges,
   composerModelBinding,
+  composerModelCredits,
   composerModelDisplayName,
   sameComposerModelId,
 } from "../../../lib/composer-models";
@@ -39,6 +40,9 @@ function ModelRow({ t, provider, model, index, highlighted, active, showProvider
   const optionDisplayName = composerModelDisplayName(provider, model.modelId);
   const capacity = scrub && modelContextCapacity(provider, model.modelId, model, scrub.live);
   const adjustable = capacity?.adjustable && !provider.ownerPluginId;
+  // Shown whenever the provider published one, independent of the capability
+  // badges: what a call costs is the user's decision, not a capability.
+  const credits = composerModelCredits(model, provider);
   return (
     <div className="composer-model-row" data-adjustable={adjustable || undefined}>
       <button
@@ -85,6 +89,14 @@ function ModelRow({ t, provider, model, index, highlighted, active, showProvider
                   </span>
                 );
               })}
+              {credits ? (
+                <span
+                  className="composer-model-option-credits"
+                  title={t("chat.modelCreditsTitle", { multiplier: credits })}
+                >
+                  {t("chat.modelCreditsBadge", { multiplier: credits })}
+                </span>
+              ) : null}
               {!scrub && model.contextWindow ? (
                 <span className="composer-model-option-ctx">{formatContextBudget(model.contextWindow)}</span>
               ) : null}

@@ -205,6 +205,7 @@ fn empty_api_key_model_list_uses_the_cached_endpoint_discovery() {
             capabilities: vec!["text".to_string()],
             context_window: Some(128_000),
             reported_context_window: None,
+            reported_credits: None,
         }],
         true,
     )
@@ -278,6 +279,7 @@ fn dropping_a_declared_model_forgets_its_cached_row() {
                 capabilities: vec!["text".into()],
                 context_window: Some(200_000),
                 reported_context_window: None,
+                reported_credits: None,
             },
             providers::DiscoveredModelInput {
                 model_id: "demo-small".into(),
@@ -285,6 +287,7 @@ fn dropping_a_declared_model_forgets_its_cached_row() {
                 capabilities: vec!["text".into()],
                 context_window: Some(32_000),
                 reported_context_window: None,
+                reported_credits: None,
             },
             providers::DiscoveredModelInput {
                 model_id: "demo-extra".into(),
@@ -292,6 +295,7 @@ fn dropping_a_declared_model_forgets_its_cached_row() {
                 capabilities: vec!["text".into()],
                 context_window: None,
                 reported_context_window: None,
+                reported_credits: None,
             },
         ],
         true,
@@ -344,6 +348,7 @@ fn moving_a_declared_endpoint_forgets_the_discovered_answer() {
                 capabilities: vec!["text".into()],
                 context_window: Some(200_000),
                 reported_context_window: None,
+                reported_credits: None,
             },
             providers::DiscoveredModelInput {
                 model_id: "demo-remote-only".into(),
@@ -351,6 +356,7 @@ fn moving_a_declared_endpoint_forgets_the_discovered_answer() {
                 capabilities: vec!["text".into()],
                 context_window: Some(8_000),
                 reported_context_window: None,
+                reported_credits: None,
             },
         ],
         true,

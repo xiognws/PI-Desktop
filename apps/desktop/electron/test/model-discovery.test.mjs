@@ -18,7 +18,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 const here = dirname(fileURLToPath(import.meta.url));
 register(pathToFileURL(join(here, "..", "..", "test", "helpers", "ts-import-hooks.mjs")));
 
-const { normalizeModelList, reportedModelLimits } = await import(
+const { normalizeModelList, reportedCredits, reportedModelLimits } = await import(
   "../../electron/main/model-discovery.ts"
 );
 
@@ -87,4 +87,32 @@ test("normalizeModelList 把字符串容量带进发现行", () => {
   assert.equal(byId.get("8859").contextWindow, 1_000_000);
   assert.equal(byId.get("8859").maxTokens, 32_000);
   assert.equal(byId.get("broken").contextWindow, undefined);
+});
+
+test("倍率原样过账，缺失的倍率不猜", () => {
+  assert.deepEqual(reportedCredits({ id: "m", credits: "x0.03 credits" }), {
+    credits: "x0.03 credits",
+  });
+  assert.deepEqual(reportedCredits({ id: "m", credit_multiplier: "x1.29" }), {
+    credits: "x1.29",
+  });
+  assert.deepEqual(reportedCredits({ id: "m", creditMultiplier: " x2 " }), { credits: "x2" });
+  // Nothing published: the key is absent, never a made-up rate.
+  assert.deepEqual(reportedCredits({ id: "m" }), {});
+  assert.deepEqual(reportedCredits({ id: "m", credits: "  " }), {});
+  assert.deepEqual(reportedCredits({ id: "m", credits: 0.03 }), {});
+});
+
+test("normalizeModelList 把倍率带进发现行", () => {
+  const rows = normalizeModelList("openai", {
+    data: [
+      { id: "priced", credits: "x0.03 credits" },
+      { id: "free", credits: "free" },
+      { id: "unpriced" },
+    ],
+  });
+  const byId = new Map(rows.map((row) => [row.modelId, row]));
+  assert.equal(byId.get("priced").credits, "x0.03 credits");
+  assert.equal(byId.get("free").credits, "free");
+  assert.equal("credits" in byId.get("unpriced"), false);
 });

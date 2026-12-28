@@ -15,6 +15,7 @@ import {
   bindingForCustomModelInfo,
   bindingFromModelInfo,
   fastModeBillingOn,
+  formatCreditMultiplier,
   formatTokenCount,
   nativeWebSearchSupportedOn,
   publishedThinkingLevels,
@@ -44,6 +45,8 @@ export type ModelRow = {
   displayName: string;
   contextWindow?: number;
   maxTokens?: number;
+  /** Price multiplier the provider published, verbatim (`x0.03 credits`). */
+  credits?: string;
   /** Published record when the service (or models.dev) described the model. */
   info?: ModelInfo;
   binding?: ModelBinding;
@@ -99,6 +102,7 @@ export function useModelSelection(
         displayName: model.displayName,
         contextWindow: model.contextWindow ?? model.limit?.context,
         maxTokens: model.maxTokens ?? model.limit?.output,
+        credits: model.credits ?? model.reportedCredits,
         info: model,
       });
     }
@@ -491,6 +495,18 @@ export function ModelSelectionPanes({
                 {formatTokenCount(publishedModelLimit(row.info, "contextWindow"))} ·{" "}
                 {formatTokenCount(publishedModelLimit(row.info, "maxTokens"))}
               </span>
+              {formatCreditMultiplier(row.credits) ? (
+                <span
+                  className="provider-models-row-credits"
+                  title={t("chat.modelCreditsTitle", {
+                    multiplier: formatCreditMultiplier(row.credits),
+                  })}
+                >
+                  {t("chat.modelCreditsBadge", {
+                    multiplier: formatCreditMultiplier(row.credits),
+                  })}
+                </span>
+              ) : null}
             </label>
           </li>
         ))}

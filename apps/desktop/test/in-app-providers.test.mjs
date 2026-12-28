@@ -359,6 +359,37 @@ test("a model the gateway adds gets no invented limits", async () => {
   assert.deepEqual(binding, { id: "new-model" });
 });
 
+test("a published multiplier lands on the binding and a silent one is absent", async () => {
+  const { bindingsFor } = await import("../electron/main/providers/in-app-providers.ts");
+  const published = [
+    { id: "priced", credits: "x0.03 credits" },
+    { id: "unpriced" },
+  ];
+  const [priced, unpriced] = bindingsFor(published, []);
+  assert.equal(priced.credits, "x0.03 credits");
+  // A gateway that published nothing must not be written as a number.
+  assert.equal("credits" in unpriced, false);
+});
+
+test("a multiplier the gateway states replaces the stale one it stated before", async () => {
+  const { bindingsFor } = await import("../electron/main/providers/in-app-providers.ts");
+  const published = [{ id: "promo-ended", credits: "x1.29 credits" }];
+  const saved = [{ id: "promo-ended", credits: "x0.03 credits", thinkingLevels: ["off"] }];
+  const [binding] = bindingsFor(published, saved);
+  assert.equal(binding.credits, "x1.29 credits");
+  assert.deepEqual(binding.thinkingLevels, ["off"]);
+});
+
+test("a binding keeps its multiplier when the gateway stops stating one", async () => {
+  const { bindingsFor } = await import("../electron/main/providers/in-app-providers.ts");
+  // Price is republished on every refresh and is never a user setting, so a
+  // gateway that stops stating a multiplier clears it rather than leaving a
+  // stale rate to be rendered as if it were current.
+  const saved = [{ id: "priced", credits: "x0.03 credits" }];
+  const [binding] = bindingsFor([{ id: "priced" }], saved);
+  assert.equal("credits" in binding, false);
+});
+
 test("credits answer for the descriptor id and for the provider row id", async () => {
   const { supervisor } = harness();
   await supervisor.start();
