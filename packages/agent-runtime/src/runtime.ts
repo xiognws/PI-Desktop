@@ -1946,6 +1946,8 @@ export class DesktopAgentRuntime {
   private consecutiveToolErrors = 0;
   private totalToolErrors = 0;
   private smartTurnSteps = 0;
+  /** Per-turn tool-call counter for L3 observability. */
+  private toolCallCount = 0;
   private smartEscalated = false;
   /** Calls refused by the delegation gate: not the tool's failure. */
   private readonly delegationGateRefusals = new Set<string>();
@@ -2488,7 +2490,7 @@ export class DesktopAgentRuntime {
               : models.streamSimple(m, input, timedOptions), {
               providerId: provider.id,
               nativeCost: provider.modelConfig?.nativeCost,
-              onUsage: (usage) => this.emit({ type: "usage", usage }, usageTurnId),
+              onUsage: (usage) => this.emit({ type: "usage", usage, toolCallCount: this.toolCallCount }, usageTurnId),
             });
           const idleEligible = this.idleCacheWarming.isForeground;
           if (this.coordinator.usesCheckpoints && usageTurnId && usageTurnId === this.cacheWarmingTurnId &&
@@ -3368,7 +3370,12 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
       this.personaPrompt,
       // Workflow rules.
       "Complete the requested work and relevant checks without expanding scope. Preserve unrelated user changes. Resolve recoverable blockers yourself.",
-      BACKGROUND_WORKFLOW,
+      // Only spend prompt budget on the background-handoff rules when this
+      // session can actually detach a background run. Background handoff lives
+      // entirely on the Bash tool (`runInBackground` is a fixed field of its
+      // schema), so a session without Bash declared can never produce a
+      // backgroundTaskId and these rules are inert text for it.
+      ...(this.canDetachBackgroundWork() ? [BACKGROUND_WORKFLOW] : []),
       // Visibility rules.
       "Before each tool batch, briefly state its purpose. Keep the user informed during long work. The final response must state the outcome, verification, and remaining blockers. Never claim actions or checks you did not perform.",
       // File-reference formatting.
@@ -5295,6 +5302,19 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
   }
 
   private isEffectiveAgentLevel(): boolean { return this.modeState.isAgentLevel() && !this.planTaskActive; }
+
+  /**
+   * Whether this session can actually detach a background run.
+   *
+   * Background handoff lives entirely on the Bash tool: `runInBackground` is a
+   * fixed field of its schema, so a session without Bash declared has no way to
+   * produce a backgroundTaskId. Declaring the handoff rules for such a session
+   * would only spend prompt budget on rules it can never exercise.
+   */
+  private canDetachBackgroundWork(): boolean {
+    return this.toolCatalog.has("Bash");
+  }
+
   private effectiveToolMode(): Mode { return this.planTaskActive ? "plan" : this.mode; }
   private isPlanSafePluginTool(name: string): boolean {
     return mergeMainExpertPluginTools(this.pluginTools, this.expert).some((def) => def.name === name && isPlanSafeToolDef(def));
@@ -5955,9 +5975,9 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
       description: [
         orchestrator
           ? "Start one subagent in the background and return immediately. Agent mode delivers its final report automatically after this turn ends.\n\nSmart mode: this turn is the pair's orchestrating half. Dispatch the mechanical work with Task — omit `model` to run on the pair's worker — instead of using worker tools yourself; the harness refuses those tools on this half."
-          : "Start one subagent in the background and return immediately. Agent mode delivers its final report automatically after this turn ends.\n\nPrefer doing the work yourself. Only delegate when it saves significant context or enables genuine parallelism — not for tasks you can finish in a few tool calls.",
+          : "Do the work yourself. Delegate only when a subagent saves significant context or enables genuine parallelism — not for tasks you can finish in a few tool calls. Start one subagent in the background and return immediately when you do delegate; Agent mode delivers its final report automatically after this turn ends.",
         "Use it only when the work is genuinely separable and substantial: parallel exploration of independent directions that each need many tool calls (one Task per direction in the same assistant message), a large multi-file implementation with a complete spec (fixer), an adversarial read-only review of a non-trivial change you already finished (code-reviewer), or a wide search whose raw output would fill this context (explorer, test-runner). A single file lookup or a small edit does not warrant delegation.",
-        "Do not delegate what you can finish in a couple of tool calls, and do not delegate anything that needs the user — a subagent cannot ask a question or propose a plan on your behalf.",
+        "Do not delegate anything that needs the user — a subagent cannot ask a question or propose a plan on your behalf.",
         ...(this.availableSubagentModelKeys().length
           ? [
               "Only pass `model` to intentionally use a listed delegation model or the session's exact model. Repeating the role's own Default model key keeps the pin. Changing a mode-private role's pinned model requires explicit user confirmation for this Task.",
@@ -9080,6 +9100,8 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
           }
           break;
         }
+      // L3: Count tool calls for per-turn observability
+      if (event.message.role === "toolResult") this.toolCallCount++;
         if (event.message.role === "toolResult") {
           // Tool output is re-sent on every later request, so the ledger has to
           // see it: it is what makes the tool-result-share trigger possible.
@@ -9835,6 +9857,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     this.consecutiveToolErrors = 0;
     this.totalToolErrors = 0;
     this.smartTurnSteps = 0;
+    this.toolCallCount = 0;
     this.smartEscalated = false;
     this.delegationGateRefusals.clear();
     this.modelSwitch.clearEscalation();
