@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-12
-- Related: [ADR 0417](0417-local-small-model-minimind-for-judgements.md) · [ADR 0403](0403-rust-kernel-as-agent-runtime.md)
+- Related: [ADR 0417](0417-local-small-model-minimind-for-judgements.md)
 
 ## Context
 

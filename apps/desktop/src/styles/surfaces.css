@@ -1040,8 +1040,8 @@
   overflow: auto;
   margin: 0;
   font-family: ui-monospace, "SFMono-Regular", Consolas, monospace;
-  font-size: 11px;
-  line-height: 1.5;
+  font-size: var(--text-xs);
+  line-height: var(--leading-relaxed);
   white-space: pre;
   color: var(--ds-text-secondary);
 }
@@ -1157,7 +1157,7 @@
   margin: 0 0 12px;
   font-size: var(--text-sm);
   color: var(--ds-text-secondary);
-  line-height: 1.5;
+  line-height: var(--leading-relaxed);
 }
 
 .editor-unsaved-error {
