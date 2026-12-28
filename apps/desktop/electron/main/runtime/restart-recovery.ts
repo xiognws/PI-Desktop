@@ -23,7 +23,26 @@ import type { DeliveryClient } from "./subagent-handoff";
 
 export interface RestartRecoveryDeps {
   getHost: () => DeliveryClient | null;
-  startModeContinuation: (sessionId: string, content: string) => Promise<unknown>;
+  /**
+   * Host turn that re-runs interrupted delegations. It must NOT go through the
+   * mode-continuation origin: that admission gate only admits runs still in
+   * `running`, and boot recovery already demoted every interrupted run to
+   * `paused`/`waiting`, so the turn would be refused with
+   * MODE_CONTINUATION_SKIPPED every single boot.
+   */
+  startRecoveryContinuation: (
+    sessionId: string,
+    content: string,
+  ) => Promise<unknown>;
+  /**
+   * Mode-continuation channel, used only after `resumeInterruptedRun` revived
+   * the session's run so the admission gate accepts a `host` origin.
+   */
+  startModeContinuation: (
+    sessionId: string,
+    origin: "host",
+    content: string,
+  ) => Promise<unknown>;
   isQuitting: () => boolean;
   log: (message: string, error: unknown) => void;
 }
@@ -128,17 +147,22 @@ async function resumeDelegations(
 
   const autoResume = await readAutoResumeSetting(host, deps);
   if (autoResume) {
-    // One resume turn per session, in series: a busy session refuses
-    // admission (logged; its candidates stay pending for the next boot).
+    // One recovery turn per session, in series. A session that already has a
+    // turn in flight refuses admission; its candidates stay pending so the
+    // next boot retries them instead of silently dropping the work.
     const bySession = groupBySession(tasks);
+    const resumed: PendingDelegationRestart[] = [];
     let started = 0;
     for (const [sessionId, sessionTasks] of bySession) {
+      const content = delegationResumeContent(sessionTasks);
       try {
-        await deps.startModeContinuation(
-          sessionId,
-          delegationResumeContent(sessionTasks),
-        );
+        if (await resumeInterruptedRun(host, sessionId, deps)) {
+          await deps.startModeContinuation(sessionId, "host", content);
+        } else {
+          await deps.startRecoveryContinuation(sessionId, content);
+        }
         started += 1;
+        resumed.push(...sessionTasks);
       } catch (error) {
         deps.log(
           `delegation resume turn refused for session ${sessionId}`,
@@ -152,10 +176,15 @@ async function resumeDelegations(
         null,
       );
     }
+    // Only the candidates a recovery turn actually accepted are cleared.
+    // Refused ones stay pending: they were never re-run, and dropping them
+    // is what made restart recovery look like it did nothing at all.
+    await clearPendingRestarts(host, resumed, deps);
+    return;
   }
 
-  // Clear what was offered, resumed or not: refused resumes stay repaired and
-  // notified, and re-offering them on every boot would nag without bound.
+  // Auto-resume off: the user opted out of re-running, so clear the offered
+  // candidates; the settlement (reports + notifications) already happened.
   await clearPendingRestarts(host, tasks, deps);
 }
 
@@ -192,6 +221,13 @@ async function clearPendingRestarts(
   }
 }
 
+/** Minimal shape of a `modes.get` run snapshot, as the RPC serializes it. */
+type ModeRunSnapshot = {
+  id: string;
+  state: string;
+  revision: number;
+};
+
 function groupBySession(
   tasks: PendingDelegationRestart[],
 ): Map<string, PendingDelegationRestart[]> {
@@ -202,6 +238,55 @@ function groupBySession(
     bySession.set(task.sessionId, list);
   }
   return bySession;
+}
+/**
+ * Revive a mode run that boot recovery demoted to `paused`/`waiting`.
+ *
+ * `modes.control` with action `resume` is the only supported transition back
+ * to `running`; without it every host-origin continuation is refused by the
+ * admission gate, which is exactly how restart recovery kept failing silently.
+ * Returns true only when a run is `running` afterwards, so the caller can use
+ * the mode channel; a session without an open run falls back to a plain turn.
+ */
+async function resumeInterruptedRun(
+  host: DeliveryClient,
+  sessionId: string,
+  deps: RestartRecoveryDeps,
+): Promise<boolean> {
+  let run: ModeRunSnapshot | null = null;
+  try {
+    const response = (await host.call("modes.get", {
+      sessionId,
+    })) as { run?: ModeRunSnapshot | null } | null;
+    run = response?.run ?? null;
+  } catch (error) {
+    deps.log(`modes.get failed for session ${sessionId}`, error);
+    return false;
+  }
+  if (!run || typeof run.id !== "string") return false;
+  if (run.state === "running") return true;
+  if (
+    run.state !== "paused" &&
+    run.state !== "waiting" &&
+    run.state !== "budget_exhausted"
+  ) {
+    return false;
+  }
+  try {
+    const controlled = (await host.call("modes.control", {
+      sessionId,
+      runId: run.id,
+      action: "resume",
+      expectedRevision: run.revision,
+    })) as { run?: ModeRunSnapshot | null } | null;
+    // `Resume` is a no-op for states it does not revive (it returns the run
+    // unchanged rather than failing), so trust the returned state, not the
+    // absence of an error.
+    return controlled?.run?.state === "running";
+  } catch (error) {
+    deps.log(`modes.control resume failed for session ${sessionId}`, error);
+    return false;
+  }
 }
 
 export function delegationResumeContent(

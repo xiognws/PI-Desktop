@@ -100,6 +100,7 @@ import { createLauncher } from "./bootstrap/launcher";
 import { createWorkPanelRuntime } from "./bootstrap/work-panel";
 import { createCloseBehaviorRuntime } from "./bootstrap/close-behavior";
 import { registerShutdownHandlers } from "./bootstrap/shutdown";
+import { type RunningSessionEntry } from "./runtime/running-sessions-journal";
 import { createStartupResumeTracker } from "./runtime/startup-resume";
 import { stripWinLongPrefix } from "./path-utils";
 import { sendToLiveRenderer } from "./renderer-send";
@@ -661,14 +662,43 @@ const {
 /** sessionId → open host turn id, for turn bookkeeping across agent events. */
 const activeTurns = new Map<string, string>();
 /**
+ * Live sessions as the renderer counts them: the union of turns this process
+ * tracks and request activity held by the agent host bridge. Native Pi turns
+ * run in the sidecar and never appear in `activeTurns`, so a snapshot built
+ * from `activeTurns` alone stays empty while the UI still shows work running.
+ */
+function liveSessionEntries(): ReadonlyArray<RunningSessionEntry> {
+  const entries = new Map<string, string>();
+  for (const [sessionId, turnId] of activeTurns) {
+    entries.set(sessionId, turnId);
+  }
+  const activity = mainState.agentHostBridge?.requests?.activity?.() ?? {};
+  for (const [sessionId, turnIds] of Object.entries(activity)) {
+    if (entries.has(sessionId)) continue;
+    const turnId = turnIds[0];
+    if (typeof turnId === "string" && turnId.length > 0) {
+      entries.set(sessionId, turnId);
+    }
+  }
+  return [...entries.entries()].map(([sessionId, turnId]) => ({
+    sessionId,
+    turnId,
+  }));
+}
+
+/**
  * Remembers the live turns on disk, so the next start can resume what a quit —
  * or a crash — left unfinished. Reads the previous run's snapshot on
  * construction, before anything overwrites it.
  */
 const startupResume = createStartupResumeTracker({
   dataDir,
-  liveSessions: () =>
-    [...activeTurns.entries()].map(([sessionId, turnId]) => ({ sessionId, turnId })),
+  // Same source of truth as the renderer's `runningSessionIds`: a turn can be
+  // live in a channel that is absent from `activeTurns` (native Pi work runs in
+  // the sidecar, background continuations hold a request activity entry). A
+  // narrower source here records nothing while the UI shows work in flight, so
+  // the next start has no candidate to offer.
+  liveSessions: () => liveSessionEntries(),
   log: (message, data) => logger.app("lifecycle", "info", message, data ? { data } : undefined),
 });
 /** Host-verified completion turns whose first settled reply may be silent. */
@@ -801,11 +831,24 @@ const { circuitBreaker: continuationCircuitBreaker, hasPendingBackgroundWork, ba
 // background tasks and subagent delegations the previous session left running.
 const restartRecovery = createRestartRecovery({
   getHost,
-  startModeContinuation: (sessionId, content) => {
+  startRecoveryContinuation: (sessionId, content) => {
     if (!mainState.agentHostBridge) {
       return Promise.reject(new Error("Agent Host unavailable"));
     }
-    return mainState.agentHostBridge.startModeContinuation(sessionId, "host", content);
+    return mainState.agentHostBridge.startRecoveryContinuation(
+      sessionId,
+      content,
+    );
+  },
+  startModeContinuation: (sessionId, origin, content) => {
+    if (!mainState.agentHostBridge) {
+      return Promise.reject(new Error("Agent Host unavailable"));
+    }
+    return mainState.agentHostBridge.startModeContinuation(
+      sessionId,
+      origin,
+      content,
+    );
   },
   isQuitting: () => mainState.quitting,
   log: (message, error) => logger.app("session", "warn", message, { data: String(error) }),

@@ -428,6 +428,23 @@ export function createAgentHostBridge(options: AgentHostBridgeOptions) {
         context: { requestId: `mode-continuation-${Date.now()}` },
       }));
     },
+    /**
+     * Host-initiated restart recovery turn. Deliberately carries no
+     * TRUSTED_MODE_ORIGIN: the mode-continuation admission gate only admits
+     * origins whose run is still `running`, and boot recovery has already
+     * demoted every interrupted run to `paused`/`waiting`, so a mode-origin
+     * resume is refused unconditionally (MODE_CONTINUATION_SKIPPED).
+     * A plain host turn is what the user would type anyway, and it leaves
+     * mode runs untouched.
+     */
+    startRecoveryContinuation(sessionId: string, content: string) {
+      return forIpc(() => agentHost.startTurn(DESKTOP_PRINCIPAL, {
+        sessionId,
+        admission: "reject_if_busy",
+        input: { text: content },
+        context: { requestId: `restart-recovery-${Date.now()}` },
+      }));
+    },
     observeWorkTarget(sessionId: string): string | null {
       return agentHost.observeWorkTarget(sessionId).activeTurnId;
     },
