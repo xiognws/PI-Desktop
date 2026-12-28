@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-Policy-Sync: 2026-12-27.2
+Policy-Sync: 2026-12-28.1
 
 Instructions for Claude Code CLI and Claude Cowork on PI-Desktop.
 
@@ -45,7 +45,10 @@ issue / PR discussion follows the original author's language.
   The script reads `GH_TOKEN` and passes it as an `Authorization` header via
   environment config, so the token never enters `.git/config`, remote URLs,
   argv, or logs. Direct `github.com` access is unreliable; do not bypass it.
-- Feature work still uses a dedicated branch and worktree. Never push upstream,
+  Before publishing `main` the script runs `pnpm check:merge-integrity`, which
+  refuses a relative module specifier whose file was never committed and a
+  member declared twice in one interface or type literal.
+  Feature work still uses a dedicated branch and worktree. Never push upstream,
   and never create any PR unless the user explicitly asks in that task.
 
 ### Isolation, integration, delivery

@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Policy-Sync: 2026-12-27.2
+Policy-Sync: 2026-12-28.1
 
 Mandatory rules for AI coding agents in PI-Desktop. `CLAUDE.md` mirrors the
 non-negotiables; this file is authoritative. Change both with the same
@@ -49,7 +49,10 @@ work is committed and pushed only to `origin/main`. Fetch and publish with
 `pnpm git:push` / `pnpm git:pull` (`node scripts/git-proxy.mjs`) through
 `https://gh-proxy.com/`; it passes `GH_TOKEN` as an environment `Authorization`
 header, so the token never enters `.git/config`, remote URLs, argv, or logs.
-Direct `github.com` access is unreliable — never bypass the script. Feature work
+Direct `github.com` access is unreliable — never bypass the script. The script
+runs `pnpm check:merge-integrity` before publishing `main`, so a push refuses
+to land a module that was never committed or a member declared twice in one
+type. Fix the reported problem; do not work around the proxy. Feature work
 still uses a dedicated branch and worktree (§ 5). Open no PR unless the user
 explicitly asks in that task.
 

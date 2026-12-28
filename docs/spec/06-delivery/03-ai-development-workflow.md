@@ -79,6 +79,17 @@ The rules below govern every change to the PI-Desktop codebase and documentation
   user, fetch `origin/main` and make it an ancestor of the request head
   (`git merge-base --is-ancestor origin/main HEAD` or `pnpm check:pr-base`);
   do not open or update a PR that is behind `origin/main`.
+- Pushing local `main` enforces a structural tripwire,
+  `pnpm check:merge-integrity`, from inside `scripts/git-proxy.mjs`. It catches
+  the two merge damages that git auto-merges without a conflict report and that
+  otherwise only surface later as a type or build error: a relative module
+  specifier whose target file was never committed, and one member declared
+  twice inside a single interface or type literal after two independent
+  additions of it. It is a one-second structural check, not a substitute for
+  the authoritative `pnpm typecheck` or `pnpm build:js`, which still gate the
+  change on its own terms. A push refuses to publish `main` while the check
+  reports a problem; fix the reported specifier or duplicate member rather than
+  bypassing the proxy.
 - When a push or other remote delivery is authorized in local fork mode, the
   fixed delivery order in `AGENTS.md` applies: commit the task branch, run
   task-candidate E2E in the worktree, merge the task branch into local `main`,
