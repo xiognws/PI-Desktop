@@ -4034,6 +4034,41 @@ must keep splitting are covered by `markdown-blocks.test.mjs`.
   `runtime.test.ts`, `subagent-context.test.ts`); isolated overflow recovery
   fixture passed through `pnpm test:e2e:transcript`; broader provider/UI journey Draft
 
+## E2E-CHAT-diagnostic-investigation-efficiency: Bounded diagnostic loops and convergence across compaction
+
+- **Preconditions**: A provider fixture can complete a multi-round troubleshooting
+  request and trigger automatic compaction once a diagnostic chain has already
+  ruled out an initial branch. Custom `SYSTEM.md` persona replacement is
+  available in the same runtime configuration.
+- **Steps**:
+  1. Send a root-cause investigation prompt and capture the first user-visible
+     assistant message and composed base system prompt.
+  2. Continue the diagnostic loop past several tool rounds and across one
+     automatic compaction; capture the summary prompt, the generated summary,
+     and the follow-up provider request.
+  3. Replace the persona with a custom `SYSTEM.md` file and repeat step 1.
+  4. Keep automatic compaction thresholds, tool-result bounds, and provider
+     request shaping unchanged.
+- **Expected**: The base prompt states the target and `<=15 tool rounds to an
+  intermediate conclusion`, the backward one-link-per-round chain walk,
+  `confirmed` / `ruled out` / `open` working notes, the ban on version bisection
+  or git archaeology while the current chain is open, and narrow tool-result
+  reads (`Grep`, `Read offset/limit`, `ReadToolResult(callId, offset, limit)`)
+  without raising output limits. The summary prompt reserves `## Diagnostic
+  State` for confirmed/ruled-out/open hypotheses, tool rounds used out of
+  `<=15`, and a single next narrowing check, with handoff rules forbidding
+  re-refutation of ruled-out branches. Custom persona replacement retains the
+  diagnostic rules. Thresholds, caps, and provider requests are unchanged.
+- **Specs linked**: `03-runtime/02-agent-runtime.md` §7.0.1, §7.0.2 (Diagnostic
+  investigation discipline), §5.3 (native compaction);
+  `03-runtime/16-tool-result-limits.md`
+- **Acceptance**: C (chat/stream), Quality
+- **Milestone**: M5
+- **Status**: Unit-covered (`packages/agent-runtime/src/runtime.test.ts`,
+  `compaction-convergence.test.ts`, `compaction-summary-budget.test.ts`,
+  `compaction-summary-plan.test.ts`, `compaction-summary-text.test.ts`);
+
+  full desktop journey Draft
 ## E2E-177: Switching a long running session keeps the newest prompt in view
 
 - **Preconditions**: A session has stayed open long enough that the renderer

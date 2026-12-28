@@ -900,6 +900,16 @@ user prompt still runs) and after three consecutive automatic failures on one
 model binding (reset by a manual compaction or another model). A long turn may
 otherwise compact as often as it needs; manual compaction is never paused.
 
+The native summary prompt (`SUMMARY_FORMAT` and `handoffRules` in
+`packages/agent-runtime/src/pi-runtime-compaction-summary.ts`) reserves a
+`## Diagnostic State` section for active troubleshooting handoffs: confirmed
+links and hypotheses, ruled-out branches with the evidence that ruled them out,
+open links and hypotheses, tool rounds used out of `<=15`, and a single next
+narrowing check. The handoff rules forbid re-refuting ruled-out hypotheses or
+restarting version archaeology while the current causal chain is still open.
+This preserves diagnostic convergence across compaction without changing
+thresholds, caps, or checkpoint persistence.
+
 For the native strategies, provider-reported context overflow is the last recovery layer: omit the failed
 assistant from model context, compact once, and retry once. A second overflow
 remains terminal and is reported as `CONTEXT_TOO_LARGE`: the error classifier
@@ -1973,7 +1983,28 @@ the tag returned by every successful write", and the worked anti-patterns. The
 sidecar's `Edit` schema is `{ path, tag, ops }`; `old_string` and `new_string` no
 longer exist, and the sidecar's tool description must stay byte-identical in
 substance to host-core's `builtin_tool_defs()` entry, because a model taught one
-grammar and validated against another fails every call.
+
+For troubleshooting and root-cause requests, the composed base prompt also
+includes `DIAGNOSTIC_INVESTIGATION_BUDGET` and `TOOL_RESULT_FETCH_DISCIPLINE`
+from `packages/agent-runtime/src/investigation-discipline.ts`, appended after
+the background workflow rules and before optional custom instructions:
+
+- State the target and a budget of `<=15 tool rounds to an intermediate
+  conclusion` in the first user-visible message, then report at that
+  checkpoint instead of continuing open-ended exploration.
+- Walk backward along the currently producing chain one link per round and
+  maintain explicit `confirmed`, `ruled out`, and `open` lists in working
+  notes. Do not start version bisection, git archaeology, or broad parallel
+  exploration while the current causal chain is still open.
+- Fetch tool output narrowly with precise `Grep` patterns, `Read` using
+  `offset`/`limit`, and `ReadToolResult(callId, offset, limit)` for stored
+  results. Never raise a tool-result output limit as a workaround or spill
+  full results to scratch files only to reread them wholesale.
+
+These are behavioral prompt rules only: tool schemas, output caps, provider
+requests, and automatic compaction thresholds are unchanged. Custom
+`SYSTEM.md` persona replacement keeps them, matching the §7.0.1 invariant
+that operational rules are not removed by a persona file.
 
 ### 7.1 Active tool context and on-demand loading (D185, ADR 0048)
 
