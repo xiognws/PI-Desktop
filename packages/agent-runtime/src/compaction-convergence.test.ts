@@ -165,6 +165,21 @@ function toolLoop(rounds: number) {
     : { kind: "text", text: "Done." };
 }
 
+  it("asks the summary model to preserve diagnostic hypothesis state and budget", async () => {
+
+    const f = await fixture({
+      turn: toolLoop(1),
+      summary: () => ({ kind: "text", text: summaryText("diagnostic") }),
+    });
+    await f.prompt("Investigate why startup hangs.");
+    const prompt = f.summaryBodies.map(summaryPrompt).at(-1) ?? "";
+
+    expect(prompt).toContain("## Diagnostic State");
+    expect(prompt).toContain("ruled-out branches with the evidence that ruled them out");
+    expect(prompt).toContain("tool rounds used out of <=15");
+    expect(prompt).toContain("Do not re-refute ruled-out hypotheses or restart version archaeology");
+  });
+
 describe("compaction convergence across generations (#3099)", () => {
   it("compacts several times in one long turn, each checkpoint bounded and smaller than the context it replaced", async () => {
     const f = await fixture({ turn: toolLoop(3) });
