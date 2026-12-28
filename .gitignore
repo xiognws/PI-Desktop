@@ -54,6 +54,11 @@ coverage/
 .pi/
 .cc-connect/
 
+# Test-run scratch created by the suites themselves
+.artifacts/
+crates/host-core/tmp/
+apps/desktop/.jev-service-ui-*
+
 .playwright-mcp/
 .claude/
 .workbuddy

@@ -1157,7 +1157,10 @@ const localApps: LocalAppCatalog = {
  * Build-time feature switches. Resolved once, before any IPC channel exists:
  * a feature that is off must never look like a channel that failed.
  */
-const appFeatures = resolveAppFeatures();
+const appFeatures = resolveAppFeatures({
+  resourcesPath: app.isPackaged ? process.resourcesPath : null,
+  appPath: app.isPackaged ? null : app.getAppPath(),
+});
 
 
 // The workbench is a static bundle served on `autotest://`; all data arrives

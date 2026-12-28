@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import type { AutotestWorkbenchSnapshot } from "@pi-desktop/shared";
 import { Button } from "../components/ui";
 import { api } from "../lib/api";
+import { useAppFeatures } from "../lib/app-features";
 import { useAppStore } from "../stores/app-store";
 
 const STATUS_POLL_MS = 1_500;
@@ -25,7 +26,11 @@ export function AutotestPage({ overlaysOpen }: { overlaysOpen: boolean }) {
   const { t } = useTranslation();
   const page = useAppStore((s) => s.page);
   const settingsOpen = useAppStore((s) => s.settingsOpen);
-  const [gate, setGate] = useState<Gate>("checking");
+  // `null` while the features request is in flight: keep the existing
+  // "checking" state so the pane does not flash an unavailable message.
+  const features = useAppFeatures();
+  const gate: Gate =
+    features === null ? "checking" : features.autotest ? "available" : "unavailable";
   const [snapshot, setSnapshot] = useState<AutotestWorkbenchSnapshot>({
     status: "stopped",
     port: null,
@@ -33,22 +38,6 @@ export function AutotestPage({ overlaysOpen }: { overlaysOpen: boolean }) {
   });
   const [busy, setBusy] = useState(false);
   const paneRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    let cancelled = false;
-    void api
-      .getFeatures()
-      .then((features) => {
-        if (cancelled) return;
-        setGate(features.autotest ? "available" : "unavailable");
-      })
-      .catch(() => {
-        if (!cancelled) setGate("unavailable");
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
 
   // `attach()` can return `starting` before the service has a port, so poll main
   // for the snapshot that flips to `ready` and lets the view be positioned.

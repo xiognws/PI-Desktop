@@ -1,6 +1,7 @@
 import { sidebarModuleVisible } from "@pi-desktop/shared";
 import { useTranslation } from "react-i18next";
 import { usePluginBrowseState } from "../features/plugins/browse-state";
+import { useAppFeatures } from "../lib/app-features";
 import {
   SidebarPluginEntries,
   useHasSidebarPluginEntries,
@@ -32,6 +33,9 @@ export function SidebarPrimaryNav({
   const showNewTask = sidebarModuleVisible(modules, "newTask");
   const showScheduled = sidebarModuleVisible(modules, "scheduled");
   const showPluginMarket = sidebarModuleVisible(modules, "pluginMarket");
+  // The Autotest workbench ships only in builds that bundle its service, so the
+  // entry follows the build's resolved features, not a static default.
+  const showAutotest = useAppFeatures()?.autotest === true;
   const showPluginEntries = useHasSidebarPluginEntries();
   const openPluginMarket = () => {
     usePluginBrowseState.getState().setTab("market");
@@ -39,7 +43,9 @@ export function SidebarPrimaryNav({
   };
 
   // Hiding every built-in destination must not hide plugin entries.
-  if (!showNewTask && !showScheduled && !showPluginMarket && !showPluginEntries) return null;
+  if (!showNewTask && !showScheduled && !showPluginMarket && !showAutotest && !showPluginEntries) {
+    return null;
+  }
 
   return (
     <nav className="sidebar-primary-nav" aria-label={t("nav.primary")}>
@@ -106,24 +112,26 @@ export function SidebarPrimaryNav({
           <span className="sidebar-primary-label">{t("nav.pluginMarket")}</span>
         </button>
       )}
-      <button
-        type="button"
-        className={cx("sidebar-primary-item", page === "autotest" && "active")}
-        data-nav="autotest"
-        aria-current={page === "autotest" ? "page" : undefined}
-        onClick={() => {
-          onBeforeNavigate?.();
-          if (page === "autotest") {
-            if (canNavBack()) navBack();
-            else setPage("chat");
-            return;
-          }
-          setPage("autotest");
-        }}
-      >
-        <IconTarget size={15} aria-hidden />
-        <span className="sidebar-primary-label">{t("nav.autotest")}</span>
-      </button>
+      {showAutotest && (
+        <button
+          type="button"
+          className={cx("sidebar-primary-item", page === "autotest" && "active")}
+          data-nav="autotest"
+          aria-current={page === "autotest" ? "page" : undefined}
+          onClick={() => {
+            onBeforeNavigate?.();
+            if (page === "autotest") {
+              if (canNavBack()) navBack();
+              else setPage("chat");
+              return;
+            }
+            setPage("autotest");
+          }}
+        >
+          <IconTarget size={15} aria-hidden />
+          <span className="sidebar-primary-label">{t("nav.autotest")}</span>
+        </button>
+      )}
       {showPluginEntries && <SidebarPluginEntries onBeforeNavigate={onBeforeNavigate} />}
     </nav>
   );
