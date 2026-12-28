@@ -231,6 +231,7 @@ import { convertToLlm } from "./pi-runtime-messages.js";
 import { RuntimeCompactionControl, toolResultLedgerCeiling } from "./compaction-runtime.js";
 import { boundLargeToolResults, toolResultBoundingEnabled } from "./tool-result-bounding.js";
 import { elideStaleToolResults, toolResultElisionEnabled } from "./tool-result-elision.js";
+import { dedupeRepeatedToolResults, toolResultDedupEnabled } from "./tool-result-dedup.js";
 import { READ_TOOL_RESULT_TOOL_NAME, readToolResultDescription, readToolResultParameters } from "./read-tool-result-tool.js";
 import { contextAnchor, preparePluginModelContext, readAuthorizedContext, type ReadPluginModelContext } from "./plugin-model-context.js";
 import { hasOpaqueCachePrefixHooks, SessionInstructions } from "./extensions/session-instructions.js";
@@ -2942,7 +2943,7 @@ export class DesktopAgentRuntime {
   private modelRequestMessages(messages: AgentMessage[]): ReturnType<typeof convertToLlm> {
     // Provider view only: the journal keeps full results, the wire gets bounded/elided text.
     const wire = boundLargeToolResults(
-      elideStaleToolResults(this.sessionInstructions.project(messages), { enabled: toolResultElisionEnabled() }),
+      dedupeRepeatedToolResults(elideStaleToolResults(this.sessionInstructions.project(messages), { enabled: toolResultElisionEnabled() }), { enabled: toolResultDedupEnabled() }),
       { enabled: toolResultBoundingEnabled() },
     );
     return alignRetainedReasoningIdentity(convertToLlm(wire), this.reasoningReplayIdentity());
