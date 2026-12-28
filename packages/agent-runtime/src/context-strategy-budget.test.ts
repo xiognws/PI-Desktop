@@ -316,7 +316,13 @@ describe("strategy retention, switching, recovery, model switch, and disabled au
       contextStrategy: "codex",
       turn: (index) => {
         if (index === 1) {
-          return { kind: "tools", calls: [{ id: "nc-1", name: "new_context", args: {} }], usage: 8_000 };
+          // A reported usage far below the percentage threshold keeps the
+          // proactive-new_context intent while leaving real headroom: the
+          // admission check compares this transcript-anchored figure against a
+          // candidate re-estimated with the system prompt and tool schemas, so
+          // an unrealistically small usage leaves the checkpoint no room to
+          // shrink.
+          return { kind: "tools", calls: [{ id: "nc-1", name: "new_context", args: {} }], usage: 40_000 };
         }
         return { kind: "text", text: "Fresh window ready." };
       },

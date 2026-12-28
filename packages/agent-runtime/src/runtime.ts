@@ -15,6 +15,7 @@ import {
   buildBashJobTools,
 } from "./bash-job-tools.js";
 import { BACKGROUND_HANDOFF, BACKGROUND_WORKFLOW, BackgroundHandoff } from "./background-handoff.js";
+import { DIAGNOSTIC_INVESTIGATION_BUDGET, TOOL_RESULT_FETCH_DISCIPLINE } from "./investigation-discipline.js";
 import { SubagentScheduler } from "./subagent-scheduler.js";
 import {
   BASH_PATCH_FAILURE_KEY, MutationRecoveryGuard, mutationFailureKey, isPatchCommand,
@@ -3376,6 +3377,10 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
       // schema), so a session without Bash declared can never produce a
       // backgroundTaskId and these rules are inert text for it.
       ...(this.canDetachBackgroundWork() ? [BACKGROUND_WORKFLOW] : []),
+      // Diagnostic discipline is tool-independent behavior guidance, so it stays
+      // unconditional next to the background rules.
+      DIAGNOSTIC_INVESTIGATION_BUDGET,
+      TOOL_RESULT_FETCH_DISCIPLINE,
       // Visibility rules.
       "Before each tool batch, briefly state its purpose. Keep the user informed during long work. The final response must state the outcome, verification, and remaining blockers. Never claim actions or checks you did not perform.",
       // File-reference formatting.
