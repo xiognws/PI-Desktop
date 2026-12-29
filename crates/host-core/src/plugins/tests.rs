@@ -1,3 +1,4 @@
+use super::validation::{github_package_url_via_proxy, package_url_allowed_via_proxy};
 use super::*;
 use crate::activation::ActivationMode;
 use tempfile::tempdir;
@@ -3364,4 +3365,45 @@ fn expert_assets_reject_symlink_escapes_outside_plugin_root() {
         err.to_string().contains("outside the plugin package"),
         "expected symlink escape error, got: {err}"
     );
+}
+
+#[test]
+fn github_package_downloads_are_wrapped_with_gh_proxy() {
+    let catalog = "https://raw.githubusercontent.com/vastsa/pi-plugin-center/main/catalog.json";
+    for url in [
+        "https://github.com/vastsa/pi-plugin-center/releases/download/acme.todo@1.0.0/acme.todo-1.0.0.piplug",
+        "https://codeload.github.com/acme/pi-plugin-todo/zip/refs/tags/v1.0.0",
+        "https://objects.githubusercontent.com/github-production-release-asset/1",
+    ] {
+        let wrapped = github_package_url_via_proxy(url);
+        assert_eq!(wrapped, format!("https://gh-proxy.com/{url}"));
+        package_url_allowed_via_proxy(&wrapped, catalog)
+            .unwrap_or_else(|e| panic!("{wrapped}: {e}"));
+    }
+
+    let cnb_url = "https://cnb.cool/aixk/pi-plugin-center/-/releases/download/x.piplug";
+    assert_eq!(github_package_url_via_proxy(cnb_url), cnb_url);
+    package_url_allowed_via_proxy(cnb_url, catalog).unwrap_or_else(|e| panic!("{cnb_url}: {e}"));
+}
+
+#[test]
+fn gh_proxy_urls_reject_non_github_or_unsafe_upstreams() {
+    let catalog = "https://raw.githubusercontent.com/vastsa/pi-plugin-center/main/catalog.json";
+    for url in [
+        "https://gh-proxy.com/https://evil.test/x.piplug",
+        "https://gh-proxy.com/http://github.com/x.piplug",
+        "https://gh-proxy.com/https://user:pass@github.com/x.piplug",
+        "https://gh-proxy.com/https://notgithub.com/x.piplug",
+        "https://gh-proxy.com/https://github.com.evil.test/x.piplug",
+        "https://gh-proxy.com/https://gh-proxy.com/https://github.com/x.piplug",
+    ] {
+        let err = package_url_allowed_via_proxy(url, catalog)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            err.contains("PLUGIN_MARKET_UNTRUSTED_HOST")
+                || err.contains("must not embed credentials"),
+            "{url}: {err}"
+        );
+    }
 }

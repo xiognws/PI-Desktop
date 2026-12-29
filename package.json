@@ -107,6 +107,7 @@
     "check:merge-integrity": "node scripts/check-merge-integrity.mjs",
     "git:pull": "node scripts/git-proxy.mjs pull",
     "git:push": "node scripts/git-proxy.mjs push",
+    "plugins:update-bundled": "node scripts/update-bundled-plugins.mjs",
     "docs:dev": "pnpm --filter @pi-desktop/docs dev",
     "docs:build": "pnpm --filter @pi-desktop/docs build",
     "docs:preview": "pnpm --filter @pi-desktop/docs preview",
