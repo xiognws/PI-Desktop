@@ -1,3 +1,4 @@
+import { tapRendererEvent } from "./racp-host/tap";
 import { createAsyncContinuationServices } from "./runtime/subagent-continuations";
 import { createRestartRecovery } from "./runtime/restart-recovery";
 import {
@@ -553,6 +554,7 @@ function setCurrentWorkspacePath(path: string | null): void {
 /** Pull the user's MCP server records from host-core into the local runtime. */
 function sendToRenderer(channel: string, payload: unknown) {
   applicationLifecycle?.traySessions.observeEvent(channel, payload);
+  tapRendererEvent(channel, payload);
   if (channel === IPC.event.pluginChanged) {
     applicationLifecycle?.applyNativeThemeSource({
       theme: applicationAppearanceState.appThemePreference,
@@ -626,8 +628,8 @@ const {
 } = applicationLifecycle;
 
 wirePluginThemeRuntimeServices({
-  plugins,
-  getHost,
+  plugins, getHost,
+  appearance: applicationAppearanceState,
   sendToRenderer,
   applyAppThemePreference,
   broadcastAppearance,
@@ -918,6 +920,7 @@ const planRuntime = createPlanRuntime({
   onTurnStarted: (sessionId, turnId) => expertServices?.instances.markTurnStarted(sessionId, turnId),
   onTurnFinalized: (sessionId, turnId) => expertServices?.instances.markTurnEnded(sessionId, turnId),
   hasPendingBackgroundWork,
+  settleTranscript: (sessionId) => persistenceOutbox.settleSession(sessionId, getHost),
 });
 const {
   finishTurn,

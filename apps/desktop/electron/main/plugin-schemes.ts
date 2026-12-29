@@ -1,3 +1,4 @@
+import { CANVAS_SCHEME } from "./theme-canvas-protocol";
 import { protocol } from "electron";
 import { AUTOTEST_UI_SCHEME_PRIVILEGES } from "../autotest/ui-protocol";
 import { GEN_UI_SCHEME_PRIVILEGES } from "./gen-ui-protocol";
@@ -23,6 +24,7 @@ export function registerPluginSchemes(): void {
   if (registered) return;
   registered = true;
   protocol.registerSchemesAsPrivileged([
+    CANVAS_SCHEME,
     AUTOTEST_UI_SCHEME_PRIVILEGES,
     PLUGIN_ASSET_SCHEME_PRIVILEGES,
     PLUGIN_RENDERER_SCHEME_PRIVILEGES,
