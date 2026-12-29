@@ -1845,8 +1845,8 @@ turn did not produce is never invented, and an empty section says so rather than
 being dropped. The runtime appends this shape once when it composes the system
 prompt, so a mode prompt must not restate it, and a progress or plan-submission
 turn uses the same six headings rather than a bare one-liner. It is emitted once
-per turn: a mid-turn progress note is one or two plain sentences with no heading
-block, and a pause that only waits for a background result does not end the
+per turn: a mid-turn progress note is one plain sentence with no `##`, no bold and
+no list, and a pause that only waits for a background result does not end the
 turn — it leaves the same plain progress sentence instead of the summary. The
 renderer does not verify the shape or add missing sections; the
 summary is the model's alone.
