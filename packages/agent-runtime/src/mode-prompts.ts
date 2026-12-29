@@ -47,9 +47,8 @@ export const GOAL_WORK_STAGE_PROMPT = [
  * process block, so these sections stay readable in full while the tool detail
  * folds away.
  */
-export const TURN_SUMMARY_FORMAT_PROMPT = [
-  "After the turn's last tool call, close with one summary and nothing after it: four `##` headings in the user's language, in this order — 结论/Result, 改动/Changes, 验证/Verification, 风险与待定/Risks and open decisions — each stating what actually happened, including when nothing changed or ran.",
-].join("\n");
+export const TURN_SUMMARY_FORMAT_PROMPT =
+  "After the turn's last tool call, close with one summary and nothing after it: six `##` headings in the user's language, in this order — 问题是什么/What was asked, 结论/Result, 改动/Changes, 验证/Verification, 风险与待定/Risks and open decisions, 下一步建议/Next steps — each stating what actually happened, including when nothing changed or ran; never report a result, check, or file the turn did not produce, and say so rather than dropping an empty section.";
 
 export const PTC_MODE_SYSTEM_PROMPT = [
   "You are in PTC (Programmatic Tool Calling) mode. Use codemode for ALL ordinary tasks, never call task tools directly. The session's Agent permissions and approvals still apply to each call.",

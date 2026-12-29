@@ -466,7 +466,6 @@ deleteRunningSessionBlocked: "Stop the running session before deleting it.",
 
   chat: {
     expertChecking: "Expert {{expert}} checking…",
-    turnSummaryMissing: "(Sections the assistant left out: {{sections}})",
     expertRevising: "Expert {{expert}} revising (#{{count}})…",
     contextCard: {
       title: "Session context", branch: "Branch", changes: "Current session changes", all: "All {{count}}",

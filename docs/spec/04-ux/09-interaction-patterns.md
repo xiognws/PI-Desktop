@@ -1133,14 +1133,13 @@ of their own targets.
   mode selects the layout: `command-first` lifts
   commands into standalone rows, and `fully-folded` (the default) keeps commands
   inside their groups.
-- The trailing answer carries the turn's fixed summary, with the same order and
-  headings its operating mode asks for (`结论`/`Result`, `改动`/`Changes`,
-  `验证`/`Verification`, `风险与待定`/`Risks and open decisions`). A finished turn
-  keeps those sections readable in full; folding never reaches them.
-  When the model still drops a section, the transcript appends a note naming
-  exactly the missing headings after the authored text instead of hiding the
-  gap; it never invents content for them, never rewrites authored text, and
-  never touches streaming or disclosed process passages.
+- The trailing answer carries the turn's fixed six-section summary, in the same
+  order and with the headings every operating mode receives (`问题是什么`/`What
+  was asked`, `结论`/`Result`, `改动`/`Changes`, `验证`/`Verification`,
+  `风险与待定`/`Risks and open decisions`, `下一步建议`/`Next steps`). A finished
+  turn keeps those sections readable in full; folding never reaches them.
+  The renderer renders the answer as written: it neither checks the shape nor
+  appends a note about sections the model left out.
 - A contiguous activity segment receives a group disclosure only when it has at
   least two visible items under the current thinking preference, and only in
   `command-first` or `fully-folded`. In `fully-folded`, ordinary assistant

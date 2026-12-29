@@ -67,11 +67,13 @@ describe("mode-specific system prompts", () => {
     expect(prompt).not.toContain("SubmitGoal");
   });
 
-  it("defines the fixed four-section summary the runtime appends", () => {
+  it("defines the fixed six-section summary the runtime appends", () => {
+    expect(TURN_SUMMARY_FORMAT_PROMPT).toContain("问题是什么/What was asked");
     expect(TURN_SUMMARY_FORMAT_PROMPT).toContain("结论/Result");
     expect(TURN_SUMMARY_FORMAT_PROMPT).toContain("改动/Changes");
     expect(TURN_SUMMARY_FORMAT_PROMPT).toContain("验证/Verification");
     expect(TURN_SUMMARY_FORMAT_PROMPT).toContain("风险与待定/Risks and open decisions");
+    expect(TURN_SUMMARY_FORMAT_PROMPT).toContain("下一步建议/Next steps");
     expect(TURN_SUMMARY_FORMAT_PROMPT).toContain("After the turn's last tool call");
   });
 
