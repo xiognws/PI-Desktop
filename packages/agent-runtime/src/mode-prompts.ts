@@ -48,9 +48,7 @@ export const GOAL_WORK_STAGE_PROMPT = [
  * folds away.
  */
 export const TURN_SUMMARY_FORMAT_PROMPT = [
-  "After the turn's last tool call, close it with one summary and write nothing after that. Use exactly these four `##` headings, in this order, in the user's language: 结论 / Result, 改动 / Changes, 验证 / Verification, 风险与待定 / Risks and open decisions.",
-  "结论: what now holds that did not before, or how far a still-running goal has come. 改动: the files or surfaces you changed, or that there were none. 验证: every check you actually ran and its outcome, naming what you skipped and why. 风险与待定: what could still break, compatibility impact, and what only the user can decide, or that there are none.",
-  "A turn that only answered a question, submitted a plan, or reported progress on a goal still uses the same four headings, saying plainly that nothing was changed, run, or left open. Never claim a check passed unless it ran in this turn.",
+  "After the turn's last tool call, close with one summary and nothing after it: four `##` headings in the user's language, in this order — 结论/Result, 改动/Changes, 验证/Verification, 风险与待定/Risks and open decisions — each stating what actually happened, including when nothing changed or ran.",
 ].join("\n");
 
 export const PTC_MODE_SYSTEM_PROMPT = [
