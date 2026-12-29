@@ -155,7 +155,7 @@ export const AssistantTurnBody = memo(function AssistantTurnBody({
       ) : null}
       {/* The answer stays outside the process disclosure: it is what the turn
           produced, not part of what it did. */}
-      <AssistantTurnParts parts={responses} {...partContext} />
+      <AssistantTurnParts parts={responses} {...partContext} finalAnswer />
       {generatedImages}
     </>
   );

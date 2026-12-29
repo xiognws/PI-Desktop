@@ -1137,6 +1137,10 @@ of their own targets.
   headings its operating mode asks for (`结论`/`Result`, `改动`/`Changes`,
   `验证`/`Verification`, `风险与待定`/`Risks and open decisions`). A finished turn
   keeps those sections readable in full; folding never reaches them.
+  When the model still drops a section, the transcript appends a note naming
+  exactly the missing headings after the authored text instead of hiding the
+  gap; it never invents content for them, never rewrites authored text, and
+  never touches streaming or disclosed process passages.
 - A contiguous activity segment receives a group disclosure only when it has at
   least two visible items under the current thinking preference, and only in
   `command-first` or `fully-folded`. In `fully-folded`, ordinary assistant

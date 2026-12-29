@@ -462,6 +462,7 @@ deleteRunningSessionBlocked: "请先停止运行中的会话，再删除它。",
   chat: {
     expertChecking: "专家 {{expert}} 检查中…",
     expertRevising: "专家 {{expert}} 要求修正（第 {{count}} 次）…",
+    turnSummaryMissing: "（助手遗漏的段落：{{sections}}）",
     contextCard: {
       title: "会话上下文", branch: "分支", changes: "当前会话更改", all: "全部 {{count}} 项", preview: "预览",
       openGroup: "打开“{{group}}”", detached: "分离的 HEAD", actionFailed: "无法执行此插件操作。", empty: "此会话暂无上下文。",

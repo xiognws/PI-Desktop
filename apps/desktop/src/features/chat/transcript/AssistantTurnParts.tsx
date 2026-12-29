@@ -14,11 +14,14 @@ import { isGenUiRemoteOwner } from "../gen-ui/gen-ui-source";
 import { ActivityGroup } from "./ActivityGroup";
 import { AssistantErrorMessage } from "./shared";
 import { useRenderBlocks, type RenderBlock } from "./render-blocks";
+import { ensureTurnSummarySections } from "../../../lib/turn-summary-shape";
 
 /** Message bubble that optionally applies smooth text release. */
-const SmoothMessageBubble = memo(function SmoothMessageBubble({ message, streaming }: {
+const SmoothMessageBubble = memo(function SmoothMessageBubble({ message, streaming, finalAnswer }: {
   message: UiMessage;
   streaming: boolean;
+  /** The turn's answer, not a passage inside its disclosed process. */
+  finalAnswer: boolean;
 }) {
   const { t } = useTranslation();
   // Opt-in feature: an absent setting keeps cards out of the transcript.
@@ -26,7 +29,12 @@ const SmoothMessageBubble = memo(function SmoothMessageBubble({ message, streami
   const prefersReducedMotion = typeof window !== "undefined" &&
     window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const enabled = !prefersReducedMotion;
-  const displayContent = useSmoothText(message.content || "", streaming, enabled);
+  // A finished answer must still show all four summary sections even when the
+  const authored = message.content || "";
+  const content = finalAnswer && !streaming
+    ? ensureTurnSummarySections(authored, (missing) => t("chat.turnSummaryMissing", { sections: missing.join(" / ") }))
+    : authored;
+  const displayContent = useSmoothText(content, streaming, enabled);
   const showCursor = streaming && enabled && Boolean(displayContent);
   const genUi = useGenUiSplit(displayContent, streaming, inlineVisualizations);
   // Cards load the pane session's own copy, never the session a path names.
@@ -81,11 +89,13 @@ type PartContext = {
   runtimeActivity?: AgentActivity;
   turnDelegationStatuses: ReadonlyMap<string, SubagentOutcome>;
   turnDelegationTimings: ReadonlyMap<string, SubagentTiming>;
+  /** True only for the parts of the turn's answer, never its disclosed process. */
+  finalAnswer?: boolean;
 };
 
 const TurnPartBlock = memo(function TurnPartBlock({
   block, isActive, activePart, runtimeActivity,
-  turnDelegationStatuses, turnDelegationTimings,
+  turnDelegationStatuses, turnDelegationTimings, finalAnswer,
 }: PartContext & { block: RenderBlock<AssistantTurnPart> }) {
   return <>{block.items.map((part) => part.kind === "activity" ? (
     <ActivityGroup
@@ -104,6 +114,7 @@ const TurnPartBlock = memo(function TurnPartBlock({
       key={part.message.id}
       message={part.message}
       streaming={isActive && part.message.status === "streaming"}
+      finalAnswer={finalAnswer === true}
     />
   ))}</>;
 });
@@ -128,6 +139,7 @@ export const AssistantTurnParts = memo(function AssistantTurnParts({ parts, ...c
       runtimeActivity={activePart ? context.runtimeActivity : undefined}
       turnDelegationStatuses={context.turnDelegationStatuses}
       turnDelegationTimings={context.turnDelegationTimings}
+      finalAnswer={context.finalAnswer}
     />;
   })}</>;
 });
