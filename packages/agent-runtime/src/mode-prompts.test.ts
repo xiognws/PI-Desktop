@@ -74,9 +74,8 @@ describe("mode-specific system prompts", () => {
     expect(TURN_SUMMARY_FORMAT_PROMPT).toContain("验证/Verification");
     expect(TURN_SUMMARY_FORMAT_PROMPT).toContain("风险与待定/Risks and open decisions");
     expect(TURN_SUMMARY_FORMAT_PROMPT).toContain("下一步建议/Next steps");
-    expect(TURN_SUMMARY_FORMAT_PROMPT).toContain("After the turn's last tool call");
-    expect(TURN_SUMMARY_FORMAT_PROMPT).toContain("Once per turn only");
-    expect(TURN_SUMMARY_FORMAT_PROMPT).toContain("no `##` block between tool calls");
+    expect(TURN_SUMMARY_FORMAT_PROMPT).toContain("Once per turn, after the last tool call");
+    expect(TURN_SUMMARY_FORMAT_PROMPT).toContain("never print a `##` block between tool calls");
   });
 
   it("keeps the summary out of every per-mode prompt so it lands exactly once", () => {
