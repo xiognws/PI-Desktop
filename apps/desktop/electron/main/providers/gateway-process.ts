@@ -22,6 +22,7 @@ import {
   WORKBUDDY_ELECTRON_BIN_ENV,
 } from "./workbuddy/binary.ts";
 import { WORKBUDDY_PRODUCT } from "./workbuddy/index.ts";
+import { ICHANGAN_DEBUG_PORT, ICHANGAN_PRODUCT, resolveIchanganExe } from "./ichangan/index.ts";
 
 /** The directory shared with the standalone `community.workbuddy-connect` plugin. */
 export function legacyProviderDataDir(): string {
@@ -206,6 +207,19 @@ export async function gatewayEnvironment(
   resolveBinary: typeof resolveWorkBuddyElectronBinary = resolveWorkBuddyElectronBinary,
 ): Promise<{ env: NodeJS.ProcessEnv; credential?: InAppCredentialStatus }> {
   const env: NodeJS.ProcessEnv = { ...process.env };
+  // iChangan 的登录令牌只存在于客户端内存里，读它必须走 CDP：端口是上层与网关
+  // 之间唯一的约定，所以在这里注入，而不是让网关自己猜默认值。
+  if (provider.product === ICHANGAN_PRODUCT) {
+    env.PI_ICHANGAN_DEBUG_PORT = String(ICHANGAN_DEBUG_PORT);
+    const exe = resolveIchanganExe(env);
+    if (exe === undefined) {
+      log("warn", "ichangan: client app not found; login state cannot be read", {
+        expected: "PI_ICHANGAN_EXE",
+      });
+      return { env, credential: { desktopApp: "missing", searched: "complete" } };
+    }
+    return { env, credential: { desktopApp: "found", path: exe } };
+  }
   if (provider.product !== WORKBUDDY_PRODUCT) return { env };
   if ((env[WORKBUDDY_ELECTRON_BIN_ENV] ?? "").trim() !== "") return { env };
   // An injected resolver answers with a path only, so a miss through one has no
@@ -328,7 +342,8 @@ function spawnForkedChild(
  * process.
  */
 export function createGatewayStarter(options: {
-  entry: string;
+  /** A fixed entry, or a resolver when this build ships more than one provider. */
+  entry: string | ((provider: InAppProvider) => string);
   log: SupervisorLogger;
   readyTimeoutMs?: number;
 }): StartGateway {
@@ -338,13 +353,16 @@ export function createGatewayStarter(options: {
     // a gateway with none answers 401 to everything, and this is the only place
     // that can tell "no client installed" from "installed but signed out".
     const { env, credential } = await gatewayEnvironment(input.provider, options.log);
-    // After `gatewayEnvironment`, which leaves the variables this one reads
-    // untouched; before the spawn, because the gateway resolves its own directory
-    // from `PI_WORKBUDDY_HOME` when it starts and keeps it for its lifetime.
-    await migrateLegacyProviderState(options.log);
+    // Only WorkBuddy has legacy state to migrate; a second provider would
+    // otherwise copy WorkBuddy's files on every start for no reason.
+    if (input.provider.product === WORKBUDDY_PRODUCT) {
+      await migrateLegacyProviderState(options.log);
+    }
+    const entry =
+      typeof options.entry === "function" ? options.entry(input.provider) : options.entry;
     const child =
-      (await spawnUtilityProcess(options.entry, input.provider, options.log, env)) ??
-      spawnForkedChild(options.entry, options.log, env);
+      (await spawnUtilityProcess(entry, input.provider, options.log, env)) ??
+      spawnForkedChild(entry, options.log, env);
     // Record the process exit before the handshake, so a gateway that dies right
     // after `ready` is still reported to whoever arms a restart on it.
     let exitCode: number | null | undefined;

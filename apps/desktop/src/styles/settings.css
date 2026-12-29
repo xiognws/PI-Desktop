@@ -2895,6 +2895,26 @@
   box-shadow: 0 0 0 2px color-mix(in oklab, var(--ds-accent) 20%, transparent);
 }
 
+/*
+  A re-check in flight. The icon spins instead of the row so the switch beside it
+  keeps still while the gateway is being restarted underneath.
+*/
+.settings-icon-button .is-spinning {
+  animation: settings-icon-spin 800ms linear infinite;
+}
+
+@keyframes settings-icon-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .settings-icon-button .is-spinning {
+    animation: none;
+  }
+}
+
 .agent-mcp-scope {
   display: flex;
   align-items: center;

@@ -428,6 +428,7 @@ export const IPC = {
     inAppProvidersList: "pi-desktop/in-app-providers/list",
     inAppProvidersCredits: "pi-desktop/in-app-providers/credits",
     inAppProvidersSetEnabled: "pi-desktop/in-app-providers/set-enabled",
+    inAppProvidersRefresh: "pi-desktop/in-app-providers/refresh",
     providersOauthVendors: "pi-desktop/providers/oauth/vendors",
     providersOauthStart: "pi-desktop/providers/oauth/start",
     providersOauthRespond: "pi-desktop/providers/oauth/respond",

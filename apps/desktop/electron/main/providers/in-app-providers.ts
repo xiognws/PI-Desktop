@@ -430,7 +430,8 @@ export function resolveProviderSettings(
     scoped && typeof scoped === "object" && !Array.isArray(scoped)
       ? (scoped as Record<string, unknown>)
       : {};
-  const enabled = typeof record.enabled === "boolean" ? record.enabled : true;
+  const enabled =
+    typeof record.enabled === "boolean" ? record.enabled : (provider.defaultEnabled ?? true);
   const requested = record.port;
   const port =
     typeof requested === "number" &&
@@ -890,7 +891,7 @@ export class InAppProviders {
       return {
         id: provider.id,
         label: provider.label,
-        enabled: this.enabledById.get(provider.id) ?? true,
+        enabled: this.enabledById.get(provider.id) ?? (provider.defaultEnabled ?? true),
         port: this.ports.get(provider.id) ?? provider.defaultPort,
         running,
         providerId: this.rowIds.get(provider.id) ?? null,
@@ -931,6 +932,34 @@ export class InAppProviders {
     // gateway is one fresh process instead of a second one beside an older port.
     await this.stopLocalGateways(provider);
     await this.startProvider(provider, { refresh: true });
+    return this.status();
+  }
+
+  /**
+   * Re-establish one gateway without touching its switch.
+   *
+   * What the card's refresh button asks for: the credential a gateway cached may
+   * belong to a client that has since signed out, moved or been reinstalled, so
+   * this drops the cached credential and sign-in answer, restarts the gateway and
+   * waits for a fresh probe before reporting. "Off" is not something to refresh
+   * into, so a provider the user switched off only loses its stale state.
+   */
+  async refresh(providerId: string): Promise<InAppProviderStatus[]> {
+    const provider = this.providers.find((candidate) => candidate.id === providerId);
+    if (!provider) throw new Error(`unknown in-app provider: ${providerId}`);
+    await this.forget(providerId);
+    this.failureReasons.delete(providerId);
+    this.accounts.delete(providerId);
+    if (this.enabledById.get(providerId) === false) {
+      this.log("info", `[in-app] ${provider.id}: refreshed while switched off`);
+      return this.status();
+    }
+    // Same clean start as switching on: nothing keeps listening behind us, so the
+    // next gateway is one fresh process on the port instead of a second one.
+    await this.stopLocalGateways(provider);
+    const started = await this.startProvider(provider, { refresh: true });
+    if (started) await this.refreshAccount(provider);
+    this.log("info", `[in-app] ${provider.id}: refreshed from settings`);
     return this.status();
   }
 

@@ -12,6 +12,7 @@
  * read and the model picker are all driven by these fields.
  */
 import { workbuddyProvider } from "./workbuddy/index.ts";
+import { ichanganProvider } from "./ichangan/index.ts";
 
 export type InAppProvider = {
   /** Stable id. Also the provider row's reserved vendor key: `builtin:<id>`. */
@@ -56,6 +57,15 @@ export type InAppProvider = {
    * machine's client is signed in; the settings card relays that answer.
    */
   statusPath?: string;
+  /**
+   * Whether the switch is on for a machine that has never touched it.
+   *
+   * WorkBuddy's desktop client is part of how this app is normally used, so it
+   * starts on. A provider whose gateway has to relaunch somebody else's client
+   * before it can read a login starts off instead: the settings card's switch is
+   * the only thing that ever turns it on. Absent means on.
+   */
+  defaultEnabled?: boolean;
 };
 
 /**
@@ -83,7 +93,7 @@ export function inAppProviderIdFromVendorKey(vendorKey: string | undefined | nul
 }
 
 /** Every in-app provider this build ships. */
-export const IN_APP_PROVIDERS: readonly InAppProvider[] = [workbuddyProvider];
+export const IN_APP_PROVIDERS: readonly InAppProvider[] = [workbuddyProvider, ichanganProvider];
 
 /**
  * Where the gateway's credential comes from on this machine, as far as a start got.
