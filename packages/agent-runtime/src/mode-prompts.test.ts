@@ -76,6 +76,7 @@ describe("mode-specific system prompts", () => {
     expect(TURN_SUMMARY_FORMAT_PROMPT).toContain("下一步建议/Next steps");
     expect(TURN_SUMMARY_FORMAT_PROMPT).toContain("Once per turn, after the last tool call");
     expect(TURN_SUMMARY_FORMAT_PROMPT).toContain("never print a `##` block between tool calls");
+    expect(TURN_SUMMARY_FORMAT_PROMPT).toContain("not the turn's end");
   });
 
   it("keeps the summary out of every per-mode prompt so it lands exactly once", () => {
