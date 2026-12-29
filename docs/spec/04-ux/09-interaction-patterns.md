@@ -1137,7 +1137,8 @@ of their own targets.
   order and with the headings every operating mode receives (`问题是什么`/`What
   was asked`, `结论`/`Result`, `改动`/`Changes`, `验证`/`Verification`,
   `风险与待定`/`Risks and open decisions`, `下一步建议`/`Next steps`). A finished
-  turn keeps those sections readable in full; folding never reaches them.
+  turn keeps those sections readable in full; folding never reaches them. It is
+  emitted once per turn, with no heading block between tool calls.
   The renderer renders the answer as written: it neither checks the shape nor
   appends a note about sections the model left out.
 - A contiguous activity segment receives a group disclosure only when it has at
