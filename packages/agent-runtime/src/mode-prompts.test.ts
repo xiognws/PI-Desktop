@@ -4,6 +4,7 @@ import {
   CONTRACT_MODE_POLICY_PROMPT,
   GOAL_MODE_SYSTEM_PROMPT,
   PLAN_MODE_SYSTEM_PROMPT,
+  TURN_SUMMARY_FORMAT_PROMPT,
 } from "./mode-prompts.js";
 
 describe("mode-specific system prompts", () => {
@@ -64,5 +65,23 @@ describe("mode-specific system prompts", () => {
     expect(prompt).toContain("operating in Agent mode");
     expect(prompt).not.toContain("Do not use Write, Edit");
     expect(prompt).not.toContain("SubmitGoal");
+  });
+
+  it("closes an executing turn with the fixed four-section summary", () => {
+    for (const mode of ["agent", "ptc"] as const) {
+      const prompt = composeModeSystemPrompt(mode, "base instructions");
+
+      expect(prompt).toContain(TURN_SUMMARY_FORMAT_PROMPT);
+      expect(prompt).toContain("结论 / Result");
+      expect(prompt).toContain("改动 / Changes");
+      expect(prompt).toContain("验证 / Verification");
+      expect(prompt).toContain("风险与待定 / Risks and open decisions");
+    }
+  });
+
+  it("keeps the turn summary off Plan and Goal, which close with their own artifact", () => {
+    for (const mode of ["plan", "goal"] as const) {
+      expect(composeModeSystemPrompt(mode, "base instructions")).not.toContain(TURN_SUMMARY_FORMAT_PROMPT);
+    }
   });
 });

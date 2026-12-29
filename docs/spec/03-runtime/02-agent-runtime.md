@@ -1834,6 +1834,12 @@ gains no affinity header or body key.
 + [optional user custom instructions]
 ```
 
+Executing sessions (`agent`, `ptc`) close every turn with one fixed summary the
+collapsed process never hides: `结论`/`Result`, `改动`/`Changes`,
+`验证`/`Verification`, `风险与待定`/`Risks and open decisions`, in that order, in
+the user's language, with nothing written after it. `plan` and `goal` keep their
+own closing artifact instead.
+
 ### 7.0.0 Chronological system state (issue #1285)
 
 The Pi agent loop owns `toolsAdded` / `toolsRemoved` declarations, including
