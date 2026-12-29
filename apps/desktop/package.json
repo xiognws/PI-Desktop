@@ -22,10 +22,12 @@
     "bundle:python": "pnpm --filter @pi-desktop/python-runtime bundle && node ../../scripts/sync-python-runtime.mjs",
     "pack": "pnpm run build:deps && pnpm run build:host-release && pnpm run bundle:runtime && electron-vite build && electron-builder --dir",
     "bundle:autotest-framework": "pnpm --filter @pi-desktop/autotest-framework bundle",
+    "bundle:autotest-engine": "node ../../scripts/bundle-autotest-engine.mjs",
     "bundle:autotest-ui": "npm --prefix ../../services/autotest/ui ci --no-audit --no-fund && npm --prefix ../../services/autotest/ui run build",
-    "dist": "pnpm run build:deps && pnpm run build:host-release && pnpm run bundle:runtime && electron-vite build && node ../../scripts/build-desktop-release.mjs",
+    "dist": "pnpm run build:deps && pnpm run build:host-release && pnpm run bundle:runtime && electron-vite build && pnpm run bundle:autotest-engine && pnpm run bundle:autotest-ui && node ../../scripts/build-desktop-release.mjs",
     "dist:mac": "pnpm run build:deps && pnpm run build:host-release && pnpm run bundle:runtime && electron-vite build && electron-builder --mac --publish never",
-    "dist:win": "pnpm run build:deps && pnpm run build:host-release && pnpm run bundle:runtime && electron-vite build && node ../../scripts/build-desktop-release.mjs win",
+    "dist:win": "pnpm run build:deps && pnpm run build:host-release && pnpm run bundle:runtime && electron-vite build && pnpm run bundle:autotest-engine && pnpm run bundle:autotest-ui && node ../../scripts/build-desktop-release.mjs win",
+    "dist:win:no-autotest": "pnpm run build:deps && pnpm run build:host-release && pnpm run bundle:runtime && electron-vite build && node ../../scripts/build-desktop-release.mjs win --no-autotest",
     "dist:linux": "pnpm run build:deps && pnpm run build:host-release && pnpm run bundle:runtime && electron-vite build && electron-builder --linux --publish never"
   },
   "dependencies": {
