@@ -184,3 +184,16 @@ test("no /api forwarder is left in the scheme handler", async () => {
   assert.equal(/resolveApiBase/.test(source), false);
   assert.equal(/fetchImpl/.test(source), false);
 });
+
+test("the host registers the autotest scheme as privileged before ready", async () => {
+  // The privileges above are inert unless the one registration call lists the
+  // scheme: without it `autotest://` stays a non-special scheme, its origin is
+  // `null`, and the workbench document renders blank.
+  const { readFile } = await import("node:fs/promises");
+  const source = await readFile(join(here, "..", "main", "plugin-schemes.ts"), "utf8");
+  assert.match(source, /registerSchemesAsPrivileged\(\[/);
+  assert.match(
+    source,
+    /registerSchemesAsPrivileged\(\[\s*AUTOTEST_UI_SCHEME_PRIVILEGES,\s*PLUGIN_ASSET_SCHEME_PRIVILEGES,\s*PLUGIN_RENDERER_SCHEME_PRIVILEGES,\s*GEN_UI_SCHEME_PRIVILEGES,\s*\]\)/,
+  );
+});
