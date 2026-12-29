@@ -995,3 +995,61 @@ pub(crate) fn package_host_allowed(package_url: &str, catalog_url: &str) -> Resu
 pub(crate) fn is_local_package_url(url: &str) -> bool {
     !url.starts_with("http://") && !url.starts_with("https://")
 }
+
+/// Reverse proxy prefix used when a package URL is backed by GitHub.
+///
+/// Direct GitHub connections fail in some networks, so GitHub downloads are
+/// wrapped as `https://gh-proxy.com/<original https github url>` while the
+/// original URL still has to pass the existing host allowlist.
+pub(crate) const GH_PROXY_PREFIX: &str = "https://gh-proxy.com/";
+
+/// Unwrap a gh-proxy URL back to the original upstream URL, if it is one.
+fn unwrap_gh_proxy_url(url: &str) -> Option<&str> {
+    url.strip_prefix(GH_PROXY_PREFIX)
+}
+
+/// GitHub distribution hosts that need the gh-proxy wrapper.
+const GH_PROXY_UPSTREAM_HOSTS: &[&str] = &["github.com", "githubusercontent.com"];
+
+/// Whether an upstream URL points at a GitHub distribution host.
+fn is_github_package_url(url: &str) -> bool {
+    match package_url_host(url) {
+        Ok((host, plain_http)) => {
+            !plain_http
+                && GH_PROXY_UPSTREAM_HOSTS
+                    .iter()
+                    .any(|allowed| host_matches_allowlist_entry(&host, allowed))
+        }
+        Err(_) => false,
+    }
+}
+
+/// Validate a package URL, including gh-proxy wrapped GitHub URLs.
+///
+/// Wrapped URLs are allowed only when the embedded upstream is an HTTPS GitHub
+/// allowlist URL. That keeps `gh-proxy.com` from becoming a general-purpose
+/// bypass of `package_host_allowed`, while allowing the client to replace a
+/// failing direct GitHub request with the proxy request.
+pub(crate) fn package_url_allowed_via_proxy(package_url: &str, catalog_url: &str) -> Result<()> {
+    if let Some(upstream) = unwrap_gh_proxy_url(package_url) {
+        if upstream.starts_with("https://") && is_github_package_url(upstream) {
+            // Validate the upstream directly too: embedded credentials, plain
+            // http, and malformed authorities stay rejected.
+            return package_host_allowed(upstream, catalog_url);
+        }
+        bail!("PLUGIN_MARKET_UNTRUSTED_HOST: gh-proxy url must wrap an allowed github https package url");
+    }
+    package_host_allowed(package_url, catalog_url)
+}
+
+/// Rewrite an allowed GitHub package URL through `https://gh-proxy.com/`.
+///
+/// Non-GitHub URLs (private mirrors, `cnb.cool`, local catalogs) are returned
+/// unchanged so their download semantics are preserved.
+pub(crate) fn github_package_url_via_proxy(package_url: &str) -> String {
+    if is_github_package_url(package_url) {
+        format!("{GH_PROXY_PREFIX}{package_url}")
+    } else {
+        package_url.to_string()
+    }
+}

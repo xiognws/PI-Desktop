@@ -1,0 +1,200 @@
+[
+  {
+    "small": {
+      "first": 24.200000047683716,
+      "total": 24.200000047683716,
+      "initial": 900,
+      "count": 900
+    },
+    "large": {
+      "first": 84.89999997615814,
+      "total": 84.89999997615814,
+      "initial": 3000,
+      "count": 3000
+    },
+    "detail": {
+      "first": 97.89999997615814,
+      "total": 97.89999997615814,
+      "initial": 100,
+      "count": 100
+    },
+    "select": {
+      "first": 99.5,
+      "total": 99.5,
+      "initial": 100,
+      "count": 100
+    },
+    "changes": {
+      "error": "GIT_LIMIT"
+    },
+    "expand": {
+      "frame": 338.5,
+      "mounted": 3006
+    }
+  },
+  {
+    "small": {
+      "first": 21.199999928474426,
+      "total": 21.199999928474426,
+      "initial": 900,
+      "count": 900
+    },
+    "large": {
+      "first": 68.10000002384186,
+      "total": 68.10000002384186,
+      "initial": 3000,
+      "count": 3000
+    },
+    "detail": {
+      "first": 98.5,
+      "total": 98.5,
+      "initial": 100,
+      "count": 100
+    },
+    "select": {
+      "first": 101.5,
+      "total": 101.5,
+      "initial": 100,
+      "count": 100
+    },
+    "changes": {
+      "error": "GIT_LIMIT"
+    },
+    "expand": {
+      "frame": 210.10000002384186,
+      "mounted": 3006
+    }
+  },
+  {
+    "small": {
+      "first": 21.5,
+      "total": 21.5,
+      "initial": 900,
+      "count": 900
+    },
+    "large": {
+      "first": 68.29999995231628,
+      "total": 68.29999995231628,
+      "initial": 3000,
+      "count": 3000
+    },
+    "detail": {
+      "first": 104.39999997615814,
+      "total": 104.39999997615814,
+      "initial": 100,
+      "count": 100
+    },
+    "select": {
+      "first": 112.70000004768372,
+      "total": 112.70000004768372,
+      "initial": 100,
+      "count": 100
+    },
+    "changes": {
+      "error": "GIT_LIMIT"
+    },
+    "expand": {
+      "frame": 201.60000002384186,
+      "mounted": 3006
+    }
+  },
+  {
+    "small": {
+      "first": 21.299999952316284,
+      "total": 21.299999952316284,
+      "initial": 900,
+      "count": 900
+    },
+    "large": {
+      "first": 67.70000004768372,
+      "total": 67.70000004768372,
+      "initial": 3000,
+      "count": 3000
+    },
+    "detail": {
+      "first": 103.19999992847443,
+      "total": 103.19999992847443,
+      "initial": 100,
+      "count": 100
+    },
+    "select": {
+      "first": 103.70000004768372,
+      "total": 103.70000004768372,
+      "initial": 100,
+      "count": 100
+    },
+    "changes": {
+      "error": "GIT_LIMIT"
+    },
+    "expand": {
+      "frame": 210.39999997615814,
+      "mounted": 3006
+    }
+  },
+  {
+    "small": {
+      "first": 21,
+      "total": 21,
+      "initial": 900,
+      "count": 900
+    },
+    "large": {
+      "first": 75.69999992847443,
+      "total": 75.69999992847443,
+      "initial": 3000,
+      "count": 3000
+    },
+    "detail": {
+      "first": 108.70000004768372,
+      "total": 108.70000004768372,
+      "initial": 100,
+      "count": 100
+    },
+    "select": {
+      "first": 98.5,
+      "total": 98.5,
+      "initial": 100,
+      "count": 100
+    },
+    "changes": {
+      "error": "GIT_LIMIT"
+    },
+    "expand": {
+      "frame": 232.29999995231628,
+      "mounted": 3006
+    }
+  },
+  {
+    "small": {
+      "first": 22.899999976158142,
+      "total": 22.899999976158142,
+      "initial": 900,
+      "count": 900
+    },
+    "large": {
+      "first": 78.60000002384186,
+      "total": 78.60000002384186,
+      "initial": 3000,
+      "count": 3000
+    },
+    "detail": {
+      "first": 101.29999995231628,
+      "total": 101.29999995231628,
+      "initial": 100,
+      "count": 100
+    },
+    "select": {
+      "first": 106.80000007152557,
+      "total": 106.80000007152557,
+      "initial": 100,
+      "count": 100
+    },
+    "changes": {
+      "error": "GIT_LIMIT"
+    },
+    "expand": {
+      "frame": 216.19999992847443,
+      "mounted": 3006
+    }
+  }
+]

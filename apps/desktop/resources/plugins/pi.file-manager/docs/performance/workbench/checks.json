@@ -1,0 +1,220 @@
+{
+  "plugins": {
+    "name": "pi.file-manager",
+    "version": "0.17.0",
+    "bytes": 7349314,
+    "sha256": "962e5a4843ea8cb4467ab0bfa52b882bf25551c04c68ac4a4847a74b1f33ad7b",
+    "main": "81b938e8c6f83e9514ccd73530adb1e73b7e9a807905d9323d1c83a86298a363",
+    "bundle": "08dc73e81c0bc970261efca39e9cddd8e4ed92ee10103fe83d1896f8d0a22bf7"
+  },
+  "source": {
+    "scripts": [
+      "node verify-roots.mjs",
+      "node verify-jail.mjs",
+      "node verify-highlight.mjs",
+      "node verify-markdown.mjs",
+      "node verify-viewers.mjs",
+      "node verify-editors.mjs",
+      "node verify-git.mjs",
+      "node verify-list-git.mjs",
+      "node verify-git-history.mjs",
+      "node verify-git-sync.mjs",
+      "node verify-watch.mjs",
+      "node verify-search.mjs",
+      "node verify-pdf.mjs",
+      "node verify-context-menu.mjs",
+      "node verify-remote.mjs",
+      "node verify-tree.mjs",
+      "node verify-theme.mjs",
+      "node verify-type-scale.mjs",
+      "node verify-file-lines.mjs",
+      "node verify-workbench.mjs",
+      "node verify-artifacts.mjs",
+      "node verify-context-card.mjs"
+    ],
+    "output": [
+      "$ tsc --noEmit",
+      "$ vite build",
+      "✓ 416 modules transformed.",
+      "../views/index.html                     0.35 kB │ gzip:     0.23 kB",
+      "../views/assets/pdfjs-LICENSES.txt     61.79 kB │ gzip:    18.31 kB",
+      "../views/assets/index.js            6,947.35 kB │ gzip: 3,077.68 kB",
+      "✓ built in 5.74s",
+      "$ node verify-roots.mjs && node verify-jail.mjs && node verify-highlight.mjs && node verify-markdown.mjs && node verify-viewers.mjs && node verify-editors.mjs && node verify-git.mjs && node verify-list-git.mjs && node verify-git-history.mjs && node verify-git-sync.mjs && node verify-watch.mjs && node verify-search.mjs && node verify-pdf.mjs && node verify-context-menu.mjs && node verify-remote.mjs && node verify-tree.mjs && node verify-theme.mjs && node verify-type-scale.mjs && node verify-file-lines.mjs && node verify-workbench.mjs && node verify-artifacts.mjs && node verify-context-card.mjs",
+      "ROOTS VERIFY PASSED",
+      "JAIL VERIFY PASSED",
+      "HIGHLIGHT VERIFY PASSED",
+      "MARKDOWN VERIFY PASSED",
+      "VIEWERS VERIFY PASSED",
+      "EDITORS VERIFY PASSED",
+      "GIT VERIFY PASSED",
+      "DEFERRED GIT PASSED: 531 rows across 2 pages before probe release; scoped, single-use badges match legacy, no denied paths.",
+      "Git history: bounds, branch reachability, ordinary repo, historical and live path guards, initial/modified blobs and literal filenames passed.",
+      "Git sync: isolated init, preflight, all action plans, real pull/rebase and lease regressions passed; no remote contacted.",
+      "WATCH VERIFY PASSED",
+      "search checks passed: 213 hits, 5 cold directory reads, zero hot reads",
+      "PDF VERIFY PASSED",
+      "Context menu actions, read-only applicability, and internal tree move destinations passed.",
+      "REMOTE VERIFY PASSED: nested browsing, preview, isolation, read-only and late responses",
+      "TREE VERIFY PASSED: root/nested failures are visible and retryable, loading and empty remain distinct",
+      "TREE VERIFY PASSED: nested literal filter, ignored/collapsed rows, search fallback, inline edits and remote guard",
+      "TREE DOM PASSED",
+      "theme checks passed (source + views/assets/index.js), preview type ramp included",
+      "TYPE SCALE VERIFY PASSED: discrete host tiers, default tier clears the inline shift",
+      "FILE LINES VERIFY PASSED: inclusive source lines, empty and multiple selections",
+      "WORKBENCH VERIFY PASSED: rail/status/bar wiring, single selected view, sidebar bounds/side/prefs, badge caps and bilingual copy",
+      "Session artifacts: tree roots, status and preview checks passed.",
+      "ok   session context card: rows, scope, actions and view location"
+    ]
+  },
+  "desktop": [
+    {
+      "suite": "doc-tabs",
+      "output": [
+        "DOCUMENT TABS PASSED: independent drafts, duplicate open, path-specific save, Markdown modes, dirty/clean close and neighbor focus"
+      ],
+      "exitCode": 0
+    },
+    {
+      "suite": "explorer",
+      "output": [
+        "EXPLORER DESKTOP PASSED: expand/collapse, external create/delete, drag and save dirty file at moved path, Git diff/stage/unstage/commit"
+      ],
+      "exitCode": 0
+    },
+    {
+      "suite": "file-lines",
+      "output": [
+        "FILE LINES DESKTOP PASSED: saved selection, Host error, unsaved hint, save recovery, Escape focus"
+      ],
+      "exitCode": 0
+    },
+    {
+      "suite": "history-location",
+      "output": [
+        "HISTORY LOCATION PASSED: history page, commit selection, repeated requests and file locations."
+      ],
+      "exitCode": 0
+    },
+    {
+      "suite": "loading",
+      "output": [
+        "LOADING PASSED: deferred tree/document loads, localized status, motion preferences, failure recovery and retained data during manual/watch refresh"
+      ],
+      "exitCode": 0
+    },
+    {
+      "suite": "markdown",
+      "output": [
+        "PASS production preview decodes relative/encoded Chinese PNGs; eight denied or invalid sources retain placeholders",
+        "PASS GFM autolinks, keyboard activation, theme-toggle stability, task checkboxes and unsafe link blocking verified in Chromium",
+        "PASS document switching clears prior images and reload resolves a newly available image",
+        "PASS external-document siblings stay inaccessible; no network requests, uncaught page errors or outside-file changes"
+      ],
+      "exitCode": 0
+    },
+    {
+      "suite": "menus",
+      "output": [
+        "{\"file\":[23,7.300000011920929,7.800000011920929,8.200000002980232,9.5,6.399999991059303],\"folder\":[7.5,7.700000002980232,7.399999991059303,6.700000002980232,7.5,7.100000008940697],\"tab\":[7.299999997019768,8.100000008940697,8,9.099999994039536,8.700000002980232,8.099999994039536],\"move\":[45,24.299999997019768,24.400000005960464,24.5,24.200000002980232,24.599999994039536]}",
+        "Menu and move checks passed."
+      ],
+      "exitCode": 0
+    },
+    {
+      "suite": "pdf",
+      "output": [
+        "{",
+        "  \"results\": [",
+        "    \"production file:// PDF canvas and Chinese/English text; Save unavailable\",",
+        "    \"navigation, zoom/fit, three layouts, thumbnails, empty outline and document info\",",
+        "    \"Aa/whole-word/regex combinations, immediate option changes, accessible invalid-pattern clearing/recovery, regex navigation, zero-length termination\",",
+        "    \"English/Chinese cross-page search, count, IME-safe keys, typing debounce, Enter/Shift+Enter, no match, empty query and Escape clear highlights\",",
+        "    \"PDF-scoped keyboard shortcut and document switch reset\",",
+        "    \"PDF binary Git diff and return to preview\",",
+        "    \"filesystem watch reloads changed PDF and restored original\",",
+        "    \"clean text watch reloads; dirty text warns and preserves unsaved buffer\",",
+        "    \"damaged/encrypted errors recover to readable PDF\",",
+        "    \"valid first page plus damaged later page reports an error and recovers\",",
+        "    \"worker failure reports an error; rapid switching recovers to current PDF\",",
+        "    \"Chinese/narrow layout, text viewer, unchanged PDF bytes, no remote requests/page errors, all workers and Blob URLs released\"",
+        "  ],",
+        "  \"resources\": {",
+        "    \"created\": 31,",
+        "    \"terminated\": 31,",
+        "    \"active\": 0,",
+        "    \"urls\": 0",
+        "  },",
+        "  \"pageErrors\": [],",
+        "  \"consoleErrors\": [",
+        "    \"Unable to get page 2 to initialize viewer Sm\",",
+        "    \"Unable to get page for page view Sm\",",
+        "    \"renderView: Error: pdfPage is not loaded\\n    at Of.draw (file:///C:/Code/PiPlugProjects/pi-desktop-plugin-file-manager/dist/runtime/views/assets/index.js:33:6686253)\\n    at LuA.renderView (file:///C:/Code/PiPlugProjects/pi-desktop-plugin-file-manager/dist/runtime/views/assets/index.js:33:6696927)\\n    at file:///C:/Code/PiPlugProjects/pi-desktop-plugin-file-manager/dist/runtime/views/assets/index.js:33:6721153\"",
+        "  ]",
+        "}"
+      ],
+      "exitCode": 0
+    },
+    {
+      "suite": "scale",
+      "output": [
+        "[{\"small\":{\"first\":168.40000000596046,\"total\":178,\"initial\":512,\"count\":900},\"large\":{\"first\":15.200000002980232,\"total\":94.40000000596046,\"initial\":512,\"count\":3600},\"detail\":{\"first\":313.19999998807907,\"total\":1105.5999999940395,\"initial\":128,\"count\":3600},\"select\":{\"first\":212.20000000298023,\"total\":212.20000000298023,\"initial\":0,\"count\":0},\"changes\":{\"first\":217.70000000298023,\"total\":217.70000000298023,\"initial\":2100,\"count\":2100},\"expand\":{\"frame\":53.70000000298023,\"mounted\":35}},{\"small\":{\"first\":8.799999997019768,\"total\":18.099999994039536,\"initial\":512,\"count\":900},\"large\":{\"first\":10.900000005960464,\"total\":59.099999994039536,\"initial\":512,\"count\":3600},\"detail\":{\"first\":238.1000000089407,\"total\":992.8000000119209,\"initial\":128,\"count\":3600},\"select\":{\"first\":212.69999998807907,\"total\":212.69999998807907,\"initial\":0,\"count\":0},\"changes\":{\"first\":218.80000001192093,\"total\":218.80000001192093,\"initial\":2100,\"count\":2100},\"expand\":{\"frame\":10.5,\"mounted\":35}},{\"small\":{\"first\":106.5,\"total\":112.59999999403954,\"initial\":512,\"count\":900},\"large\":{\"first\":10.400000005960464,\"total\":57.900000005960464,\"initial\":512,\"count\":3600},\"detail\":{\"first\":216.3999999910593,\"total\":982.3999999910593,\"initial\":128,\"count\":3600},\"select\":{\"first\":218.79999999701977,\"total\":218.79999999701977,\"initial\":0,\"count\":0},\"changes\":{\"first\":228.70000000298023,\"total\":228.70000000298023,\"initial\":2100,\"count\":2100},\"expand\":{\"frame\":7.4000000059604645,\"mounted\":35}},{\"small\":{\"first\":9.100000008940697,\"total\":14.799999997019768,\"initial\":512,\"count\":900},\"large\":{\"first\":10.800000011920929,\"total\":61.5,\"initial\":512,\"count\":3600},\"detail\":{\"first\":218.40000000596046,\"total\":947.4000000059605,\"initial\":128,\"count\":3600},\"select\":{\"first\":214.09999999403954,\"total\":214.09999999403954,\"initial\":0,\"count\":0},\"changes\":{\"first\":210.6000000089407,\"total\":210.6000000089407,\"initial\":2100,\"count\":2100},\"expand\":{\"frame\":6.300000011920929,\"mounted\":35}},{\"small\":{\"first\":105.8999999910593,\"total\":112,\"initial\":512,\"count\":900},\"large\":{\"first\":9.899999991059303,\"total\":57.79999999701977,\"initial\":512,\"count\":3600},\"detail\":{\"first\":220.20000000298023,\"total\":970.0999999940395,\"initial\":128,\"count\":3600},\"select\":{\"first\":206.5,\"total\":206.5,\"initial\":0,\"count\":0},\"changes\":{\"first\":207.5,\"total\":207.5,\"initial\":2100,\"count\":2100},\"expand\":{\"frame\":9.699999988079071,\"mounted\":35}},{\"small\":{\"first\":8.300000011920929,\"total\":13.600000008940697,\"initial\":512,\"count\":900},\"large\":{\"first\":9.399999991059303,\"total\":54.599999994039536,\"initial\":512,\"count\":3600},\"detail\":{\"first\":215.29999999701977,\"total\":931.4000000059605,\"initial\":128,\"count\":3600},\"select\":{\"first\":215.29999999701977,\"total\":215.29999999701977,\"initial\":0,\"count\":0},\"changes\":{\"first\":211.70000000298023,\"total\":211.70000000298023,\"initial\":2100,\"count\":2100},\"expand\":{\"frame\":6.200000002980232,\"mounted\":35}}]",
+        "Scale checks passed."
+      ],
+      "exitCode": 0
+    },
+    {
+      "suite": "session-routing",
+      "output": [
+        "PASS superseded root switch: heading, listing and same-name document agree.",
+        "PASS stale workspace reads refresh silently without WORKSPACE_CHANGED errors.",
+        "PASS equivalent workspace root spellings load without WORKSPACE_CHANGED."
+      ],
+      "exitCode": 0
+    },
+    {
+      "suite": "tab-navigation",
+      "output": [
+        "TAB NAVIGATION PASSED: recent/path picker, reopen, reorder, MRU, history, preview pinning, draft guard, scroll and selection"
+      ],
+      "exitCode": 0
+    },
+    {
+      "suite": "workbench",
+      "output": [
+        "WORKBENCH DESKTOP PASSED: root switch, rail/search, viewport and persisted preferences, review tabs and scoped diffs, seven sync paths, delayed commit, dark/light screenshots."
+      ],
+      "exitCode": 0
+    },
+    {
+      "suite": "workflow",
+      "output": [
+        "WORKFLOW PASSED: nested filter, project search, arrows, Shift range, clipboard stub, batch open, inline F2/escape/create/delete + disk, reduced motion, delayed refresh, 400 artifacts paging/End/selection/refresh/grouping/layout/fold, draft and text selection survive artifacts."
+      ],
+      "exitCode": 0
+    }
+  ],
+  "installed": [
+    {
+      "suite": "artifacts",
+      "output": [
+        "Session artifacts: installed workbench layout, tree roots/A-M, tree/list toggle, expand/collapse all, shared sidebar/viewers, snapshots, diff, real turns, binary, reveal, export, root rules and isolation passed."
+      ],
+      "exitCode": 0
+    },
+    {
+      "suite": "directories",
+      "output": [
+        "Clicked report.py",
+        "Clicked preview.py",
+        "Clicked report.py",
+        "Clicked preview.py",
+        "Clicked preview.py",
+        "Clicked report.py",
+        "Clicked validate.py",
+        "PASS installed plugin: project, session, project, manual switch, repeated file, temporary session."
+      ],
+      "exitCode": 0
+    }
+  ]
+}
