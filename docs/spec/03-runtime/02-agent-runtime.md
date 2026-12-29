@@ -1834,11 +1834,14 @@ gains no affinity header or body key.
 + [optional user custom instructions]
 ```
 
-Executing sessions (`agent`, `ptc`) close every turn with one fixed summary the
-collapsed process never hides: `结论`/`Result`, `改动`/`Changes`,
-`验证`/`Verification`, `风险与待定`/`Risks and open decisions`, in that order, in
-the user's language, with nothing written after it. `plan` and `goal` keep their
-own closing artifact instead.
+Every session — builtin `agent`, `ptc`, `plan`, `goal`, or a user-defined mode —
+closes each turn with one fixed summary the collapsed process never hides:
+`结论`/`Result`, `改动`/`Changes`, `验证`/`Verification`,
+`风险与待定`/`Risks and open decisions`, in that order, in the user's language,
+after the turn's last tool call, with nothing written after it. The runtime
+appends this shape once when it composes the system prompt, so a mode prompt
+must not restate it, and a progress or plan-submission turn uses the same four
+headings rather than a bare one-liner.
 
 ### 7.0.0 Chronological system state (issue #1285)
 

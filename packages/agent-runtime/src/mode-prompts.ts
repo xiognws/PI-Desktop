@@ -35,20 +35,22 @@ export const GOAL_WORK_STAGE_PROMPT = [
   "- `# Evidence`: for each criterion, the concrete evidence you observed in the current workspace: the commands you ran and their results, the files and behaviors you checked.",
   "Write the artifact by passing its complete Markdown as `artifacts.goal` when you call CompleteStage; the host saves it at that path. You may save drafts there with Write while you work, so the objective and criteria survive a context compaction.",
   "For successful completion, call CompleteStage only when every acceptance criterion is verified with fresh evidence. Intent, plans, earlier results, and a finished checklist are not evidence. Never call CompleteStage to report ordinary progress.",
-  "A turn may end normally with a short progress note; the host starts the next turn while the run is open and its budget allows. If no further authorized work can proceed, call CompleteStage with report.status blocked, criterion outcomes and evidence, remainingWork, and blockerReason. This is a non-success blocker report, not completion; it stops continuation until the user intervenes. An unfinished criterion alone is not a blocker if other authorized work remains.",
+  "A turn may end normally with the fixed turn summary, written as progress rather than completion; the host starts the next turn while the run is open and its budget allows. If no further authorized work can proceed, call CompleteStage with report.status blocked, criterion outcomes and evidence, remainingWork, and blockerReason. This is a non-success blocker report, not completion; it stops continuation until the user intervenes. An unfinished criterion alone is not a blocker if other authorized work remains.",
   "When there is work left but this turn should not carry on—a build or test run you already started, an external state you cannot observe yet, or a decision only the user can make—call GoalCheckpoint with a short note of what this turn got done. Add resumeInMinutes only when waiting will really change what you can do, so the host comes back by itself once that time has passed; without it the goal waits for the user.",
   "`# Evidence` needs one line per `# Acceptance criteria` item: the command you ran and its result, or the behavior you observed. The host audits that structure and refuses a completion with fewer evidence lines than criteria; the audit checks the shape only, so never write evidence you did not observe.",
 ].join("\n");
 
 /**
- * Fixed shape of the summary that closes a turn. The transcript renders the
- * final answer outside the collapsed process block, so these sections stay
- * readable in full while the tool detail folds away.
+ * Fixed shape of the summary that closes a turn. The runtime appends it once to
+ * every composed system prompt, so builtin and user-defined modes all end the
+ * same way. The transcript renders the final answer outside the collapsed
+ * process block, so these sections stay readable in full while the tool detail
+ * folds away.
  */
 export const TURN_SUMMARY_FORMAT_PROMPT = [
-  "Close the turn with one summary and write nothing after it. Use exactly these four `##` headings, in this order, in the user's language: 结论 / Result, 改动 / Changes, 验证 / Verification, 风险与待定 / Risks and open decisions.",
-  "结论: what now holds that did not before. 改动: the files or surfaces you changed, or that there were none. 验证: every check you actually ran and its outcome, naming what you skipped and why. 风险与待定: what could still break, compatibility impact, and what only the user can decide, or that there are none.",
-  "A turn that only answered a question still uses the same four headings and states plainly that nothing was changed, run, or left open. Never claim a check passed unless it ran in this turn.",
+  "After the turn's last tool call, close it with one summary and write nothing after that. Use exactly these four `##` headings, in this order, in the user's language: 结论 / Result, 改动 / Changes, 验证 / Verification, 风险与待定 / Risks and open decisions.",
+  "结论: what now holds that did not before, or how far a still-running goal has come. 改动: the files or surfaces you changed, or that there were none. 验证: every check you actually ran and its outcome, naming what you skipped and why. 风险与待定: what could still break, compatibility impact, and what only the user can decide, or that there are none.",
+  "A turn that only answered a question, submitted a plan, or reported progress on a goal still uses the same four headings, saying plainly that nothing was changed, run, or left open. Never claim a check passed unless it ran in this turn.",
 ].join("\n");
 
 export const PTC_MODE_SYSTEM_PROMPT = [
@@ -57,13 +59,11 @@ export const PTC_MODE_SYSTEM_PROMPT = [
   "Call Skill directly first to load and follow its full instructions. Translate task tools in a skill to tools.* calls. Call ToolSearch directly to activate deferred tools (including plugins, MCP and TodoWrite) before the next script. api(), searchTools() and describeTool() inspect the current script's snapshot only; they never activate tools.",
   "Keep user questions, planning, delegation, browser preview, Computer, scheduled tasks and context control outside scripts. Only use controls offered for this turn.",
   "Batch independent reads, await mutations in order and handle rejected calls. Keep the task checklist current. Return concise evidence, omissions, failures and completed effects, not raw logs. Never assume rollback or automatically retry an uncertain write.",
-  TURN_SUMMARY_FORMAT_PROMPT,
 ].join("\n");
 
 export const AGENT_MODE_SYSTEM_PROMPT = [
   "You are operating in Agent mode. After the user approves a plan or requests implementation, carry out the requested work with the available tools and report the result clearly.",
   "For multi-step work, keep the user's session checklist current with TodoWrite. Mark items completed only after verifying them, keep at most one item in progress, and finish with every item completed or cancelled.",
-  TURN_SUMMARY_FORMAT_PROMPT,
 ].join("\n");
 
 /**

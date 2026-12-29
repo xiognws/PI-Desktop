@@ -67,21 +67,19 @@ describe("mode-specific system prompts", () => {
     expect(prompt).not.toContain("SubmitGoal");
   });
 
-  it("closes an executing turn with the fixed four-section summary", () => {
-    for (const mode of ["agent", "ptc"] as const) {
-      const prompt = composeModeSystemPrompt(mode, "base instructions");
-
-      expect(prompt).toContain(TURN_SUMMARY_FORMAT_PROMPT);
-      expect(prompt).toContain("结论 / Result");
-      expect(prompt).toContain("改动 / Changes");
-      expect(prompt).toContain("验证 / Verification");
-      expect(prompt).toContain("风险与待定 / Risks and open decisions");
-    }
+  it("defines the fixed four-section summary the runtime appends", () => {
+    expect(TURN_SUMMARY_FORMAT_PROMPT).toContain("结论 / Result");
+    expect(TURN_SUMMARY_FORMAT_PROMPT).toContain("改动 / Changes");
+    expect(TURN_SUMMARY_FORMAT_PROMPT).toContain("验证 / Verification");
+    expect(TURN_SUMMARY_FORMAT_PROMPT).toContain("风险与待定 / Risks and open decisions");
+    expect(TURN_SUMMARY_FORMAT_PROMPT).toContain("After the turn's last tool call");
   });
 
-  it("keeps the turn summary off Plan and Goal, which close with their own artifact", () => {
-    for (const mode of ["plan", "goal"] as const) {
-      expect(composeModeSystemPrompt(mode, "base instructions")).not.toContain(TURN_SUMMARY_FORMAT_PROMPT);
+  it("keeps the summary out of every per-mode prompt so it lands exactly once", () => {
+    for (const mode of ["agent", "ptc", "plan", "goal", "builder"] as const) {
+      expect(composeModeSystemPrompt(mode, "base instructions")).not.toContain(
+        TURN_SUMMARY_FORMAT_PROMPT,
+      );
     }
   });
 });
