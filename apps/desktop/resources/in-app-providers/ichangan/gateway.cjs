@@ -64,9 +64,12 @@ let lastStatus = { state: "unknown", reasonCode: "not-probed", reason: "尚未�
 
 // ---------------------------------------------------------------- shim 协议
 
+const parentPort = process.parentPort || null;
+
 function send(message) {
   try {
-    if (typeof process.send === "function") process.send(message);
+    if (parentPort) parentPort.postMessage(message);
+    else if (typeof process.send === "function") process.send(message);
   } catch {
     /* 父进程已经走了 */
   }
@@ -93,10 +96,15 @@ function stop() {
   setTimeout(() => process.exit(0), 2000).unref?.();
 }
 
-process.on("message", onParentMessage);
-if (typeof process.send === "function") process.on("disconnect", () => stop());
+// utilityProcess 的父通道是 `parentPort`，fork 的是 `process.send`；两边都要接。
+if (parentPort) {
+  parentPort.on("message", (event) => onParentMessage(event && "data" in event ? event.data : event));
+} else {
+  process.on("message", onParentMessage);
+  if (typeof process.send === "function") process.on("disconnect", () => stop());
+}
 
-if (!process.send) {
+if (!parentPort && typeof process.send !== "function") {
   // 本地手跑调试：node gateway.cjs --port 18805
   const argv = process.argv.slice(2);
   const at = argv.indexOf("--port");
