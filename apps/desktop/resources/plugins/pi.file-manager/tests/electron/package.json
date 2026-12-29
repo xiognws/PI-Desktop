@@ -1,0 +1,6 @@
+{
+  "name": "file-manager-pdf-browser-checks",
+  "private": true,
+  "scripts": { "verify": "node verify-pdf.cjs", "verify:explorer": "node verify-explorer.cjs", "verify:loading": "node verify-loading.cjs", "verify:doc-tabs": "node verify-doc-tabs.cjs", "verify:alignment": "node verify-pdf-alignment.cjs", "verify:resources": "node verify-pdf-resources.cjs", "verify:markdown": "node verify-markdown.cjs", "verify:file-lines": "node verify-file-lines.cjs", "verify:workbench": "node verify-workbench.cjs", "verify:history-location": "node verify-history-location.cjs", "verify:session-artifacts": "node verify-session-artifacts.cjs", "verify:session-directories": "node verify-session-directories.mjs", "verify:session-routing": "node verify-session-routing.cjs", "verify:menus": "node verify-menus.cjs", "verify:scale": "node verify-scale.cjs" },
+  "devDependencies": { "electron": "43.6.0", "playwright": "1.62.1" }
+}

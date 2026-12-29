@@ -18,6 +18,7 @@ export const IN_APP_PROVIDER_CHANNELS = {
   list: "pi-desktop/in-app-providers/list",
   credits: "pi-desktop/in-app-providers/credits",
   setEnabled: "pi-desktop/in-app-providers/set-enabled",
+  refresh: "pi-desktop/in-app-providers/refresh",
 } as const;
 
 export type InAppProviderSupervisorDeps = {
@@ -67,7 +68,7 @@ export function createInAppProviderSupervisor({
       return await host.call<T>(method, params);
     },
     startGateway: createGatewayStarter({
-      entry: entry ?? inAppGatewayEntry("workbuddy"),
+      entry: entry ?? ((provider) => inAppGatewayEntry(provider.id)),
       log,
     }),
     readSettings: async () => {
@@ -99,6 +100,17 @@ export function registerInAppProviderIpc({
       providers: await supervisor.setEnabled(
         typeof input?.providerId === "string" ? input.providerId : "",
         input?.enabled === true,
+      ),
+    }),
+  );
+  // Refreshing re-probes one provider end to end — cached credential dropped,
+  // gateway restarted, sign-in read again — and answers with the same status
+  // list as a switch, so the card re-renders from one shape.
+  registrar.handle(
+    IN_APP_PROVIDER_CHANNELS.refresh,
+    async (input: { providerId?: unknown } | undefined) => ({
+      providers: await supervisor.refresh(
+        typeof input?.providerId === "string" ? input.providerId : "",
       ),
     }),
   );

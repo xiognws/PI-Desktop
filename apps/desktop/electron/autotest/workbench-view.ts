@@ -24,7 +24,13 @@
 
 import { isWorkbenchPageUrl } from "./window";
 import { isAutotestUiUrl } from "./ui-protocol";
-import { WORKBENCH_THEME_CSS, workbenchThemeScript, type WorkbenchTheme } from "./workbench-theme";
+import {
+  WORKBENCH_THEME_CSS,
+  WORKBENCH_THEME_OVERRIDE_CSS,
+  workbenchThemeScript,
+  type WorkbenchTheme,
+  type WorkbenchThemeDescriptor,
+} from "./workbench-theme";
 
 export type WorkbenchBounds = {
   x: number;
@@ -110,9 +116,10 @@ export class AutotestWorkbenchView {
   private view: WorkbenchViewLike | null = null;
   private url: string | null = null;
   private attached = false;
+  private themeCssInserted = false;
   private cssBounds: WorkbenchBounds | null = null;
   private theme: WorkbenchTheme | null = null;
-  private themeCssInserted = false;
+  private themeDescriptor: WorkbenchThemeDescriptor | undefined = undefined;
   private readonly deps: WorkbenchViewDeps;
 
   // Assigned rather than declared as a parameter property: `node --test` strips
@@ -222,9 +229,18 @@ export class AutotestWorkbenchView {
    * webContents' lifetime — while the class toggle runs on every call, because a
    * reload or an earlier session may have left the other theme in place.
    */
-  applyTheme(theme: WorkbenchTheme): void {
+  applyTheme(theme: WorkbenchTheme, descriptor?: WorkbenchThemeDescriptor): void {
     this.theme = theme;
+    this.themeDescriptor = descriptor;
     this.applyThemeNow();
+  }
+
+  /** Apply a resolved theme descriptor (base, plugin id and plugin CSS). */
+  applyThemeDescriptor(
+    theme: WorkbenchTheme,
+    descriptor: WorkbenchThemeDescriptor,
+  ): void {
+    this.applyTheme(theme, descriptor);
   }
 
   private applyThemeNow(): void {
@@ -233,7 +249,7 @@ export class AutotestWorkbenchView {
     if (!this.themeCssInserted && contents.insertCSS) {
       this.themeCssInserted = true;
       try {
-        void Promise.resolve(contents.insertCSS(WORKBENCH_THEME_CSS)).catch(
+        void Promise.resolve(contents.insertCSS(WORKBENCH_THEME_CSS + WORKBENCH_THEME_OVERRIDE_CSS)).catch(
           (error: unknown) => {
             this.themeCssInserted = false;
             this.deps.log?.(`could not inject the workbench palette: ${String(error)}`);
@@ -248,7 +264,7 @@ export class AutotestWorkbenchView {
     const theme = this.theme;
     if (!theme) return;
     try {
-      void Promise.resolve(contents.executeJavaScript(workbenchThemeScript(theme))).catch(
+      void Promise.resolve(contents.executeJavaScript(workbenchThemeScript(theme, this.themeDescriptor))).catch(
         (error: unknown) => {
           this.deps.log?.(`could not apply the workbench theme: ${String(error)}`);
         },

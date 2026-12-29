@@ -1236,6 +1236,16 @@ export const api = {
       IPC.invoke.inAppProvidersSetEnabled,
       input,
     ),
+  /**
+   * Re-probe one provider: cached credential dropped, gateway restarted, sign-in
+   * read again. Answers with the whole status list so the card re-renders from
+   * one shape regardless of which row asked.
+   */
+  refreshInAppProvider: (input: { providerId: string }) =>
+    invoke<{ providers: import("./in-app-credits").InAppProviderSurface[] }>(
+      IPC.invoke.inAppProvidersRefresh,
+      input,
+    ),
   createProvider: (input: ProviderCreateInput) =>
     invoke<{ provider: ProviderPublic }>(IPC.invoke.providersCreate, input),
   updateProvider: (input: ProviderUpdateInput) =>

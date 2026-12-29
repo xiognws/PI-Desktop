@@ -50,6 +50,7 @@ function harness({
   fetchImpl,
   log,
   onCatalogChanged,
+  providers = [WORKBUDDY],
 } = {}) {
   const calls = [];
   const spawned = [];
@@ -63,6 +64,12 @@ function harness({
   const portOf = (url) => Number(/127\.0\.0\.1:(\d+)/.exec(String(url))?.[1] ?? 0);
   const host = async (method, params) => {
     calls.push({ method, params });
+    // Settings the supervisor writes are read back the way the real host stores
+    // them: a provider switched on has to survive the next `readSettings`.
+    if (method === "settings.set") {
+      Object.assign(settings, params);
+      return { settings };
+    }
     if (method === "providers.list") return { providers: providerRows.map((row) => ({ ...row })) };
     if (method === "providers.create") {
       const row = { id: `row-${providerRows.length + 1}`, vendorKey: params.vendorKey, baseUrl: params.baseUrl };
@@ -112,6 +119,7 @@ function harness({
   };
   const supervisor = new InAppProviders({
     callHost: host,
+    providers,
     startGateway: async ({ port }) => {
       // `0` means "the system chose": the fake answers with a concrete port, the
       // way the real gateway reports the port it bound.
@@ -904,6 +912,7 @@ test("main and renderer agree on the channel names", () => {
     "pi-desktop/in-app-providers/list",
     "pi-desktop/in-app-providers/credits",
     "pi-desktop/in-app-providers/set-enabled",
+    "pi-desktop/in-app-providers/refresh",
   ]) {
     assert.ok(main.includes(channel), `main is missing ${channel}`);
     assert.ok(renderer.includes(channel), `renderer is missing ${channel}`);
@@ -912,6 +921,7 @@ test("main and renderer agree on the channel names", () => {
     list: "pi-desktop/in-app-providers/list",
     credits: "pi-desktop/in-app-providers/credits",
     setEnabled: "pi-desktop/in-app-providers/set-enabled",
+    refresh: "pi-desktop/in-app-providers/refresh",
   });
 });
 
@@ -1446,4 +1456,46 @@ test("ensure waits for a starting gateway to become serving before handing over 
     ENSURE_SETTLING_TIMEOUT_MS > 0 && ENSURE_SETTLING_TIMEOUT_MS <= 30_000,
     "the settling budget must be bounded below the outer readiness timeout",
   );
+});
+
+const ICHANGAN = IN_APP_PROVIDERS[1];
+
+test("a refresh restarts the gateway instead of reusing the running one", async () => {
+  const { supervisor, spawned, handles } = harness();
+  await supervisor.start();
+  assert.equal(spawned.length, 1);
+
+  const refreshed = await supervisor.refresh(WORKBUDDY.id);
+
+  assert.equal(spawned.length, 2, "refresh must start a fresh gateway");
+  assert.equal(handles[0].stops, 1, "the gateway from before the refresh is stopped");
+  assert.deepEqual(
+    refreshed.map((provider) => provider.id),
+    [WORKBUDDY.id],
+  );
+});
+
+test("a refresh on a switched-off provider clears state and starts nothing", async () => {
+  const { supervisor, spawned } = harness({
+    settings: { inAppProvider: { [WORKBUDDY.id]: { enabled: false } } },
+  });
+  await supervisor.start();
+
+  const refreshed = await supervisor.refresh(WORKBUDDY.id);
+
+  assert.deepEqual(spawned, [], "a refresh must never switch a provider on");
+  assert.equal(refreshed[0].enabled, false);
+});
+
+test("the provider that drives another app's client starts switched off", async () => {
+  assert.equal(ICHANGAN.defaultEnabled, false);
+  const { supervisor, spawned } = harness({ providers: [ICHANGAN], healthy: false });
+
+  await supervisor.start();
+  assert.deepEqual(spawned, [], "a provider that starts off must not spawn on boot");
+  assert.equal(supervisor.status()[0].enabled, false);
+
+  await supervisor.setEnabled(ICHANGAN.id, true);
+  assert.ok(spawned.length >= 1, "switching it on starts its gateway");
+  assert.equal(spawned[0], ICHANGAN.defaultPort);
 });

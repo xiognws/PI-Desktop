@@ -27,6 +27,7 @@ import { createWindow, type WindowLifecycleState } from "./window";
 import { windowToggleAction } from "./window-visibility";
 import type { BrowserHost } from "../browser-host";
 import type { Logger } from "../logger";
+import type { WorkbenchThemeSource } from "../../autotest/workbench-theme";
 import type { PluginRuntime } from "../plugin-runtime";
 import type { PluginViewHost } from "../plugin-view-host";
 import type { HostProcess } from "../host-process";
@@ -72,6 +73,8 @@ export type ApplicationLifecycleDependencies = {
   showPluginLauncher: () => Promise<void>;
   askCloseBehavior: (window: BrowserWindow) => Promise<CloseBehavior | null>;
   applyCloseBehavior: (behavior: CloseBehavior) => void;
+  /** Push the live client theme into the embedded AutoTest surface, when present. */
+  applyAutotestSurfaceTheme?: (source: WorkbenchThemeSource) => void;
   browserHost: BrowserHost;
   pluginViews: PluginViewHost;
   plugins: PluginRuntime;
@@ -102,6 +105,7 @@ export function createApplicationLifecycle({
   classifyDisplayTransition,
   sendToRenderer,
   safeOpenExternal,
+  applyAutotestSurfaceTheme,
   showPluginLauncher,
   askCloseBehavior,
   applyCloseBehavior,
@@ -722,9 +726,8 @@ export function createApplicationLifecycle({
    * partial settings object.
    */
   function applyAppThemePreference(preference: unknown) {
-    appearanceState.appThemePreference = isThemeColorScheme(preference)
-      ? preference
-      : typeof preference === "string" && preference.startsWith("plugin:")
+    appearanceState.appThemePreference =
+      isThemeColorScheme(preference) || (typeof preference === "string" && preference.startsWith("plugin:"))
         ? preference
         : "system";
     applyNativeThemeSource({ theme: preference });
@@ -739,6 +742,11 @@ export function createApplicationLifecycle({
     }
     // Panels mirror the app's palette/language live; push any change now.
     broadcastAppearance();
+    applyAutotestSurfaceTheme?.({
+      preference: appearanceState.appThemePreference,
+      systemDark: nativeTheme.shouldUseDarkColors,
+      pluginThemes: plugins.getThemes(),
+    });
   }
 
   /** Keep native labels and accelerators aligned with persisted app settings. */
@@ -842,6 +850,11 @@ export function createApplicationLifecycle({
     if (nativeTheme.themeSource !== "system") return;
     appearanceState.pluginPanelTheme = nativeTheme.shouldUseDarkColors ? "dark" : "light";
     broadcastAppearance();
+    applyAutotestSurfaceTheme?.({
+      preference: appearanceState.appThemePreference,
+      systemDark: nativeTheme.shouldUseDarkColors,
+      pluginThemes: plugins.getThemes(),
+    });
   }
   nativeTheme.on("updated", refreshSystemAppearance);
   app.once("will-quit", () => nativeTheme.removeListener("updated", refreshSystemAppearance));

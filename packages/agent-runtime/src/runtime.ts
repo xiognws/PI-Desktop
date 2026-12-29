@@ -310,6 +310,7 @@ import {
 import {
   composeModeSystemPrompt,
   DEFAULT_RUNTIME_SYSTEM_PROMPT,
+  TURN_SUMMARY_FORMAT_PROMPT,
 } from "./mode-prompts.js";
 import { RuntimeModeState, type ModeTurnNoticeParams } from "./modes/mode-state.js";
 import {
@@ -3441,6 +3442,9 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
       ...(this.smartOrchestratorTurn()
         ? { [SMART_ORCHESTRATOR_SECTION]: SMART_ORCHESTRATOR }
         : {}),
+      // One closing shape for every mode, builtin or user-defined, so a turn's
+      // summary reads the same wherever the session runs.
+      turnSummary: TURN_SUMMARY_FORMAT_PROMPT,
     };
     const composed = Object.values(this.composedSections).filter(Boolean).join("\n\n");
     this.composedSystemPrompt = composed;

@@ -109,3 +109,59 @@ test("the surface forwards the window's resolved theme and keeps one chrome", ()
   assert.match(surface, /\{route\?\.projectName \|\| t\("surface\.autotest"\)\}/);
   assert.match(surface, /className="autotest-topbar-state" data-state=\{state\}/);
 });
+
+test("the client's live theme preference, including plugin themes, reaches the page", async () => {
+  const { resolveWorkbenchTheme, resolveWorkbenchThemeDescriptor, workbenchPluginCss } =
+    await import(
+      pathToFileURL(
+        join(root, "apps", "desktop", "electron", "autotest", "workbench-theme.ts"),
+      ).href
+    );
+  const pluginThemes = [
+    {
+      id: "plugin:demo:ocean",
+      pluginId: "demo",
+      themeId: "ocean",
+      label: "Ocean",
+      base: "light",
+      css: ":root[data-plugin-theme=\"plugin:demo:ocean\"] { --surface: #123456; }",
+      variablesCss: ":root[data-plugin-theme=\"plugin:demo:ocean\"] { --fg: #654321; }",
+    },
+  ];
+
+  // `system` resolves from the OS color scheme without restarting the app.
+  assert.equal(resolveWorkbenchTheme({ preference: "system", systemDark: true }), "dark");
+  assert.equal(resolveWorkbenchTheme({ preference: "system", systemDark: false }), "light");
+  assert.equal(resolveWorkbenchTheme({ preference: "light", systemDark: true }), "light");
+
+  // A contributed plugin theme carries its CSS and base scheme into the page.
+  const descriptor = resolveWorkbenchThemeDescriptor({
+    preference: "plugin:demo:ocean",
+    systemDark: true,
+    pluginThemes,
+  });
+  assert.deepEqual(descriptor, {
+    base: "light",
+    pluginId: "plugin:demo:ocean",
+    css: workbenchPluginCss("plugin:demo:ocean", pluginThemes),
+  });
+  assert.match(descriptor.css, /--surface: #123456;/);
+
+  // An uninstalled plugin theme falls back to the OS scheme.
+  assert.equal(
+    resolveWorkbenchTheme({ preference: "plugin:demo:gone", systemDark: true, pluginThemes }),
+    "dark",
+  );
+
+  // The script executed in the autotest page installs that theme's CSS, applies
+  // the selected base, and marks the host palette as authoritative.
+  const script = workbenchThemeScript("plugin:demo:ocean", descriptor);
+  assert.match(script, /--surface: #123456;/);
+  assert.match(script, /data\.css \+ "\\n" \+ data\.palette/);
+  assert.match(script, /piClientTheme = data\.pluginId \|\| data\.base/);
+  assert.match(script, /classList\.toggle\("dark", false\)/);
+
+  const darkScript = workbenchThemeScript("dark", { base: "dark" });
+  assert.match(darkScript, /classList\.toggle\("dark", true\)/);
+  assert.match(darkScript, /--surface: #212121;/);
+});

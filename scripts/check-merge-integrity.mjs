@@ -38,6 +38,9 @@ const SKIP_DIRS = new Set([
   "node_modules",
   "out",
   "tmp",
+  // Git worktrees for parallel tasks hold their own checkout and dependency
+  // links; they are ignored by git and are not part of the tree being checked.
+  "worktrees",
 ]);
 
 const SOURCE_EXTS = [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"];

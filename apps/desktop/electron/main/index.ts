@@ -105,6 +105,11 @@ import { createStartupResumeTracker } from "./runtime/startup-resume";
 import { stripWinLongPrefix } from "./path-utils";
 import { sendToLiveRenderer } from "./renderer-send";
 import { resolveAppFeatures } from "./app-features";
+import {
+  resolveWorkbenchTheme,
+  resolveWorkbenchThemeDescriptor,
+  type WorkbenchThemeSource,
+} from "../autotest/workbench-theme";
 import { AutotestService } from "../autotest/service";
 import { createAutotestWorkbench } from "./bootstrap/autotest-workbench";
 
@@ -594,6 +599,7 @@ applicationLifecycle = createApplicationLifecycle({
   applyPluginLauncherShortcut: applyPluginLauncherShortcutForLifecycle,
   applyToggleWindowShortcut: applyToggleWindowShortcutForLifecycle,
   broadcastPluginPanelEvent,
+  applyAutotestSurfaceTheme: (source) => applyAutotestSurfaceTheme?.(source),
   getHost,
 });
 const {
@@ -1173,6 +1179,18 @@ const autotestService = appFeatures.autotest
       log: (message) => logger.app("runtime", "info", `[autotest] ${message}`),
     })
   : null;
+let autotestSurfaceThemeSource: WorkbenchThemeSource | undefined;
+let applyAutotestSurfaceThemeFromLifecycle: ((source: WorkbenchThemeSource) => void) | undefined;
+let applyAutotestSurfaceTheme: ((source?: WorkbenchThemeSource) => void) | undefined;
+applyAutotestSurfaceTheme = (source) => {
+  if (source) autotestSurfaceThemeSource = source;
+  const current = autotestSurfaceThemeSource;
+  if (!current) return;
+  applyAutotestSurfaceThemeFromLifecycle?.(current);
+  const descriptor = resolveWorkbenchThemeDescriptor(current);
+  autotestWorkbench?.view.applyThemeDescriptor(resolveWorkbenchTheme(current), descriptor);
+};
+
 const autotestWorkbench = autotestService
   ? createAutotestWorkbench({
       service: autotestService,
@@ -1180,6 +1198,7 @@ const autotestWorkbench = autotestService
       log: (message) => logger.app("runtime", "info", `[autotest-workbench] ${message}`),
     })
   : null;
+applyAutotestSurfaceThemeFromLifecycle = applyAutotestSurfaceTheme;
 function registerIpc() {
   return registerIpcHandlers({
     modeServices,

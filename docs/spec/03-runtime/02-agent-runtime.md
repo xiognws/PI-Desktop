@@ -1834,6 +1834,24 @@ gains no affinity header or body key.
 + [optional user custom instructions]
 ```
 
+Every session — builtin `agent`, `ptc`, `plan`, `goal`, or a user-defined mode —
+closes each turn with one fixed six-section summary the collapsed process never
+hides: `问题是什么`/`What was asked`, `结论`/`Result`, `改动`/`Changes`,
+`验证`/`Verification`, `风险与待定`/`Risks and open decisions`,
+`下一步建议`/`Next steps`, in that order, in the user's language, after the
+turn's last tool call, with nothing written after it. A section states what
+actually happened, including that nothing changed or ran; a check or a file the
+turn did not produce is never invented, and an empty section says so rather than
+being dropped. The runtime appends this shape once when it composes the system
+prompt, so a mode prompt must not restate it, and a progress or plan-submission
+turn uses the same six headings rather than a bare one-liner. It is emitted once
+per turn: a mid-turn progress note is one plain sentence with no `##`, no bold and
+no list — that emphasis belongs to the closing summary alone — and a pause that
+only waits for a background result does not end the turn; it leaves the same
+plain progress sentence instead of the summary. The
+renderer does not verify the shape or add missing sections; the
+summary is the model's alone.
+
 ### 7.0.0 Chronological system state (issue #1285)
 
 The Pi agent loop owns `toolsAdded` / `toolsRemoved` declarations, including

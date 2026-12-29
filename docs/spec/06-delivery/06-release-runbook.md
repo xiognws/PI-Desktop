@@ -598,6 +598,16 @@ The Windows `dist:win` command runs `scripts/build-desktop-release.mjs`,
 which invokes electron-builder once for NSIS and once for ZIP so each package
 gets the correct updater distribution marker.
 
+electron-builder downloads an Electron runtime from GitHub when it has none,
+which can stall silently for minutes on a host without access to it. When the
+workspace already holds an unpacked distribution
+(`node_modules/electron/dist`) whose version satisfies the `electron` dependency
+declared in `apps/desktop/package.json`, the helper passes it as
+`-c.electronDist=<path>` and logs
+`electronDist: reusing local unpacked dist <version> at <path>`. A missing or
+mismatched dist keeps electron-builder's own download path and logs the reason;
+a caller-supplied `-c.electronDist` wins over the automatic choice.
+
 The macOS packages include `bin/pi-desktop-host-core` built for their runner
 architecture; the Linux packages do the same on their native x64 and arm64
 runners; Windows includes `bin/pi-desktop-host-core.exe`. Signing, rollback,

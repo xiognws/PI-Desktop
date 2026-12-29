@@ -1,6 +1,7 @@
 import { IPC, type AutotestWorkbenchSnapshot } from "@pi-desktop/shared";
 import { AUTOTEST_UI_URL } from "../../autotest/ui-protocol";
 import type { AutotestWorkbenchView, WorkbenchBounds } from "../../autotest/workbench-view";
+import type { WorkbenchTheme } from "../../autotest/workbench-theme";
 import { isWorkbenchTheme } from "../../autotest/workbench-theme";
 import type { AutotestService } from "../../autotest/service";
 import type { HostProcess } from "../host-process";
@@ -145,8 +146,8 @@ function normalizeBounds(value: unknown): WorkbenchBounds | null {
   return { x, y, width, height };
 }
 
-/** The renderer's resolved theme, or null when it sent nothing usable. */
-function themeFrom(value: unknown): "light" | "dark" | null {
+/** The renderer's theme selection, or null when it sent nothing usable. */
+function themeFrom(value: unknown): WorkbenchTheme | null {
   if (!value || typeof value !== "object") return null;
   const theme = (value as { theme?: unknown }).theme;
   return isWorkbenchTheme(theme) ? theme : null;

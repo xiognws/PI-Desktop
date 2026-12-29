@@ -24,10 +24,92 @@
  * it sets ever stop existing on the other side.
  */
 
-export type WorkbenchTheme = "light" | "dark";
+import type { RegisteredPluginTheme } from "../main/plugin-runtime";
+
+/**
+ * A theme selection for the embedded AutoTest web view.
+ *
+ * `light`/`dark` are the built-in bases; `plugin:<id>` carries a plugin theme
+ * contributed to the client. The view only needs the resolved base, the plugin
+ * id, and the CSS the client injects for that plugin theme.
+ */
+export type WorkbenchTheme = "light" | "dark" | `plugin:${string}`;
+
+export type WorkbenchThemeDescriptor = {
+  /** Resolved color scheme of the selection. */
+  base: "light" | "dark";
+  /** Plugin theme id, when the selection is a contributed theme. */
+  pluginId?: string;
+  /** Client palette CSS (plugin styles + variables) to overlay on the view. */
+  css?: string;
+};
+
+export type WorkbenchThemeSource = {
+  /** Persisted client theme preference (light/dark/system/plugin:<id>). */
+  preference: unknown;
+  /** The OS color scheme when `preference` is `system`. */
+  systemDark: boolean;
+  /** Themes registered by the plugin runtime. */
+  pluginThemes?: readonly RegisteredPluginTheme[];
+};
 
 export function isWorkbenchTheme(value: unknown): value is WorkbenchTheme {
-  return value === "light" || value === "dark";
+  return (
+    value === "light" ||
+    value === "dark" ||
+    (typeof value === "string" && value.startsWith("plugin:"))
+  );
+}
+
+/**
+ * Resolve the client's theme preference to the selection the autotest page
+ * should paint, keeping `system` as a live base so OS changes are followed
+ * without a restart. A stale `plugin:` preference falls back to `system`.
+ */
+export function resolveWorkbenchTheme({
+  preference,
+  systemDark,
+  pluginThemes = [],
+}: WorkbenchThemeSource): WorkbenchTheme {
+  if (preference === "light" || preference === "dark") return preference;
+  if (
+    typeof preference === "string" &&
+    preference.startsWith("plugin:") &&
+    pluginThemes.some((theme) => theme.id === preference)
+  ) {
+    return preference as WorkbenchTheme;
+  }
+  return systemDark ? "dark" : "light";
+}
+
+/** Extract the plugin CSS the renderer injects for a contributed theme. */
+export function workbenchPluginCss(
+  theme: WorkbenchTheme,
+  pluginThemes: readonly RegisteredPluginTheme[] = [],
+): string {
+  if (!theme.startsWith("plugin:")) return "";
+  const pluginTheme = pluginThemes.find((entry) => entry.id === theme);
+  if (!pluginTheme) return "";
+  const parts = [pluginTheme.css];
+  if (pluginTheme.variablesCss) parts.push(pluginTheme.variablesCss);
+  return parts.join("\n");
+}
+
+/** Resolve the theme descriptor (base + plugin CSS) for an autotest page. */
+export function resolveWorkbenchThemeDescriptor(
+  source: WorkbenchThemeSource,
+): WorkbenchThemeDescriptor {
+  const theme = resolveWorkbenchTheme(source);
+  const pluginId = theme.startsWith("plugin:") ? theme : undefined;
+  const pluginTheme = pluginId
+    ? source.pluginThemes?.find((entry) => entry.id === pluginId)
+    : undefined;
+  const base = pluginTheme?.base ?? (theme === "dark" ? "dark" : "light");
+  return {
+    base,
+    ...(pluginId ? { pluginId } : {}),
+    ...(pluginId ? { css: workbenchPluginCss(theme, source.pluginThemes) } : {}),
+  };
 }
 
 /**
@@ -121,17 +203,73 @@ aside.w-60 {
 `;
 
 /**
- * Toggle the theme on the page.
+ * Overlay that lets the client palette (including plugin-contributed themes)
+ * win over the autotest UI's own `:root.dark` / `:root:not(.dark)` defaults and
+ * its local `autotest-theme` preferences. Only color tokens are remapped;
+ * status colors (`--danger*`, `--success*`, `--warn*`) stay intact.
+ */
+export const WORKBENCH_THEME_OVERRIDE_CSS = `
+html[data-pi-client-theme] {
+  --surface: var(--pi-wb-surface);
+  --surface-2: var(--pi-wb-surface-2);
+  --surface-3: var(--pi-wb-surface-3);
+  --surface-4: var(--pi-wb-surface-4);
+  --fg: var(--pi-wb-fg);
+  --fg-2: var(--pi-wb-fg-2);
+  --fg-3: var(--pi-wb-fg-3);
+  --muted: var(--pi-wb-muted);
+  --muted-2: var(--pi-wb-muted-2);
+  --line: var(--pi-wb-line);
+  --line-soft: var(--pi-wb-line-soft);
+  --line-strong: var(--pi-wb-line-strong);
+  --accent: var(--pi-wb-accent);
+  --accent-solid: var(--pi-wb-accent-solid);
+  --accent-soft: var(--pi-wb-accent-soft);
+  --accent-line: var(--pi-wb-accent-line);
+}
+`;
+
+/**
+ * Toggle the theme on the page and apply the client's live palette.
  *
  * Runs as an expression rather than a script tag so it can be re-applied on every
  * show: the page may have been loaded by a previous session with the other
- * theme, and `insertCSS` alone cannot flip a class.
+ * theme, and `insertCSS` alone cannot flip a class. The injected style element
+ * is appended last on every call so plugin CSS and the host palette override the
+ * page's own theme defaults; `data-pi-client-theme` keeps the host palette
+ * authoritative over the page's local `autotest-theme` switcher.
  */
-export function workbenchThemeScript(theme: WorkbenchTheme): string {
+export function workbenchThemeScript(
+  theme: WorkbenchTheme,
+  descriptor?: WorkbenchThemeDescriptor,
+): string {
+  const base: "light" | "dark" =
+    descriptor?.base ?? (theme === "dark" ? "dark" : "light");
+  const pluginId = descriptor?.pluginId ?? (theme.startsWith("plugin:") ? theme : null);
+  const palette = base === "dark" ? DARK_PALETTE : LIGHT_PALETTE;
+  const payload = JSON.stringify({
+    theme,
+    base,
+    pluginId,
+    css: descriptor?.css ?? "",
+    palette,
+  });
   return `(() => {
+  const data = ${payload};
   const root = document.documentElement;
-  root.classList.toggle("dark", ${theme === "dark"});
-  root.dataset.piSurfaceTheme = ${JSON.stringify(theme)};
+  if (!root) return true;
+  let style = document.getElementById("pi-client-theme");
+  if (!style) {
+    style = document.createElement("style");
+    style.id = "pi-client-theme";
+    (document.head || root).appendChild(style);
+  } else if (style.parentNode) {
+    style.parentNode.appendChild(style);
+  }
+  style.textContent = data.css + "\\n" + data.palette;
+  root.dataset.piClientTheme = data.pluginId || data.base;
+  root.dataset.piSurfaceTheme = JSON.stringify(data.theme);
+  root.classList.toggle("dark", ${base === "dark" ? "true" : "false"});
   return true;
 })()`;
 }

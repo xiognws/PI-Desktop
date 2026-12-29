@@ -35,10 +35,20 @@ export const GOAL_WORK_STAGE_PROMPT = [
   "- `# Evidence`: for each criterion, the concrete evidence you observed in the current workspace: the commands you ran and their results, the files and behaviors you checked.",
   "Write the artifact by passing its complete Markdown as `artifacts.goal` when you call CompleteStage; the host saves it at that path. You may save drafts there with Write while you work, so the objective and criteria survive a context compaction.",
   "For successful completion, call CompleteStage only when every acceptance criterion is verified with fresh evidence. Intent, plans, earlier results, and a finished checklist are not evidence. Never call CompleteStage to report ordinary progress.",
-  "A turn may end normally with a short progress note; the host starts the next turn while the run is open and its budget allows. If no further authorized work can proceed, call CompleteStage with report.status blocked, criterion outcomes and evidence, remainingWork, and blockerReason. This is a non-success blocker report, not completion; it stops continuation until the user intervenes. An unfinished criterion alone is not a blocker if other authorized work remains.",
+  "A turn may end normally with the fixed turn summary, written as progress rather than completion; the host starts the next turn while the run is open and its budget allows. If no further authorized work can proceed, call CompleteStage with report.status blocked, criterion outcomes and evidence, remainingWork, and blockerReason. This is a non-success blocker report, not completion; it stops continuation until the user intervenes. An unfinished criterion alone is not a blocker if other authorized work remains.",
   "When there is work left but this turn should not carry on—a build or test run you already started, an external state you cannot observe yet, or a decision only the user can make—call GoalCheckpoint with a short note of what this turn got done. Add resumeInMinutes only when waiting will really change what you can do, so the host comes back by itself once that time has passed; without it the goal waits for the user.",
   "`# Evidence` needs one line per `# Acceptance criteria` item: the command you ran and its result, or the behavior you observed. The host audits that structure and refuses a completion with fewer evidence lines than criteria; the audit checks the shape only, so never write evidence you did not observe.",
 ].join("\n");
+
+/**
+ * Fixed shape of the summary that closes a turn. The runtime appends it once to
+ * every composed system prompt, so builtin and user-defined modes all end the
+ * same way. The transcript renders the final answer outside the collapsed
+ * process block, so these sections stay readable in full while the tool detail
+ * folds away.
+ */
+export const TURN_SUMMARY_FORMAT_PROMPT =
+  "Once per turn, after the last tool call, close with one summary: six `##` headings in the user's language, in order: 问题是什么/What was asked, 结论/Result, 改动/Changes, 验证/Verification, 风险与待定/Risks and open decisions, 下一步建议/Next steps — saying what happened, even if nothing changed or ran; invent no result; between tool calls a progress note is one plain sentence, no heading, list or emphasis — that is for this closing summary only; a background wait is not the turn's end.";
 
 export const PTC_MODE_SYSTEM_PROMPT = [
   "You are in PTC (Programmatic Tool Calling) mode. Use codemode for ALL ordinary tasks, never call task tools directly. The session's Agent permissions and approvals still apply to each call.",
