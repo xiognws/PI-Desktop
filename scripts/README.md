@@ -31,7 +31,7 @@ disagrees, so a green `check:release-docs` is a precondition, not a substitute.
 | `macos-codesign-shim.sh` | used by `macos-signing-watchdog.mjs` | PATH shim that timestamps every `codesign` invocation and then executes the real `codesign`; inert unless `PI_CODESIGN_LOG` is set |
 | `export-linux-asar.mjs` | `node scripts/export-linux-asar.mjs` | Copy the Linux `linux-unpacked/resources/app.asar` into the versioned release asset used for system-Electron repackaging |
 | `build-desktop-release.mjs` | called by the desktop `dist` / `dist:win` scripts | Build the native runner target without publishing; Windows builds only the portable `PI-Workspace.exe` output |
-| `deploy-desktop-output.mjs` | called after Windows `dist` / `dist:win` | Deploy only `PI-Workspace.exe` to `D:\PiExe`; skip deployment when the target directory is occupied |
+| `deploy-desktop-output.mjs` | called after Windows `dist` / `dist:win` | Copy the whole `win-unpacked` application tree into a new `D:\PiExe\PI-Workspace-<YYYYMMDD-HHmmss>` folder and print that folder's executable SHA256; a taken folder name is skipped, never overwritten |
 | `check-linux-host-glibc.mjs` | `node scripts/check-linux-host-glibc.mjs [bin]` | Fail a Linux host-core binary whose needed glibc is above 2.35 |
 | `make-icon.py` | `python3 scripts/make-icon.py` | Derive the package PNG, the macOS tray template, and the iconset/ICNS from the canonical PNG |
 | `publish-screenshots.py` | `python3 scripts/publish-screenshots.py` | Publish documentation screenshots |
