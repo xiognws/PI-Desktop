@@ -9,7 +9,6 @@ export const enEntries: ChangelogEntry[] = [
       "A pi-host can be reached directly and carries attachments over the pair channel; a local project's session can be quoted into a remote request.",
       "The knowledge base gets its own page: sessions search it as well as write to it, a correction supersedes the old record, and passing script runs leave exemplars.",
       "The AutoTest workbench becomes a top-level sidebar page, shipped as a bundled plugin with workflow runs and run controls.",
-      "Every turn closes with the same six-section summary in every mode, and a section the model leaves out is named instead of silently dropped.",
       "Subagents preview private skill imports in the role editor, authorize each load for one live delegation, and a session can run up to 64 delegates.",
       "Plugins gain unified editor layouts, live placement and authoring APIs, isolated headless agent runs, and one tracked source for the bundled set with GitHub download proxying.",
       "Project memory reads and writes the durable memory store, so the memory pane and a project's facts are one system.",
