@@ -1142,7 +1142,10 @@ of their own targets.
   prompt while background work or a subagent is still running, so a yield point
   produces no heading block — the summary appears once, when the request settles.
   The renderer renders the answer as written: it neither checks the shape nor
-  appends a note about sections the model left out.
+  appends a note about sections the model left out. The trailing `下一步建议`
+  section is also the next-step entry point: the bundled `local.next-reply`
+  plugin renders its items as one-click options below the reply and falls back to
+  its predicted next reply only when the reply carries no such section.
 - A contiguous activity segment receives a group disclosure only when it has at
   least two visible items under the current thinking preference, and only in
   `command-first` or `fully-folded`. In `fully-folded`, ordinary assistant

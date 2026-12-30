@@ -4239,12 +4239,22 @@ describe("DesktopAgentRuntime configuration matching", () => {
     try {
       expect(agent.state.systemPrompt).toContain(heading);
 
-      // A yield point: a detached command is still waiting for delivery.
-      internals.backgroundHandoff.canEndSilently = true;
+      // A yield point: two detached commands are still waiting, started in
+      // different batches, so one delivery lands while the other is running.
+      const launch = (id: string) => ({
+        toolName: "Bash",
+        details: { state: "running", delivery: "on_settle", job: { kind: "bash", id } },
+      }) as any;
+      internals.backgroundHandoff.shouldEnd([launch("job-1")]);
+      internals.backgroundHandoff.shouldEnd([launch("job-2")]);
       internals.refreshClosingSummary();
       expect(agent.state.systemPrompt).not.toContain(heading);
 
-      internals.backgroundHandoff.canEndSilently = false;
+      internals.backgroundHandoff.recordDelivery({ toolName: "BashOutput", toolArgs: { id: "job-1" } });
+      internals.refreshClosingSummary();
+      expect(agent.state.systemPrompt).not.toContain(heading);
+
+      internals.backgroundHandoff.recordDelivery({ toolName: "BashOutput", toolArgs: { id: "job-2" } });
       internals.refreshClosingSummary();
       expect(agent.state.systemPrompt).toContain(heading);
 

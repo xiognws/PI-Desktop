@@ -3489,7 +3489,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
    * decision; the prompt text only describes the shape.
    */
   private closingSummaryDue(): boolean {
-    return !this.backgroundHandoff.canEndSilently && this.runningDelegations().length === 0;
+    return this.backgroundHandoff.pendingDeliveries() === 0 && this.runningDelegations().length === 0;
   }
 
   /**
@@ -9349,7 +9349,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
           // tool batch, so later replies in the same run answer tool results
           // or user input under the ordinary contract. A provider failure
           // keeps it for the retried attempt.
-          const exemptSilence = silence && (this.allowSilentCompletion || this.backgroundHandoff.canEndSilently);
+          const exemptSilence = silence && (this.allowSilentCompletion || this.backgroundHandoff.canEndSilently());
           if (!failed && !aborted) this.allowSilentCompletion = false;
           const silentTurn = silence && !exemptSilence;
           if (silentTurn && !this.silentTurnRerunAttempted) {
@@ -9409,7 +9409,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
             failed,
             aborted,
             silentTurn,
-            progressOnly: announcesNextStep && !this.backgroundHandoff.canEndSilently,
+            progressOnly: announcesNextStep && !this.backgroundHandoff.canEndSilently(),
           });
           // Autonomous plan/goal runs keep their existing retry-without-
           // escalation semantics, so the escalation only applies off that path.
@@ -9427,7 +9427,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
               !aborted &&
               !silentTurn &&
               this.autonomousExecution &&
-              !this.backgroundHandoff.canEndSilently &&
+              !this.backgroundHandoff.canEndSilently() &&
               !this.silentTurnRerunAttempted &&
               !this.progressTurnRerunAttempted &&
               announcesNextStep);
@@ -10118,6 +10118,9 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
       this.setAgentTools();
       await this.prepareInstructions(modePromptChanged);
       const completion = typeof input === "string" ? undefined : input.backgroundCompletion;
+      // The completion names the work it finishes: one of several detached
+      // jobs leaving the count keeps the rest outstanding.
+      if (completion) this.backgroundHandoff.recordDelivery(completion);
       // Replaying history may already have supplied the same tool result.
       // Skip both the injected result and its synthetic assistant carrier.
       const completionEntries = completion && !this.fullEntries.some(entry => entry.id === completion.id)
