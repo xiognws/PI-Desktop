@@ -2,6 +2,16 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const zhCNEntries: ChangelogEntry[] = [
   {
+    version: "0.26.0",
+    highlights: [
+      "支持独立窗口的插件编辑器，可以从工作面板移出再停靠回来，保留当前编辑状态。",
+      "试用插件主题时，有 15 秒时间决定是否保留。到期未确认，会自动恢复原主题。",
+      "把其他本地项目的会话链接粘贴到消息中，就能引用那段对话的节选。",
+      "导入技能前可以先预览，还能只给某个自定义子智能体使用，其他角色不会继承。",
+      "已配对且拥有完全控制权限的浏览器，现在可以管理模型，调整对话和行为设置。",
+    ],
+  },
+  {
     version: "0.25.4",
     date: "2026-12-30",
     highlights: [
@@ -29,8 +39,7 @@ export const zhCNEntries: ChangelogEntry[] = [
       "内置本地 OCR 作为提示图片的首选识别引擎，非视觉模型输入上限提升至 30 MB。",
       "捆绑 MinGit，Windows 默认使用 Git Bash，提供自包含开发环境。",
       "子智能体运行面板显示任务名称；执行子智能体获得 skill_manage 权限；挂起子任务通过空闲看门狗上报。",
-      "捆绑 pi.thinkrail 插件，启动标记作为唯一引导界面。",
-    ],
+      "捆绑 pi.thinkrail 插件，启动标记作为唯一引导界面。",    ],
   },
   {
     version: "0.25.2",

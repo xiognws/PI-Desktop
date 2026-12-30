@@ -22,7 +22,7 @@ export const APP_DISPLAY_NAME = "Pi Workspace";
  * browsers in place (see `pi-home.ts`).
  */
 export const DATA_IDENTIFIER = "PiWorkspace";
-export const APP_VERSION = "0.25.4";
+export const APP_VERSION = "0.26.0";
 
 export const APP_MENU_COMMANDS = [
   "newTask",
@@ -515,6 +515,7 @@ export const IPC = {
     mcpTest: "pi-desktop/mcp/test",
     mcpOauthStart: "pi-desktop/mcp/oauth/start",
     mcpOauthCancel: "pi-desktop/mcp/oauth/cancel",
+    mcpOauthRespond: "pi-desktop/mcp/oauth/respond",
     mcpImport: "pi-desktop/mcp/import",
     mcpImportScan: "pi-desktop/mcp/importScan",
     mcpImportRun: "pi-desktop/mcp/importRun",

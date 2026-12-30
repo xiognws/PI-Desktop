@@ -2,6 +2,16 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const enEntries: ChangelogEntry[] = [
   {
+    version: "0.26.0",
+    highlights: [
+      "Move a supported plugin editor into its own window and dock it again without losing your edits.",
+      "Try a plugin theme for 15 seconds. Keep it to save the change, or let the previous theme return automatically.",
+      "Share an excerpt from a conversation in another local project by pasting its session link into your message.",
+      "Preview a skill before importing it for a single custom subagent. Other roles do not inherit it.",
+      "Manage models and change conversation and behavior settings from a paired browser with Full control.",
+    ],
+  },
+  {
     version: "0.25.4",
     date: "2026-12-30",
     highlights: [
@@ -29,8 +39,7 @@ export const enEntries: ChangelogEntry[] = [
       "Built-in local OCR is the first authority for prompt images, raising the input limit to 30 MB for non-vision models.",
       "MinGit is bundled and Windows defaults to Git Bash for a self-contained development environment.",
       "Subagent runtime panel shows task name; execution subagents gain skill_manage access; hung children are reported via idle watchdog.",
-      "Bundled pi.thinkrail plugin and launch mark provide the only boot surface.",
-    ],
+      "Bundled pi.thinkrail plugin and launch mark provide the only boot surface.",    ],
   },
   {
     version: "0.25.2",

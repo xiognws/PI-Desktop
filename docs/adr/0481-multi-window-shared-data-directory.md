@@ -1,4 +1,4 @@
-# ADR: Several windows may share one data directory
+# ADR 0481: Several windows may share one data directory
 
 - Status: Accepted (amends the per-directory leader lock in `instance-guard.ts`)
 - Date: 2026-12-30

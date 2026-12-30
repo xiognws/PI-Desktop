@@ -59,7 +59,7 @@ export type ComposerSubmitController = {
   ) => Promise<boolean>;
 };
 
-const inFlightSubmitKeys = new Set<string>();
+const inFlightSubmitKeys = new Map<string, symbol>();
 
 /**
  * Own send orchestration. It receives the draft controller as a narrow
@@ -87,21 +87,53 @@ export function useComposerSubmit({
   recordHistory,
   draft,
 }: UseComposerSubmitOptions): ComposerSubmitController {
-  const submit = async (steering = false, promoteDraft = false, overrideText?: string) => {
+  const submit = async (
+    steering = false,
+    promoteDraft = false,
+    overrideText?: string,
+  ) => {
     const rawText =
       overrideText ?? (draft.ref.current ? readEditorValue(draft.ref.current) : value);
     // An image chip keeps its place in the prompt: main resolves the `@path` it
     // serializes to against the attachment it prepared, so the image block
     // arrives where the user put it instead of trailing the text.
     const references = overrideText === undefined ? activeFileReferences : [];
-    const inlineContent = serializeInlineComposerFileReferences(rawText, references);
     const serializedContent = serializeComposerFileReferences(rawText, references);
     if (!serializedContent) {
+      // An empty composer shortcut sends the first ordinary queued message —
+      // even right after Enter while it is still saving.
+      if (!steering && !promoteDraft && overrideText === undefined) {
+        if (expertConfirmationPending) {
+          showToast(t("errors.EXPERT_CONFIRMATION_PENDING"), { variant: "info" });
+        } else if (activeSessionId && !sendBlocked && !pasting && steeringAllowed) {
+          await useAppStore.getState().sendFirstQueuedNow(activeSessionId);
+        }
+        return false;
+      }
       if (steering && expertConfirmationPending) {
         showToast(t("errors.EXPERT_CONFIRMATION_PENDING"), { variant: "info" });
       }
       return false;
     }
+    if (inFlightSubmitKeys.has(draftKey)) return false;
+    const token = Symbol();
+    inFlightSubmitKeys.set(draftKey, token);
+    try {
+      return await submitDraft(rawText, serializedContent, steering, promoteDraft, overrideText);
+    } finally {
+      if (inFlightSubmitKeys.get(draftKey) === token) inFlightSubmitKeys.delete(draftKey);
+    }
+  };
+
+  const submitDraft = async (
+    rawText: string,
+    serializedContent: string,
+    steering: boolean,
+    promoteDraft: boolean,
+    overrideText?: string,
+  ) => {
+    const references = overrideText === undefined ? activeFileReferences : [];
+    const inlineContent = serializeInlineComposerFileReferences(rawText, references);
     if (sendBlocked || (steering && !steeringAllowed)) {
       if (pasting) showToast(t("chat.pasteInProgress"), { variant: "info" });
       else if (steering && expertConfirmationPending) {
@@ -217,7 +249,7 @@ export function useComposerSubmit({
               variant: "error",
             });
           }
-          return;
+          return false;
         }
         if (command.kind === "extension") {
           try {
@@ -239,6 +271,7 @@ export function useComposerSubmit({
               if (!activeSessionId || active.activeSessionId !== activeSessionId || active.isRunning) return false;
               // The compaction RPC settles after the checkpoint has finished.
               draft.clearDraftForKey(submittedDraftKey, submittedDraftRevision, submittedDraft);
+              inFlightSubmitKeys.delete(submittedDraftKey);
             }
             if (command.kind === "builtin") await runPaletteCommand(command.id);
             else await api.executeCommand(command.id);
@@ -280,19 +313,5 @@ export function useComposerSubmit({
     return accepted;
   };
 
-  const guardedSubmit = async (
-    steering = false,
-    promoteDraft = false,
-    overrideText?: string,
-  ) => {
-    if (inFlightSubmitKeys.has(draftKey)) return false;
-    inFlightSubmitKeys.add(draftKey);
-    try {
-      return (await submit(steering, promoteDraft, overrideText)) ?? false;
-    } finally {
-      inFlightSubmitKeys.delete(draftKey);
-    }
-  };
-
-  return { submit: guardedSubmit };
+  return { submit };
 }
