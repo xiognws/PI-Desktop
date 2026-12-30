@@ -1,3 +1,12 @@
+export type ComposerReferenceRequest = {
+  requestId: string;
+  expiresAt: number;
+  pluginId: string;
+  sessionId: string;
+  label: string;
+  send: string;
+};
+
 export const PROTOCOL_VERSION = 11 as const;
 export const SCHEMA_VERSION = 52 as const;
 export const APP_ID = "net.aiuo.pi-desktop";
@@ -496,6 +505,7 @@ export const IPC = {
      * The main process waits on this invoke to resolve the plugin's call.
      */
     pluginComposerSuggestionResult: "pi-desktop/plugin/composer/suggestionResult",
+    composerReferenceResult: "pi-desktop/plugin/composer/referenceResult",
     mcpList: "pi-desktop/mcp/list",
     mcpUpsert: "pi-desktop/mcp/upsert",
     mcpRemove: "pi-desktop/mcp/remove",
@@ -527,6 +537,7 @@ export const IPC = {
     skillReveal: "pi-desktop/skill/reveal",
     subagentList: "pi-desktop/subagent/list",
     subagentCatalog: "pi-desktop/subagent/catalog",
+    subagentSkillPreview: "pi-desktop/subagent/skill-preview",
     subagentCreate: "pi-desktop/subagent/create",
     subagentUpdate: "pi-desktop/subagent/update",
     subagentRead: "pi-desktop/subagent/read",
@@ -671,12 +682,14 @@ export const IPC = {
      * which session's panel takes the view.
      */
     pluginViewReveal: "pi-desktop/plugin/view/event/reveal",
+    pluginViewLayout: "pi-desktop/plugin/view/event/layout",
     /**
      * Ask the renderer to probe an empty composer, show a suggestion group,
      * or clear what it shows. The renderer answers probes and offers over
      * `pluginComposerSuggestionResult`.
      */
     pluginComposerSuggestion: "pi-desktop/plugin/composer/event/suggestion",
+    composerReference: "pi-desktop/plugin/composer/event/reference",
     composerFileLines: "pi-desktop/composer/event/fileLines",
     /** Local OCR progress for one image chip that is still in the draft. */
     imageOcrStatus: "pi-desktop/event/imageOcrStatus",

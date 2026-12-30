@@ -1,5 +1,5 @@
 import { readImageFirst } from "@pi-desktop/agent-runtime";
-import type { PreparedPromptAttachment } from "./prompt-attachments";
+import type { PreparedPromptAttachment } from "@pi-desktop/host-runtime";
 
 /**
  * Turn-local image policy: every image is read by local OCR first, and the model
