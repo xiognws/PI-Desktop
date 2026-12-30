@@ -14,8 +14,8 @@ function toolCall(toolName: string, input: Record<string, unknown> = {}): UiMess
   return { role: "assistant", content: "", toolName, toolCallId: "c1", toolInput: input } as unknown as UiMessage;
 }
 
-function toolResult(text: string): UiMessage {
-  return { role: "tool", content: text, toolName: "Read", toolCallId: "c1" } as unknown as UiMessage;
+function toolResult(text: string, toolName = "Read"): UiMessage {
+  return { role: "tool", content: text, toolName, toolCallId: "c1" } as unknown as UiMessage;
 }
 
 describe("accountDelegationTranscript", () => {
@@ -39,7 +39,7 @@ describe("accountDelegationTranscript", () => {
   });
 
   it("keeps a run with no prose representable", () => {
-    const account = accountDelegationTranscript([toolCall("Grep"), toolResult("hit")]);
+    const account = accountDelegationTranscript([toolCall("Grep"), toolResult("hit", "Grep")]);
     expect(account.assistantMessages).toEqual([]);
     const rendered = renderDelegationTranscript(account, { agent: "explorer", delegationId: "abcdef123456" });
     expect(rendered).toContain("No assistant prose was recorded");
