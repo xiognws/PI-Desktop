@@ -494,10 +494,13 @@ async function readStatusPayload(force) {
   // 探针拒绝基本等于令牌过期：清掉缓存，下次重新读。
   tokenCache.value = "";
   tokenCache.at = 0;
+  const rejected = probe.status === 401 || probe.status === 403;
   lastStatus = {
     state: "signed-out",
     reasonCode: "token-rejected",
-    reason: `iChangan 令牌未被接受（HTTP ${probe.status}${probe.detail ? "：" + probe.detail : ""}）`,
+    reason: rejected
+      ? `iChangan 登录已过期（HTTP ${probe.status}）：请在长安客户端里打开小i 或重新登录，然后回来点「重新检查」`
+      : `iChangan 令牌未被接受（HTTP ${probe.status}${probe.detail ? "：" + probe.detail : ""}）`,
   };
   return lastStatus;
 }
@@ -542,7 +545,11 @@ async function handleChat(req, res) {
     }
   } catch (error) {
     const status = error.statusCode === 401 || error.statusCode === 403 ? 401 : 503;
-    openAiError(res, status, error.message, error.code);
+    const message =
+      status === 401
+        ? "iChangan 登录已过期（上游 HTTP 401）：请在长安客户端里打开小i 或重新登录，然后到设置里点「重新检查」"
+        : error.message;
+    openAiError(res, status, message, error.code);
     return;
   }
 
