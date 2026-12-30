@@ -3,6 +3,7 @@ import type { ChangelogEntry } from "./changelog.js";
 export const enEntries: ChangelogEntry[] = [
   {
     version: "0.25.4",
+    date: "2026-12-30",
     highlights: [
       "Reach a session from your phone: pair the app by QR over an encrypted channel, and each paired device gets its own access level.",
       "A pi-host can be reached directly and carries attachments over the pair channel; a local project's session can be quoted into a remote request.",

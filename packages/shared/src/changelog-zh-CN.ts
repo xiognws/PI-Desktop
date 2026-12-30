@@ -3,6 +3,7 @@ import type { ChangelogEntry } from "./changelog.js";
 export const zhCNEntries: ChangelogEntry[] = [
   {
     version: "0.25.4",
+    date: "2026-12-30",
     highlights: [
       "手机配对后可远程连会话：用二维码在加密通道上配对 App，每台已配对设备有自己的访问级别。",
       "pi-host 可被直接访问，并在配对通道上携带附件；本地项目的会话可以被引用进一次远程请求。",
