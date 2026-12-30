@@ -877,6 +877,7 @@ const SILENT_TURN_NUDGE = [
   "<no_output_recovery>",
   "Your previous turn ended with no visible text and no tool call, so the user saw nothing happen.",
   "Your reasoning is never shown to the user. If you already reached the answer, state it now in plain text.",
+  "Do not repeat an earlier six-section `##` summary block; a re-run ends with one summary only.",
   "Otherwise continue the unfinished work, starting with one sentence about what you are doing.",
   "</no_output_recovery>",
 ].join("\n");
@@ -892,6 +893,7 @@ const PROGRESS_TURN_NUDGE = [
   "<progress_only_recovery>",
   "Your last message announced next steps but contained no tool call, so the autonomous run would have stopped mid-task.",
   "Continue the approved plan now: either call the tools for the work you just described, or write the final self-contained completion report.",
+  "Do not repeat an earlier six-section `##` summary block; the final report appears once.",
   "Do not announce intent without a tool call in the same message.",
   "</progress_only_recovery>",
 ].join("\n");
@@ -3474,7 +3476,34 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
    * decision; the prompt text only describes the shape.
    */
   private closingSummaryDue(): boolean {
-    return this.backgroundHandoff.pendingDeliveries() === 0 && this.runningDelegations().length === 0;
+    if (this.backgroundHandoff.pendingDeliveries() !== 0) return false;
+    if (this.runningDelegations().length !== 0) return false;
+    const tail = this.closingSummaryLastAssistant ?? this.lastAssistantTailState();
+    if (!tail) return true;
+    if (tail.toolCalls > 0) return false;
+    if (!tail.text.trim()) return true;
+    return !isProgressOnlyAssistantTurn({ role: "assistant", content: tail.text });
+  }
+
+  /**
+   * Visible text and requested tool calls of the newest assistant message.
+   * pi's `prepareRequest` gives no "this is the last request" signal, so the
+   * run's own transcript is the only evidence for whether a provider request
+   * mid-run (the model already asked for a tool and the loop is feeding
+   * results back) or may close the run.
+   */
+  private lastAssistantTailState(): { text: string; toolCalls: number } | undefined {
+    const messages: unknown[] = (this.agent?.state?.messages ?? []) as unknown as unknown[];
+    for (let index = messages.length - 1; index >= 0; index -= 1) {
+      const message = messages[index];
+      if (!isRecord(message) || message.role !== "assistant") continue;
+      const content = assistantContent(message.content);
+      return {
+        text: content.text,
+        toolCalls: messageRequestsTools(message) ? 1 : 0,
+      };
+    }
+    return undefined;
   }
 
   /**
@@ -3484,11 +3513,15 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
    * here rather than inferred from `composedSections`.
    */
   private refreshClosingSummary(): void {
+    this.closingSummaryLastAssistant = this.lastAssistantTailState();
     const due = this.closingSummaryDue();
     if (this.closingSummarySection === due) return;
     this.closingSummarySection = due;
     this.setAgentSystemPrompt(this.composeSystemPrompt());
   }
+
+  /** The last assistant turn's tail state, refreshed per provider request. */
+  private closingSummaryLastAssistant?: { text: string; toolCalls: number };
 
   /** Host failures and mutation-failure termination reach pi's tool-error channel here. */
   private resolveOwnToolOutcome({ toolCall, assistantMessage }: AfterToolCallContext): SubagentToolOutcome | undefined {

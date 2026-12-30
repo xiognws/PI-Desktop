@@ -631,10 +631,23 @@ describe("ordered read preparation", () => {
       await runtime.prompt("Read the package and the docs.", "user-2795", "turn-2795");
       expect(requests).toHaveLength(3);
       const systems = requests.map((messages) => messages.filter((message) => message.role === "system"));
-      // No system-prompt change, so providers that fold system messages into
-      // the first block keep the cached prefix.
-      expect(systems[1]).toEqual(systems[0]);
-      expect(systems[2]).toEqual(systems[0]);
+      // The instruction sections are unchanged, so providers that fold system
+      // messages into the first block keep the cached prefix. pi's loop keeps
+      // the context snapshot it started with, so the revocation deltas live in
+      // the transcript rather than in the request copies: compare the request
+      // copies without the summary section, and check the live applied prompt
+      // for the once-per-turn withholding itself.
+      const sectionsOf = (rows: AgentMessage[]) =>
+        (rows[0] as unknown as { sections?: Record<string, string | null> }).sections ?? {};
+      const withoutSummary = (sections: Record<string, string | null>) => {
+        const { turnSummary: _turnSummary, ...rest } = sections;
+        return rest;
+      };
+      expect(withoutSummary(sectionsOf(systems[1]))).toEqual(withoutSummary(sectionsOf(systems[0])));
+      expect(withoutSummary(sectionsOf(systems[2]))).toEqual(withoutSummary(sectionsOf(systems[0])));
+      // Both later requests ran after a tool call, so the live transcript has
+      // the summary section revoked — the turn never re-asks for it.
+      expect(internal.agent.state.systemPrompt).not.toContain("Close with one summary");
       const resultText = (messages: AgentMessage[], id: string) => JSON.stringify(
         messages.find((message: any) => message.role === "toolResult" && message.toolCallId === id),
       );
@@ -4291,6 +4304,53 @@ describe("DesktopAgentRuntime configuration matching", () => {
       // The work landed: the request's closing message carries the summary.
       internals.delegations.delete("delegate-1");
       internals.refreshClosingSummary();
+      expect(agent.state.systemPrompt).toContain(heading);
+    } finally { await runtime.dispose(); }
+  });
+
+  it("withholds the closing summary between tool calls so it lands once per turn", async () => {
+    const runtime = createRuntime();
+    const internals = runtime as any;
+    const agent = internals.agent as Agent;
+    const heading = "问题是什么/What was asked";
+    try {
+      expect(internals.closingSummaryDue()).toBe(true);
+      expect(agent.state.systemPrompt).toContain(heading);
+
+      // The model asked for a tool: the next provider request feeds tool
+      // results back, so the turn is still running.
+      internals.closingSummaryLastAssistant = { text: "", toolCalls: 2 };
+      expect(internals.closingSummaryDue()).toBe(false);
+
+      // Text-only progress between tool calls: mid-run commentary, withheld.
+      internals.closingSummaryLastAssistant = { text: "Writing the remaining note.", toolCalls: 0 };
+      expect(internals.closingSummaryDue()).toBe(false);
+
+      // The turn settled with a final answer: the summary section returns.
+      internals.closingSummaryLastAssistant = { text: "Implemented the approved plan.", toolCalls: 0 };
+      expect(internals.closingSummaryDue()).toBe(true);
+
+      // The tail is read from the transcript at each provider request.
+      const assistant = (text: string, toolCalls: number) => ({
+        role: "assistant",
+        timestamp: Date.now(),
+        content: [
+          { type: "text", text },
+          ...Array.from({ length: toolCalls }, (_, i) => ({
+            type: "toolCall", id: `call-${i}`, name: "Read", arguments: {},
+          })),
+        ],
+      });
+      const state = internals.agent.state;
+      const original = state.messages;
+      state.messages = [...original, assistant("Reading file", 1)];
+      internals.refreshClosingSummary();
+      expect(internals.closingSummaryDue()).toBe(false);
+      expect(agent.state.systemPrompt).not.toContain(heading);
+
+      state.messages = [...original, assistant("Implemented the approved plan.", 0)];
+      internals.refreshClosingSummary();
+      expect(internals.closingSummaryDue()).toBe(true);
       expect(agent.state.systemPrompt).toContain(heading);
     } finally { await runtime.dispose(); }
   });

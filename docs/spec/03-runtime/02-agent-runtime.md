@@ -1954,10 +1954,16 @@ system prompt carries the `turnSummary` section only while this session owns no
 running work: no background command waiting for delivery and no running
 delegation. At a yield point — a detached command, a background job or a subagent
 still running — the section is withheld, so the message that lets the turn end is
-one plain progress sentence with no `##`, no bold and no list. The section returns
-by itself at the next provider request after that work lands, so the request
-closes with the summary exactly once. `TURN_SUMMARY_FORMAT_PROMPT` therefore
-describes the shape only; how it is worded never changes when a summary appears.
+one plain progress sentence with no `##`, no bold and no list. A mid-run
+assistant message is not that moment either: a tail that requested a tool call,
+or text a progress-only rerun would still take over, keeps the section withheld
+so one run produces one summary instead of one per tool round. The section
+returns by itself at the next provider request after the run settles, so the
+request closes with the summary exactly once. `TURN_SUMMARY_FORMAT_PROMPT`
+carries the shape plus the once-per-turn rule — the section is present on every
+request of a run, so the wording tells the model to write a sentence or two of
+progress between tool calls rather than another `##` block. The renderer does not
+verify the shape or add missing sections; the summary is the model's alone.
 The renderer does not verify the shape or add missing sections; the summary is the
 model's alone.
 
