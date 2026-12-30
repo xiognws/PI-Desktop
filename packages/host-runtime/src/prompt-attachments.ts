@@ -1,5 +1,5 @@
 /**
- * Prompt attachment preparation for the main process.
+ * Prompt attachment preparation, shared by Electron main and the headless Host.
  *
  * Resolves renderer-supplied attachment paths against the session roots
  * (project, session scratch, content-addressed attachments), stores image
@@ -18,7 +18,6 @@ import {
 } from "node:fs";
 import { copyFile, readFile } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve } from "node:path";
-import { resolveComposerFileReference } from "./composer-file-references.ts";
 import {
   ErrorCodes,
   appendLocalFileReferenceContext,
@@ -35,9 +34,9 @@ import {
   MAX_INLINE_IMAGE_BYTES,
   MAX_OCR_IMAGE_BYTES,
   type AgentPromptAttachment,
+  type ComposerPastedFile,
   type MessageAttachment,
 } from "@pi-desktop/shared";
-import { fileLinePathInProject } from "./file-line-reference.ts";
 
 export { MAX_INLINE_IMAGE_BYTES } from "@pi-desktop/shared";
 
@@ -78,6 +77,13 @@ const IMAGE_MIME_BY_EXTENSION: Record<string, string> = {
 type PromptPath = {
   absolute: string;
   root: "project" | "scratch" | "attachment";
+};
+
+export type LocalAttachmentResolver = {
+  isProjectFile(path: string, projectPath: string | null): boolean;
+  resolveReference(
+    dataRoot: string, projectPath: string | undefined, path: string, localReference: string,
+  ): Promise<ComposerPastedFile>;
 };
 
 export type PreparedPromptAttachment = {
@@ -247,6 +253,8 @@ export async function preparePromptAttachments(
    * in the prompt, instead of being appended after the body.
    */
   promptContent: string,
+  /** References only the Desktop composer can create; refused without it. */
+  local?: LocalAttachmentResolver,
 ): Promise<PreparedPromptAttachment[]> {
   const prepared: PreparedPromptAttachment[] = [];
   if (attachments.filter(attachment => attachment.lineRange !== undefined).length > MAX_FILE_LINE_REFERENCES) {
@@ -266,7 +274,7 @@ export async function preparePromptAttachments(
         });
       }
       const lineRange = parseFileLineRange(attachment.lineRange);
-      if (!lineRange || attachment.kind !== "file" || !fileLinePathInProject(attachment.path, projectPath ?? null)) {
+      if (!lineRange || attachment.kind !== "file" || !local?.isProjectFile(attachment.path, projectPath ?? null)) {
         throw Object.assign(new Error("Invalid file line reference for the session project"), {
           errorCode: ErrorCodes.INVALID_ARGUMENT,
         });
@@ -280,7 +288,10 @@ export async function preparePromptAttachments(
       continue;
     }
     if (attachment.localReference !== undefined) {
-      const file = await resolveComposerFileReference(dataRoot, projectPath, attachment.path, attachment.localReference);
+      if (!local) {
+        throw Object.assign(new Error("Local file references are not available on this Host"), { errorCode: ErrorCodes.INVALID_ARGUMENT });
+      }
+      const file = await local.resolveReference(dataRoot, projectPath, attachment.path, attachment.localReference);
       prepared.push({
         message: {
           kind: "file", name: file.name, ref: file.path, mimeType: file.mimeType,
@@ -371,28 +382,6 @@ export async function preparePromptAttachments(
   return prepared;
 }
 
-const UUID_PATTERN =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-/**
- * Use the renderer's id for the new user row when it is a UUID the session
- * does not already hold (D288); otherwise mint one. The renderer inserted its
- * optimistic row under that id, so the durable echo lands on the same row.
- */
-export function durableUserMessageId(
-  requested: unknown,
-  existing: ReadonlyArray<{ id?: unknown }>,
-): string {
-  if (
-    typeof requested === "string" &&
-    UUID_PATTERN.test(requested) &&
-    !existing.some((message) => message?.id === requested)
-  ) {
-    return requested;
-  }
-  return crypto.randomUUID();
-}
-
 export function appendPromptFallbackPaths(
   content: string,
   attachments: readonly PreparedPromptAttachment[],
@@ -411,4 +400,18 @@ export function appendPromptFallbackPaths(
   const text = content.trim();
   return appendLocalFileReferenceContext([text, paths].filter(Boolean).join("\n"),
     attachments.map(attachment => ({ ...attachment.message, path: attachment.fallbackPath })));
+}
+
+/** The attachment list `agent.prompt` takes: inline image bytes and line references. */
+export function sidecarPromptAttachments(attachments: readonly PreparedPromptAttachment[]) {
+  return attachments.filter(({ inlineData, message }) => inlineData || message.lineRange).map(({ message, inlineData }) => ({
+    path: message.ref,
+    name: message.name,
+    kind: message.kind,
+    mimeType: message.mimeType,
+    size: message.size,
+    data: inlineData,
+    ...(message.lineRange ? { lineRange: message.lineRange } : {}),
+    ...(message.inlinePath ? { inlinePath: message.inlinePath } : {}),
+  }));
 }

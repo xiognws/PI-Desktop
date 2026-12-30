@@ -122,6 +122,7 @@ import type {
   BuiltinSkillRecord,
   UserSkillInput,
   UserSkillRecord,
+  SubagentPrivateSkill,
   UserSubagentInput,
   UserSubagentRecord,
   SubagentDefinition,
@@ -1642,7 +1643,7 @@ export const api = {
     invoke<{ plugin?: PluginSummary }>(IPC.invoke.pluginSetScope, { id, scope }),
 
   // --- MCP servers the user owns -------------------------------------------
-  listMcpServers: (query?: AgentCapabilityQuery) =>
+  listMcpServers: (query?: AgentCapabilityQuery & { catalogOnly?: boolean }) =>
     invoke<{ servers: McpServerRecord[]; statuses: McpServerStatus[] }>(
       IPC.invoke.mcpList,
       query,
@@ -1816,6 +1817,8 @@ export const api = {
       diagnostics: string[];
       projectPath: string | null;
     }>(IPC.invoke.subagentCatalog, query),
+  previewSubagentSkill: (sourceKind: "file" | "dir") =>
+    invoke<{ canceled: true } | { skill: SubagentPrivateSkill }>(IPC.invoke.subagentSkillPreview, { sourceKind }),
   createUserSubagent: (subagent: UserSubagentInput) =>
     invoke<{ subagent: UserSubagentRecord }>(IPC.invoke.subagentCreate, subagent),
   updateUserSubagent: (id: string, subagent: Omit<UserSubagentInput, "id">) =>
@@ -2104,7 +2107,7 @@ export const api = {
    * The merged `/` source. `mode` asks for that mode's private skills too, so a
    * mode switch in the composer shows the skills the new mode actually offers.
    */
-  composerCommands: (query?: { mode?: string; sessionId?: string }) =>
+  composerCommands: (query?: { mode?: string; sessionId?: string; skillsOnly?: boolean }) =>
     invoke<{ commands: ComposerCommand[] }>(
       IPC.invoke.composerCommands,
       query,

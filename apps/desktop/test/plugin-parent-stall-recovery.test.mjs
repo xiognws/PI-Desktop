@@ -830,3 +830,71 @@ test("explicit cancellation during init suppresses plugin.load.error", async (t)
   await assert.rejects(loading, { code: "PLUGIN_UNLOADED" });
   assert.equal(audits.some((entry) => entry.api === "plugin.load.error"), false);
 });
+
+test("a reload whose init fails still retries under the same bounded backoff", async (t) => {
+  const audits = [];
+  const spawned = [];
+  const runtime = new PluginRuntime({
+    hostEntry: hostProcessEntry,
+    spawnProcess: async () => {
+      const child = createFakeProcess();
+      const handle = child.handle;
+      const post = handle.postMessage.bind(handle);
+      const index = spawned.length;
+      handle.postMessage = (message) => {
+        // Only the first supervised retry fails init; the next attempt must
+        // be able to recover the plugin.
+        if (index === 1 && message?.t === "init") {
+          queueMicrotask(() =>
+            child.emitMessage({
+              t: "res",
+              id: message.id,
+              ok: false,
+              error: { code: "PLUGIN_LOAD_FAILED", message: "init timed out" },
+            }),
+          );
+          return;
+        }
+        post(message);
+      };
+      spawned.push(child);
+      return handle;
+    },
+    audit: (entry) => audits.push(entry),
+  });
+  t.after(async () => {
+    await runtime.disposeAll();
+  });
+
+  await runtime.loadFromPath(writePlugin());
+  assert.equal(spawned.length, 1);
+
+  spawned[0].emitExit(PLUGIN_HOST_PARENT_UNRESPONSIVE_EXIT_CODE);
+  await waitFor(() => spawned.length === 2, 8000);
+  await waitFor(
+    () =>
+      audits.some(
+        (entry) =>
+          entry.api === "plugin.service.restart" &&
+          entry.ok === false &&
+          /init timed out/.test(entry.message ?? ""),
+      ),
+    8000,
+  );
+  assert.equal(
+    runtime.listLoaded().length,
+    0,
+    "a failed reload must not leave a loaded instance behind",
+  );
+
+  await waitFor(
+    () =>
+      audits.some(
+        (entry) =>
+          entry.api === "plugin.service.restart.scheduled" && entry.attempt === 2,
+      ),
+    8000,
+  );
+  await waitFor(() => spawned.length === 3, 8000);
+  await waitFor(() => runtime.listLoaded().length === 1, 8000);
+});

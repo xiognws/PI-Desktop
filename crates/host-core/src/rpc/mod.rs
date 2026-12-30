@@ -18,6 +18,7 @@ mod memory_rpc;
 mod memory_tool;
 mod modes_rpc;
 mod plugin_reviews_rpc;
+mod private_skill_rpc;
 mod project_group_rpc;
 mod project_remove_rpc;
 mod provider_preferences;
@@ -5618,6 +5619,8 @@ pub(crate) async fn handle_request(
             Ok(json!({ "skill": skill }))
         }
 
+        "agents.previewPrivateSkill" => private_skill_rpc::preview(state, params).await,
+        "agents.readPrivateSkill" => private_skill_rpc::read(state, params).await,
         "agents.list" => {
             let mut st = state.lock().await;
             Ok(json!({ "subagents": st.user_subagents.list().map_err(subagent_err)? }))
