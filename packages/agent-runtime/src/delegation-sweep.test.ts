@@ -18,8 +18,8 @@ function swept(overrides: Partial<DelegationBudgetInput> = {}): DelegationBudget
 }
 
 describe("parent delegation sweep (ADR 0480)", () => {
-  it("audits running delegations once a minute", () => {
-    expect(DELEGATION_SWEEP_INTERVAL_MS).toBe(MINUTE);
+  it("audits running delegations twice a minute", () => {
+    expect(DELEGATION_SWEEP_INTERVAL_MS).toBe(30_000);
   });
 
   it("leaves a delegation inside its budget alone", () => {

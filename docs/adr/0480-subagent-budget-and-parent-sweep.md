@@ -36,11 +36,11 @@ of relying on model attention.
    report is preserved, and the delegation settles as `failed` with code
    `SUBAGENT_BUDGET_EXCEEDED`. The parent session is unaffected.
 4. **Parent sweep.** `DesktopAgentRuntime` arms `DELEGATION_SWEEP_INTERVAL_MS`
-   (`60_000`) whenever a delegation starts and disarms it when none remain or the
+   (`30_000`) whenever a delegation starts and disarms it when none remain or the
    runtime is disposed. `auditRunningDelegations()` reports each running
    delegation's tool calls and elapsed time, flags `overBudget`, and terminates a
    run that outlived the hard ceiling. The parent therefore audited its delegates
-   every minute in code, independent of model attention.
+   twice a minute in code, independent of model attention.
 5. **Unchanged.** No `maxTurns` returns to any subagent definition, frontmatter,
    registry, parser, or editor. The idle watchdog, `TaskStop`, `TaskSend` and
    parent judgement remain in force; the budget is a backstop, not a substitute
