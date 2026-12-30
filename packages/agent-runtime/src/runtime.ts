@@ -9890,6 +9890,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     this.smartEscalated = false;
     this.delegationGateRefusals.clear();
     this.modelSwitch.clearEscalation();
+    this.turnRepeats.reset(); // A new request starts with an empty repeat record.
     const turnId = durableTurnId?.trim() || randomUUID();
     this.invalidateCacheWarming();
     this.cacheWarmingTurnId = typeof input === "string" ||

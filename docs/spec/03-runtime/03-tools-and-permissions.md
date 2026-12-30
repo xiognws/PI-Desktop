@@ -1146,6 +1146,8 @@ step, because the earlier result is still in its own context.
   check, or a user denial never counts as delivered.
 - Any other tool clears the record, since a write, a shell command, or a
   delegated task can change what a file read returns.
+- A new user request starts with an empty record: a call refused in the
+  previous request runs normally when the user asks for the same thing again.
 - Duplicate calls emitted inside a single assistant message are not caught:
   their pre-execution checks run before the first call completes.
 - `PI_TURN_CALL_REPEAT_GUARD=0` disables the guard.
