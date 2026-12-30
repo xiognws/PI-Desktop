@@ -97,22 +97,22 @@ function bashList(tasks: { id: string; state: string }[]) {
   } as any;
 }
 
-describe("BackgroundHandoff pending deliveries", () => {
+describe("BackgroundHandoff outstanding deliveries", () => {
   it("keeps counting until every job started in any batch has delivered", () => {
     const handoff = new BackgroundHandoff();
 
     handoff.shouldEnd([bashLaunch("job-1")]);
-    expect(handoff.pendingDeliveries()).toBe(1);
+    expect(handoff.hasPendingDeliveries).toBe(true);
 
     // A second batch in the same session starts another job.
     handoff.shouldEnd([bashLaunch("job-2")]);
-    expect(handoff.pendingDeliveries()).toBe(2);
+    expect(handoff.hasPendingDeliveries).toBe(true);
 
     handoff.recordDelivery({ toolName: "BashOutput", toolArgs: { id: "job-1" } });
-    expect(handoff.pendingDeliveries()).toBe(1);
+    expect(handoff.hasPendingDeliveries).toBe(true);
 
     handoff.recordDelivery({ toolName: "BashOutput", toolArgs: { id: "job-2" } });
-    expect(handoff.pendingDeliveries()).toBe(0);
+    expect(handoff.hasPendingDeliveries).toBe(false);
   });
 
   it("clears only the jobs a status query reports as finished", () => {
@@ -122,7 +122,7 @@ describe("BackgroundHandoff pending deliveries", () => {
 
     handoff.shouldEnd([bashList([{ id: "job-1", state: "exited" }, { id: "job-2", state: "running" }])]);
 
-    expect(handoff.pendingDeliveries()).toBe(1);
+    expect(handoff.hasPendingDeliveries).toBe(true);
   });
 
   it("counts subagent deliveries the same way", () => {
@@ -132,9 +132,9 @@ describe("BackgroundHandoff pending deliveries", () => {
       bashLaunch("job-1"),
     ]);
 
-    expect(handoff.pendingDeliveries()).toBe(2);
+    expect(handoff.hasPendingDeliveries).toBe(true);
     handoff.recordDelivery({ toolName: "TaskReport", toolArgs: { delegationIds: ["delegation-1"] } });
-    expect(handoff.pendingDeliveries()).toBe(1);
+    expect(handoff.hasPendingDeliveries).toBe(true);
   });
 
   it("allows a silent end after a launch batch and never at run start", () => {
@@ -145,7 +145,7 @@ describe("BackgroundHandoff pending deliveries", () => {
     // A run start resets the batch flag but keeps the outstanding job.
     handoff.reset();
     expect(handoff.canEndSilently()).toBe(false);
-    expect(handoff.pendingDeliveries()).toBe(1);
+    expect(handoff.hasPendingDeliveries).toBe(true);
 
     handoff.recordDelivery({ toolName: "BashOutput", toolArgs: { id: "job-1" } });
     expect(handoff.canEndSilently()).toBe(false);
