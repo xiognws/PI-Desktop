@@ -152,7 +152,7 @@ test("stripAutotestResources 去掉所有 autotest 条目且不动其余条目",
 
   assert.deepEqual(
     stripped.extraResources.map((entry) => entry.to),
-    ["tray-icon.png", "in-app-providers", "agent-runtime", "skills", "gen-ui", "plugins", "models.dev", "ocr"],
+    ["tray-icon.png", "in-app-providers", "agent-runtime", "skills", "gen-ui", "plugins", "plugins/com.autotest.workflow", "models.dev", "ocr"],
   );
   assert.deepEqual(
     stripped.win.extraResources.map((entry) => entry.to),

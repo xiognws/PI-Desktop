@@ -66,3 +66,9 @@ electron.vite.config.*.mjs
 
 .playwright-cli
 worktrees
+
+# AutoTest build outputs staged into the portable package. They are produced
+# by `bundle:autotest-ui`, `bundle:autotest-framework` and a pip install into
+# .deps; none of them belong in version control.
+services/autotest/.deps/
+packages/autotest-framework/dist-bundle/
