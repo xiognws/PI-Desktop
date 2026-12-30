@@ -65,8 +65,11 @@ const SUMMARY_FORMAT = `Use this EXACT format:
 1. [Ordered list of next steps]
 
 ## Critical Context
-- [Data, examples, or references needed to continue]`;
+- [Data, examples, or references needed to continue]
 
+## Diagnostic State
+- For root-cause, failure, or "why is X slow/broken" requests: confirmed links/hypotheses, ruled-out branches with the evidence that ruled them out, and open links/hypotheses.
+- Current diagnostic budget state (tool rounds used out of <=15) and the single next narrowing check; do not repeat already-refuted hypotheses or restart version archaeology.`;
 /**
  * Rules shared by the first and every later checkpoint (issue #3099). The
  * summary is a handoff, rewritten in full each time and sized against a
@@ -74,6 +77,7 @@ const SUMMARY_FORMAT = `Use this EXACT format:
  */
 function handoffRules(target: number): string {
   return `Write a handoff, not a log:
+- Do not re-refute ruled-out hypotheses or restart version archaeology while the current causal chain is still open.
 - Record outcomes and the current state, not the sequence of attempts. Completed work is one line per result.
 - Keep every user constraint and preference that still applies, and every unfinished task.
 - Preserve exact file paths, function names, commands, and error messages the next step needs.
@@ -81,6 +85,30 @@ function handoffRules(target: number): string {
 - Do not list the files read or modified; the host appends that list itself.
 - Write "(none)" under any section that has nothing to say.
 - Aim for about ${target} tokens in total.`;
+}
+
+/** Cap for the verbatim request anchor carried into a summary request. */
+const TASK_ANCHOR_MAX_CHARS = 1500;
+
+/**
+ * The request the summarized range was serving, verbatim.
+ *
+ * A summary that only paraphrases progress drops the user's own words, and the
+ * next turn then re-derives intent from the paraphrase and drifts off the task.
+ * Carrying the first user message straight into the request keeps the Goal
+ * section grounded in what was actually asked.
+ */
+function originalRequestAnchor(messages: AgentMessage[]): string {
+  for (const message of messages) {
+    if (message.role !== "user") continue;
+    const text = textFromContent(message.content, "\n").trim();
+    if (text === "") continue;
+    const clipped = text.length > TASK_ANCHOR_MAX_CHARS
+      ? `${text.slice(0, TASK_ANCHOR_MAX_CHARS - 1)}…`
+      : text;
+    return `Original user request (verbatim; use it for the Goal section):\n<original-request>\n${clipped}\n</original-request>\n\n`;
+  }
+  return "";
 }
 
 function newSummaryPrompt(target: number): string {
@@ -250,13 +278,14 @@ async function requestSummary(
     ? `${prompt(requested)}\n\nAdditional focus: ${options.customInstructions}`
     : prompt(requested);
   const conversation = serializeConversation(convertToLlm(messages));
+  const anchor = originalRequestAnchor(messages);
   let head = `<conversation>\n${conversation}\n</conversation>\n\n`;
   if (previousSummary) {
     head += `<previous-summary>\n${previousSummary}\n</previous-summary>\n\n`;
   }
   const errorLabel = options.errorLabel ?? "Summarization";
   let usage: Usage | undefined;
-  let promptText = head + instructions(target);
+  let promptText = anchor + head + instructions(target);
   for (;;) {
     const sent = await sendSummaryRequest(promptText, model, plan.maxTokens, plan.thinking, options, models);
     if (!sent.ok) return sent;

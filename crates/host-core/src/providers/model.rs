@@ -134,6 +134,8 @@ pub struct ModelBinding {
     /// seed is inherited).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub context_window_source: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context_window_percent: Option<u8>,
     /// Provenance of `max_tokens`, independent from the context-window marker.
     /// Absent legacy values keep the historical generic-seed fallback.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -198,6 +200,10 @@ pub struct ModelCatalogItem {
     pub context_window: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reported_context_window: Option<u32>,
+    /// Credit multiplier the provider reported, verbatim (for example
+    /// "x0.29 credits"). Absent when the provider reported none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reported_credits: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -211,4 +217,6 @@ pub struct DiscoveredModelInput {
     pub context_window: Option<u32>,
     #[serde(default)]
     pub reported_context_window: Option<u32>,
+    #[serde(default)]
+    pub reported_credits: Option<String>,
 }

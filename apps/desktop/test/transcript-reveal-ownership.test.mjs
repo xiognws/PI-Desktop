@@ -37,24 +37,17 @@ test("an unpinned pane without a bookmark reapplies its retained offset", () => 
   assert.equal(transcriptRevealOwnership(bookmark(true), false, false), "retained");
 });
 
-test("both transcript hooks route the reveal edge through the shared rule", async () => {
+test("both transcript hooks route the reveal edge to the live tail", async () => {
   const [readingHook, scrollHook] = await Promise.all([
     read("../src/hooks/use-transcript-reading-position.ts"),
     read("../src/features/chat/transcript/hooks/useTranscriptScroll.ts"),
   ]);
-  // The bookmark, not the possibly stale follow flag, claims an unpinned
-  // reveal; the old `!pinnedRef.current` gate let follow bottom it (#1771).
-  assert.match(
-    readingHook,
-    /bookmark\?\.pinned === false[\s\S]*?pendingRef\.current = bookmark[\s\S]*?pinnedRef\.current = false/,
-  );
-  assert.doesNotMatch(
-    readingHook,
-    /!wasVisibleRef\.current && !pinnedRef\.current/,
-  );
-  assert.match(scrollHook, /transcriptRevealOwnership\(/);
-  assert.match(
-    scrollHook,
-    /ownership === "reading-position"[\s\S]*?pinnedRef\.current = false/,
-  );
+  // Entering a session always lands on the newest turn: neither hook may claim
+  // a reveal on behalf of a stored bookmark, nor restore it into the viewport.
+  assert.doesNotMatch(readingHook, /pendingRef\.current = bookmark/);
+  assert.doesNotMatch(readingHook, /pinnedRef\.current = false/);
+  assert.match(readingHook, /if \(visible && !wasVisibleRef\.current\) \{/);
+  assert.doesNotMatch(scrollHook, /transcriptRevealOwnership\(/);
+  assert.match(scrollHook, /pinnedRef\.current = true;[\s\S]*?scrollToBottom\(\);/);
+  assert.doesNotMatch(scrollHook, /ownership === "reading-position"/);
 });

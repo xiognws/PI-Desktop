@@ -1,0 +1,218 @@
+[
+  {
+    "small": {
+      "first": 15.700000047683716,
+      "total": 22.600000023841858,
+      "initial": 512,
+      "count": 900
+    },
+    "large": {
+      "first": 12.899999976158142,
+      "total": 36.799999952316284,
+      "initial": 512,
+      "count": 3600
+    },
+    "detail": {
+      "first": 105.5,
+      "total": 390.5,
+      "initial": 128,
+      "count": 3600
+    },
+    "select": {
+      "first": 76.39999997615814,
+      "total": 76.39999997615814,
+      "initial": 0,
+      "count": 0
+    },
+    "changes": {
+      "first": 101.5,
+      "total": 101.5,
+      "initial": 2100,
+      "count": 2100
+    },
+    "expand": {
+      "frame": 43,
+      "mounted": 37
+    }
+  },
+  {
+    "small": {
+      "first": 4.100000023841858,
+      "total": 6.800000071525574,
+      "initial": 512,
+      "count": 900
+    },
+    "large": {
+      "first": 5.5,
+      "total": 24.600000023841858,
+      "initial": 512,
+      "count": 3600
+    },
+    "detail": {
+      "first": 73.29999995231628,
+      "total": 337.59999990463257,
+      "initial": 128,
+      "count": 3600
+    },
+    "select": {
+      "first": 69.30000007152557,
+      "total": 69.30000007152557,
+      "initial": 0,
+      "count": 0
+    },
+    "changes": {
+      "first": 94.39999997615814,
+      "total": 94.39999997615814,
+      "initial": 2100,
+      "count": 2100
+    },
+    "expand": {
+      "frame": 25.100000023841858,
+      "mounted": 37
+    }
+  },
+  {
+    "small": {
+      "first": 4.299999952316284,
+      "total": 7.200000047683716,
+      "initial": 512,
+      "count": 900
+    },
+    "large": {
+      "first": 6.699999928474426,
+      "total": 25.5,
+      "initial": 512,
+      "count": 3600
+    },
+    "detail": {
+      "first": 76.59999990463257,
+      "total": 325.6999999284744,
+      "initial": 128,
+      "count": 3600
+    },
+    "select": {
+      "first": 64.60000002384186,
+      "total": 64.60000002384186,
+      "initial": 0,
+      "count": 0
+    },
+    "changes": {
+      "first": 83.29999995231628,
+      "total": 83.29999995231628,
+      "initial": 2100,
+      "count": 2100
+    },
+    "expand": {
+      "frame": 28,
+      "mounted": 37
+    }
+  },
+  {
+    "small": {
+      "first": 3.9000000953674316,
+      "total": 6.400000095367432,
+      "initial": 512,
+      "count": 900
+    },
+    "large": {
+      "first": 5.199999928474426,
+      "total": 23.699999928474426,
+      "initial": 512,
+      "count": 3600
+    },
+    "detail": {
+      "first": 75.30000007152557,
+      "total": 331.7000000476837,
+      "initial": 128,
+      "count": 3600
+    },
+    "select": {
+      "first": 68.29999995231628,
+      "total": 68.29999995231628,
+      "initial": 0,
+      "count": 0
+    },
+    "changes": {
+      "first": 80.30000007152557,
+      "total": 80.30000007152557,
+      "initial": 2100,
+      "count": 2100
+    },
+    "expand": {
+      "frame": 26.899999976158142,
+      "mounted": 37
+    }
+  },
+  {
+    "small": {
+      "first": 37,
+      "total": 39.59999990463257,
+      "initial": 512,
+      "count": 900
+    },
+    "large": {
+      "first": 5.5,
+      "total": 24.700000047683716,
+      "initial": 512,
+      "count": 3600
+    },
+    "detail": {
+      "first": 69.10000002384186,
+      "total": 313.89999997615814,
+      "initial": 128,
+      "count": 3600
+    },
+    "select": {
+      "first": 74.30000007152557,
+      "total": 74.30000007152557,
+      "initial": 0,
+      "count": 0
+    },
+    "changes": {
+      "first": 76.59999990463257,
+      "total": 76.59999990463257,
+      "initial": 2100,
+      "count": 2100
+    },
+    "expand": {
+      "frame": 27,
+      "mounted": 37
+    }
+  },
+  {
+    "small": {
+      "first": 3.8000000715255737,
+      "total": 6,
+      "initial": 512,
+      "count": 900
+    },
+    "large": {
+      "first": 4.900000095367432,
+      "total": 23.100000023841858,
+      "initial": 512,
+      "count": 3600
+    },
+    "detail": {
+      "first": 75.80000007152557,
+      "total": 314.60000002384186,
+      "initial": 128,
+      "count": 3600
+    },
+    "select": {
+      "first": 60.299999952316284,
+      "total": 60.299999952316284,
+      "initial": 0,
+      "count": 0
+    },
+    "changes": {
+      "first": 69,
+      "total": 69,
+      "initial": 2100,
+      "count": 2100
+    },
+    "expand": {
+      "frame": 28.699999928474426,
+      "mounted": 37
+    }
+  }
+]

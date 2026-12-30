@@ -42,10 +42,6 @@ import { useUpwardWheelIntent } from "../../../../hooks/use-upward-wheel-intent"
 import { useDisclosureAnchor } from "../../../../hooks/use-disclosure-anchor";
 import type { TranscriptSearchTarget } from "../../../../lib/transcript-reading";
 import { useTranscriptSearchFocus } from "../../../../hooks/use-transcript-search-focus";
-import {
-  getTranscriptReadingPosition,
-  transcriptRevealOwnership,
-} from "../../../../lib/transcript-reading-position";
 import { useTranscriptReadingPosition, type RestoreTranscriptReading } from "../../../../hooks/use-transcript-reading-position";
 import { useFollowedHistoryTrim } from "./useFollowedHistoryTrim";
 import { useTurnCompletionScroll } from "./useTurnCompletionScroll";
@@ -91,8 +87,9 @@ export function useTranscriptScroll({
   const wrapRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const historyBoundaryRef = useRef<HTMLDivElement>(null);
-  const [savedReadingPosition] = useState(() => getTranscriptReadingPosition(sessionId));
-  const pinnedRef = useRef(savedReadingPosition?.pinned ?? true);
+  // Entering a session always starts at the live tail: an old bookmark must
+  // never disarm tail-follow and park the transcript mid-history.
+  const pinnedRef = useRef(true);
   const lastScrollTopRef = useRef(0);
   const lastScrollAtRef = useRef(-Infinity);
   // Last offset sampled while the scroller had a real layout box. A hidden
@@ -106,7 +103,9 @@ export function useTranscriptScroll({
   const [showJump, setShowJump] = useState(false);
 
   // Per-pane history grows at the top and contracts after returning to latest.
-  const [windowSize, setWindowSize] = useState(savedReadingPosition?.windowSize ?? TRANSCRIPT_WINDOW_MIN);
+  // An entry always starts collapsed to the minimum window so the first reveal
+  // cannot re-open a window that an older bookmark left behind.
+  const [windowSize, setWindowSize] = useState(TRANSCRIPT_WINDOW_MIN);
   // Read by `reachTop`, which must stay referentially stable for the scroll
   // listener; the projection it describes is only known later in this render.
   const historyLengthRef = useRef(0);
@@ -275,71 +274,40 @@ export function useTranscriptScroll({
     };
   }, [markScrollGesture]);
 
-  // Cold first visits still settle at the newest turn. A runtime bookmark wins
-  // over initialization and progressive hydration when an evicted pane remounts.
+  // Every entry lands at the newest turn. A runtime bookmark never wins here:
+  // reopening a session must not jump back to a previously read position.
   useLayoutEffect(() => {
     releaseDisclosureAnchor();
     cancelFollowScroll();
-    pinnedRef.current = savedReadingPosition?.pinned ?? true;
-    setShowJump(!pinnedRef.current);
-    if (pinnedRef.current) scrollToBottom();
-  }, [cancelFollowScroll, releaseDisclosureAnchor, savedReadingPosition, scrollToBottom]);
+    pinnedRef.current = true;
+    setShowJump(false);
+    scrollToBottom();
+  }, [cancelFollowScroll, releaseDisclosureAnchor, scrollToBottom]);
 
-  // Revisits restore this pane's own position. A hidden scroller can be clamped
-  // while its content grows off screen, so the offset is captured on the way out
-  // and reapplied during the layout phase that reveals the pane: a pane the user
-  // had scrolled up in returns to that offset, a pinned one returns to the
-  // bottom, and neither shows an intermediate frame.
-  const retainedScrollTopRef = useRef<number | null>(null);
+  // Hidden panes do not render, so a stale box reports 0. Nothing is restored
+  // on reveal: entering a session always lands at the newest turn, and an old
+  // bookmark must never park the transcript at a previously read position.
   const wasPaneVisibleRef = useRef(paneVisible);
   useLayoutEffect(() => {
     const el = scrollRef.current;
     const becameHidden = wasPaneVisibleRef.current && !paneVisible;
     const becameVisible = !wasPaneVisibleRef.current && paneVisible;
-    // The transition is only consumed once there is a scroller to read or
-    // position. Committing it before this guard would swallow the edge and lose
-    // the offset a pane hidden before its scroller existed should return to.
     if (!el) return;
     wasPaneVisibleRef.current = paneVisible;
     if (becameHidden) {
       releaseDisclosureAnchor();
       cancelFollowScroll();
-      // Do not read `el.scrollTop` here: the hide CSS has already skipped
-      // rendering, so the box reports 0. Restore the last laid-out offset.
-      retainedScrollTopRef.current = lastLaidOutScrollTopRef.current;
       return;
     }
     if (!becameVisible) return;
-    const bookmark = getTranscriptReadingPosition(sessionId);
-    const ownership = transcriptRevealOwnership(
-      bookmark,
-      Boolean(readingPositionPendingRef.current),
-      pinnedRef.current,
-    );
-    if (ownership === "reading-position") {
-      // The reading-position hook restores this bookmark (or reports it
-      // missing). Bottoming here would race it and land on the newest turn.
-      if (bookmark?.pinned === false) {
-        pinnedRef.current = false;
-        setShowJump(true);
-      }
-      return;
-    }
-    if (ownership === "pinned") {
-      scrollToBottom();
-      return;
-    }
-    const retained = retainedScrollTopRef.current;
-    if (retained === null) return;
-    el.scrollTop = retained;
-    lastScrollTopRef.current = retained;
-    lastLaidOutScrollTopRef.current = retained;
+    pinnedRef.current = true;
+    setShowJump(false);
+    scrollToBottom();
   }, [
     cancelFollowScroll,
     paneVisible,
     releaseDisclosureAnchor,
     scrollToBottom,
-    sessionId,
   ]);
 
   // A hidden pane must not chase its stream: its scroller has no visible
@@ -577,7 +545,7 @@ export function useTranscriptScroll({
   // loaded transcript. Expansion targets only the trailing history window.
   const [hydrationTick, setHydrationTick] = useState(0);
   const hydrationBounded =
-    !readingWindow && firstCommit && savedReadingPosition?.pinned !== false &&
+    !readingWindow && firstCommit &&
     allHistoryEntries.length > TRANSCRIPT_INITIAL_MOUNT;
   // The bounded commit and the expansion must show the transcript at the same
   // place. A spacer sized from a per-entry guess cannot match the rows it stands
@@ -631,7 +599,7 @@ export function useTranscriptScroll({
     enabled: !showJump && !readingWindow && !navigationLoading &&
       !searchTarget && !historyPending && !hydrationBounded && !pendingPermission && !askPending && !approvalPending,
     isFollowing: () => pinnedRef.current && !latestNavigation.isActive() && !readingPositionPendingRef.current &&
-      !isHistoryPaging() && !isDisclosureAnchorHeld() && getTranscriptReadingPosition(sessionId)?.pinned !== false,
+      !isHistoryPaging() && !isDisclosureAnchorHeld(),
   });
   // Memoized so unrelated re-renders (jump pill, loading row) hand
   // `TranscriptHistory` the same array and it can bail on identity instead of

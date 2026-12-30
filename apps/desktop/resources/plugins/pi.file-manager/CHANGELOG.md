@@ -1,21 +1,15 @@
 # Changelog
 
-## 0.16.0-pi.2
+## 0.17.0
 
-- Fix project folder switching in existing sessions after another folder
-  becomes primary (#3091).
-
-## 0.16.0-pi.1
-
-- Re-vendor upstream commit `14bdb838647c3b5821b4d3d85e376579d4f117b4` (upstream 0.16.0): Session artifacts workbench with tree/list layouts and expand/collapse all, session directory routing, tab menus and moves, large-list windowing, Git branch graph, and stale-workspace refresh fixes.
-- Replay Desktop runtime and position-location patches on the new upstream: trailing-dot filename rejection, immediate Git timeout handling, positioned host opens, MIME hints, draft preservation, external documents without a project, and superseded root-write repair.
-- Refresh bundled provenance checksums and Desktop regression coverage.
+- Reuse bounded, watched filename metadata after a complete search. Fall back to scanning when invalidated, unsupported or over budget. Return directory rows before slow Git decorations and reconcile visible folders with bounded concurrency.
+- Keep matching ancestors when filtering, edit names inline, navigate with arrows and F2, and Ctrl/Shift-select local files to copy paths or open together. Support Ctrl/Cmd+P, recently closed files, navigation history, reordering and optional preview tabs. Dirty tabs remain pinned.
+- Window long artifact lists and trees, preserve the selected snapshot on layout changes and reconcile retained pages. Animate folder and toolbar state without delaying actions; honor reduced motion.
 
 ## 0.16.0
 
 - Add a tree/list layout switch for Session artifacts beside the sidebar refresh button. List layout keeps flat file paths, A/M status, version selection and previews.
 - Add an expand-all/collapse-all toggle to the Session artifacts sidebar header in tree layout; it coordinates root folders, nested folders and turn groups, and disables when nothing can collapse. Cover both layouts and the tree-only control in the Electron session-artifact E2E.
-
 ## 0.15.0
 
 - Add Session artifacts: per-conversation history, recent turns, snapshot previews, comparison, reveal and Save As.
@@ -26,45 +20,6 @@
 - Drag document tabs or tree rows into folders, hover to expand a destination, or use Cut and Paste here. Folder menus also support expanding, collapsing and refreshing the selected folder.
 - Browse large directories, search results, Git changes and local branches without fixed result-count cutoffs. Large lists render only the visible window and nearby rows.
 - Explore the local branch graph and older commits, filter all eligible files in a commit, and read long text patches in pages without reloading the file list.
-
-## 0.14.0-pi.5
-
-- Add Session artifacts with per-conversation version history, recent turns,
-  comparison, reveal and Save As. Declare the two selection-bound grants.
-
-## 0.14.0-pi.4
-
-- Re-vendor upstream commit `ffabf503ebcde305da8c89a5dee89d15edceddeb`
-  (includes host interface type-scale support, context-card workspace sync and
-  history caching, left/right sidebar docking with compact bottom activity bar,
-  and upstream `react-markdown` + `remark-gfm` Markdown previews).
-- Replay Desktop runtime and position-location patches; drop the separate
-  Markdown GFM patch now that it is upstreamed.
-
-## 0.14.0-pi.3
-
-- Render Markdown with CommonMark and GitHub Flavored Markdown, including
-  clickable bare URLs and reference links.
-
-## 0.14.0-pi.2
-
-- Open Desktop file locations at their source line and column, clamping to the
-  loaded document and preserving cached drafts and Markdown preferences.
-- Share strict parsing and request identity between cold and warm delivery; show
-  malformed locations and discard superseded or cross-workspace results.
-- Preview extensionless external attachments with bounded, allowlisted MIME
-  classification, retaining credential exclusions and remote read-only behavior.
-- Preserve drafts created during MIME reads, show external files without a
-  project, and prevent obsolete root-switch responses from resetting newer tabs.
-
-## 0.14.0-pi.1
-
-- Reactivate the cached document for each fresh Host open request, including when
-  its tab is inactive, and deduplicate cold-URL and live-event deliveries by
-  their optional request ID while keeping consecutive-path deduplication for
-  older hosts and preserving unsaved drafts.
-- Keep Pi Workspace's directory locations, trailing-dot filename rejection and
-  immediate Git timeout handling.
 
 ## 0.13.0
 
@@ -95,7 +50,7 @@
   now list, read, write, watch and show up in Git surfaces like any other file.
   Credential material — private keys, `.ssh` / `.aws` / `.gnupg`, `.npmrc` /
   `.netrc` / `.git-credentials`, `.git` internals — stays denied. Fixes #14.
-- Show the branch's recent commits in Pi Workspace's session context card. All
+- Show the branch's recent commits in PI-Desktop's session context card. All
   opens Source Control → History, and a commit row opens that commit.
 - Drag a regular local file from the tree into a supporting Host's Composer
   to add a draft reference. Dragging within the tree still moves the entry.
@@ -483,4 +438,4 @@
 - **按文件名搜索**：项目级分页搜索，结果可直接跳转并展开定位。
 - **忽略规则**：按 `.gitignore` / `.ignore` 隐藏条目，可一键切回显示；没有规则文件时展示全部条目。
 - **安全护栏**：路径包含校验（拒绝 `..` 与符号链接/junction 逃逸）、敏感路径黑名单、原子写（临时文件 + fsync + rename）、`mtimeMs` + size 乐观锁的冲突检测、写入审计日志、预览与写入体积上限。
-- **跟随宿主外观**：亮/暗与中英文跟随 Pi Workspace 主体。
+- **跟随宿主外观**：亮/暗与中英文跟随 PI-Desktop 主体。

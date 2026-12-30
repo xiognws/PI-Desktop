@@ -365,6 +365,42 @@ under the newest transcript message observed at arrival. Turning off
 `AppSettings.skillReviewVisible` hides that row only; the log remains the
 durable record.
 
+### 2.5 Python runtime (ADR 0382)
+
+The installation ships its own CPython runtime and a pinned wheel set, so Python
+work does not depend on what happens to be installed, and nothing is downloaded
+at run time.
+
+- **Where the libraries come from.** `scripts/bundle-python-runtime.mjs` builds
+  `<resources>/python` (`runtime/`, `site-packages/`, `tools/`, `MANIFEST.json`)
+  from `scripts/python-runtime.lock.json`, for the self-versioned
+  `@pi-desktop/python-runtime` package. A tree whose `inputHash` already matches
+  is reused, and its files are verified against the manifest.
+  `PYTHONNOUSERSITE` keeps the customer's per-user `site-packages` out of the
+  bundled interpreter's import path.
+- **Which interpreter runs.** In order: an explicit `PI_DESKTOP_PYTHON` /
+  `PI_AUTOTEST_PYTHON`, `<data>/python/venv`, a CPython on `PATH`, then the
+  bundled tree. `pythonEnv` sets `PYTHONHOME` and `PYTHONNOUSERSITE` for the
+  bundled interpreter only; a customer's own interpreter keeps its libraries.
+- **Where the optional extras live.** `scripts/bundle-python-extras.mjs`
+  assembles the engineering stack into `<app dir>/python-extras/site-packages`,
+  beside the image rather than inside the installer. It joins `PYTHONPATH` only
+  when that folder exists and only for the bundled interpreter, whose CPython
+  version its wheels were built for; removing it disables the extras.
+- **Import layer order.** `PYTHONPATH` carries the user layer
+  (`<data>/python-site`) first, then `framework-deps`, then the extras, then the
+  interpreter's own `site-packages`, so a library the customer upgrades survives
+  an app update.
+- **IPC surface.** `pi-desktop/python/status` (the interpreter in use),
+  `pi-desktop/python/scan` (candidates on this machine, bundled tree included),
+  `pi-desktop/python/choose` (file dialog), `pi-desktop/python/setPath` (stores
+  the choice; `""` returns to automatic), `pi-desktop/python/capabilities`
+  (version and library probe for a path).
+- **Preference file.** The choice is mirrored to
+  `<data>/python-preferences.json` (`interpreterPath`), read synchronously at
+  launch before host-core answers; `settings.pythonInterpreterPath` stays the
+  durable copy.
+
 ## 3. Common Tool Constraints
 
 Every non-interactive workspace execution tool must have:
@@ -495,6 +531,15 @@ replace the working directory, `PI_SCRATCH_DIR`, or any tool grant. Use it for
 final non-project deliveries when the user did not request another path.
 Remote workspaces, setup commands and mode gates do not receive this binding.
 Failure to prepare storage does not prevent the command from running.
+
+`<turn>` is the owning user round's runtime turn. For an automatic Bash or
+TaskReport continuation, use the original request, not the physical turn or
+the latest prompt. Pin the owner before execution. A successful process exit
+or native write is not proof of archival: `artifactError` with code
+`ARTIFACT_UNAVAILABLE` signals missing ownership or incomplete capture on an
+otherwise successful result. Do not claim delivery from that result. A
+settled background job exposes the same diagnostic in its snapshot; its
+process state, exit code and output streams are unchanged.
 
 Collect regular, single-link files at actual process settlement, not when a
 job ID is returned. The same owner follows an explicit background job or a
@@ -849,7 +894,8 @@ Host execution baseline:
   output queued when the process exits or is stopped. UTF-8 characters split
   across pipe reads remain intact. Shutdown signals do not acquire output locks.
 - **Todo, Subagents, and Background tasks share one flat 3-tab TaskDock** in
-  the Composer, above the Plan/Ask decision surfaces and the input. The dock
+  the Composer, above the Goal and mode-run bars, Plan/Ask decision surfaces
+  and the input. An open Goal run does not hide or reset the dock. The dock
   has a single header carrying progress summary, aggregated running count, the
   inline tab list (`Todo`, `Subagents`, `Tasks`), and the disclosure control;
   collapsing hides the panels (`hidden={collapsed}`) while keeping the tabs
@@ -1088,6 +1134,23 @@ Permission confirmation:
 - Failure result: given to the model (with error info)
 - User denial: give the model an explicit "user denied permission"
 - Sensitive info: redact before persisting/displaying
+
+### 8.1 Same-request duplicate read-only calls
+
+Inside one user request, a `Read` / `Grep` / `Glob` call whose name and
+arguments match a call that already *completed* in that request is refused
+before execution. The model receives an explicit refusal naming the completed
+step, because the earlier result is still in its own context.
+
+- Only completed calls are recorded; a call blocked by a gate, a permission
+  check, or a user denial never counts as delivered.
+- Any other tool clears the record, since a write, a shell command, or a
+  delegated task can change what a file read returns.
+- A new user request starts with an empty record: a call refused in the
+  previous request runs normally when the user asks for the same thing again.
+- Duplicate calls emitted inside a single assistant message are not caught:
+  their pre-execution checks run before the first call completes.
+- `PI_TURN_CALL_REPEAT_GUARD=0` disables the guard.
 
 ## 9. Auditing
 

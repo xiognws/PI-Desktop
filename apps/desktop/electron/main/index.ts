@@ -1,4 +1,6 @@
+import { tapRendererEvent } from "./racp-host/tap";
 import { createAsyncContinuationServices } from "./runtime/subagent-continuations";
+import { createRestartRecovery } from "./runtime/restart-recovery";
 import {
   app,
   BrowserWindow,
@@ -25,7 +27,6 @@ import {
   APP_VERSION,
   IPC,
   IPC_WHITELIST,
-  isActiveInProject,
   type ActivationScope,
   type AgentEventEnvelope,
   type CloseBehavior,
@@ -33,7 +34,8 @@ import {
   type KeybindingOverrides,
   type PlanExecutionFinishStatus,
 } from "@pi-desktop/shared";
-import { catalogs, resolveLocale } from "@pi-desktop/i18n";
+import { createSkillReviewAnnouncement } from "./bootstrap/skill-review-notice";
+import { pluginScopeAppliesToProject, rememberPluginScopeList } from "./bootstrap/plugin-scopes";
 import { AgentExtensionBridge } from "./agent-extensions";
 import {
   knownProjectGroups,
@@ -99,9 +101,18 @@ import { createLauncher } from "./bootstrap/launcher";
 import { createWorkPanelRuntime } from "./bootstrap/work-panel";
 import { createCloseBehaviorRuntime } from "./bootstrap/close-behavior";
 import { registerShutdownHandlers } from "./bootstrap/shutdown";
+import { type RunningSessionEntry } from "./runtime/running-sessions-journal";
 import { createStartupResumeTracker } from "./runtime/startup-resume";
 import { stripWinLongPrefix } from "./path-utils";
 import { sendToLiveRenderer } from "./renderer-send";
+import { resolveAppFeatures } from "./app-features";
+import {
+  resolveWorkbenchTheme,
+  resolveWorkbenchThemeDescriptor,
+  type WorkbenchThemeSource,
+} from "../autotest/workbench-theme";
+import { AutotestService } from "../autotest/service";
+import { createAutotestWorkbench } from "./bootstrap/autotest-workbench";
 
 // Native resize streams can pause briefly while the pointer crosses a display
 // scale boundary. Keep recovery out of that gesture and only run it after the
@@ -380,6 +391,7 @@ const pluginServices = createPluginServices({
     return applicationLifecycle.resolveAppearance();
   },
   getWorkspacePath: currentWorkspacePath,
+  resolveSessionModel: (...args) => createdSessionLaunchRuntime.resolveSessionModel(...args),
   resolveAgentRuntimeLaunch: (...args) => {
     if (!sessionLaunchRuntime) {
       throw new Error("session launch runtime is not initialized");
@@ -474,33 +486,12 @@ const {
   resolveAgentRuntimeLaunch,
 } = createdSessionLaunchRuntime;
 
-/**
- * Refresh the cached plugin scopes from a `plugins.list` payload.
- *
- * Anything that changes a scope goes through host-core, so every read of the
- * list is also the moment to re-learn them.
- */
 function rememberPluginScopes(list: Array<{ id?: string; scope?: ActivationScope }>): void {
-  pluginScopes.clear();
-  for (const plugin of list) {
-    if (typeof plugin?.id === "string" && plugin.scope) {
-      pluginScopes.set(plugin.id, plugin.scope);
-    }
-  }
+  rememberPluginScopeList(pluginScopes, list);
 }
 
-/**
- * Whether a loaded plugin's contributions apply to `projectPath`.
- *
- * `enabled` is already implied — a disabled plugin is never loaded into the
- * runtime — so only the scope is consulted here. A plugin with no cached scope
- * counts as global, which is what every plugin installed before scopes existed
- * was.
- */
 function pluginActiveInProject(pluginId: string, projectPath: string | null | undefined): boolean {
-  const scope = pluginScopes.get(pluginId);
-  if (!scope) return true;
-  return isActiveInProject({ enabled: true, scope }, projectPath);
+  return pluginScopeAppliesToProject(pluginScopes, pluginId, projectPath);
 }
 
 /**
@@ -542,6 +533,7 @@ function setCurrentWorkspacePath(path: string | null): void {
 /** Pull the user's MCP server records from host-core into the local runtime. */
 function sendToRenderer(channel: string, payload: unknown) {
   applicationLifecycle?.traySessions.observeEvent(channel, payload);
+  tapRendererEvent(channel, payload);
   if (channel === IPC.event.pluginChanged) {
     applicationLifecycle?.applyNativeThemeSource({
       theme: applicationAppearanceState.appThemePreference,
@@ -588,6 +580,7 @@ applicationLifecycle = createApplicationLifecycle({
   applyPluginLauncherShortcut: applyPluginLauncherShortcutForLifecycle,
   applyToggleWindowShortcut: applyToggleWindowShortcutForLifecycle,
   broadcastPluginPanelEvent,
+  applyAutotestSurfaceTheme: (source) => applyAutotestSurfaceTheme?.(source),
   getHost,
 });
 const {
@@ -614,8 +607,8 @@ const {
 } = applicationLifecycle;
 
 wirePluginThemeRuntimeServices({
-  plugins,
-  getHost,
+  plugins, getHost,
+  appearance: applicationAppearanceState,
   sendToRenderer,
   applyAppThemePreference,
   broadcastAppearance,
@@ -656,14 +649,43 @@ const {
 /** sessionId → open host turn id, for turn bookkeeping across agent events. */
 const activeTurns = new Map<string, string>();
 /**
+ * Live sessions as the renderer counts them: the union of turns this process
+ * tracks and request activity held by the agent host bridge. Native Pi turns
+ * run in the sidecar and never appear in `activeTurns`, so a snapshot built
+ * from `activeTurns` alone stays empty while the UI still shows work running.
+ */
+function liveSessionEntries(): ReadonlyArray<RunningSessionEntry> {
+  const entries = new Map<string, string>();
+  for (const [sessionId, turnId] of activeTurns) {
+    entries.set(sessionId, turnId);
+  }
+  const activity = mainState.agentHostBridge?.requests?.activity?.() ?? {};
+  for (const [sessionId, turnIds] of Object.entries(activity)) {
+    if (entries.has(sessionId)) continue;
+    const turnId = turnIds[0];
+    if (typeof turnId === "string" && turnId.length > 0) {
+      entries.set(sessionId, turnId);
+    }
+  }
+  return [...entries.entries()].map(([sessionId, turnId]) => ({
+    sessionId,
+    turnId,
+  }));
+}
+
+/**
  * Remembers the live turns on disk, so the next start can resume what a quit —
  * or a crash — left unfinished. Reads the previous run's snapshot on
  * construction, before anything overwrites it.
  */
 const startupResume = createStartupResumeTracker({
   dataDir,
-  liveSessions: () =>
-    [...activeTurns.entries()].map(([sessionId, turnId]) => ({ sessionId, turnId })),
+  // Same source of truth as the renderer's `runningSessionIds`: a turn can be
+  // live in a channel that is absent from `activeTurns` (native Pi work runs in
+  // the sidecar, background continuations hold a request activity entry). A
+  // narrower source here records nothing while the UI shows work in flight, so
+  // the next start has no candidate to offer.
+  liveSessions: () => liveSessionEntries(),
   log: (message, data) => logger.app("lifecycle", "info", message, data ? { data } : undefined),
 });
 /** Host-verified completion turns whose first settled reply may be silent. */
@@ -791,6 +813,34 @@ const continuationServices = createAsyncContinuationServices({
   onSessionDrained: onBackgroundWorkDrained,
 });
 const { circuitBreaker: continuationCircuitBreaker, hasPendingBackgroundWork, backgroundContinuations, subagentContinuations } = continuationServices;
+// Finish the restart recovery the host began before any RPC was served:
+// report (and, when `backgroundJobAutoResumeEnabled` allows, auto-resume)
+// background tasks and subagent delegations the previous session left running.
+const restartRecovery = createRestartRecovery({
+  getHost,
+  startRecoveryContinuation: (sessionId, content) => {
+    if (!mainState.agentHostBridge) {
+      return Promise.reject(new Error("Agent Host unavailable"));
+    }
+    return mainState.agentHostBridge.startRecoveryContinuation(
+      sessionId,
+      content,
+    );
+  },
+  startModeContinuation: (sessionId, origin, content) => {
+    if (!mainState.agentHostBridge) {
+      return Promise.reject(new Error("Agent Host unavailable"));
+    }
+    return mainState.agentHostBridge.startModeContinuation(
+      sessionId,
+      origin,
+      content,
+    );
+  },
+  isQuitting: () => mainState.quitting,
+  log: (message, error) => logger.app("session", "warn", message, { data: String(error) }),
+});
+void restartRecovery.run();
 
 const modeServices = createModeServices({
   getHost,
@@ -849,6 +899,7 @@ const planRuntime = createPlanRuntime({
   onTurnStarted: (sessionId, turnId) => expertServices?.instances.markTurnStarted(sessionId, turnId),
   onTurnFinalized: (sessionId, turnId) => expertServices?.instances.markTurnEnded(sessionId, turnId),
   hasPendingBackgroundWork,
+  settleTranscript: (sessionId) => persistenceOutbox.settleSession(sessionId, getHost),
 });
 const {
   finishTurn,
@@ -936,29 +987,10 @@ const sidecarRuntime = createSidecarRuntime({
   publishComputerGrant,
   getExpertServices: () => expertServices,
 });
-/**
- * A review that changed the library says so.
- *
- * The fork's writes are ordinary tool calls, on a run the transcript never
- * shows, so a toast is the only way the pass becomes visible. A review that
- * found nothing stays silent: that is the normal answer, and only the log
- * needs it.
- */
-function announceSkillReview(envelope: AgentEventEnvelope): void {
-  if (envelope.event.type !== "skill_review") return;
-  const event = envelope.event;
-  if (event.outcome !== "applied" || !event.actions?.length) return;
-  // Main has no react-i18next instance; the catalogs are the supported path
-  // here (same as the application menu).
-  const dict = catalogs[resolveLocale(mainState.updaterLocale)] as unknown as {
-    settings?: Record<string, string>;
-  };
-  const notice = (dict.settings?.skillReviewNotice ?? "Self-improvement review: {{detail}}").replace(
-    "{{detail}}",
-    event.actions.join(" · "),
-  );
-  sendToRenderer(IPC.event.toast, { message: notice });
-}
+const announceSkillReview = createSkillReviewAnnouncement({
+  getLocale: () => mainState.updaterLocale,
+  toast: (payload) => sendToRenderer(IPC.event.toast, payload),
+});
 const forwardAgentEvent = sidecarRuntime.emitAgentEvent;
 emitAgentEvent = (envelope) => {
   announceSkillReview(envelope);
@@ -1090,6 +1122,46 @@ const localApps: LocalAppCatalog = {
   diagnostics: () => localAppsCatalog?.diagnostics() ?? [],
 };
 
+/**
+ * Build-time feature switches. Resolved once, before any IPC channel exists:
+ * a feature that is off must never look like a channel that failed.
+ */
+const appFeatures = resolveAppFeatures({
+  resourcesPath: app.isPackaged ? process.resourcesPath : null,
+  appPath: app.isPackaged ? null : app.getAppPath(),
+});
+
+
+// The workbench is a static bundle served on `autotest://`; all data arrives
+// through host-core IPC, so the service object only resolves where that bundle
+// lives. Absent unless this build was packaged `--with-autotest`.
+const autotestService = appFeatures.autotest
+  ? new AutotestService({
+      dataDir,
+      resourcesPath: process.resourcesPath,
+      log: (message) => logger.app("runtime", "info", `[autotest] ${message}`),
+    })
+  : null;
+let autotestSurfaceThemeSource: WorkbenchThemeSource | undefined;
+let applyAutotestSurfaceThemeFromLifecycle: ((source: WorkbenchThemeSource) => void) | undefined;
+let applyAutotestSurfaceTheme: ((source?: WorkbenchThemeSource) => void) | undefined;
+applyAutotestSurfaceTheme = (source) => {
+  if (source) autotestSurfaceThemeSource = source;
+  const current = autotestSurfaceThemeSource;
+  if (!current) return;
+  applyAutotestSurfaceThemeFromLifecycle?.(current);
+  const descriptor = resolveWorkbenchThemeDescriptor(current);
+  autotestWorkbench?.view.applyThemeDescriptor(resolveWorkbenchTheme(current), descriptor);
+};
+
+const autotestWorkbench = autotestService
+  ? createAutotestWorkbench({
+      service: autotestService,
+      getMainWindow,
+      log: (message) => logger.app("runtime", "info", `[autotest-workbench] ${message}`),
+    })
+  : null;
+applyAutotestSurfaceThemeFromLifecycle = applyAutotestSurfaceTheme;
 function registerIpc() {
   return registerIpcHandlers({
     modeServices,
@@ -1223,6 +1295,17 @@ function registerIpc() {
     liveCallService,
     liveVoiceWidget,
     expertServices,
+    appFeatures,
+    // AutoTest is optional: a build without the workbench stops the IPC bridge
+    // and the plugin-market entry from existing at all.
+    autotest:
+      autotestService && autotestWorkbench
+        ? {
+            service: autotestService,
+            view: autotestWorkbench.view,
+            openWindow: autotestWorkbench.openWindow,
+          }
+        : undefined,
   });
 }
 
@@ -1230,6 +1313,18 @@ function registerIpc() {
 app.on("web-contents-created", (_event, contents) => {
   contents.setWindowOpenHandler(() => ({ action: "deny" }));
   contents.on("will-attach-webview", (event) => { event.preventDefault(); });
+});
+
+// A GPU process that dies and is recreated leaves no trace in the per-window
+// renderer logs, which is exactly the signal missing when a machine reports
+// repeated renderer crashes with no crash dump and no display-driver event.
+// Diagnostics only: Electron recreates the process on its own.
+app.on("child-process-gone", (_event, details) => {
+  if (details.type !== "GPU") return;
+  logger.app("diagnostics", "warn", "child process exited", {
+    event: "childProcessGone",
+    data: { type: details.type, reason: details.reason, exitCode: details.exitCode },
+  });
 });
 
 const liveLifecycleWindows = new WeakSet<BrowserWindow>();

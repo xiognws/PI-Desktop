@@ -183,6 +183,10 @@ CREATE TABLE models (
   capabilities_json TEXT NOT NULL DEFAULT '[]',
   context_window    INTEGER,
   reported_context_window INTEGER,
+  -- Credit multiplier the provider reported for this model, verbatim (for
+  -- example "x0.29 credits"). NULL means the provider did not report one;
+  -- an unknown multiplier is not the same as a zero-rated one.
+  reported_credits  TEXT,
   max_output_tokens INTEGER,
   deprecated        INTEGER NOT NULL DEFAULT 0,
   discovery_state   TEXT CHECK (discovery_state IN ('published', 'unlisted')),

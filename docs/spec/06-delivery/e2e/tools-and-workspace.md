@@ -26,6 +26,15 @@ distinguish finite delivery from a healthy resident process.
 
 ## E2E-SESSION-ARTIFACTS-host
 
+Run `pnpm test:e2e:background-continuation` against a local fixture provider.
+Persist a user prompt, end the physical turn, then release the background
+process. In the automatic turn write and read back a report in `PI_OUTPUT_DIR`.
+Verify the chat link resolves to the original file and the list, target and
+preview agree. Insert a newer user round before a batched TaskReport from
+the continuation. Both reports must belong to the original prompt, not the
+newest round. Restart the Host, confirm access, then truncate the original
+round and require both link resolution and version lookup to fail.
+
 Run `node scripts/e2e-session-artifacts.mjs` with the candidate Host binary
 and built Shared package. Use only the isolated profile and synthetic files.
 Create eight sessions in one project. Write a generator via the native tool,
@@ -45,7 +54,8 @@ while present, and reports `notFound` after removal. Drive a real background
 Bash that writes intermediate output, ends its turn, then delete an unrelated
 later round: the live output must survive, and after release the final file
 must be recorded and locatable. Block object publication so a capture cannot
-be recorded: the raw output must remain after reconciliation, and capture must
+be recorded: require `artifactError.code = ARTIFACT_UNAVAILABLE` alongside
+exit code zero. The raw output must remain after reconciliation, and capture must
 succeed again after the storage fault is removed. Separately hide the origin turn of a live
 background task: retain its output until settlement or cancellation, then reclaim it and leave
 the list empty.
@@ -479,16 +489,21 @@ journeys cover successful reads, saves and directory browsing.
 
 - **Preconditions**: Agent mode; project open; the OS user has a login shell
   (default on macOS) whose profile exports at least one tool not on the app's
-  minimal GUI PATH (e.g. nvm/Homebrew).
+  minimal GUI PATH (e.g. nvm/Homebrew). On Windows, the user has a toolchain
+  installed outside the bundled shell directory (e.g. nvm-managed Node).
 - **Steps**: 1) Ask the agent to print `$PATH` and run a toolchain check such
   as `command -v node && node -v`. 2) Compare with the PATH a fresh terminal
   shows for the same user. 3) Optionally remove `~/.bash_profile` temporarily
   and repeat on a machine where only `.zshrc` initializes the toolchain.
+  4) On Windows, additionally run `command -v bash git` and confirm they still
+  resolve inside the bundled `minigit` directory.
 - **Expected**: The Bash tool resolves tools the user's own login shell
   exports (nvm, pnpm, Homebrew) even though commands run through bash; the
   probed login PATH is a subset of the effective child PATH (bash profile may
   prepend/dedupe). A missing or wedged user shell degrades to the host PATH
-  without failing the tool.
+  without failing the tool. On Windows the child PATH begins with the bundled
+  bin directory and keeps the inherited user entries behind it, so bundled
+  `bash`/`git` still win while user toolchains resolve.
 - **Specs linked**: `03-runtime/03-tools-and-permissions.md §5`, `08-meta/decisions-log.md` (D181), ADR 0045
 - **Acceptance**: E (user toolchain visible in Bash tool)
 - **Milestone**: M5
@@ -765,9 +780,11 @@ journeys cover successful reads, saves and directory browsing.
 - **Expected**: The group shows exactly ten session rows by default plus a
   **Load N more…** control (N = remaining session count); there are no time-group
   headers. Every row places the title before a divider and the localized last
-  reply date. Replies within seven calendar days show an exact relative day
-  (including 0–7 days); older replies show a concrete localized date. Hovering
-  or focusing a row hides its date and reveals the session action. The ten rows
+  reply date. Replies less than an hour old show the relative minute (0–59
+  minutes), replies less than a day old show the relative hour, replies within
+  seven calendar days show an exact relative day (including 0–7 days), and older
+  replies show a concrete localized date. Hovering or focusing a row hides its
+  date and reveals the session action. The ten rows
   are the first rows in the active sort order, so pinned rows are never pushed
   behind unpinned rows and a Name sort folds everything after the first ten
   alphabetically; selecting Load more expands the flat list and the control
@@ -2247,13 +2264,11 @@ journeys cover successful reads, saves and directory browsing.
   4. Prompt a turn that starts three delegates and then calls `TaskWait` with
      `mode: "any"`, `minCompleted: 1`; confirm it returns as soon as the first
      settles and that the still-running delegates keep running.
-  5. Prompt a turn that starts a delegate and then ends the turn without
-     `TaskWait`/`TaskStop`; confirm the delegate is stopped at run end and its
-     node reads `aborted`, and that the next turn's model context contains no
-     delegate rows.
-  6. Prompt ten `Task` calls in one turn and one more; confirm the eleventh
-     fails as a tool error naming the 10-delegate cap, and that `TaskStop`
-     frees a slot so an eleventh delegation can start.
+  5. Start one delegate in an otherwise idle session and end the parent turn.
+     Confirm the delegate is still running when the next turn starts.
+  6. Start 63 more `Task` calls in that session and hold all 64 delegates open.
+     Confirm the 65th call returns a tool error naming the 64-delegate cap.
+     Stop one delegate with `TaskStop` and confirm a new `Task` can start.
   7. Reload the session; confirm the delegation card, its nodes, and the
      `TaskWait` rows persist and re-render collapsed, and that `TaskWait`
      re-reads a settled delegation's report by id without re-running it.
@@ -2290,7 +2305,7 @@ journeys cover successful reads, saves and directory browsing.
   `auto` also covers explicit external paths without a duplicate authorization
   prompt while `ask` and `accept-edits` retain their approval boundaries; a
   global definition's declared scope is dropped; the per-session running cap
-  of 10 is enforced; no delegate outlives its turn; reloaded transcripts keep
+  of 64 is enforced across turns; reloaded transcripts keep
   their delegation topology.
 - **Specs linked**: `03-runtime/02-agent-runtime.md` §5f/§5f.1/§7.1,
   `03-runtime/03-tools-and-permissions.md` §10.2,
@@ -3241,6 +3256,29 @@ permission-request UI below has isolated fixture automation.
   Existing Windows child/grandchild cleanup tests remain required; record native
   failures separately from protocol success.
 - Exercise a late stop with an already reaped child before the supervisor drains the pipes. Verify the original exit outcome, final output and stable elapsed time across reads. Stall capability discovery or the first Host observation to exercise the overall wait deadline. The Electron transcript fixture renders a pending Bash stop and a mixed job list.
+
+## E2E-TOOLS-restart-recovery
+
+A host restart while a background task and a subagent delegation run settles
+both durably, and auto-resumes them when
+`backgroundJobAutoResumeEnabled` allows (ADR 0477).
+
+- Entry: host-level — `cargo test -p host-core --locked restart_recovery`
+  (transcript repair, restart-candidate persistence, notification dedupe,
+  deleted-session drop, background-resume notification). Desktop-level — a
+  vitest for `restart-recovery.ts` covering setting-on/off, grouping, and
+  clear-after-offer. A full desktop journey (quit the app mid-task, restart
+  the desktop, observe) is outstanding.
+- Sequence: quit the app while `pnpm dev` runs as a background task and a
+  Task delegation is in flight; start the app again.
+- Expected: each interrupted item leaves one unread notification
+  (`RESTART_INTERRUPTED_BACKGROUND_TASK`, `SUBAGENT_RUNTIME_INTERRUPTED`); the
+  delegation's Task row reads failed/interrupted instead of running; the
+  background task re-runs (new task id, visible in the running-tasks bar,
+  completion reported into the session) and the delegation session receives
+  one resume turn re-running the brief. With the setting off, only the
+  settlement happens. Relaunching twice does not duplicate notifications or
+  resume turns.
 
 ## E2E-ISSUE-2162
 

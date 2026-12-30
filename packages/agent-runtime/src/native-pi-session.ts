@@ -40,6 +40,7 @@ import type {
   ThinkingLevel,
   UiMessage,
 } from "@pi-desktop/shared";
+import { piDesktopAutoCompactionTriggerCap } from "@pi-desktop/shared";
 import {
   NativePiSessionLease,
   guardNativePiSessionManager,
@@ -1371,7 +1372,27 @@ export class NativePiSessionService {
       lease.assertUnchanged();
       const manager = SessionManager.open(record.path);
       this.guardManagerWrites(manager, lease, (_message, entryId) => runtime?.rememberMessage(entryId));
-      const settingsManager = SettingsManager.create(record.cwd, this.agentDir, { projectTrusted: true });
+      // Token-economy tier cap (see piDesktopAutoCompactionTriggerCap): on
+      // large windows compact earlier so later turns stop re-reading the
+      // whole transcript. pi derives its trigger from reserveTokens
+      // (contextTokens > contextWindow - reserveTokens), so translate the
+      // tier cap into the effective reserve for this session's model.
+      const tierCap = piDesktopAutoCompactionTriggerCap(model.contextWindow);
+      let settingsManager = SettingsManager.create(record.cwd, this.agentDir, { projectTrusted: true });
+      if (tierCap !== null) {
+        const effective = settingsManager.getSettings();
+        const baseReserve = effective.compaction?.reserveTokens ?? 16_384;
+        settingsManager = SettingsManager.inMemory(
+          {
+            ...effective,
+            compaction: {
+              ...effective.compaction,
+              reserveTokens: Math.max(baseReserve, model.contextWindow - tierCap),
+            },
+          },
+          { projectTrusted: true },
+        );
+      }
       const resourceLoader = new DefaultResourceLoader({ cwd: record.cwd, agentDir: this.agentDir, settingsManager });
       await resourceLoader.reload();
       const created = await createAgentSession({

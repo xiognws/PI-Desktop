@@ -232,7 +232,7 @@ export class DelegationChainRegistry {
         latestObjective: chain.latestObjective ?? "",
       });
     }
-    return listed.sort((left, right) => right.lastActivityAt - left.lastActivityAt);
+    return listed.sort(byMostRecentActivity);
   }
 
   /**
@@ -288,7 +288,7 @@ export class DelegationChainRegistry {
       // because `settle` runs this again (ADR 0279 §7).
       const settled = group
         .filter((chain) => chain.latestStatus !== "running")
-        .sort((left, right) => right.lastActivityAt - left.lastActivityAt);
+        .sort(byMostRecentActivity);
       for (const stale of settled.slice(MAX_RESUMABLE_CHAINS_PER_AGENT)) {
         this.drop(stale.delegateSessionId);
       }
@@ -301,4 +301,22 @@ function resumableSummary(list: readonly ResumableChain[]): string {
   return list
     .map((chain) => `${chain.agentName} / ${chain.latestDelegationId}`)
     .join(", ");
+}
+
+/**
+ * Most-recently-active first, with `delegateSessionId` breaking ties.
+ *
+ * `lastActivityAt` is a millisecond wall clock, so two chains routinely share a
+ * timestamp — a whole batch hydrated from the archive carries the archive's
+ * own stamps. Left at that, `Array#sort` stability would leak the `Map`'s
+ * insertion order into which chain an LRU eviction drops, making the bounded
+ * set depend on iteration order rather than on the chains themselves. The
+ * session id is unique per chain and stable across hydrate / settle, so it
+ * orders the tie without inventing recency the data does not have.
+ */
+function byMostRecentActivity(left: DelegationChain, right: DelegationChain): number {
+  const recency = right.lastActivityAt - left.lastActivityAt;
+  if (recency !== 0) return recency;
+  if (left.delegateSessionId === right.delegateSessionId) return 0;
+  return left.delegateSessionId < right.delegateSessionId ? -1 : 1;
 }

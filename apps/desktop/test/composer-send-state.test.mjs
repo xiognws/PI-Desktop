@@ -33,7 +33,7 @@ const [
   readStoreSource(),
   readComposerSource(),
   readMainSource(),
-  read("../electron/main/prompt-attachments.ts"),
+  read("../../../packages/host-runtime/src/runtime-service.ts"),
   readStoreModule("app-store.ts"),
   readStoreModule("slices/session-slice.ts"),
   readStoreModule("runtime/session-runtime.ts"),
@@ -240,29 +240,40 @@ test("cross-session agent_end cannot clear the active session's running flag", (
 
 test("send clears the composer before the round trip and restores a rejected draft (D287)", () => {
   const submit = submitHook.match(
-    /const submit = async \(steering = false\) => \{[\s\S]*?\n  \};/,
+    /const submit = async \(steering = false, promoteDraft = false(?:, overrideText\?: string)?\) => \{[\s\S]*?\n  \};/,
   )?.[0] ?? "";
   assert.ok(submit.length > 0, "composer submit implementation not found");
   // The DOM value is the source of truth for what gets sent: a state update
   // still pending under load must not drop the last characters typed.
   assert.match(
     submit,
-    /const rawText = draft\.ref\.current \? readEditorValue\(draft\.ref\.current\) : value;/,
+    /const rawText =\s*overrideText \?\? \(draft\.ref\.current \? readEditorValue\(draft\.ref\.current\) : value\);/,
   );
-  assert.match(submit, /serializeInlineComposerFileReferences\(rawText, activeFileReferences\)/);
+  assert.match(submit, /serializeInlineComposerFileReferences\(rawText, references\)/);
+  assert.match(
+    submit,
+    /const references = overrideText === undefined \? activeFileReferences : \[\];/,
+  );
   // Blocked and not-ready states are said, not swallowed.
   assert.match(submit, /if \(pasting\) showToast\(t\("chat\.pasteInProgress"\)/);
   assert.match(
     submit,
-    /if \(!steering && !modelReady\) \{\s*showToast\(t\("errors\.MODEL_NOT_CONFIGURED"\), \{ variant: "error" \}\);\s*return;\s*\}/,
+    /if \(!steering && !modelReady\) \{\s*showToast\(t\("errors\.MODEL_NOT_CONFIGURED"\), \{ variant: "error" \}\);\s*return false;\s*\}/,
   );
   // Optimistic clear, restore on rejection. The clear must precede the await.
-  const clearAt = submit.indexOf("draft.clearDraftForKey(submittedDraftKey, submittedDraftRevision, submittedDraft);\n    const accepted = await submitWithLatestDraftRestore(");
-  assert.ok(clearAt > 0, "draft must be cleared before awaiting sendPrompt");
+  const clearAt = submit.indexOf(
+    "draft.clearDraftForKey(submittedDraftKey, submittedDraftRevision, submittedDraft);",
+  );
+  const awaitAt = submit.indexOf("const accepted = await submitWithLatestDraftRestore(");
+  assert.ok(
+    clearAt > 0 && awaitAt > clearAt,
+    "draft must be cleared before awaiting sendPrompt",
+  );
   assert.match(
     submit,
-    /submitWithLatestDraftRestore\(\s*submittedDraftKey,[\s\S]*?\(\) => draft\.restoreDraftForKey\(submittedDraftKey, submittedDraft\),\s*\);\s*if \(accepted\) remember\(\);/,
+    /if \(!preserveDraft\) draft\.restoreDraftForKey\(submittedDraftKey, submittedDraft\);/,
   );
+  assert.match(submit, /\);\s*if \(accepted\) remember\(\);/);
   assert.doesNotMatch(submit, /if \(!accepted\) draft\.restoreDraftForKey/);
   assert.doesNotMatch(submit, /if \(accepted\) draft\.clearDraftForKey\(submittedDraftKey, submittedDraftRevision, submittedDraft\);\s*\};/);
   const restore = draftHook.match(
@@ -279,7 +290,7 @@ test("send clears the composer before the round trip and restores a rejected dra
 
 test("task slash prefixes send the trailing prompt and retain failed drafts", () => {
   const submit = submitHook.match(
-    /const submit = async \(steering = false\) => \{[\s\S]*?\n  \};/,
+    /const submit = async \(steering = false, promoteDraft = false(?:, overrideText\?: string)?\) => \{[\s\S]*?\n  \};/,
   )?.[0] ?? "";
   assert.ok(submit.length > 0, "composer submit implementation not found");
   assert.match(submit, /const commandBody =/);
@@ -294,11 +305,11 @@ test("task slash prefixes send the trailing prompt and retain failed drafts", ()
   );
   assert.match(
     submit,
-    /const submittedDraftRevision = draft\.draftRevision\(submittedDraftKey\);\s*const submittedDraft = draft\.draftSnapshot\(rawText\);[\s\S]*?draft\.clearDraftForKey\(submittedDraftKey, submittedDraftRevision, submittedDraft\);\s*const accepted = await submitWithLatestDraftRestore\(\s*submittedDraftKey,\s*\(\) => steering\s*\?\s*steerPrompt\(inlineContent, submittedDraft\)\s*:\s*sendPrompt\(\s*inlineContent,\s*submittedDraft,\s*activeSessionId \?\? undefined,\s*captureAcceptedSession,\s*\),\s*\(\) => draft\.restoreDraftForKey\(submittedDraftKey, submittedDraft\),\s*\);\s*if \(accepted\) remember\(\);/,
+    /const submittedDraftRevision = draft\.draftRevision\(submittedDraftKey\);\s*const submittedDraft = draft\.draftSnapshot\(rawText\);[\s\S]*?if \(!preserveDraft\) \{\s*draft\.clearDraftForKey\(submittedDraftKey, submittedDraftRevision, submittedDraft\);\s*\}\s*const accepted = await submitWithLatestDraftRestore\(\s*submittedDraftKey,\s*\(\) => steering\s*\?\s*steerPrompt\(inlineContent, submittedDraft\)\s*:\s*sendPrompt\(\s*inlineContent,\s*submittedDraft,\s*activeSessionId \?\? undefined,\s*captureAcceptedSession,\s*promoteDraft,\s*\),\s*\(\) => \{\s*\/\/ A submitted suggestion is not the user's draft: leave the draft alone\.\s*if \(!preserveDraft\) draft\.restoreDraftForKey\(submittedDraftKey, submittedDraft\);\s*\},\s*\);\s*if \(accepted\) remember\(\);/,
   );
   assert.match(store, /draft\?: ComposerDraftSnapshot/);
   const sendPrompt = queueSlice.slice(
-    queueSlice.indexOf("sendPrompt: async (content, draft, requestedSessionId, onAccepted)"),
+    queueSlice.indexOf("sendPrompt: async (content, draft, requestedSessionId, onAccepted, immediateSend)"),
   );
   assert.match(sendPrompt, /return false;/);
   assert.match(
@@ -308,13 +319,13 @@ test("task slash prefixes send the trailing prompt and retain failed drafts", ()
   );
   assert.match(
     sendPrompt,
-    /const accepted = await get\(\)\.enqueuePrompt\(content, draft, sessionId\);\s*if \(accepted\) onAccepted\?\.\(sessionId\);\s*return accepted/,
+    /const accepted = await get\(\)\.enqueuePrompt\(content, draft, sessionId, immediateSend === true\);\s*if \(accepted\) onAccepted\?\.\(sessionId\);\s*return accepted/,
   );
 });
 
 test("the latest-submit restore guard wraps the asynchronous send (#1809)", () => {
   const submit = submitHook.match(
-    /const submit = async \(steering = false\) => \{[\s\S]*?\n  \};/,
+    /const submit = async \(steering = false, promoteDraft = false(?:, overrideText\?: string)?\) => \{[\s\S]*?\n  \};/,
   )?.[0] ?? "";
   assert.ok(submit.length > 0, "composer submit implementation not found");
   const clearAt = submit.indexOf("draft.clearDraftForKey(submittedDraftKey, submittedDraftRevision, submittedDraft);");
@@ -379,7 +390,7 @@ test("draft attachment routing keeps image chips structured and file chips textu
 
 test("the user row is inserted before the host round trip and echoed under the same id (D288)", () => {
   const sendPrompt = queueSlice.slice(
-    queueSlice.indexOf("sendPrompt: async (content, draft, requestedSessionId, onAccepted)"),
+    queueSlice.indexOf("sendPrompt: async (content, draft, requestedSessionId, onAccepted, immediateSend)"),
   );
   assert.ok(sendPrompt.length > 0, "sendPrompt not found");
   const insertAt = sendPrompt.indexOf("insertOptimisticUserMessage(startedIn, optimisticMessage)");

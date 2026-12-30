@@ -213,7 +213,15 @@ function TranscriptBody({
     !pendingPermission &&
     !askPending &&
     !approvalPending;
-  const showRunActivity = showStatus && hasSpecializedActivity;
+  // Only the accepted id owns the hint, never a newer optimistic row. When
+  // that id is not mounted yet, keep one unanchored lane hint at the tail;
+  // legacy events without an id use the same single fallback.
+  const pending = showStatus && specializedActivity?.phase === "steering-pending" ? specializedActivity : undefined;
+  const pendingAtTail = pending?.messageId && tailEntry?.kind === "message" &&
+    tailEntry.message.role === "user" && tailEntry.message.id === pending.messageId;
+  const pendingInHistory = pending?.messageId && !pendingAtTail && historyEntries.some((entry) =>
+    entry.kind === "message" && entry.message.role === "user" && entry.message.id === pending.messageId);
+  const showRunActivity = showStatus && hasSpecializedActivity && !pendingAtTail && !pendingInHistory;
   const showWorking =
     showStatus &&
     planningState !== "planning" &&
@@ -331,10 +339,11 @@ function TranscriptBody({
             notices={skillReviewNotices}
             isRunning={isRunning}
             tailActive={transcriptRunning && tailEntry?.kind === "assistant-turn" && (activeEntries?.has(tailEntry.id) ?? !liveTurnId)}
-            runtimeActivity={specializedActivity}
+            runtimeActivity={specializedActivity?.phase !== "steering-pending" || pendingAtTail ? specializedActivity : undefined}
             liveDelegations={liveDelegations}
             liveTurnId={liveTurnId}
             activeEntries={activeEntries}
+            pendingSteering={pendingInHistory ? pending : undefined}
           />
           {hasMoreAfter && !automaticContinuation ? (
             <button

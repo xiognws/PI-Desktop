@@ -1,11 +1,13 @@
+import { CANVAS_SCHEME } from "./theme-canvas-protocol";
 import { protocol } from "electron";
+import { AUTOTEST_UI_SCHEME_PRIVILEGES } from "../autotest/ui-protocol";
 import { GEN_UI_SCHEME_PRIVILEGES } from "./gen-ui-protocol";
 import { PLUGIN_ASSET_SCHEME_PRIVILEGES } from "./plugin-asset-protocol";
 import { PLUGIN_RENDERER_SCHEME_PRIVILEGES } from "./plugin-renderer-protocol";
 
 /**
- * Reserve every host-owned scheme before the app is ready: the plugin schemes
- * and the GenUI visualization scheme.
+ * Reserve every host-owned scheme before the app is ready: the plugin schemes,
+ * the GenUI visualization scheme, and the AutoTest workbench scheme.
  *
  * Electron accepts `registerSchemesAsPrivileged` once per process: a second
  * call replaces the secure/fetch/CORS scheme lists that child processes
@@ -22,6 +24,8 @@ export function registerPluginSchemes(): void {
   if (registered) return;
   registered = true;
   protocol.registerSchemesAsPrivileged([
+    CANVAS_SCHEME,
+    AUTOTEST_UI_SCHEME_PRIVILEGES,
     PLUGIN_ASSET_SCHEME_PRIVILEGES,
     PLUGIN_RENDERER_SCHEME_PRIVILEGES,
     GEN_UI_SCHEME_PRIVILEGES,

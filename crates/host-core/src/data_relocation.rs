@@ -395,6 +395,9 @@ fn relocate_database(roots: &Roots) -> Result<()> {
     let transaction = connection.transaction()?;
     for (table, column, json) in [
         ("projects", "path", false),
+        // Scope-isolated memories key the project by path; a relocated data
+        // directory must keep them resolvable (global and session rows are NULL).
+        ("memories", "project_path", false),
         ("artifacts", "path", false),
         ("turn_queue", "attachments_json", true),
         ("scheduled_tasks", "config_json", true),
@@ -421,7 +424,7 @@ fn relocate_database(roots: &Roots) -> Result<()> {
                 roots.structured(&mut value).then(|| value.to_string())
             } else {
                 roots.remap(&text).map(|path| {
-                    if table == "projects" {
+                    if table == "projects" || table == "memories" {
                         crate::db::canonical_project_path(&path).unwrap_or(path)
                     } else {
                         path
@@ -438,7 +441,7 @@ fn relocate_database(roots: &Roots) -> Result<()> {
     }
     if column_exists(&transaction, "kv", "value_json")? {
         let rows = {
-            let mut statement = transaction.prepare("SELECT ns, key, value_json FROM kv WHERE ns IN ('app','ui','projectGroups','projectMemory','projectInstructions')")?;
+            let mut statement = transaction.prepare("SELECT ns, key, value_json FROM kv WHERE ns IN ('app','ui','projectGroups','projectInstructions')")?;
             let rows = statement
                 .query_map([], |row| {
                     Ok((
@@ -451,8 +454,7 @@ fn relocate_database(roots: &Roots) -> Result<()> {
             rows
         };
         for (namespace, key, text) in rows {
-            let next_key = if matches!(namespace.as_str(), "projectMemory" | "projectInstructions")
-            {
+            let next_key = if namespace == "projectInstructions" {
                 roots
                     .remap(&key)
                     .map(|path| crate::db::canonical_project_path(&path).unwrap_or(path))

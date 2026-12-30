@@ -4,6 +4,7 @@ import type { AppState, AppStateData } from "../app-state";
 import { projectWorkspaceFromPath } from "../../lib/sidebar-preferences";
 import { loadSidebarPreferences } from "../../lib/sidebar-preferences";
 import { loadWorkPanelWidth } from "./work-panel-slice";
+import { loadAutotestSidebarCollapsed } from "../../lib/surface-preferences";
 
 export const initialSidebarPreferences = loadSidebarPreferences();
 export const initialWorkPanelWidth = loadWorkPanelWidth();
@@ -22,6 +23,9 @@ export function createInitialState(): AppStateData {
     ready: false,
     recentModels: loadRecentModels(),
     healthOk: false,
+    autotestService: { status: "idle" },
+    autotestRoute: null,
+    autotestSidebarCollapsed: loadAutotestSidebarCollapsed(),
     sessions: [],
     sessionMeta: initialSidebarPreferences.sessionMeta,
     sessionView: {

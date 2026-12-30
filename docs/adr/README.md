@@ -26,6 +26,9 @@ git history.
 
 | ID | Title | Status |
 |---|---|---|
+| racp-unified-control | [One RACP contract for browser, app and Desktop clients](racp-unified-control.md) | Accepted for implementation |
+| racp-native-secure-channel | [A Noise channel for native RACP clients](racp-native-secure-channel.md) | Accepted for implementation |
+| plugin-headless-agent-run | [Host-owned headless plugin agent runs](plugin-headless-agent-run.md) | Accepted |
 | idle-quit | [Skip explicit quit confirmation when idle](idle-quit.md) | Proposed |
 | compaction-summary-convergence | [Bounded, converging compaction summaries](compaction-summary-convergence.md) | Accepted (amends 0282 and 0302) |
 | remove-answer-revisions | [Remove answer versions and confirm destructive resends](remove-answer-revisions.md) | Accepted (supersedes 0060, 0216) |
@@ -35,6 +38,7 @@ git history.
 | async-background-task-and-subagent-scheduling | [Decoupled asynchronous background Bash tasks and cross-turn subagents](async-background-task-and-subagent-scheduling.md) | Accepted |
 | request-lifecycle-across-automatic-turns | [Request boundaries across automatic turns](request-lifecycle-across-automatic-turns.md) | Accepted |
 | desktop-request-boundary-model-switching | [Desktop model selection at request boundaries](desktop-request-boundary-model-switching.md) | Accepted |
+| model-context-percent | [Keep context preferences separate from model ceilings](model-context-percent.md) | Accepted |
 | lan-webui-code-pairing | [A one-time code pairs a LAN WebUI device directly](lan-webui-code-pairing.md) | Accepted |
 | lan-webui-project-access | [Device confirmation grants access to all local LAN WebUI projects](lan-webui-project-access.md) | Superseded |
 | lan-webui-session-model-selection | [Paired LAN WebUI devices can select a session model](lan-webui-session-model-selection.md) | Accepted |
@@ -354,6 +358,7 @@ git history.
 | 0260 | [Plugin runtime theme APIs and sidebar image token](0260-plugin-runtime-theme-apis.md) | Accepted for implementation |
 | 0265 | [Priority block and row actions for the Host-owned turn queue](0265-turn-queue-priority-block-and-row-actions.md) | Accepted for implementation (D429; amends ADR 0213 / 0118) |
 | session-content-search | [Discover sessions by indexed message text](session-content-search.md) | Accepted |
+| explicit-local-session-references | [Explicit local session references](explicit-local-session-references.md) | Proposed |
 | transcript-reading-ownership | [Share renderer history and search views](transcript-reading-ownership.md) | Accepted |
 | 0266 | [Plugin fs roots follow the calling session](0266-plugin-fs-root-follows-the-calling-session.md) | Accepted (D093) |
 | tray-session-shortcuts | [Bounded session navigation in the native tray](tray-session-shortcuts.md) | Accepted (amends ADR 0078; issue #293) |
@@ -455,6 +460,7 @@ git history.
 | 0350 | [Pay for plugin UI at the point of demand](0350-demand-driven-plugin-slots.md) | Proposed |
 | 0351 | [An unsent New Task follows a project switch](0351-unsent-new-task-follows-project-switch.md) | Accepted (amends ADR 0113) |
 | 0352 | [Active session directory discovery for plugins](0352-active-session-directory-for-plugins.md) | Accepted |
+| 0353 | [Independent extension loading for custom subagents](0353-custom-subagent-extension-loading.md) | Proposed |
 | config-sync-root-identity | [Bind portable root content to the registered project](config-sync-root-identity.md) | Proposed (amends ADR 0300; issue #2932) |
 | composer-local-file-references | [Pasted local files are live references](composer-local-file-references.md) | Accepted (issue #2314) |
 | chinese-docs-entry-points-only | [Chinese documentation keeps entry points only](chinese-docs-entry-points-only.md) | Accepted; amends ADR 0079 |
@@ -475,6 +481,10 @@ git history.
 | stateful-sharded-pr-review | [Stateful incremental and sharded automated PR reviews](stateful-sharded-pr-review.md) | Accepted |
 | global-context-strategies | [One global context strategy, host-owned correctness](global-context-strategies.md) | Implemented candidate |
 | session-experts-and-task-slots | [Session Experts, Orthogonal Base Modes, and Exclusive Host Task Slots](session-experts-and-task-slots.md) | Accepted (#3008) |
+| 0382 | [Ship a pinned Python runtime for Office and file work](0382-bundled-python-runtime.md) | Accepted |
+| 0417 | [Local small model for high-frequency narrow judgements](0417-local-small-model-minimind-for-judgements.md) | Accepted (related 0012, 0415; P0 runs `qwen3-1.7b` in-process via `crates/llama-sys`) |
+| 0442 | [Packages omit the local-inference runtime by default](0442-packages-omit-the-local-inference-runtime.md) | Accepted (amends the packaging clause of ADR 0417) |
+| 0466 | [The llama runtime binds its Win32 calls behind `cfg(windows)`](0466-llama-binds-win32-behind-cfg.md) | Accepted |
 | 0405 | [Run a conversation on a model pair (smart mode)](0405-smart-mode-model-pair.md) | Accepted |
 | 0455 | [The launch mark is the only boot surface](0455-the-launch-mark-is-the-only-boot-surface.md) | Accepted |
 | provider-host-tls-override | [Self-signed provider certificates and host-scoped TLS override](provider-host-tls-override.md) | Accepted |
@@ -484,3 +494,15 @@ git history.
 | 0458 | [Ship a minimal bash](0458-ship-a-minimal-bash.md) | Accepted |
 | 0470 | [Grep runs in process](0470-grep-runs-in-process.md) | Accepted |
 | 0475 | [Prefer the bundled git](0475-prefer-the-bundled-git.md) | Accepted |
+| 0476 | [Adopt the previous product line’s database file on first open](0476-adopt-the-legacy-database-file.md) | Accepted |
+| 0477 | [Auto-resume background work interrupted by a host restart](0477-auto-resume-background-work-after-restart.md) | Accepted |
+| 0478 | [Knowledge base lives in the host database, scoped by a column](0478-knowledge-base-in-host-database.md) | Accepted |
+| 0479 | [Project memory reads and writes the durable memory store](0479-project-memory-reads-durable-memory-store.md) | Accepted |
+| 0480 | [Subagent tool-call and wall-clock budgets plus a parent delegation sweep](0480-subagent-budget-and-parent-sweep.md) | Accepted (amends 0253, D328, 0166) |
+| theme-authoring-preview | [Isolated theme authoring and time-limited trials](theme-authoring-preview.md) | Proposed |
+| plugin-composer-reference | [Append references in the live composer](plugin-composer-reference.md) | Proposed |
+| plugin-panel-capture | [Capture a plugin surface](plugin-panel-capture.md) | Proposed |
+| plugin-project-roots | [Process-local project directory grants](plugin-project-roots.md) | Proposed |
+| plugin-submitted-references | [Reference receipts and tool attribution](plugin-submitted-references.md) | Proposed |
+| plugin-view-placement | [Move live views between windows](plugin-view-placement.md) | Proposed |
+| plugin-wide-split | [Transient wide split for editors](plugin-wide-split.md) | Proposed |

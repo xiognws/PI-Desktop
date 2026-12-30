@@ -113,6 +113,20 @@ export class PluginCrashSupervisor<T extends CrashSupervisedPlugin> {
       this.records.delete(pluginId);
       return;
     }
+    this.scheduleNextAttempt(loaded, record, parentUnresponsive);
+  }
+
+  /**
+   * Bounded exponential backoff: the single place that decides whether another
+   * restart is allowed, audits the schedule, and arms the retry timer. Shared by
+   * a detected crash and by a reload attempt that failed on its own.
+   */
+  private scheduleNextAttempt(
+    loaded: T,
+    record: RestartRecord,
+    parentUnresponsive: boolean,
+  ): void {
+    const pluginId = loaded.manifest.id;
     record.revision = (record.revision ?? 0) + 1;
     record.attempts += 1;
     this.records.set(pluginId, record);
@@ -217,7 +231,21 @@ export class PluginCrashSupervisor<T extends CrashSupervisedPlugin> {
         ...(parentUnresponsive ? { reason: "parent-unresponsive" } : {}),
         ts: Date.now(),
       });
-      if (parentUnresponsive) this.host.showCrashToast(loaded);
+      if (isPermanentReloadRefusal(error)) {
+        // A permission refusal, a missing plugin directory, or an invalid
+        // manifest fails identically on every retry; keep the original
+        // terminal behavior instead of churning the backoff.
+        if (parentUnresponsive) this.host.showCrashToast(loaded);
+        return;
+      }
+      // A transient reload failure (plugin init timeout, host exiting
+      // mid-load) must not leave the plugin down and unsupervised for the
+      // rest of the session, so keep the same bounded backoff running. The
+      // limit branch is what surfaces the give-up notice to the user.
+      const current = this.records.get(pluginId);
+      if (current && current.revision === revision) {
+        this.scheduleNextAttempt(loaded, current, parentUnresponsive);
+      }
     }
   }
 
@@ -243,4 +271,24 @@ export class PluginCrashSupervisor<T extends CrashSupervisedPlugin> {
   cancelAll(): void {
     for (const pluginId of [...this.records.keys()]) this.cancel(pluginId);
   }
+}
+
+/**
+ * Load failures that fail identically on every retry: permission refusals, a
+ * missing plugin directory, or an invalid manifest. Everything else — init
+ * timeouts, the host exiting mid-load, unknown transient faults — is retried
+ * under the bounded backoff so one flaky load cannot leave a plugin
+ * unsupervised for the rest of the session.
+ */
+function isPermanentReloadRefusal(error: unknown): boolean {
+  const code = (error as { code?: string | null } | null)?.code;
+  if (
+    code === "PERMISSION_DENIED" ||
+    code === "NOT_FOUND" ||
+    code === "PLUGIN_INVALID"
+  ) {
+    return true;
+  }
+  const message = error instanceof Error ? error.message : String(error);
+  return message.startsWith("PERMISSION_DENIED:") || message.startsWith("PLUGIN_INVALID");
 }

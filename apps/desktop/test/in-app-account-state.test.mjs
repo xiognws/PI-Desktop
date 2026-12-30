@@ -72,7 +72,7 @@ test("the settings card renders the signed-out reason", () => {
   // The decision lives in one place both surfaces can share, so the card asks it and
   // renders the answer instead of re-deriving "signed out" of its own.
   assert.match(card, /inAppProviderAdvice\(/);
-  assert.match(card, /t\("settings\.inAppProviderSignedOut", \{\s*reason:/);
+  assert.match(card, /t\("settings\.inAppProviderSignedOut", \{[^}]*reason:/);
   assert.match(advice, /input\.account\?\.state === "signed-out"/);
   assert.ok(
     !card.includes('account?.state === "unknown"'),

@@ -1,210 +1,11 @@
 /**
  * Official Enhancements (`pi.official-enhancements`) — plugin process.
  *
- * Composer suggestions, prompt enhancement, session titles, and optional
- * scoped memory. Memory has its own bounded persistence and lifecycle service;
- * this entry point only wires it to the existing panel and host tool API.
+ * Composer suggestions, prompt enhancement, and session titles.
  */
 
 "use strict";
-const { readFile, writeFile, rename, rm } = require("node:fs/promises");
-const { randomUUID } = require("node:crypto");
-const { join } = require("node:path");
-const { createMemoryService } = require("./memory/service.js");
-const { MEMORY_COMPRESSION_PROMPT, memoryTool } = require("./memory/prompts.js");
-const { verifySources } = require("./memory/compaction.js");
-const memoryDescriptor = require("./manifest.json").contributes.agentTools.find((tool) => tool.name === "memory");
-let memoryService = null;
-let memoryToolAvailable = false;
 
-let policyPublications = Promise.resolve();
-let registered = false;
-
-async function publishSessionContext(path, state, unloading) {
-  if (typeof pi.agent?.setSessionContext !== "function") return;
-  state.sessionInstructions = true;
-  let previous;
-  try {
-    previous = JSON.parse(await readFile(path, "utf8"));
-  } catch (error) {
-    if (error.code !== "ENOENT" && !(error instanceof SyntaxError)) throw error;
-  }
-  if (unloading) {
-    state.accessKey = previous?.accessKey;
-    return;
-  }
-  if (state.enabled && state.aiReadEnabled) {
-    const scopes = `${Number(state.userEnabled)}${Number(state.projectEnabled)}-`;
-    state.accessKey = typeof previous?.accessKey === "string" && previous.accessKey.startsWith(scopes)
-      && /^[01]{2}-[a-f0-9-]{36}$/.test(previous.accessKey) ? previous.accessKey : scopes + randomUUID();
-  }
-  try {
-    await pi.agent.setSessionContext(state.accessKey ?? null);
-  } catch (error) {
-    delete state.accessKey;
-    console.error("[official-enhancements] session context unavailable", error?.code);
-  }
-}
-
-function publishMemoryPolicyState(settings) {
-  const service = memoryService;
-  const publication = policyPublications.then(async () => {
-    const descriptor = service && memoryTool(settings, memoryDescriptor);
-    memoryToolAvailable = typeof pi.agent?.registerTool === "function";
-    try {
-      if (descriptor) {
-        await pi.agent.registerTool({ ...descriptor, execute: (args, ctx) => service.execute(args, ctx) });
-      } else if (registered) {
-        await pi.agent.unregisterTool("memory");
-      }
-      registered = Boolean(descriptor);
-    } catch (error) {
-      memoryToolAvailable = false;
-      console.error("[official-enhancements] memory tool unavailable", error?.code);
-    }
-    if (typeof pi.plugin.getDataPath !== "function") return;
-    const state = { enabled: Boolean(descriptor && memoryToolAvailable) };
-    if (state.enabled) {
-      for (const key of ["aiReadEnabled", "aiWriteEnabled", "userEnabled", "projectEnabled"]) state[key] = settings[key] === true;
-    }
-    const path = join(await pi.plugin.getDataPath(), "memory-policy.json");
-    await publishSessionContext(path, state, !service);
-    const temp = `${path}.${randomUUID()}.tmp`;
-    try {
-      await writeFile(temp, JSON.stringify(state), { flag: "wx", mode: 0o600 });
-      await rename(temp, path);
-    } finally {
-      await rm(temp, { force: true });
-    }
-  });
-  policyPublications = publication.catch((error) => {
-    console.error("[official-enhancements] memory policy publication failed", error?.code);
-  });
-  return publication;
-}
-
-function memory() {
-  if (!memoryService) throw Object.assign(new Error("Memory is unavailable. Reload the plugin."), { code: "MEMORY_UNAVAILABLE" });
-  return memoryService;
-}
-
-/**
- * Compactions per rolling minute.
- *
- * A level at its ceiling is a maintenance event, not a per-turn one, and each
- * compaction spends a completion from the same host budget the user's own
- * requests draw on. Two attempts a minute keeps the budget for the work the user
- * asked for while leaving room for a second write behind the first.
- */
-const MEMORY_COMPACTIONS_PER_MINUTE = 2;
-/** Completions the suggestion, title and enhancement paths may not spend. */
-const MEMORY_RESERVED_COMPLETIONS = 2;
-/**
- * Most replacements accepted from one compaction answer.
- *
- * A project level may answer with up to 100 entries, so this is a plausibility
- * ceiling, not a trimming point: an answer above it is rejected whole rather than
- * shortened, because a shortened list would be committed as if the memories it
- * left out had been compacted away.
- */
-const MEMORY_COMPACTIONS_MAX_ITEMS = 200;
-
-/**
- * The replacements a compaction answer carries, or `null`.
- *
- * Models wrap JSON in prose or a fence, so the text is scanned rather than
- * trusted. A shape this function cannot read is reported as an unreadable answer
- * rather than a refusal — the service turns that into
- * `MEMORY_COMPACTION_INVALID`, which is a different thing to "the level is
- * still full" and is what a caller needs to tell apart.
- */
-function parseMemoryReplacements(text) {
-  const raw = String(text ?? "").trim();
-  if (!raw) return null;
-  const fenced = /```(?:json)?\s*([\s\S]*?)```/i.exec(raw);
-  const body = fenced ? fenced[1].trim() : raw;
-  const start = body.search(/[[{]/);
-  if (start < 0) return null;
-  const end = Math.max(body.lastIndexOf("]"), body.lastIndexOf("}"));
-  if (end <= start) return null;
-  let parsed;
-  try {
-    parsed = JSON.parse(body.slice(start, end + 1));
-  } catch {
-    return null;
-  }
-  const items = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.memories) ? parsed.memories : null;
-  if (!items) return null;
-  // Never trim: a level's answer may legitimately carry up to 100 entries, and a
-  // silently shortened list would be committed as if the dropped memories had
-  // been compacted away. An implausibly long answer is rejected whole and the
-  // service reports it as unusable.
-  if (items.length > MEMORY_COMPACTIONS_MAX_ITEMS) return null;
-  return items.length ? items : null;
-}
-
-/**
- * Ask the plugin's own model to compact one memory level.
- *
- * The service decides when this runs, validates everything that comes back and
- * retires the old rows itself; this function only chooses a model, spends a
- * completion slot, and parses the answer. It sends the write that is waiting
- * along with the level — a compaction that cannot see what is about to be
- * stored cannot tell a duplicate from a fact — but never asks the model to
- * reproduce it, because that entry is stored verbatim afterwards.
- *
- * Failures throw the code the service reports: `MEMORY_COMPACTION_INVALID` for
- * an answer this build cannot read, `MEMORY_COMPACTION_FAILED` when no model
- * could be asked at all.
- */
-async function compactMemoryLevel({ scope, targetTotalLength, maxEntries, entries, pendingWrite, modelKey, beforeRequest }) {
-  if (!Array.isArray(entries) || entries.length === 0) {
-    throw Object.assign(new Error("Nothing to compact."), { code: "MEMORY_COMPACTION_INVALID" });
-  }
-  const models = await listModels();
-  // The model the memory page pins, then the plugin's usual chain: the
-  // conversation's own model, the one the last session used, whatever is enabled.
-  // A pinned model that is disabled or gone falls through instead of failing.
-  const resolved = await resolveCompletionModel(models, modelKey ?? "");
-  if (!resolved.modelKey) {
-    throw Object.assign(new Error("No model is available to compact memory."), { code: "MEMORY_COMPACTION_FAILED" });
-  }
-  await beforeRequest();
-  if (!takeCompletionSlot("memory", MEMORY_COMPACTIONS_PER_MINUTE)) {
-    throw Object.assign(new Error("Memory compaction is rate limited."), { code: "MEMORY_COMPACTION_FAILED" });
-  }
-  let result;
-  try {
-    result = await pi.agent.complete({
-      modelKey: resolved.modelKey,
-      // Compaction is mechanical rewriting: it must not spend a reasoning budget
-      // the user's own work may need a moment later.
-      thinkingLevel: "off",
-      system: MEMORY_COMPRESSION_PROMPT,
-      messages: [{
-        role: "user",
-        content: JSON.stringify({
-          scope,
-          budget: targetTotalLength,
-          maxEntries,
-          entries: entries.map(({ title, content }, index) => ({ source: index + 1, title: title ?? "", content })),
-          pendingWrite: { title: pendingWrite?.title ?? "", content: pendingWrite?.content ?? "" },
-        }),
-      }],
-    });
-  } catch (error) {
-    throw Object.assign(
-      new Error(`Memory compaction failed: ${error?.message ?? error}`),
-      { code: "MEMORY_COMPACTION_FAILED" },
-    );
-  }
-  const replacements = parseMemoryReplacements(result?.text);
-  if (!replacements) {
-    throw Object.assign(new Error("Memory compaction returned no usable memories."), { code: "MEMORY_COMPACTION_INVALID" });
-  }
-  verifySources(entries, replacements, pendingWrite);
-  return replacements;
-}
 
 /** Longest suggestion kept; the placeholder shows one line and ellipsizes. */
 const SUGGESTION_MAX_CHARS = 120;
@@ -592,6 +393,8 @@ async function readSessionModelKey() {
  * host still enforces the real limit; this only decides *who* gets skipped.
  */
 const HOST_COMPLETIONS_PER_MINUTE = 8;
+/** Kept free so a user-initiated completion never loses to background work. */
+const RESERVED_COMPLETIONS = 2;
 const completionBudget = { windowStart: 0, used: 0, byPurpose: Object.create(null) };
 
 function takeCompletionSlot(purpose, perPurposeLimit) {
@@ -601,10 +404,9 @@ function takeCompletionSlot(purpose, perPurposeLimit) {
     completionBudget.used = 0;
     completionBudget.byPurpose = Object.create(null);
   }
-  // A level at its ceiling is a write the user asked for, so compaction is the
-  // one purpose nobody else may starve: the suggestion, title and enhancement
-  // paths stop two slots short of the host's limit and leave them for it.
-  const reserved = purpose === "memory" ? 0 : MEMORY_RESERVED_COMPLETIONS;
+  // Suggestion, title and enhancement paths stop two slots short of the host's
+  // limit so a user-initiated request can still get through.
+  const reserved = RESERVED_COMPLETIONS;
   if (completionBudget.used >= HOST_COMPLETIONS_PER_MINUTE - reserved) return false;
   const usedByPurpose = completionBudget.byPurpose[purpose] ?? 0;
   if (usedByPurpose >= perPurposeLimit) return false;
@@ -1315,18 +1117,6 @@ async function onRendererCall(method, args) {
  * check a model and run the enhancement by hand.
  */
 const PANEL_CHANNELS = {
-  "memory.state": async () => ({ ...await memory().state(), toolAvailable: memoryToolAvailable, models: await listModels() }),
-  // The panel's switches are the only way memory is turned on or off, so this is
-  // where the extension's copy of the switch is republished — before the answer
-  "memory.settings": async (payload) => {
-    const state = await memory().updateSettings(payload?.partial);
-    await publishMemoryPolicyState(state.settings);
-    // The picker is fed from here too: a reply without the list would empty it
-    // the moment a switch is flipped.
-    return { ...state, toolAvailable: memoryToolAvailable, models: await listModels() };
-  },
-  "memory.save": async (payload) => ({ ...await memory().save(payload), toolAvailable: memoryToolAvailable }),
-  "memory.delete": async (payload) => ({ ...await memory().remove(payload), toolAvailable: memoryToolAvailable }),
   "enhancements.panelState": () => state(),
   "enhancements.saveSettings": async (payload) => {
     const saved = await writeSettings(payload ?? {});
@@ -1424,16 +1214,7 @@ async function registerCommands() {
  * spending completions.
  */
 async function onLoad() {
-  await memoryService?.dispose();
-  const loadedMemory = createMemoryService(pi, { compress: compactMemoryLevel });
-  memoryService = loadedMemory;
-  memoryToolAvailable = false;
-  try {
-    if (pi.plugin?.getDataPath) await publishMemoryPolicyState(await loadedMemory.settings());
-  } catch (error) {
-    console.error("[official-enhancements] memory initialization failed", error?.code);
-    await publishMemoryPolicyState({ enabled: false }).catch(() => {});
-  }
+  cachedSettings = null;
   cachedSettings = null;
   for (const key of capabilities) capabilityRevision[key] += 1;
   suggestedTurns.clear();
@@ -1480,11 +1261,6 @@ async function onUnload() {
   refreshing.clear();
   for (const key of capabilities) capabilityRevision[key] += 1;
   pendingTitleTurns.clear();
-  const closingMemory = memoryService;
-  memoryService = null;
-  memoryToolAvailable = false;
-  await closingMemory?.dispose();
-  await publishMemoryPolicyState({ enabled: false }).catch(() => {});
   suggestedTurns.clear();
   titledTurns.clear();
   titlesInFlight.clear();
@@ -1505,11 +1281,6 @@ async function onUnload() {
 }
 
 module.exports = {
-  async onSessionContext({ sessionId }, { signal }) {
-    if (!memoryToolAvailable || !memoryService) return;
-    const text = await memoryService.overview({ sessionId, signal });
-    if (typeof text === "string" && !signal.aborted) return { text };
-  },
   onLoad,
   onUnload,
   onPanelInvoke,

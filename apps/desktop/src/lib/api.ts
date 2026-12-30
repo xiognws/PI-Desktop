@@ -1,4 +1,4 @@
-import type { LanAdminAction, LanAdminView, LanCatalogChangedEvent, ReviewContextLines, ReviewContextResult, ReviewTurnsPage, ReviewChangesPage } from "@pi-desktop/shared";
+import type { AppFeatures, LanAdminAction, LanAdminView, LanCatalogChangedEvent, ReviewContextLines, ReviewContextResult, ReviewTurnsPage, ReviewChangesPage } from "@pi-desktop/shared";
 type ClipboardDirectoryPaste = {
   items: Array<{ kind: "directory"; path: string; name: string } | { kind: "file"; name: string }>;
   token: string | null;
@@ -122,6 +122,7 @@ import type {
   BuiltinSkillRecord,
   UserSkillInput,
   UserSkillRecord,
+  SubagentPrivateSkill,
   UserSubagentInput,
   UserSubagentRecord,
   SubagentDefinition,
@@ -178,6 +179,7 @@ import type {
   BrowserCookieImportResult,
   BrowserCookieImportStatus,
   ProxyRouteInfo,
+  AutotestWorkbenchSnapshot,
 } from "@pi-desktop/shared";
 import {
   defaultCommandShellForPlatform,
@@ -188,6 +190,8 @@ import {
   normalizeMode,
   normalizeNetworkProxy,
   normalizeNetworkPolicy,
+  isValidProviderRetryRules,
+  normalizeProviderRetryRules,
   normalizeSidebarModulePreferences,
   DEFAULT_FONT_SCALE,
   TYPOGRAPHY_AXES_VERSION,
@@ -566,8 +570,8 @@ export function normalizeSettings(settings: AppSettings): AppSettings {
     sessionAutoArchiveDays: resolveSessionAutoArchiveDays(settings.sessionAutoArchiveDays),
     // The default mode stays a builtin; user modes are chosen per session.
     defaultMode: normalizeBuiltinMode((settings as { defaultMode?: unknown }).defaultMode),
-    infiniteProviderRetry:
-      (settings as { infiniteProviderRetry?: unknown }).infiniteProviderRetry === true,
+    providerRetryRules: normalizeProviderRetryRules(settings.providerRetryRules),
+    infiniteProviderRetry: settings.infiniteProviderRetry === true,
     jevEnabled: (settings as { jevEnabled?: unknown }).jevEnabled === true,
     codemodeEnabled: (settings as { codemodeEnabled?: unknown }).codemodeEnabled === true,
     defaultCommandShell: isCommandShellId(
@@ -658,7 +662,6 @@ export function validateSettingsWrite(settings: AppSettings): AppSettings {
     codeFontFamily?: unknown;
     replyFontFamily?: unknown;
     chatContentMaxWidth?: unknown;
-    infiniteProviderRetry?: unknown;
     jevEnabled?: unknown;
     codemodeEnabled?: unknown;
     sidebarRunningIndicators?: unknown;
@@ -741,12 +744,10 @@ export function validateSettingsWrite(settings: AppSettings): AppSettings {
     }
   }
   if (
-    Object.prototype.hasOwnProperty.call(value, "infiniteProviderRetry") &&
-    typeof value.infiniteProviderRetry !== "boolean"
+    Object.prototype.hasOwnProperty.call(value, "providerRetryRules") &&
+    !isValidProviderRetryRules(value.providerRetryRules)
   ) {
-    throw Object.assign(new Error("infiniteProviderRetry is invalid"), {
-      errorCode: "INVALID_PARAMS",
-    });
+    throw Object.assign(new Error("providerRetryRules is invalid"), { errorCode: "INVALID_PARAMS" });
   }
   if (
     Object.prototype.hasOwnProperty.call(value, "jevEnabled") &&
@@ -773,6 +774,7 @@ export function validateSettingsWrite(settings: AppSettings): AppSettings {
     });
   }
   for (const key of [
+    "infiniteProviderRetry",
     "sessionContextDefaultOpen",
     "sidebarRunningIndicators",
     "sidebarRunningBadge",
@@ -909,6 +911,11 @@ function normalizePlansChangedEvent(value: unknown): PlanningStateEvent {
 
 export const api = {
   getVersion: () => invoke<AppVersionInfo>(IPC.invoke.appGetVersion),
+  /**
+   * Which optional surfaces this build carries. Read once: the main process
+   * resolves it at startup, so it cannot change while the window is open.
+   */
+  getFeatures: () => invoke<AppFeatures>(IPC.invoke.appGetFeatures),
   health: () => invoke<HostHealth>(IPC.invoke.appHealth),
   getOnboarding: () => invoke<OnboardingState>(IPC.invoke.appGetOnboarding),
   dismissOnboarding: () => invoke(IPC.invoke.appDismissOnboarding),
@@ -1230,13 +1237,22 @@ export const api = {
       IPC.invoke.inAppProvidersSetEnabled,
       input,
     ),
+  /**
+   * Re-probe one provider: cached credential dropped, gateway restarted, sign-in
+   * read again. Answers with the whole status list so the card re-renders from
+   * one shape regardless of which row asked.
+   */
+  refreshInAppProvider: (input: { providerId: string }) =>
+    invoke<{ providers: import("./in-app-credits").InAppProviderSurface[] }>(
+      IPC.invoke.inAppProvidersRefresh,
+      input,
+    ),
   createProvider: (input: ProviderCreateInput) =>
     invoke<{ provider: ProviderPublic }>(IPC.invoke.providersCreate, input),
   updateProvider: (input: ProviderUpdateInput) =>
-    invoke<{ provider: ProviderPublic | null }>(
-      IPC.invoke.providersUpdate,
-      input,
-    ),
+    invoke<{ provider: ProviderPublic | null }>(IPC.invoke.providersUpdate, input),
+  setModelContextPercent: (input: { providerId: string; modelId: string; percent: number }) =>
+    invoke<{ provider: ProviderPublic }>(IPC.invoke.providersSetModelContextPercent, input),
   deleteProvider: (id: string) => invoke(IPC.invoke.providersDelete, id),
   /**
    * Set or clear one provider's API key. The only write a plugin-declared row
@@ -1405,6 +1421,12 @@ export const api = {
       id,
       replacementId,
     }),
+  /**
+   * Knowledge base RPC. Mirrors the host's `knowledge.*` methods so the
+   * renderer never hard-codes a per-method channel.
+   */
+  knowledgeCall: <T>(method: string, params?: unknown) =>
+    invoke<T>(IPC.invoke.knowledgeCall, { method, params }),
   cloneProject: (url: string) =>
     invoke<{ workspace: ProjectWorkspace | null; canceled?: boolean }>(
       IPC.invoke.projectClone,
@@ -1621,7 +1643,7 @@ export const api = {
     invoke<{ plugin?: PluginSummary }>(IPC.invoke.pluginSetScope, { id, scope }),
 
   // --- MCP servers the user owns -------------------------------------------
-  listMcpServers: (query?: AgentCapabilityQuery) =>
+  listMcpServers: (query?: AgentCapabilityQuery & { catalogOnly?: boolean }) =>
     invoke<{ servers: McpServerRecord[]; statuses: McpServerStatus[] }>(
       IPC.invoke.mcpList,
       query,
@@ -1795,6 +1817,8 @@ export const api = {
       diagnostics: string[];
       projectPath: string | null;
     }>(IPC.invoke.subagentCatalog, query),
+  previewSubagentSkill: (sourceKind: "file" | "dir") =>
+    invoke<{ canceled: true } | { skill: SubagentPrivateSkill }>(IPC.invoke.subagentSkillPreview, { sourceKind }),
   createUserSubagent: (subagent: UserSubagentInput) =>
     invoke<{ subagent: UserSubagentRecord }>(IPC.invoke.subagentCreate, subagent),
   updateUserSubagent: (id: string, subagent: Omit<UserSubagentInput, "id">) =>
@@ -1855,6 +1879,56 @@ export const api = {
    */
   listPluginViews: () => invoke<PluginViewMeta[]>(IPC.invoke.pluginViews),
   ...createPluginViewApi(invoke),
+  /**
+   * The AutoTest surface composite: main owns the workbench view and the
+   * service behind it, the renderer only says "show it here" and "hide it".
+   * `attach` brings the service up when it is stopped — opening the interface
+   * is itself the first use, exactly as opening the old window was.
+   */
+  autotestWorkbenchStatus: () =>
+    invoke<AutotestWorkbenchSnapshot>(IPC.invoke.autotestWorkbenchStatus),
+  /**
+   * `theme` is the window's resolved palette: the workbench page is a separate
+   * process and cannot read the shell's `data-theme`, so the surface forwards it
+   * and main hands it to the page.
+   */
+  autotestWorkbenchAttach: (payload?: { theme?: "light" | "dark" }) =>
+    invoke<AutotestWorkbenchSnapshot>(IPC.invoke.autotestWorkbenchAttach, payload),
+  autotestWorkbenchDetach: () => invoke<void>(IPC.invoke.autotestWorkbenchDetach),
+  autotestWorkbenchBounds: (bounds: {
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+  }) => invoke<void>(IPC.invoke.autotestWorkbenchBounds, bounds),
+  autotestWorkbenchRestart: () =>
+    invoke<AutotestWorkbenchSnapshot>(IPC.invoke.autotestWorkbenchRestart),
+  /**
+   * The workbench's own navigation lives inside its page; the surface draws the
+   * menu in its sidebar instead, so it needs to read where the page is and to
+   * send it somewhere.
+   */
+  autotestWorkbenchLocation: () => invoke<{ path: string }>(IPC.invoke.autotestWorkbenchLocation),
+  autotestWorkbenchFetch: (path: string) =>
+    invoke<{ status: number; body: string }>(IPC.invoke.autotestWorkbenchFetch, { path }),
+  /** AutoTest RPC answered by host-core. */
+  autotestCall: <T = unknown>(method: string, params: Record<string, unknown> = {}) =>
+    invoke<T>(IPC.invoke.autotestCall, { method, params }),
+  autotestWorkbenchNavigate: (path: string) =>
+    invoke<{ path: string }>(IPC.invoke.autotestWorkbenchNavigate, { path }),
+  autotestWorkbenchOpenWindow: () => invoke<void>(IPC.invoke.autotestWorkbenchOpenWindow),
+  /**
+   * The workbench hands a text fragment to the main window's composer: text
+   * only, and anything that is not a string is dropped — this message crosses
+   * a window boundary, so the sender is not assumed to be well behaved.
+   */
+  onAutotestContext: (listener: (payload: { text: string }) => void) => {
+    if (!window.piDesktop?.on) return () => undefined;
+    return window.piDesktop.on(IPC.event.autotestContextInsert, (payload) => {
+      const text = (payload as { text?: unknown })?.text;
+      if (typeof text === "string" && text.length > 0) listener({ text });
+    });
+  },
   marketRefresh: (force = true) =>
     invoke<{
       providerId: string;
@@ -2033,7 +2107,7 @@ export const api = {
    * The merged `/` source. `mode` asks for that mode's private skills too, so a
    * mode switch in the composer shows the skills the new mode actually offers.
    */
-  composerCommands: (query?: { mode?: string; sessionId?: string }) =>
+  composerCommands: (query?: { mode?: string; sessionId?: string; skillsOnly?: boolean }) =>
     invoke<{ commands: ComposerCommand[] }>(
       IPC.invoke.composerCommands,
       query,
@@ -2066,6 +2140,10 @@ export const api = {
     invoke<{ behavior: CloseBehavior }>(IPC.invoke.closeBehaviorSet, {
       behavior,
     }),
+  getHardwareAccelerationDisabled: () =>
+    invoke<{ disabled: boolean }>(IPC.invoke.appHardwareAccelerationGet),
+  setHardwareAccelerationDisabled: (disabled: boolean) =>
+    invoke<{ disabled: boolean }>(IPC.invoke.appHardwareAccelerationSet, { disabled }),
   markLifecycleDialogRendererReady: () =>
     invoke<{ ready: boolean }>(IPC.invoke.lifecycleDialogReady),
   respondLifecycleDialog: (requestId: string, choice: LifecycleDialogChoice) =>

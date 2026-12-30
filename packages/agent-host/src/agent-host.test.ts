@@ -207,6 +207,45 @@ describe("Host-owned delivery previews", () => {
   });
 });
 
+describe("Principal revocation", () => {
+  const start = (host: AgentHost, principal: Principal, text: string) =>
+    host.startTurn(principal, { sessionId: "s1", admission: "queue", input: { text }, context: { requestId: text } });
+
+  it("cancels only the revoked principal's queued turns and leaves the running turn alone", async () => {
+    const { host, runtime, received } = build();
+    const running = await start(host, controller, "running");
+    const mine = await start(host, controller, "mine");
+    const other = await start(host, owner, "other");
+    await host.revokePrincipal(controller.subject);
+    expect(host.getTurn(mine.turn.id).status).toBe("canceled");
+    expect(host.getTurn(other.turn.id)).toMatchObject({ status: "queued", queuePosition: 1 });
+    expect(host.getTurn(running.turn.id).status).toBe("running");
+    expect(runtime.aborts).toEqual([]);
+    expect(received.filter((event) => event.kind === "turn.canceled")).toHaveLength(1);
+    await expect(start(host, controller, "late")).rejects.toMatchObject({ code: "FORBIDDEN" });
+  });
+
+  it("cancels a turn whose admission was in flight when the principal was revoked", async () => {
+    const store = new MemoryQueueStore();
+    const { host } = build({ queueStore: store });
+    await start(host, owner, "running");
+    let release!: () => void;
+    let reached!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const pushing = new Promise<void>((resolve) => { reached = resolve; });
+    const push = store.push.bind(store);
+    store.push = async (record) => { reached(); await gate; return push(record); };
+    const admitted = start(host, controller, "in flight");
+    await pushing;
+    const revoked = host.revokePrincipal(controller.subject);
+    release();
+    const { turn } = await admitted;
+    await revoked;
+    expect(host.getTurn(turn.id).status).toBe("canceled");
+    expect(await store.listAll()).toEqual([]);
+  });
+});
+
 describe("Transcript message reservations", () => {
   it("protects queued steering identities from client message reuse", async () => {
     const steeringId = "550e8400-e29b-41d4-a716-4466554400f1";
@@ -1045,6 +1084,93 @@ describe("AgentHost turns", () => {
     await expect(host.enqueueTurn(owner, params)).rejects.toMatchObject({ code: "AGENT_BUSY" });
     expect(runtime.prompts).toHaveLength(1);
     expect(JSON.parse(JSON.stringify(params))[TRUSTED_BACKGROUND_CONTINUATION]).toBeUndefined();
+  });
+
+  it.each(["draft", "row"])("starts an immediate %s while ordinary FIFO waits for background results", async (source) => {
+    const { host, runtime } = build();
+    (runtime as RuntimePort).isWaitingForResults = () => true;
+    const input = (text: string) => ({ sessionId: "s1", input: { text }, context: { requestId: text } });
+    await host.enqueueTurn(owner, input("later"));
+    if (source === "draft") {
+      await host.enqueueTurn(owner, input("now"), "send-now");
+    } else {
+      const row = await host.enqueueTurn(owner, input("now"));
+      await host.prioritizeTurn(owner, row.turn.id);
+    }
+    await vi.waitFor(() => expect(runtime.prompts).toHaveLength(1));
+    expect(runtime.prompts[0]).toMatchObject({ content: "now", immediateSend: true });
+    host.ingest(envelope("s1", "rt_1", { type: "agent_start" }));
+    await host.enqueueTurn(owner, input("also now"), "send-now");
+    await vi.waitFor(() => expect(runtime.steers).toHaveLength(1));
+    expect(runtime.steers[0]).toMatchObject({ content: "also now", turnId: "rt_1" });
+    expect(host.queueEntries("s1").map(row => row.content)).toContain("later");
+  });
+
+  it("does not pass immediate-send semantics for a non-paired boundary promotion", async () => {
+    const { host, runtime } = build();
+    (runtime as RuntimePort).isWaitingForResults = () => true;
+    const input = (text: string) => ({ sessionId: "s1", input: { text }, context: { requestId: text } });
+    await host.enqueueTurn(owner, input("later"));
+    const row = await host.enqueueTurn(owner, input("now"));
+    await host.prioritizeTurn(controller, row.turn.id);
+    await vi.waitFor(() => expect(runtime.prompts).toHaveLength(1));
+    expect(runtime.prompts[0]).toMatchObject({ content: "now" });
+    expect(runtime.prompts[0]?.immediateSend).toBeUndefined();
+  });
+
+  it("promotes a Goal send-now draft and still runs its acceptance callback", async () => {
+    const { host, runtime } = build();
+    (runtime as RuntimePort).isWaitingForResults = () => true;
+    await host.enqueueTurn(owner, { sessionId: "s1", input: { text: "later" }, context: { requestId: "later" } });
+    const acceptedGoal = vi.fn(async () => {});
+    const result = await host.enqueueTurn(owner, {
+      sessionId: "s1", input: { text: "goal now", startGoal: true }, context: { requestId: "goal" },
+    }, { sendNow: true, onQueued: acceptedGoal });
+    expect(result.accepted).toBe(true);
+    expect(acceptedGoal).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => expect(runtime.prompts).toHaveLength(1));
+    expect(runtime.prompts.map(prompt => prompt.content)).toEqual(["goal now"]);
+    expect(runtime.prompts[0]).toMatchObject({ content: "goal now", startGoal: true });
+    expect(runtime.prompts[0]?.immediateSend).toBeUndefined();
+    expect(host.queueEntries("s1").map(row => [row.content, row.priority])).toEqual([["later", undefined]]);
+  });
+
+  it("reports a degraded promotion when its storage write fails", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const queueStore = Object.assign(new MemoryQueueStore(), {
+        async prioritize() { throw new Error("store unavailable"); },
+      });
+      const changes: string[] = [];
+      const { host, runtime } = build({ queueStore, onQueueChange: id => changes.push(id) });
+      (runtime as RuntimePort).isWaitingForResults = () => true;
+      const result = await host.enqueueTurn(owner, {
+        sessionId: "s1", input: { text: "saved" }, context: { requestId: "saved" },
+      }, "send-now");
+      expect(result).toMatchObject({ accepted: true, promotion: "degraded" });
+      expect(changes).toContain("s1");
+      expect(host.queueEntries("s1").map(row => [row.content, row.priority])).toEqual([["saved", undefined]]);
+      expect(runtime.prompts).toHaveLength(0);
+      expect(warn).toHaveBeenCalledWith("Draft saved but immediate promotion failed", {
+        sessionId: "s1", turnId: expect.any(String), reason: "store unavailable",
+      });
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it("continues FIFO after a failed start without marking ordinary prompts immediate", async () => {
+    const { host, runtime } = build();
+    let waiting = true;
+    (runtime as RuntimePort).isWaitingForResults = () => waiting;
+    for (const text of ["fails", "next"]) {
+      await host.enqueueTurn(owner, { sessionId: "s1", input: { text }, context: { requestId: text } });
+    }
+    runtime.failNext = true;
+    waiting = false;
+    host.kick("s1");
+    await vi.waitFor(() => expect(runtime.prompts.map(row => row.content)).toEqual(["next"]));
+    expect(runtime.prompts[0]?.immediateSend).toBeUndefined();
   });
 
   it("only trusted delivery passes waiting FIFO and keeps its permission policy", async () => {

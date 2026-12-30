@@ -1,9 +1,16 @@
 import { copyFile, mkdir, readFile, stat } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
+import { LOCAL_WINDOWS_OUTPUT_DIR } from "./build-desktop-release-paths.mjs";
 
 const scriptPath = fileURLToPath(import.meta.url);
 const repositoryRoot = resolve(dirname(scriptPath), "..");
+
+/**
+ * Local build output root, expressed relative to this repository so a custom
+ * `rootDir` still resolves to its own `apps/desktop/out/release` tree.
+ */
+const LOCAL_OUTPUT_DIRNAME = relative(repositoryRoot, LOCAL_WINDOWS_OUTPUT_DIR);
 
 /** Architectures the Linux release matrix publishes. */
 export const LINUX_RELEASE_ARCHES = ["x64", "arm64"];
@@ -53,10 +60,11 @@ export async function exportLinuxAsar({
     sourcePath ??
     join(
       rootDir,
-      `apps/desktop/release/${linuxUnpackedDirName(releaseArch)}/resources/app.asar`,
+      LOCAL_OUTPUT_DIRNAME,
+      linuxUnpackedDirName(releaseArch),
+      "resources/app.asar",
     );
-  const destinationDirectory =
-    outputDir ?? join(rootDir, "apps/desktop/release");
+  const destinationDirectory = outputDir ?? join(rootDir, LOCAL_OUTPUT_DIRNAME);
   const sourceStats = await stat(source).catch(() => null);
   if (!sourceStats?.isFile()) {
     throw new Error(`Linux ASAR source not found: ${source}`);

@@ -15,7 +15,7 @@ pub(crate) use std::path::{Path, PathBuf};
 // inherited Windows PowerShell default (ADR 0456), which the fork had
 // numbered v48 before sharing the range with upstream.
 /// Current SQLite schema version.
-pub const SCHEMA_VERSION: i64 = 49;
+pub const SCHEMA_VERSION: i64 = 52;
 
 /// Absolute approval deadline for a newly submitted Plan or Goal proposal.
 pub const PLAN_APPROVAL_TIMEOUT_MS: i64 = 30 * 60 * 1000;
@@ -27,6 +27,7 @@ mod backup;
 mod completion_report_migration;
 mod context_strategy_migration;
 mod epoch_migration;
+mod knowledge_migration;
 mod legacy_database_file;
 mod legacy_goal_migration;
 mod memory_store_migration;
@@ -34,9 +35,11 @@ mod migrations;
 mod mode_run_elapsed_migration;
 mod mode_runs_migration;
 mod model;
+mod model_credits_migration;
 mod model_discovery_migration;
 mod plugin_providers_migration;
 mod project_groups;
+mod project_memory_migration;
 mod project_ownership;
 mod project_path_migration;
 mod ptc_migration;
@@ -90,6 +93,13 @@ pub fn now_ms() -> i64 {
     chrono::Utc::now().timestamp_millis()
 }
 
+/// Canonical path of the host's single SQLite database inside `data_dir`.
+///
+/// Callers that only need the file (not a `Database` handle) use this so the
+/// name stays defined in one place.
+pub fn database_file_path(data_dir: &std::path::Path) -> std::path::PathBuf {
+    data_dir.join(legacy_database_file::DATABASE_FILE)
+}
 /// Parse an RFC3339 timestamp into epoch ms, falling back to `now`.
 pub fn ts_to_ms(value: &str) -> i64 {
     chrono::DateTime::parse_from_rfc3339(value)

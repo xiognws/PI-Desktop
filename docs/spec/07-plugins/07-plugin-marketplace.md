@@ -467,6 +467,17 @@ unless it satisfies all of:
 | `raw.githubusercontent.com` | Catalog and repository-hosted packages |
 | `codeload.github.com` | Repository archive downloads |
 | `cnb.cool` | Mirror catalog and mirrored assets |
+| `gh-proxy.com` | Reverse proxy wrapper for allowlisted GitHub package URLs only |
+
+GitHub-hosted package URLs are wrapped as `https://gh-proxy.com/<original https github url>`
+before the request leaves the machine, because direct GitHub connections fail in
+some networks. The proxy is allowed only when the embedded upstream is an HTTPS
+URL on one of the GitHub hosts in the table above; an arbitrary upstream such as
+`https://gh-proxy.com/https://evil.test/x.piplug` is still rejected with
+`PLUGIN_MARKET_UNTRUSTED_HOST`, as are embedded credentials and nested proxy
+wrappers. Non-GitHub URLs keep their original host. Redirects are re-checked
+with the same rule, and the downloaded bytes must still match the catalog's
+sha256 and size.
 
 Redirects are restricted to HTTPS and re-checked: the effective URL after
 redirection must satisfy the same rules as the initial URL. A custom or

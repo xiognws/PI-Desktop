@@ -4,6 +4,7 @@ import {
   type AskToolResolution,
   type PlanResolveRequest,
 } from "@pi-desktop/shared";
+import { saveAutotestSidebarCollapsed } from "../../lib/surface-preferences";
 import { api } from "../../lib/api";
 import {
   dropAskDraft as removeAskDraft,
@@ -59,6 +60,9 @@ export function createInteractionSlice({
   | "dropStalePluginPages"
   | "openSettings"
   | "closeSettings"
+  | "setAutotestSidebarCollapsed"
+  | "setAutotestService"
+  | "setAutotestRoute"
   | "setSettingsTab"
   | "setSettingsAnchor"
   | "canNavBack"
@@ -179,6 +183,18 @@ export function createInteractionSlice({
         settingsTabNonce: state.settingsTabNonce + 1,
       }));
     },
+    setAutotestSidebarCollapsed: (collapsed) => {
+      saveAutotestSidebarCollapsed(collapsed);
+      set({ autotestSidebarCollapsed: collapsed });
+    },
+    setAutotestService: (service) => set({ autotestService: service }),
+    setAutotestRoute: (route) =>
+      set((state) => ({
+        autotestRoute: {
+          ...(state.autotestRoute ?? { projectId: "", view: "", projectName: "" }),
+          ...route,
+        },
+      })),
     openSettings: (requested) => {
       if (requested !== undefined) {
         get().setSettingsTab(requested);

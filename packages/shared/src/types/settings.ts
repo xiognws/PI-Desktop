@@ -77,6 +77,8 @@ export type AppSettings = {
   /** Granted native application control (ADR 0342); off and unbound by default. */
   computerUse?: import("../computer-use.js").ComputerUseSettings;
   defaultMode: Mode;
+  /** Extra retry conditions per provider. Absent or empty preserves the default policy. */
+  providerRetryRules?: import("../provider-retry-rules.js").ProviderRetryRule[];
   /**
    * Keep retryable provider/network failures retrying until the request succeeds.
    * Absent and false use the bounded ten-retry policy.
@@ -84,6 +86,13 @@ export type AppSettings = {
   infiniteProviderRetry?: boolean;
   /** Opt-in local background result delivery; absent means disabled. */
   backgroundJobContinuationEnabled?: boolean;
+  /**
+   * Re-spawn background tasks and re-run interrupted subagent delegations the
+   * previous session left running when the app starts. Absent and true
+   * auto-resume; the interrupted settlement (reports + notifications) happens
+   * regardless.
+   */
+  backgroundJobAutoResumeEnabled?: boolean;
   /** Allow Agent mode to call TypeSafe Jev for explicit structured classifications. */
   jevEnabled?: boolean;
   /**
@@ -133,15 +142,15 @@ export type AppSettings = {
   smartModeDelegateToSub?: boolean;
   /** Configured command shell for the agent Bash protocol tool. */
   defaultCommandShell?: CommandShellId;
-  /** @deprecated Retained for one-time migration into pi.prompt-enhancement. */
+  /** @deprecated Legacy host key; the retired bundled prompt-enhancement plugin read it once at first load. */
   promptEnhancementCustomTemplate?: boolean;
-  /** @deprecated Retained for one-time migration into pi.prompt-enhancement. */
+  /** @deprecated Legacy host key; the retired bundled prompt-enhancement plugin read it once at first load. */
   promptEnhancementUserTemplate?: string;
-  /** @deprecated Retained for one-time migration into pi.prompt-enhancement. */
+  /** @deprecated Legacy host key; the retired bundled prompt-enhancement plugin read it once at first load. */
   promptEnhancementProviderId?: string;
-  /** @deprecated Retained for one-time migration into pi.prompt-enhancement. */
+  /** @deprecated Legacy host key; the retired bundled prompt-enhancement plugin read it once at first load. */
   promptEnhancementModelId?: string;
-  /** @deprecated Retained for one-time migration into pi.prompt-enhancement. */
+  /** @deprecated Legacy host key; the retired bundled prompt-enhancement plugin read it once at first load. */
   promptEnhancementThinkingLevel?: ThinkingLevel;
   defaultPermissionMode?: GlobalPermissionMode;
   theme: ThemePreference;
@@ -256,6 +265,17 @@ export type AppSettings = {
    */
   contextCompaction?: ContextCompactionSettings;
   contextStrategy?: string;
+  /**
+   * Tool-result content controls, applied before a request is sent.
+   * All three default to on, which is how the pipeline already behaved,
+   * so upgrading never silently removes the protection. A same-named env
+   * var still overrides the stored value for a host that needs to force one.
+   */
+  toolResultElision?: boolean;
+  /** Bound a single tool result by character count. */
+  toolResultBounding?: boolean;
+  /** Fold a tool result that repeats an earlier one with the same call. */
+  toolResultDedup?: boolean;
   /** User overrides for the shared application shortcut map. */
   keybindings?: KeybindingOverrides;
   /** Unlocks the devtools console (settings button, F12, macOS View menu). */

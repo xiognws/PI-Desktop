@@ -5630,3 +5630,38 @@ See ADR 0344.
   error-banner retry) show a confirmation dialog naming the permanent loss
   before dispatching; Cancel leaves transcript and artifacts untouched.
 - See [ADR: Remove answer versions](../../adr/remove-answer-revisions.md).
+
+## 2026-12-29 — One RACP contract for every client (D696)
+
+- Amend D373, D374, D375 and D448: the WebUI, the native app and Desktop use
+  `RACP-WS` `1.1`, an additive version without profiles. Desktop becomes a Host.
+  The WebUI's private REST and SSE surface ends with its migration, and
+  `RACP-HTTP` is reserved.
+- New devices, including LAN browsers and public password sign-ins, receive
+  `owner` by default. Existing devices move to the nearest role until
+  upgraded on Desktop. The product owner accepted the plaintext LAN browser risk.
+- Provider secrets become writable by an `owner` and are never readable.
+- The 28 desktop-shell channels and 6 retired mode channels get no operation.
+- See [ADR: Unified control](../../adr/racp-unified-control.md).
+
+## 2026-12-29 — Noise channel for native clients (D697)
+
+- Native clients authenticate the Host by a key from the pairing QR code and send
+  their token only inside `Noise_NK`. There is no plaintext fallback. Rotating
+  the Host key revokes the devices paired through it.
+- See [ADR: Native secure channel](../../adr/racp-native-secure-channel.md).
+
+## 2026-12-29 — Subagent budgets and the parent delegation sweep (D698)
+
+- Amend D328, ADR 0253 and ADR 0166: a subagent gets no turn limit, but it does
+  get two total budgets — `250` tool calls and `30 min` wall clock by default,
+  raisable per delegation and clamped to `800` calls / `90 min`. A missing,
+  non-positive or non-finite request falls back to the default.
+- Crossing either budget aborts the run and fails it as
+  `SUBAGENT_BUDGET_EXCEEDED`, keeping the partial report so work already done
+  survives. A delegate inside its budget is left alone.
+- The parent audits running delegations once every `60 s`, reports
+  `delegationId`/`agentName`/`toolCalls`/`elapsedMs`/`overBudget`/
+  `overHardCeiling`/`stoppedBySweep`, and aborts anything past the hard ceiling.
+  One timer per runtime, self-disarming when nothing runs and cleared on dispose.
+- See [ADR: Subagent budget and parent sweep](../../adr/0480-subagent-budget-and-parent-sweep.md).

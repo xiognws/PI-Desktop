@@ -187,6 +187,23 @@ test("Advisor is temporarily not bundled", () => {
   assert.equal(existsSync(resolve("resources/plugins/pi.advisor")), false);
 });
 
+test("the cloud memory plugin is no longer bundled", () => {
+  // The built-in `memory` tool (host-core SQLite) is the only memory channel.
+  // This plugin registered a second, cloud-backed one; it never worked without
+  // `MEMCODE_API_KEY`, so shipping it only advertised a dead capability.
+  // host-core drops the stale registry row through `drop_missing_builtin`.
+  assert.equal(existsSync(resolve("resources/plugins/in.memcode.memory")), false);
+});
+
+test("the ThinkRail spec plugin is no longer bundled", () => {
+  // SPEC tooling moved out of the shipped build: the plugin registered
+  // `spec_*` agent tools that the orchestrator gate kept, and its spec store
+  // wrote into the workspace even when no project opted in.
+  // host-core drops the stale registry row through `drop_missing_builtin`.
+  assert.equal(existsSync(resolve("resources/plugins/pi.thinkrail")), false);
+});
+
+
 test("bundled plugins are packaged and located at runtime", () => {
   assert.ok(
     packageJson.build.extraResources.some(

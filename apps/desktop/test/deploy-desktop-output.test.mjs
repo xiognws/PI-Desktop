@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -23,7 +23,7 @@ test("default deployment is D:\\PiExe with PI-Workspace.exe", () => {
   assert.equal(WINDOWS_EXECUTABLE_NAME, "PI-Workspace.exe");
 });
 
-test("deploys only PI-Workspace.exe and removes stale outputs", async () => {
+test("deploys only PI-Workspace.exe and leaves unrelated destination files intact", async () => {
   await withTempDir(async (root) => {
     const sourceDir = path.join(root, "release");
     const destDir = path.join(root, "PiExe");
@@ -34,7 +34,8 @@ test("deploys only PI-Workspace.exe and removes stale outputs", async () => {
     await writeFile(path.join(sourceDir, "Pi-Workspace-Portable-1.0.0.zip"), "zip");
 
     await mkdir(destDir, { recursive: true });
-    await writeFile(path.join(destDir, "stale.txt"), "old");
+    await writeFile(path.join(destDir, "keep-me.txt"), "user data");
+    await writeFile(path.join(destDir, "PI-Workspace1.exe"), "older-user-copy");
 
     const result = await deployWindowsOutput({
       sourceDir,
@@ -44,11 +45,85 @@ test("deploys only PI-Workspace.exe and removes stale outputs", async () => {
     assert.equal(result.status, "deployed");
     assert.equal(result.artifact, "PI-Workspace.exe");
     assert.equal(await readFile(path.join(destDir, "PI-Workspace.exe"), "utf8"), "portable");
-    assert.deepEqual(await readdir(destDir), ["PI-Workspace.exe"]);
+
+    // Core guarantee: files the user put there survive untouched.
+    assert.equal(await readFile(path.join(destDir, "keep-me.txt"), "utf8"), "user data");
+    assert.equal(
+      await readFile(path.join(destDir, "PI-Workspace1.exe"), "utf8"),
+      "older-user-copy",
+    );
+    assert.deepEqual((await readdir(destDir)).sort(), [
+      "PI-Workspace.exe",
+      "PI-Workspace1.exe",
+      "keep-me.txt",
+    ]);
   });
 });
 
-test("skips deployment when the destination is occupied", async () => {
+test("replaces an existing PI-Workspace.exe with the new build", async () => {
+  await withTempDir(async (root) => {
+    const sourceDir = path.join(root, "release");
+    const destDir = path.join(root, "PiExe");
+    await mkdir(sourceDir, { recursive: true });
+    await mkdir(destDir, { recursive: true });
+    await writeFile(path.join(sourceDir, "PI-Workspace.exe"), "new-build");
+    await writeFile(path.join(destDir, "PI-Workspace.exe"), "old-build");
+    await writeFile(path.join(destDir, "keep-me.txt"), "user data");
+
+    const result = await deployWindowsOutput({ sourceDir, destDir, log: () => {} });
+
+    assert.equal(result.status, "deployed");
+    assert.equal(await readFile(path.join(destDir, "PI-Workspace.exe"), "utf8"), "new-build");
+    assert.equal(await readFile(path.join(destDir, "keep-me.txt"), "utf8"), "user data");
+    // The temporary sibling is cleaned up, no leftovers next to the binary.
+    assert.deepEqual((await readdir(destDir)).sort(), ["PI-Workspace.exe", "keep-me.txt"]);
+  });
+});
+
+test("fails clearly when the source executable is missing and keeps the destination intact", async () => {
+  await withTempDir(async (root) => {
+    const sourceDir = path.join(root, "missing");
+    const destDir = path.join(root, "PiExe");
+    await mkdir(sourceDir, { recursive: true });
+    await mkdir(destDir, { recursive: true });
+    await writeFile(path.join(destDir, "PI-Workspace.exe"), "old-build");
+    await writeFile(path.join(destDir, "keep-me.txt"), "user data");
+
+    const logs = [];
+    const result = await deployWindowsOutput({
+      sourceDir,
+      destDir,
+      log: (message) => logs.push(message),
+    });
+
+    assert.equal(result.status, "skipped");
+    assert.equal(result.reason, "no-output");
+    assert.match(logs.join("\n"), /No PI-Workspace\.exe build output found/);
+    assert.match(logs.join("\n"), new RegExp(sourceDir.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&")));
+
+    // Destination is untouched.
+    assert.equal(await readFile(path.join(destDir, "PI-Workspace.exe"), "utf8"), "old-build");
+    assert.equal(await readFile(path.join(destDir, "keep-me.txt"), "utf8"), "user data");
+    assert.deepEqual((await readdir(destDir)).sort(), ["PI-Workspace.exe", "keep-me.txt"]);
+  });
+});
+
+test("creates the destination directory when it does not exist yet", async () => {
+  await withTempDir(async (root) => {
+    const sourceDir = path.join(root, "release");
+    const destDir = path.join(root, "new", "PiExe");
+    await mkdir(sourceDir, { recursive: true });
+    await writeFile(path.join(sourceDir, "PI-Workspace.exe"), "portable");
+
+    const result = await deployWindowsOutput({ sourceDir, destDir, log: () => {} });
+
+    assert.equal(result.status, "deployed");
+    assert.ok((await stat(destDir)).isDirectory());
+    assert.equal(await readFile(path.join(destDir, "PI-Workspace.exe"), "utf8"), "portable");
+  });
+});
+
+test("skips deployment when the destination path is occupied by a file", async () => {
   await withTempDir(async (root) => {
     const sourceDir = path.join(root, "release");
     const destDir = path.join(root, "PiExe");

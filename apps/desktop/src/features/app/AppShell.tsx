@@ -42,6 +42,16 @@ const PluginPage = lazy(() =>
     default: module.PluginPage,
   })),
 );
+const KnowledgePage = lazy(() =>
+  import("../../pages/KnowledgePage").then((module) => ({
+    default: module.KnowledgePage,
+  })),
+);
+const AutotestPage = lazy(() =>
+  import("../../pages/AutotestPage").then((module) => ({
+    default: module.AutotestPage,
+  })),
+);
 const PluginsPage = lazy(() =>
   import("../../pages/PluginsPage").then((module) => ({
     default: module.PluginsPage,
@@ -99,6 +109,7 @@ export function AppShell() {
     sidebarToggleShortcut,
     workPanelToggleTooltip,
     requestedWorkPanelWidth,
+    commitWidth,
   } = useAppShellRuntime();
   const pluginViewRef = useAppStore((s) => s.pluginViewRef);
   const [toastAnchor, setToastAnchor] = useState<HTMLElement | null>(null);
@@ -283,6 +294,14 @@ export function AppShell() {
                   <div className="route-surface route-page">
                     <PluginsPage />
                   </div>
+                ) : page === "autotest" ? (
+                  <div className="route-surface route-page">
+                    <AutotestPage overlaysOpen={searchOpen} />
+                  </div>
+                ) : page === "knowledge" ? (
+                  <div className="route-surface route-page">
+                    <KnowledgePage />
+                  </div>
                 ) : page === "pluginView" ? (
                   <div className="route-surface route-page">
                     <PluginPage viewRef={pluginViewRef} searchOpen={searchOpen} />
@@ -318,6 +337,8 @@ export function AppShell() {
                   finishWorkPanelExit(workPanelExitGeneration.current)
                 }
                 containerWidth={shellWidth}
+                requestedWidth={requestedWorkPanelWidth}
+                onCommitWidth={commitWidth}
                 sidebarWidth={sidebarWidth}
                 sidebarCollapsed={sidebarCollapsed}
                 sidebarExiting={sidebarExiting}

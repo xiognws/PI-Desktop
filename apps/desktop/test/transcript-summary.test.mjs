@@ -105,6 +105,49 @@ test("unknown signatures and unusable Responses replay offsets leave the origina
   }
 });
 
+test("a trailing run of plain paragraphs stays readable outside the process disclosure", () => {
+  const intro = message("intro", "Checking the packaged output first.");
+  const read = {
+    kind: "activity",
+    items: [{ kind: "tool", message: message("read", "", { role: "tool", toolName: "Read", toolCallId: "t1" }) }],
+  };
+  const conclusion = message("conclusion", "Conclusion: the build no longer contains the removed builtins.");
+  const evidence = message("evidence", "Evidence: the inventory lists 12 entries.");
+  const nextStep = message("next", "Next: confirm which plugins you want kept.");
+  const [turn] = buildTranscriptEntries([intro, read, conclusion, evidence, nextStep]).entries;
+
+  const summary = getAssistantTurnSummary(turn);
+  const answered = summary.responses.map(({ message }) => message.content);
+  const folded = summary.process
+    .filter((part) => part.kind === "message")
+    .map((part) => part.message.content)
+    .filter(Boolean);
+  assert.deepEqual(answered, [conclusion.content, evidence.content, nextStep.content]);
+  assert.deepEqual(folded, [intro.content]);
+  assert.equal(getAssistantTurnContent(turn),
+    [intro.content, conclusion.content, evidence.content, nextStep.content].join("\n\n"));
+});
+
+test("a marked commentary row stops the trailing run without pulling earlier prose into the answer", () => {
+  const intro = message("intro", "Earlier unmarked paragraph.");
+  const progress = "Looking up references.";
+  const reply = "Final answer.";
+  const raw = `${reply}${progress}`;
+  const row = message("reply", raw, {
+    status: "complete",
+    providerReplay: { version: 1, blocks: [
+      textBlock(reply, JSON.stringify({ v: 1, id: "msg_final", phase: "final_answer" })),
+      textBlock(progress, commentarySignature),
+    ] },
+  });
+  const [turn] = buildTranscriptEntries([intro, row]).entries;
+
+  const summary = getAssistantTurnSummary(turn);
+  assert.deepEqual(summary.responses.map(({ message }) => message.content), [reply]);
+  assert.deepEqual(summary.process.filter((part) => part.kind === "message").map((part) => part.message.content),
+    [intro.content, progress]);
+});
+
 test("tail text updates do not read historical assistant content", () => {
   let reads = 0;
   const old = Array.from({ length: 1024 }, (_, index) => ({

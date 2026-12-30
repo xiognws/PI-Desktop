@@ -174,7 +174,7 @@ test("layout clamps after send cannot release transcript follow as a gesture", (
   assert.match(transcript, /if \(gesturing && transition\.releasedFollow\) \{/);
 });
 
-test("session activation pins a first visit and honors a runtime reading bookmark", () => {
+test("session activation always pins the newest turn in the layout phase", () => {
   assert.match(
     chatSurface,
     /const activeSessionId = useAppStore\(\(state\) => state\.activeSessionId\);/,
@@ -183,35 +183,38 @@ test("session activation pins a first visit and honors a runtime reading bookmar
   assert.match(pane, /sessionId=\{sessionId\}/);
   assert.doesNotMatch(chatSurface, /SessionLoadingSkeleton/);
 
-  // Cold first visits still settle before paint; an evicted reading bookmark
-  // takes priority over initialization. Chromium covers the actual lifecycle.
+  // Entering a session always settles on the live tail in the layout phase; a
+  // stored bookmark must never reopen the transcript at an older position.
   const activationEffect = transcript.match(
-    /useLayoutEffect\(\(\) => \{([\s\S]*?)\n  \}, \[cancelFollowScroll, releaseDisclosureAnchor, savedReadingPosition, scrollToBottom\]\);/,
+    /useLayoutEffect\(\(\) => \{([\s\S]*?)\n  \}, \[cancelFollowScroll, releaseDisclosureAnchor, scrollToBottom\]\);/,
   )?.[1];
   assert.ok(activationEffect);
+  assert.match(activationEffect, /releaseDisclosureAnchor\(\)/);
   assert.match(activationEffect, /cancelFollowScroll\(\)/);
-  assert.match(activationEffect, /pinnedRef\.current = savedReadingPosition\?\.pinned \?\? true/);
-  assert.match(activationEffect, /setShowJump\(!pinnedRef\.current\)/);
-  assert.match(activationEffect, /if \(pinnedRef\.current\) scrollToBottom\(\)/);
+  assert.match(activationEffect, /pinnedRef\.current = true/);
+  assert.match(activationEffect, /setShowJump\(false\)/);
+  assert.match(activationEffect, /scrollToBottom\(\)/);
+  assert.doesNotMatch(activationEffect, /savedReadingPosition/);
   assert.doesNotMatch(activationEffect, /smooth/);
 });
 
-test("a revealed pane restores its own scroll position in the layout phase", () => {
-  // Captured on the way out and reapplied as the pane is revealed: a hidden
-  // scroller can be clamped while its content grows off screen, and a passive
-  // effect would leave one visible frame at the wrong offset (ADR 0137).
+
+test("a revealed pane lands on the newest content in the layout phase", () => {
+  // Nothing is restored across a hide/reveal: a stored bookmark must not park
+  // the transcript at an older position, so entering a pane re-pins the tail.
+  // A passive effect would leave one visible frame at the stale offset.
   const revealEffect = transcript.match(
-    /useLayoutEffect\(\(\) => \{([\s\S]*?)\n  \}, \[\n    cancelFollowScroll,\n    paneVisible,\n    releaseDisclosureAnchor,\n    scrollToBottom,\n    sessionId,\n  \]\);/,
+    /useLayoutEffect\(\(\) => \{([\s\S]*?)\n  \}, \[\n    cancelFollowScroll,\n    paneVisible,\n    releaseDisclosureAnchor,\n    scrollToBottom,\n  \]\);/,
   )?.[1];
-  assert.ok(revealEffect, "the reveal must restore position in a layout effect");
-  assert.match(revealEffect, /retainedScrollTopRef\.current = lastLaidOutScrollTopRef\.current/);
-  // A recorded unpinned bookmark owns the edge; only a genuinely pinned pane
-  // bottoms. A stale follow flag must not override the bookmark (#1771).
-  assert.match(revealEffect, /transcriptRevealOwnership\(/);
-  assert.match(revealEffect, /ownership === "reading-position"/);
-  assert.match(revealEffect, /ownership === "pinned"\) \{\s*scrollToBottom\(\);/);
-  assert.match(revealEffect, /el\.scrollTop = retained/);
-  assert.match(revealEffect, /lastScrollTopRef\.current = retained/);
+  assert.ok(revealEffect, "the reveal must settle position in a layout effect");
+  assert.match(revealEffect, /becameVisible/);
+  assert.match(revealEffect, /pinnedRef\.current = true/);
+  assert.match(revealEffect, /setShowJump\(false\)/);
+  assert.match(revealEffect, /scrollToBottom\(\)/);
+  // The old restore path must be gone, not merely bypassed.
+  assert.doesNotMatch(revealEffect, /transcriptRevealOwnership\(/);
+  assert.doesNotMatch(revealEffect, /el\.scrollTop = retained/);
+  assert.doesNotMatch(revealEffect, /savedReadingPosition/);
 });
 
 test("a pane bounds its own first commit instead of rebuilding it", () => {

@@ -188,6 +188,13 @@ function fakeComposer({ text = "", references = [], sessionId = SID } = {}) {
       mimeType: file.mimeType,
       size: file.data.byteLength,
     }),
+    submitted: [],
+    sendable: true,
+    submitImpl: async (text) => {
+      if (!state.sendable) return false;
+      state.submitted.push(text);
+      return true;
+    },
   };
   const handle = {
     read: () =>
@@ -201,8 +208,8 @@ function fakeComposer({ text = "", references = [], sessionId = SID } = {}) {
       state.staged.push([sid, file]);
       return state.stage(sid, file);
     },
+    submit: (text) => state.submitImpl(text),
   };
-  /** Render the last write, as the composer does, and publish it. */
   const render = (bridge) => {
     const last = state.writes.at(-1);
     if (last) {
@@ -440,4 +447,99 @@ test("attachments.add refuses home, a full plugin, a failed stage and a session 
   }
   await assert.rejects(bridge.addAttachment(SELF, input), refused("PLUGIN_ATTACHMENT_LIMIT"));
   await bridge.addAttachment(OTHER, input);
+});
+
+test("composer.submit sends exactly the clicked text and refuses everything else", async () => {
+  const { bridge } = quietBridge();
+  const composer = fakeComposer();
+  bridge.register(composer.handle);
+  composer.render(bridge);
+  composer.state.text = "the user's own unfinished draft";
+
+  // A suggestion is sent only from a real input event.
+  await assert.rejects(bridge.submit(SELF, "继续修", false), refused("PLUGIN_SUBMIT_REMOTE"));
+  assert.deepEqual(composer.state.submitted, []);
+
+  await assert.rejects(bridge.submit(SELF, "   ", true), refused("PLUGIN_SUBMIT_EMPTY"));
+  assert.deepEqual(composer.state.submitted, [], "empty text never becomes a message");
+
+  assert.deepEqual(await bridge.submit(SELF, "继续修", true), { ok: true });
+  assert.deepEqual(composer.state.submitted, ["继续修"]);
+  assert.equal(composer.state.text, "the user's own unfinished draft", "the draft is untouched");
+  assert.deepEqual(composer.state.writes, [], "nothing is written into the editor");
+
+  composer.state.sendable = false;
+  await assert.rejects(bridge.submit(SELF, "再来", true), refused("PLUGIN_SUBMIT_BUSY"));
+
+  composer.state.sendable = true;
+  composer.state.submitImpl = async () => {
+    throw new Error("stream closed");
+  };
+  await assert.rejects(bridge.submit(SELF, "再来", true), (error) => {
+    refused("PLUGIN_SUBMIT_BUSY")(error);
+    assert.equal(error.message, "stream closed");
+    return true;
+  });
+});
+
+test("composer.submit needs a mounted composer", async () => {
+  const { bridge } = quietBridge();
+  await assert.rejects(bridge.submit(SELF, "继续修", true), refused("PLUGIN_ACTION_NO_COMPOSER"));
+});
+
+test("work view appends two native marks before render without reading or replacing the selection", async () => {
+  const { createComposerReferenceRelay } = await import("../electron/main/services/composer-reference.ts");
+  const { bridge } = quietBridge();
+  const file = hostChip("a.ts");
+  const refs = [file, image("b.png"), hostChip("other", "s2")];
+  const text = `keep ${file.token}`;
+  const { state, handle } = fakeComposer({ text, references: refs });
+  state.selection = { start: 0, end: text.length };
+  bridge.register(handle);
+  const permissions = ["renderer.extension", "ui.view"];
+  const loaded = { ready: true, permissions: new Set(permissions),
+    manifest: { permissions, renderer: "entry.js", rendererActions: ["composer.replaceDraft"] } };
+  const page = { isDestroyed: () => false, isLoadingMainFrame: () => false };
+  const events = [];
+  const relay = createComposerReferenceRelay({
+    plugins: { getLoaded: () => loaded }, pluginActiveInProject: () => true,
+    pluginSession: { snapshot: () => ({ sessionId: SID }) },
+  }, () => page, (_, event) => events.push(event));
+  const input = { sessionId: SID, label: "Frame", send: "precise model context" };
+  for (const bad of [{ sessionId: "s2" }, { label: "a\nb" }, { send: " " }, { send: "界".repeat(11000) },
+    { label: MARK }, { send: file.token }, { pluginId: OTHER }, { label: "x".repeat(65) }]) {
+    await assert.rejects(relay.append(SELF, true, { ...input, ...bad }));
+  }
+  await assert.rejects(relay.append(SELF, false, input));
+  for (const permission of permissions) {
+    loaded.permissions.delete(permission);
+    await assert.rejects(relay.append(SELF, true, input));
+    loaded.permissions.add(permission);
+  }
+  loaded.manifest.rendererActions = [];
+  await assert.rejects(relay.append(SELF, true, input));
+  loaded.manifest.rendererActions = ["composer.replaceDraft"];
+  assert.equal(events.length, 0);
+  const calls = [relay.append(SELF, true, input), relay.append(SELF, true, { ...input, label: "Second" })];
+  for (const event of events) assert.equal(bridge.appendReference(handle, event), true);
+  assert.equal(relay.answer({}, events[0].requestId, true), false);
+  for (const event of events.reverse()) {
+    assert.equal(relay.answer(page, event.requestId, true), true);
+    assert.equal(relay.answer(page, event.requestId, true), false);
+  }
+  assert.deepEqual(await Promise.all(calls), [{ ok: true }, { ok: true }]);
+  const { next, nextReferences, focus } = state.writes.at(-1);
+  assert.equal(focus, false);
+  assert.deepEqual(nextReferences.slice(0, 3), refs);
+  assert.deepEqual(nextReferences.slice(3).map(ref => ref.name), ["Frame", "Second"]);
+  assert.equal(nextReferences.at(-1).plugin.send, input.send);
+  assert.equal(next, text + nextReferences.slice(3).map(ref => ref.token).join(""));
+  state.sessionId = "s2";
+  assert.equal(bridge.appendReference(handle, events[0]), false);
+  state.sessionId = SID;
+  state.blocked = true;
+  assert.equal(bridge.appendReference(handle, events[0]), false);
+  state.blocked = false;
+  assert.equal(bridge.appendReference(handle, { ...events[0], expiresAt: 0 }), false);
+  assert.equal(state.writes.length, 2);
 });

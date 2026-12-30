@@ -17,7 +17,6 @@ import {
   resolveSlashDispatch,
 } from "../slash-dispatch";
 import { readEditorValue, type ComposerFileReference } from "../editor";
-import { nextSendableQueuedPrompt, type QueuedPrompt } from "../../../../lib/queued-prompts";
 import type { ComposerDraftSnapshot } from "../../../../lib/composer-smart-stop";
 import type { ComposerDraftController } from "./useComposerDraft";
 import { submitWithLatestDraftRestore } from "./submit-with-latest-draft-restore.mjs";
@@ -37,9 +36,6 @@ type UseComposerSubmitOptions = {
   t: TFunction;
   sendPrompt: AppState["sendPrompt"];
   steerPrompt: AppState["steerPrompt"];
-  sendQueuedNow: AppState["sendQueuedNow"];
-  /** This session's follow-ups; the steer shortcut promotes the first one. */
-  queuedPrompts: readonly QueuedPrompt[];
   showToast: AppState["showToast"];
   /** Convert bare `/plan` or `/goal` into the fixed row-1 col-1 task chip. */
   onActivateTaskChip?: (taskKind: "plan" | "goal", override?: { value: string; cursor: number }) => void;
@@ -55,7 +51,13 @@ type UseComposerSubmitOptions = {
   >;
 };
 
-export type ComposerSubmitController = { submit: (steering?: boolean) => Promise<void> };
+export type ComposerSubmitController = {
+  submit: (
+    steering?: boolean,
+    promoteDraft?: boolean,
+    overrideText?: string,
+  ) => Promise<boolean>;
+};
 
 const inFlightSubmitKeys = new Set<string>();
 
@@ -80,44 +82,40 @@ export function useComposerSubmit({
   t,
   sendPrompt,
   steerPrompt,
-  sendQueuedNow,
-  queuedPrompts,
   showToast,
   onActivateTaskChip,
   recordHistory,
   draft,
 }: UseComposerSubmitOptions): ComposerSubmitController {
-  const submit = async (steering = false) => {
-    const rawText = draft.ref.current ? readEditorValue(draft.ref.current) : value;
+  const submit = async (steering = false, promoteDraft = false, overrideText?: string) => {
+    const rawText =
+      overrideText ?? (draft.ref.current ? readEditorValue(draft.ref.current) : value);
     // An image chip keeps its place in the prompt: main resolves the `@path` it
     // serializes to against the attachment it prepared, so the image block
     // arrives where the user put it instead of trailing the text.
-    const inlineContent = serializeInlineComposerFileReferences(rawText, activeFileReferences);
-    const serializedContent = serializeComposerFileReferences(rawText, activeFileReferences);
-    // A follow-up that was queued during the turn has already left the editor,
-    // so the steer shortcut would otherwise find no draft and do nothing. With
-    // the composer empty it sends the first waiting row now instead, which is
-    // the same promotion its own Send now button performs.
+    const references = overrideText === undefined ? activeFileReferences : [];
+    const inlineContent = serializeInlineComposerFileReferences(rawText, references);
+    const serializedContent = serializeComposerFileReferences(rawText, references);
     if (!serializedContent) {
       if (steering && expertConfirmationPending) {
         showToast(t("errors.EXPERT_CONFIRMATION_PENDING"), { variant: "info" });
-        return;
       }
-      const waiting = steering && !sendBlocked ? nextSendableQueuedPrompt(queuedPrompts) : undefined;
-      if (waiting) await sendQueuedNow(waiting.id);
-      return;
+      return false;
     }
     if (sendBlocked || (steering && !steeringAllowed)) {
       if (pasting) showToast(t("chat.pasteInProgress"), { variant: "info" });
       else if (steering && expertConfirmationPending) {
         showToast(t("errors.EXPERT_CONFIRMATION_PENDING"), { variant: "info" });
       }
-      return;
+      return false;
     }
     invalidateComposerTransforms();
     const submittedDraftKey = draftKey;
     const submittedDraftRevision = draft.draftRevision(submittedDraftKey);
     const submittedDraft = draft.draftSnapshot(rawText);
+    // A suggested message replaces what is sent, never what the user wrote:
+    // the draft, its revision, and its attachments stay exactly as they were.
+    const preserveDraft = overrideText !== undefined;
     // Recall keeps what the user typed, in the conversation that submitted it.
     // For a mode command that is the whole `/agent …` text rather than its body,
     // so re-submitting re-runs it; every other recorded path stores exactly the
@@ -135,7 +133,9 @@ export function useComposerSubmit({
     // command source that cannot be read is a third case: the composer cannot
     // prove `/compact` is not a builtin, so it refuses the submission and keeps
     // the text out of the model's input (issue #795).
-    if (!steering && localCommandsAllowed) {
+    // A submitted suggestion is plain message text: it must never be re-read as
+    // a slash command and run something the user did not type.
+    if (!steering && localCommandsAllowed && !preserveDraft) {
       const slashSubmission = parseSlashSubmission(serializedContent);
       const resolution = slashSubmission
         ? await resolveComposerCommand(slashSubmission.name)
@@ -145,7 +145,7 @@ export function useComposerSubmit({
         showToast(t("chat.slashCommandSourceUnavailable"), {
           variant: "error",
         });
-        return;
+        return false;
       }
       if (dispatch.action === "dispatch") {
         const command = dispatch.command;
@@ -157,13 +157,14 @@ export function useComposerSubmit({
             value: "",
             cursor: 0,
           });
-          return;
+          return false;
         }
         if (isTaskSlashCommand && commandBody) {
           if (!modelReady) {
             showToast(t("errors.MODEL_NOT_CONFIGURED"), { variant: "error" });
-            return;
+            return false;
           }
+          let accepted = false;
           try {
             const taskKind = command.id === "builtin.task.goal" ? "goal" : "plan";
             const visibleDraft = rawText.trim();
@@ -194,6 +195,7 @@ export function useComposerSubmit({
                 taskSnapshot,
                 activeSessionId ?? undefined,
                 captureAcceptedSession,
+                promoteDraft,
               );
               if (staged) {
                 submittedDraft.fileReferences = taskSnapshot.fileReferences.filter(ref => ref.kind !== "task");
@@ -206,7 +208,7 @@ export function useComposerSubmit({
               return accepted;
             };
             if (staged) draft.clearDraftForKey(submittedDraftKey, submittedDraftRevision, submittedDraft);
-            const accepted = staged
+            accepted = staged
               ? await submitWithLatestDraftRestore(submittedDraftKey, sendTask, () => draft.restoreDraftForKey(submittedDraftKey, submittedDraft))
               : await sendTask();
             if (accepted) remember();
@@ -227,14 +229,14 @@ export function useComposerSubmit({
               variant: "error",
             });
           }
-          return;
+          return true;
         }
         if (!commandBody) {
           try {
             const isCompaction = command.kind === "builtin" && command.id === "builtin.agent.compact";
             if (isCompaction) {
               const active = useAppStore.getState();
-              if (!activeSessionId || active.activeSessionId !== activeSessionId || active.isRunning) return;
+              if (!activeSessionId || active.activeSessionId !== activeSessionId || active.isRunning) return false;
               // The compaction RPC settles after the checkpoint has finished.
               draft.clearDraftForKey(submittedDraftKey, submittedDraftRevision, submittedDraft);
             }
@@ -247,15 +249,17 @@ export function useComposerSubmit({
               variant: "error",
             });
           }
-          return;
+          return true;
         }
       }
     }
     if (!steering && !modelReady) {
       showToast(t("errors.MODEL_NOT_CONFIGURED"), { variant: "error" });
-      return;
+      return false;
     }
-    draft.clearDraftForKey(submittedDraftKey, submittedDraftRevision, submittedDraft);
+    if (!preserveDraft) {
+      draft.clearDraftForKey(submittedDraftKey, submittedDraftRevision, submittedDraft);
+    }
     const accepted = await submitWithLatestDraftRestore(
       submittedDraftKey,
       () => steering
@@ -265,17 +269,26 @@ export function useComposerSubmit({
             submittedDraft,
             activeSessionId ?? undefined,
             captureAcceptedSession,
+            promoteDraft,
           ),
-      () => draft.restoreDraftForKey(submittedDraftKey, submittedDraft),
+      () => {
+        // A submitted suggestion is not the user's draft: leave the draft alone.
+        if (!preserveDraft) draft.restoreDraftForKey(submittedDraftKey, submittedDraft);
+      },
     );
     if (accepted) remember();
+    return accepted;
   };
 
-  const guardedSubmit = async (steering = false) => {
-    if (inFlightSubmitKeys.has(draftKey)) return;
+  const guardedSubmit = async (
+    steering = false,
+    promoteDraft = false,
+    overrideText?: string,
+  ) => {
+    if (inFlightSubmitKeys.has(draftKey)) return false;
     inFlightSubmitKeys.add(draftKey);
     try {
-      await submit(steering);
+      return (await submit(steering, promoteDraft, overrideText)) ?? false;
     } finally {
       inFlightSubmitKeys.delete(draftKey);
     }

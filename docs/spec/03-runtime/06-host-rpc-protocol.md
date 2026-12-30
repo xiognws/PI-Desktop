@@ -608,14 +608,21 @@ to later refresh and inference; the vendor picker does not collect them.
   `{ ok, keptCount, discardedCount, abortedTurnId }`. No transcript snapshot
   is in the request or the result. Additive on protocol v11 (ADR 0216)
 
-- `session.beginTurn({ sessionId, providerId?, modelId?, sessionMessageId?, permissionCeiling? })` —
+- `session.beginTurn({ sessionId, providerId?, modelId?, sessionMessageId?, permissionCeiling?, continuationRequestId? })` —
   starts one durable turn. For a collaboration dispatch, host-core checks the
   target and permission bound, freezes the queued members, binds them to the
   turn and removes its queue entry in one transaction. It returns `turnId`,
   the recorded `permissionCeiling`, and `sessionMessage: { content, origin }`.
   The runtime uses that input for both transcript and model, never an earlier
   queue preview or caller-supplied replacement. Ordinary turns have no
-  `sessionMessage` payload.
+  `sessionMessage` payload. Main supplies `continuationRequestId` only from a
+  trusted automatic handoff. It identifies a same-session top-level user
+  turn for artifact ownership, never a permission grant or replacement for
+  the physical `turnId`. The binding ends at turn settlement or session
+  deletion. `backgroundContinuations.list` ready jobs may carry `requestId`
+  saved at registration alongside the physical `sourceTurnId`. Group only
+  jobs with the same session, source and request. Older callers omit both
+  optional request fields and ordinary turns keep their existing ownership.
 - `session.queuePush` / `session.queueList` / `session.queueRemove` /
   `session.queuePrioritize` / `session.queueReorder` / `session.queueSteerAttempt`
   — the Host-owned turn queue (D386 / ADR 0213 / ADR 0265, schema v18); push is
@@ -1071,6 +1078,21 @@ against a live host, and replaying one after the final row would be wrong.
   records capacity from the endpoint response independently of display metadata.
   See provider-config schema for the conservative refresh and consumer rules.
 - `providers.testConnection`
+
+### Local inference
+- `localInference.probe` — availability of the embedded llama.cpp runtime
+  (ADR 0417, ADR 0442). Takes no params, and params a caller does send are
+  ignored. Returns `{ status, defaultModel, runtimeDir, ggufRelPath, detail }`:
+  `status` is `ready` or `runtimeMissing`, `defaultModel` is `qwen3-1.7b`,
+  `runtimeDir` is the bundle-relative `llama` directory the runtime would be
+  loaded from, `ggufRelPath` is `models/Qwen3-1.7B-Q4_K_M.gguf`, and `detail`
+  explains an unavailable runtime (`null` when `ready`)
+- availability only: no completion method exists here, and a missing runtime
+  library answers `status: "runtimeMissing"` instead of a JSON-RPC error, so an
+  install without the runtime bundle still answers
+- embedded local inference stays off unless configured: local models are still
+  reached through an OpenAI-compatible base URL, and a `ready` answer does not
+  move that default
 
 ### Agent capabilities (skills, subagents, MCP servers)
 - `skills.list` / `skills.active` / `skills.read` / `skills.create` /
@@ -1876,6 +1898,12 @@ continuation, or `none` without a pending registration. This describes intent at
 observation time, not guaranteed future dispatch. `continuationRequested` on a
 daemon launch is not proof of registration. The field is additive to version 1;
 older Hosts may omit it. A missing value never authorizes automatic handoff.
+
+When session artifact registration fails or is incomplete, local Bash and
+native write result content and background job snapshots can include
+`artifactError: { code: "ARTIFACT_UNAVAILABLE", message: string }`. This
+additive diagnostic does not turn a successful mutation into a failed command
+or authorize replay. Its absence is not evidence that a file was produced.
 
 Each method requires an existing local Agent-mode session. Foreign and missing
 job IDs both return NOT_FOUND. Invalid parameters return INVALID_PARAMS; a

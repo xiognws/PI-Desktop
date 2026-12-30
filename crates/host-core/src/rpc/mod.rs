@@ -1,3 +1,4 @@
+mod autotest_rpc;
 mod background_continuations;
 mod background_jobs;
 mod browser_keychain_rpc;
@@ -10,14 +11,17 @@ mod gen_ui;
 mod git_branch_rpc;
 mod git_rpc;
 mod goals_rpc;
+mod local_inference_rpc;
 mod market_browse_rpc;
 mod market_install_rpc;
 mod memory_rpc;
 mod memory_tool;
 mod modes_rpc;
 mod plugin_reviews_rpc;
+mod private_skill_rpc;
 mod project_group_rpc;
 mod project_remove_rpc;
+mod provider_preferences;
 mod remote_tools;
 mod response_limits;
 mod review_actions_rpc;
@@ -40,6 +44,8 @@ mod window_owner;
 mod window_snap_rpc;
 mod worktree_rpc;
 
+#[cfg(test)]
+mod provider_retry_tests;
 #[cfg(test)]
 mod session_mode_create_tests;
 
@@ -435,10 +441,13 @@ pub async fn serve(state: Arc<Mutex<AppState>>) -> Result<()> {
         }
     });
 
+    let mut plugin_agent_sweep = tokio::time::interval(Duration::from_secs(15));
+    plugin_agent_sweep.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut input_error = None;
     let mut writer_done = false;
     'serve: loop {
         tokio::select! {
+            _ = plugin_agent_sweep.tick() => state.lock().await.prune_plugin_agent_runs(),
             event = input_rx.recv() => {
                 let Some(event) = event else {
                     break 'serve;
@@ -934,6 +943,7 @@ fn prompt_enhancement_template_error(field: &str, value: &Value) -> Option<Strin
 fn normalize_settings_value(mut value: Value) -> Value {
     if let Some(object) = value.as_object_mut() {
         crate::retired_settings::normalize(object);
+        crate::provider_retry::normalize(object);
         object.remove("planApprovalPermissionMode");
         if object.get("defaultMode").and_then(Value::as_str) == Some("chat") {
             object.insert("defaultMode".into(), Value::String("plan".into()));
@@ -1097,15 +1107,9 @@ fn validate_settings_value(value: &Value) -> Result<(), JsonRpcError> {
     let Some(object) = value.as_object() else {
         return Ok(());
     };
-    if object
-        .get("backgroundJobContinuationEnabled")
-        .is_some_and(|value| !value.is_boolean())
-    {
-        return Err(rpc_err(
-            1002,
-            "backgroundJobContinuationEnabled must be a boolean",
-            "INVALID_PARAMS",
-        ));
+    if !crate::provider_retry::valid(object) {
+        let message = "providerRetryRules is invalid";
+        return Err(rpc_err(1002, message, "INVALID_PARAMS"));
     }
     if let Some(key) = crate::retired_settings::invalid_field(object) {
         return Err(rpc_err(1002, format!("{key} is invalid"), "INVALID_PARAMS"));
@@ -1248,6 +1252,7 @@ fn validate_settings_value(value: &Value) -> Result<(), JsonRpcError> {
         }
     }
     for key in [
+        "backgroundJobContinuationEnabled",
         "infiniteProviderRetry",
         "keepAwakeWhileRunning",
         "foregroundCacheWarmingEnabled",
@@ -2023,6 +2028,19 @@ pub(crate) async fn handle_request(
         return memory_rpc::handle(state, method, params).await;
     }
 
+    if method.starts_with("knowledge.") {
+        // `knowledge_rpc` speaks the domain error type (`ApiError`) so the
+        // module stays usable outside the JSON-RPC transport; the envelope
+        // mapping belongs to this layer.
+        return crate::knowledge::knowledge_rpc::handle(state, method, params)
+            .await
+            .map_err(|err| rpc_err(i64::from(err.status), err.detail, "KNOWLEDGE"));
+    }
+
+    if method.starts_with("autotest.") {
+        return autotest_rpc::handle(state, method, params).await;
+    }
+
     if method.starts_with("goals.") {
         return goals_rpc::handle(state, &tx, method, params).await;
     }
@@ -2109,6 +2127,7 @@ pub(crate) async fn handle_request(
         "window.setNativeCornerPreference" => window_corner_rpc::handle(params),
         "browser.chromeSafeStoragePassword" => browser_keychain_rpc::handle().await,
         "window.enableNativeSnap" => window_snap_rpc::handle(params),
+        "localInference.probe" => local_inference_rpc::handle(),
         "keyboard.setGlobalShortcut" => {
             let binding = params
                 .get("binding")
@@ -2542,20 +2561,9 @@ pub(crate) async fn handle_request(
                 .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?;
             Ok(json!({ "providers": list }))
         }
-        "providers.reorder" => {
-            let input: providers::ProviderReorderInput = serde_json::from_value(params)
-                .map_err(|e| rpc_err(1002, e.to_string(), "INVALID_PARAMS"))?;
-            let st = state.lock().await;
-            let moved = providers::reorder_providers(&st.db, &st.secrets, input)
-                .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?;
-            if !moved {
-                return Err(rpc_err(
-                    1002,
-                    "provider or reorder target not found",
-                    "INVALID_PARAMS",
-                ));
-            }
-            Ok(json!({ "ok": true }))
+        "providers.reorder" => provider_preferences::reorder(&state, params).await,
+        "providers.setModelContextPercent" => {
+            provider_preferences::context_percent(&state, params).await
         }
         "providers.create" => {
             let input: ProviderCreateInput = serde_json::from_value(params)
@@ -3164,6 +3172,16 @@ pub(crate) async fn handle_request(
             let imported = sessions::import_session(&st.db, &summary, &messages)
                 .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?;
             Ok(json!({ "ok": true, "imported": imported, "skipped": !imported }))
+        }
+
+        // Internal Electron broker RPCs, never forwarded through a plugin or panel bridge.
+        "pluginAgent.begin"
+        | "pluginAgent.check"
+        | "pluginAgent.execute"
+        | "pluginAgent.end"
+        | "pluginAgent.save" => {
+            let mut st = state.lock().await;
+            crate::plugin_agent::handle(&mut st, method, params).map_err(plugin_session_rpc_err)
         }
 
         // Plugin sessions are a separate host-owned domain. Electron main is
@@ -3917,8 +3935,14 @@ pub(crate) async fn handle_request(
         "backgroundTasks.list"
         | "backgroundTasks.output"
         | "backgroundTasks.stop"
-        | "backgroundTasks.stopSession" => {
+        | "backgroundTasks.stopSession"
+        | "backgroundTasks.pendingResume"
+        | "backgroundTasks.resumePending"
+        | "backgroundTasks.dismissPendingResume" => {
             background_jobs::handle_background_task(&state, method, &params).await
+        }
+        "subagentTasks.pendingRestart" | "subagentTasks.clearPendingRestart" => {
+            background_jobs::handle_restart_recovery(&state, method, &params).await
         }
         "tools.execute" => {
             let call_started = std::time::Instant::now();
@@ -4585,6 +4609,9 @@ pub(crate) async fn handle_request(
                     return serde_json::to_value(tool_aborted_result(&p, call_started))
                         .map_err(|error| rpc_err(1000, error.to_string(), "INTERNAL"));
                 }
+                let mut capture = session_artifacts_rpc::bind_capture(
+                    &state, &data_dir, &p, &tx, remote_workspace.is_none(), pending_review.is_some(),
+                ).await;
                 let mut bash_options = None;
                 if p.tool_name == "Bash" && remote_workspace.is_none() {
                     let (shell_id, cancellation, auto_delivery_enabled) = {
@@ -4647,9 +4674,7 @@ pub(crate) async fn handle_request(
                         cancellation,
                         output_tx: Some(tx.clone()),
                         extra_env: worktree_env.clone(),
-                        artifact_capture: crate::session_artifacts::Capture::bind(
-                            &state, &data_dir, &p, &tx,
-                        ),
+                        artifact_capture: capture.take(),
                         run_in_background: p.run_in_background,
                         yield_after_initial_wait: p.yield_after_initial_wait
                             && eligible_for_auto_delivery,
@@ -4663,11 +4688,8 @@ pub(crate) async fn handle_request(
                 }
 
                 let mut result = if session_artifacts_rpc::presents_file(&p) {
-                    let capture =
-                        crate::session_artifacts::Capture::bind(&state, &data_dir, &p, &tx)
-                            .filter(|_| !workspace_only && remote_workspace.is_none());
                     session_artifacts_rpc::present(
-                        capture,
+                        capture.take(),
                         &p,
                         ws_path.as_deref(),
                         scratch_path.as_deref(),
@@ -4732,15 +4754,7 @@ pub(crate) async fn handle_request(
                 };
                 result.tool_call_id = p.tool_call_id.clone();
 
-                session_artifacts_rpc::finalize_review(
-                    &state,
-                    &tx,
-                    &data_dir,
-                    &p,
-                    pending_review,
-                    &mut result,
-                )
-                .await?;
+                session_artifacts_rpc::finalize_review(capture, &p, pending_review, &mut result).await?;
 
                 // ADR 0329: a session that resolved its merge conflict (or
                 // aborted the merge) drops its conflict badge before the turn
@@ -5044,6 +5058,7 @@ pub(crate) async fn handle_request(
                 .plugins
                 .set_enabled(id, false)
                 .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?;
+            st.prune_plugin_agent_runs();
             // The declaration still exists, so the rows stay and are turned
             // off: a re-enable restores the credential the user already gave.
             if plugin.is_some() {
@@ -5061,6 +5076,7 @@ pub(crate) async fn handle_request(
                 .ok_or_else(|| rpc_err(1002, "id required", "INVALID_PARAMS"))?;
             let mut st = state.lock().await;
             let ok = context_strategy::uninstall_plugin(&mut st, id)?;
+            st.prune_plugin_agent_runs();
             if ok {
                 if let Err(error) = crate::plugins::remove_plugin_providers(&st.db, &st.secrets, id)
                 {
@@ -5176,6 +5192,7 @@ pub(crate) async fn handle_request(
                 .plugins
                 .revoke_permissions(id, permissions)
                 .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?;
+            st.prune_plugin_agent_runs();
             Ok(json!({ "plugin": plugin }))
         }
         "plugins.setAutoUpdate" => {
@@ -5602,6 +5619,8 @@ pub(crate) async fn handle_request(
             Ok(json!({ "skill": skill }))
         }
 
+        "agents.previewPrivateSkill" => private_skill_rpc::preview(state, params).await,
+        "agents.readPrivateSkill" => private_skill_rpc::read(state, params).await,
         "agents.list" => {
             let mut st = state.lock().await;
             Ok(json!({ "subagents": st.user_subagents.list().map_err(subagent_err)? }))
@@ -11168,7 +11187,8 @@ mod tests {
                         "displayName": "Model A",
                         "capabilities": ["text"],
                         "contextWindow": 500000,
-                        "reportedContextWindow": 500000
+                        "reportedContextWindow": 500000,
+                        "reportedCredits": "x0.03 credits"
                     },
                     {
                         "modelId": "model-b",
@@ -11196,8 +11216,12 @@ mod tests {
         assert_eq!(listed["models"][1]["modelId"], "model-b");
         assert_eq!(listed["models"][1]["capabilities"][1], "reasoning");
         assert_eq!(listed["models"][0]["reportedContextWindow"], 500000);
+        assert_eq!(listed["models"][0]["reportedCredits"], "x0.03 credits");
         assert_eq!(listed["models"][1]["contextWindow"], 128000);
         assert!(listed["models"][1].get("reportedContextWindow").is_none());
+        // A model the provider never priced carries no multiplier, rather than
+        // a default that would read as free.
+        assert!(listed["models"][1].get("reportedCredits").is_none());
 
         handle_request(
             state.clone(),

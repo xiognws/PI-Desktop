@@ -248,7 +248,10 @@ transcript-file line first, index transaction second.
   the contract mode and return live planning to editable state
 - startup recovery: transactionally interrupt pending approvals and
   queued/running execution states before serving RPC; abort associated running
-  turns and never replay work
+  turns and never replay model work; background tasks and subagent
+  delegations additionally settle durably via the restart recovery sweep and
+  are auto-resumed when `backgroundJobAutoResumeEnabled` allows
+  ([ADR 0477](../../adr/0477-auto-resume-background-work-after-restart.md))
 - fork snapshot: new transcript file plus one child session/index transaction;
   source persistence remains untouched; a message-scoped snapshot ends
   inclusively at the selected message
@@ -283,8 +286,14 @@ transcript-file line first, index transaction second.
     title/question structured, and only approve/reject can resolve its
     `plan_approvals` row
 12. Expiry uses `PLAN_APPROVAL_TIMEOUT`; startup interruption, shell failure,
-    and process recovery are fail closed, and restart does not replay pending,
-    queued, or running work
+    and process recovery are fail closed. Restart never replays model turns
+    or plan approvals. Background tasks and subagent delegations interrupted
+    by a restart settle durably: an unread notification per item, the Task
+    tool row repaired to a terminal state, and — when
+    `backgroundJobAutoResumeEnabled` allows — the task re-spawned and the
+    delegation re-run in its session (ADR 0477). Recovery re-runs are
+    idempotent (notification dedupe keys; repair only touches `running`
+    rows).
 13. The shipped Goal run requires evidence for completion through `CompleteStage`.
     A stored blocked completion report is replaced only by a new report; a
     report-less completion cannot finish that run.

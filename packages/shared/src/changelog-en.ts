@@ -2,6 +2,21 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const enEntries: ChangelogEntry[] = [
   {
+    version: "0.25.4",
+    highlights: [
+      "Reach a session from your phone: pair the app by QR over an encrypted channel, and each paired device gets its own access level.",
+      "A pi-host can be reached directly and carries attachments over the pair channel; a local project's session can be quoted into a remote request.",
+      "The knowledge base gets its own page: sessions search it as well as write to it, a correction supersedes the old record, and passing script runs leave exemplars.",
+      "The AutoTest workbench becomes a top-level sidebar page, shipped as a bundled plugin with workflow runs and run controls.",
+      "Every turn closes with the same six-section summary in every mode, and a section the model leaves out is named instead of silently dropped.",
+      "Subagents preview private skill imports in the role editor, authorize each load for one live delegation, and a session can run up to 64 delegates.",
+      "Plugins gain unified editor layouts, live placement and authoring APIs, isolated headless agent runs, and one tracked source for the bundled set with GitHub download proxying.",
+      "Project memory reads and writes the durable memory store, so the memory pane and a project's facts are one system.",
+      "The agent is told which operating system hosts the tools and which directory is the project root.",
+      "Hardware acceleration can be turned off in settings, and the session list shows update times down to the minute.",
+    ],
+  },
+  {
     version: "0.25.3",
     date: "2026-12-24",
     highlights: [
@@ -19,10 +34,16 @@ export const enEntries: ChangelogEntry[] = [
   },
   {
     version: "0.25.2",
-    date: "2026-12-22",
+    date: "2026-12-27",
     highlights: [
       "Call versioned Session Experts from enabled plugins: their avatar and details sit beside the permission picker, and the choice locks when the first message is sent.",
       "Agent and PTC are the base modes while Plan and Goal share one exclusive task slot; type /plan or /goal, or use the + menu, to pin a task chip at the start of a draft that stays in memory until you send it.",
+      "Your chat history stays intact. Custom modes are retired, and unfinished plans and goals from the old version are archived rather than resumed.",
+      "Press Cmd+F on Mac or Ctrl+F on Windows and Linux to search loaded messages in the current chat. Enter and Shift+Enter move between matches.",
+      "Drag the context size in the model picker to limit an adjustable model to as little as 128K. Double-click to reset it.",
+      "Send recurring reports to an existing conversation with a matching workspace and mode.",
+      "Search configured AI services by name, account, URL or model ID in Settings.",
+      "Open Session context in the LAN WebUI to see the branch, changed files and task progress from your phone.",
     ],
   },
   {

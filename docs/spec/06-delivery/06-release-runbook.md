@@ -118,6 +118,16 @@ Surfaces in scope:
 | `packages/shared/src/protocol.ts` `APP_VERSION` | Same version |
 | `README.md`, `README.zh-CN.md` | Status section states the current `<major>.<minor>.x` release line; toolchain, command, and roadmap claims still true |
 
+Self-versioned packages: `@pi-desktop/python-runtime` and
+`@pi-desktop/autotest-framework` are outside the product version-surface gate
+and are never rewritten by `scripts/release.mjs`. `python-runtime` names a
+CPython tree with a pinned wheel set and carries its own version (`3.12.13`);
+`autotest-framework` ships the Python test framework the AutoTest capability
+runs on and is released on its own schedule (`0.1.0`). Both
+`scripts/release.mjs` and `scripts/check-release-docs.mjs` skip them through
+`VERSION_INDEPENDENT_PACKAGES`. Artifact consistency is guaranteed by each
+package's own bundle/verify tooling, not by this gate.
+
 Blocking steps:
 
 1. Refresh `apps/desktop/resources/models.dev/api.json` **before** tagging:
@@ -590,6 +600,16 @@ Linux:   pnpm --filter @pi-desktop/desktop dist:linux -- --x64|--arm64
 The Windows `dist:win` command runs `scripts/build-desktop-release.mjs`,
 which invokes electron-builder once for NSIS and once for ZIP so each package
 gets the correct updater distribution marker.
+
+electron-builder downloads an Electron runtime from GitHub when it has none,
+which can stall silently for minutes on a host without access to it. When the
+workspace already holds an unpacked distribution
+(`node_modules/electron/dist`) whose version satisfies the `electron` dependency
+declared in `apps/desktop/package.json`, the helper passes it as
+`-c.electronDist=<path>` and logs
+`electronDist: reusing local unpacked dist <version> at <path>`. A missing or
+mismatched dist keeps electron-builder's own download path and logs the reason;
+a caller-supplied `-c.electronDist` wins over the automatic choice.
 
 The macOS packages include `bin/pi-desktop-host-core` built for their runner
 architecture; the Linux packages do the same on their native x64 and arm64

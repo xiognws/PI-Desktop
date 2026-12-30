@@ -127,7 +127,12 @@ main process sees it, it reloads the plugin through the same bounded backoff
 above regardless of resident services, `background.service`, or
 `autoRestart`. A successful reload emits `pluginChanged` (`reason: "recover"`).
 The "stopped unexpectedly" toast is deferred during recovery and appears only
-when the restart limit is reached or a reload fails. Explicit disable, unload,
+when the restart limit is reached, or immediately when a reload fails on a
+deterministic refusal (permission/identity refusal or a missing plugin
+directory), which fails identically on every retry; a transient reload
+failure (plugin init timeout, host exiting mid-load) keeps the same bounded
+backoff running instead of leaving the plugin down and unsupervised. Explicit
+disable, unload,
 or app quit cancels pending backoff and in-flight reloads, kills any child
 created after cancellation, and suppresses recovery. Other non-zero exit codes
 keep the service-only supervision above. `plugin.crash` and the restart audit

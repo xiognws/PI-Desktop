@@ -3,12 +3,17 @@ import { dirname, join, resolve } from "node:path";
 import { existsSync, statSync } from "node:fs";
 import { listInstalledFonts } from "../system-fonts";
 import {
+  isHardwareAccelerationDisabled,
+  setHardwareAccelerationDisabled,
+} from "../gpu-preferences";
+import {
   APP_DISPLAY_NAME,
   APP_VERSION,
   ErrorCodes,
   IPC,
   PROTOCOL_VERSION,
 } from "@pi-desktop/shared";
+import type { AppFeatures } from "@pi-desktop/shared";
 import { globalInstructionPath } from "@pi-desktop/agent-runtime";
 import type { HostProcess } from "../host-process";
 import type { AppUpdaterController } from "../updater";
@@ -21,6 +26,8 @@ export type AppIpcDependencies = {
   togglePluginLauncher: () => Promise<void>;
   safeOpenExternal: (url: unknown) => Promise<void>;
   updater: AppUpdaterController;
+  /** Optional surfaces this build carries, as resolved at startup. */
+  appFeatures: AppFeatures;
 };
 
 /** Register app, instruction, launcher and update channels. */
@@ -31,6 +38,7 @@ export function registerAppIpc({
   togglePluginLauncher,
   safeOpenExternal,
   updater,
+  appFeatures,
 }: AppIpcDependencies): void {
   const { handle, handleWithEvent } = registrar;
 
@@ -65,6 +73,13 @@ export function registerAppIpc({
       arch: process.arch,
     };
   });
+
+  /**
+   * Which optional surfaces this build carries. Resolved once at startup from
+   * what is on disk, so a renderer entry never offers a surface that cannot
+   * actually open on this build.
+   */
+  handle(IPC.invoke.appGetFeatures, async () => appFeatures);
 
   handle(IPC.invoke.appHealth, async () => {
     const host = getHost();
@@ -107,6 +122,21 @@ export function registerAppIpc({
     const families = await listInstalledFonts().catch(() => []);
     systemFontsCache = { at: now, fonts: families };
     return families;
+  });
+
+  handle(IPC.invoke.appHardwareAccelerationGet, async () => ({
+    disabled: isHardwareAccelerationDisabled(app.getPath("userData")),
+  }));
+
+  handle(IPC.invoke.appHardwareAccelerationSet, async (input: unknown = {}) => {
+    const disabled = (input as { disabled?: unknown } | null | undefined)?.disabled;
+    if (typeof disabled !== "boolean") {
+      throw Object.assign(new Error("disabled boolean required"), {
+        errorCode: ErrorCodes.INVALID_ARGUMENT,
+      });
+    }
+    setHardwareAccelerationDisabled(app.getPath("userData"), disabled);
+    return { disabled };
   });
 
   const instructionFile = async (

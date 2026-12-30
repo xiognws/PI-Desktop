@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { isAbsolute, join, relative } from "node:path";
 import test from "node:test";
 import { importComposerFiles, saveComposerPasteFiles } from "../electron/main/composer-paste.ts";
-import { appendPromptFallbackPaths, preparePromptAttachments } from "../electron/main/prompt-attachments.ts";
+import { appendPromptFallbackPaths, preparePromptAttachments } from "../../../packages/host-runtime/src/prompt-attachments.ts";
 
 const SVG_MIME = "image/svg+xml";
 const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"><text y="12">SVG regression</text></svg>');

@@ -3,6 +3,7 @@ import { defineConfig } from "electron-vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import type { Plugin } from "vite";
+import { bundleLanWebUiClient } from "./webui/bundle.mjs";
 
 // Dev needs 'unsafe-eval' for vite HMR tooling; production must not ship it.
 function tightenCsp(): Plugin {
@@ -82,9 +83,19 @@ function dedupeMainPackages(): Plugin {
   };
 }
 
+/** Main serves the WebUI's RACP client as `/racp.js` without a build step of its own. */
+function lanWebUiClient(): Plugin {
+  const id = "virtual:lan-webui-client";
+  return {
+    name: "pi-lan-webui-client",
+    resolveId: (source) => (source === id ? `\0${id}` : null),
+    load: async (source) => (source === `\0${id}` ? `export default ${JSON.stringify(await bundleLanWebUiClient())};` : null),
+  };
+}
+
 export default defineConfig({
   main: {
-    plugins: [dedupeMainPackages()],
+    plugins: [dedupeMainPackages(), lanWebUiClient()],
     // `ws` loads its optional native accelerators (bufferutil, utf-8-validate)
     // inside `require` + try/catch and falls back to its own JavaScript
     // implementation when they are absent. A bundle cannot fail a require, and
@@ -139,8 +150,16 @@ export default defineConfig({
         input: {
           index: resolve(__dirname, "electron/preload/index.ts"),
           "plugin-panel": resolve(__dirname, "electron/preload/plugin-panel.ts"),
+          // The AutoTest workbench is an external page, so it gets its own
+          // minimal preload exposing only the channels it needs.
+          autotest: resolve(__dirname, "electron/preload/autotest.ts"),
         },
         output: {
+          // Electron only loads a preload as ESM when the file ends in .mjs, so
+          // this package's `type: module` makes electron-vite emit ESM and
+          // rewrite every entry to .mjs, while Main loads these preloads by
+          // their .cjs / .js names. Pin CJS so the emitted files stay loadable
+          // as sandboxed preloads under the names Main expects.
           format: "cjs",
           // Main window preload stays .cjs; plugin panels use .js as referenced by panel host.
           entryFileNames: (chunk) =>

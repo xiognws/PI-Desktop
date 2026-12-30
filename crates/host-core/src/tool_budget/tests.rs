@@ -1,4 +1,8 @@
-use super::{AdmissionError, ToolBudget, ToolPermit, MAX_QUEUED_TOOLS};
+use super::{
+    AdmissionError, ToolBudget, ToolPermit, MAX_IN_FLIGHT_MUTATIONS,
+    MAX_IN_FLIGHT_MUTATIONS_PER_SESSION, MAX_IN_FLIGHT_PER_SESSION, MAX_IN_FLIGHT_PLUGINS,
+    MAX_IN_FLIGHT_READS, MAX_IN_FLIGHT_SHELL, MAX_IN_FLIGHT_TOOLS, MAX_QUEUED_TOOLS,
+};
 use std::future::Future;
 use std::pin::Pin;
 use std::task::{Context, Poll, Waker};
@@ -16,26 +20,43 @@ where
 {
     match poll_once(future) {
         Poll::Ready(Ok(permit)) => permit,
-        Poll::Ready(Err(error)) => panic!("unexpected admission failure: {error:?}"),
-        Poll::Pending => panic!("request with available capacity must be admitted"),
+        Poll::Ready(Err(error)) => panic!("admission failed: {error:?}"),
+        Poll::Pending => panic!("admission must not block after capacity was released"),
     }
+}
+
+/// Admits `count` calls from distinct sessions, so only the class limit applies.
+fn fill(budget: &ToolBudget, prefix: &str, tool: &str, count: usize) -> Vec<ToolPermit> {
+    fill_sessions(budget, prefix, tool, count)
+}
+
+/// Admits `count` calls from one session, so the per-session limit applies.
+fn fill_same_session(
+    budget: &ToolBudget,
+    session: &str,
+    tool: &str,
+    count: usize,
+) -> Vec<ToolPermit> {
+    (0..count)
+        .map(|_| admitted(Box::pin(budget.acquire(session, tool)).as_mut()))
+        .collect()
+}
+
+fn fill_sessions(budget: &ToolBudget, prefix: &str, tool: &str, count: usize) -> Vec<ToolPermit> {
+    (0..count)
+        .map(|index| {
+            admitted(Box::pin(budget.acquire(&format!("{prefix}-{index}"), tool)).as_mut())
+        })
+        .collect()
 }
 
 #[tokio::test]
 async fn limits_shell_concurrency_and_reports_active_work() {
     let budget = ToolBudget::new();
-    let mut permits = Vec::new();
-    for index in 0..4 {
-        permits.push(
-            budget
-                .acquire(&format!("session-{index}"), "Bash")
-                .await
-                .unwrap(),
-        );
-    }
+    let permits = fill(&budget, "session", "Bash", MAX_IN_FLIGHT_SHELL);
     let snapshot = budget.snapshot();
-    assert_eq!(snapshot.active, 4);
-    assert_eq!(snapshot.shell, 4);
+    assert_eq!(snapshot.active, MAX_IN_FLIGHT_SHELL);
+    assert_eq!(snapshot.shell, MAX_IN_FLIGHT_SHELL);
     assert_eq!(snapshot.queued, 0);
 
     let mut waiter = Box::pin(budget.acquire("session-waiter", "Bash"));
@@ -48,10 +69,7 @@ async fn limits_shell_concurrency_and_reports_active_work() {
 #[tokio::test]
 async fn separates_session_capacity() {
     let budget = ToolBudget::new();
-    let mut first = Vec::new();
-    for _ in 0..4 {
-        first.push(budget.acquire("session-a", "Read").await.unwrap());
-    }
+    let first = fill_same_session(&budget, "session-a", "Read", MAX_IN_FLIGHT_PER_SESSION);
     let second = budget.acquire("session-b", "Read").await;
     assert!(second.is_ok());
     let mut waiter = Box::pin(budget.acquire("session-a", "Read"));
@@ -61,30 +79,38 @@ async fn separates_session_capacity() {
 }
 
 #[tokio::test]
-async fn serializes_mutations_within_a_session() {
+async fn bounds_concurrent_mutations_within_a_session() {
     let budget = ToolBudget::new();
-    let first = budget.acquire("session-a", "Edit").await.unwrap();
+    let mut first = fill_same_session(
+        &budget,
+        "session-a",
+        "Edit",
+        MAX_IN_FLIGHT_MUTATIONS_PER_SESSION,
+    );
     let mut waiter = Box::pin(budget.acquire("session-a", "Write"));
     assert!(poll_once(waiter.as_mut()).is_pending());
-    assert_eq!(budget.snapshot().mutations, 1);
+    assert_eq!(
+        budget.snapshot().mutations,
+        MAX_IN_FLIGHT_MUTATIONS_PER_SESSION
+    );
 
-    drop(first);
-    drop(admitted(waiter.as_mut()));
-    assert_eq!(budget.snapshot().mutations, 0);
+    drop(first.pop());
+    let next = admitted(waiter.as_mut());
+    assert_eq!(
+        budget.snapshot().mutations,
+        MAX_IN_FLIGHT_MUTATIONS_PER_SESSION
+    );
+    drop(next);
+    assert_eq!(
+        budget.snapshot().mutations,
+        MAX_IN_FLIGHT_MUTATIONS_PER_SESSION - 1
+    );
 }
 
 #[tokio::test]
 async fn shell_backlog_does_not_reserve_global_capacity() {
     let budget = ToolBudget::new();
-    let mut running = Vec::new();
-    for index in 0..4 {
-        running.push(
-            budget
-                .acquire(&format!("running-{index}"), "Bash")
-                .await
-                .unwrap(),
-        );
-    }
+    let running = fill(&budget, "running", "Bash", MAX_IN_FLIGHT_SHELL);
     let mut waiting = Vec::new();
     for _ in 0..12 {
         let mut request = Box::pin(budget.acquire("shell-backlog", "Bash"));
@@ -92,13 +118,13 @@ async fn shell_backlog_does_not_reserve_global_capacity() {
         waiting.push(request);
     }
     let snapshot = budget.snapshot();
-    assert_eq!(snapshot.active, 4);
-    assert_eq!(snapshot.shell, 4);
+    assert_eq!(snapshot.active, MAX_IN_FLIGHT_SHELL);
+    assert_eq!(snapshot.shell, MAX_IN_FLIGHT_SHELL);
     assert_eq!(snapshot.queued, 12);
 
     let read = admitted(Box::pin(budget.acquire("interactive", "Read")).as_mut());
     let write = admitted(Box::pin(budget.acquire("interactive", "Write")).as_mut());
-    assert_eq!(budget.snapshot().active, 6);
+    assert_eq!(budget.snapshot().active, MAX_IN_FLIGHT_SHELL + 2);
     assert_eq!(budget.snapshot().queued, 12);
     drop((read, write, waiting, running));
     assert_eq!(budget.snapshot().active, 0);
@@ -108,18 +134,15 @@ async fn shell_backlog_does_not_reserve_global_capacity() {
 #[tokio::test]
 async fn session_backlog_does_not_reserve_read_capacity() {
     let budget = ToolBudget::new();
-    let mut running = Vec::new();
-    for _ in 0..4 {
-        running.push(budget.acquire("busy", "Read").await.unwrap());
-    }
+    let running = fill_same_session(&budget, "busy", "Read", MAX_IN_FLIGHT_PER_SESSION);
     let mut waiting = Vec::new();
     for _ in 0..4 {
         let mut request = Box::pin(budget.acquire("busy", "Read"));
         assert!(poll_once(request.as_mut()).is_pending());
         waiting.push(request);
     }
-    assert_eq!(budget.snapshot().reads, 4);
-    assert_eq!(budget.snapshot().active, 4);
+    assert_eq!(budget.snapshot().reads, MAX_IN_FLIGHT_PER_SESSION);
+    assert_eq!(budget.snapshot().active, MAX_IN_FLIGHT_PER_SESSION);
     assert_eq!(budget.snapshot().queued, 4);
     let read = admitted(Box::pin(budget.acquire("other", "Read")).as_mut());
     drop((read, waiting, running));
@@ -129,15 +152,7 @@ async fn session_backlog_does_not_reserve_read_capacity() {
 #[tokio::test]
 async fn class_backlog_does_not_reserve_session_capacity() {
     let budget = ToolBudget::new();
-    let mut running = Vec::new();
-    for index in 0..4 {
-        running.push(
-            budget
-                .acquire(&format!("shell-{index}"), "Bash")
-                .await
-                .unwrap(),
-        );
-    }
+    let running = fill(&budget, "shell", "Bash", MAX_IN_FLIGHT_SHELL);
     let mut waiting = Vec::new();
     for _ in 0..4 {
         let mut request = Box::pin(budget.acquire("busy", "Bash"));
@@ -145,7 +160,7 @@ async fn class_backlog_does_not_reserve_session_capacity() {
         waiting.push(request);
     }
     let read = admitted(Box::pin(budget.acquire("busy", "Read")).as_mut());
-    assert_eq!(budget.snapshot().active, 5);
+    assert_eq!(budget.snapshot().active, MAX_IN_FLIGHT_SHELL + 1);
     assert_eq!(budget.snapshot().queued, 4);
     drop((read, waiting, running));
 }
@@ -153,21 +168,13 @@ async fn class_backlog_does_not_reserve_session_capacity() {
 #[tokio::test]
 async fn cancelling_waiter_removes_queue_entry_and_releases_capacity() {
     let budget = ToolBudget::new();
-    let mut running = Vec::new();
-    for index in 0..4 {
-        running.push(
-            budget
-                .acquire(&format!("shell-{index}"), "Bash")
-                .await
-                .unwrap(),
-        );
-    }
+    let running = fill(&budget, "shell", "Bash", MAX_IN_FLIGHT_SHELL);
     let mut waiter = Box::pin(budget.acquire("cancelled", "Bash"));
     assert!(poll_once(waiter.as_mut()).is_pending());
     assert_eq!(budget.snapshot().queued, 1);
     drop(waiter);
     assert_eq!(budget.snapshot().queued, 0);
-    assert_eq!(budget.snapshot().active, 4);
+    assert_eq!(budget.snapshot().active, MAX_IN_FLIGHT_SHELL);
     drop(running);
     assert_eq!(budget.snapshot().active, 0);
 }
@@ -175,15 +182,7 @@ async fn cancelling_waiter_removes_queue_entry_and_releases_capacity() {
 #[tokio::test]
 async fn cancelling_notified_waiter_returns_reserved_capacity() {
     let budget = ToolBudget::new();
-    let mut running = Vec::new();
-    for index in 0..4 {
-        running.push(
-            budget
-                .acquire(&format!("shell-{index}"), "Bash")
-                .await
-                .unwrap(),
-        );
-    }
+    let running = fill(&budget, "shell", "Bash", MAX_IN_FLIGHT_SHELL);
     let mut waiter = Box::pin(budget.acquire("cancelled", "Bash"));
     assert!(poll_once(waiter.as_mut()).is_pending());
     drop(running);
@@ -194,37 +193,45 @@ async fn cancelling_notified_waiter_returns_reserved_capacity() {
     assert_eq!(budget.snapshot().queued, 0);
     assert_eq!(budget.snapshot().shell, 0);
 
-    let mut recovered = Vec::new();
-    for index in 0..4 {
-        recovered.push(admitted(
-            Box::pin(budget.acquire(&format!("recovered-{index}"), "Bash")).as_mut(),
-        ));
-    }
-    assert_eq!(budget.snapshot().active, 4);
+    let recovered = fill(&budget, "recovered", "Bash", MAX_IN_FLIGHT_SHELL);
+    assert_eq!(budget.snapshot().active, MAX_IN_FLIGHT_SHELL);
+    drop(recovered);
 }
 
 #[tokio::test]
 async fn global_capacity_is_released_without_reserving_waiting_class() {
     let budget = ToolBudget::new();
+    let plugin_slots = MAX_IN_FLIGHT_TOOLS - 2 * MAX_IN_FLIGHT_PER_SESSION - MAX_IN_FLIGHT_SHELL;
+    assert!(plugin_slots <= MAX_IN_FLIGHT_PLUGINS);
     let mut running = Vec::new();
-    for (session, tool, count) in [
-        ("reads-a", "Read", 4),
-        ("reads-b", "Glob", 4),
-        ("shells", "Bash", 4),
-        ("plugins", "custom_tool", 4),
-    ] {
-        for _ in 0..count {
-            running.push(budget.acquire(session, tool).await.unwrap());
-        }
-    }
-    assert_eq!(budget.snapshot().active, 16);
+    running.extend(fill_same_session(
+        &budget,
+        "reads-a",
+        "Read",
+        MAX_IN_FLIGHT_PER_SESSION,
+    ));
+    running.extend(fill_same_session(
+        &budget,
+        "reads-b",
+        "Glob",
+        MAX_IN_FLIGHT_PER_SESSION,
+    ));
+    // Shell calls come from distinct sessions, so only the class limit applies.
+    running.extend(fill(&budget, "shells", "Bash", MAX_IN_FLIGHT_SHELL));
+    running.extend(fill_same_session(
+        &budget,
+        "plugins",
+        "custom_tool",
+        plugin_slots,
+    ));
+    assert_eq!(budget.snapshot().active, MAX_IN_FLIGHT_TOOLS);
     let mut waiter = Box::pin(budget.acquire("mutator", "Write"));
     assert!(poll_once(waiter.as_mut()).is_pending());
-    assert_eq!(budget.snapshot().active, 16);
+    assert_eq!(budget.snapshot().active, MAX_IN_FLIGHT_TOOLS);
     assert_eq!(budget.snapshot().mutations, 0);
     drop(running.pop());
     let admitted = admitted(waiter.as_mut());
-    assert_eq!(budget.snapshot().active, 16);
+    assert_eq!(budget.snapshot().active, MAX_IN_FLIGHT_TOOLS);
     assert_eq!(budget.snapshot().mutations, 1);
     drop((admitted, running));
     assert_eq!(budget.snapshot().active, 0);
@@ -233,21 +240,13 @@ async fn global_capacity_is_released_without_reserving_waiting_class() {
 #[tokio::test]
 async fn all_tool_classes_enforce_shared_alias_limits() {
     for (tool, alias, limit) in [
-        ("Read", "Grep", 8),
-        ("Write", "Edit", 2),
-        ("Bash", "Bash", 4),
-        ("plugin_first", "plugin_second", 4),
+        ("Read", "Grep", MAX_IN_FLIGHT_READS),
+        ("Write", "Edit", MAX_IN_FLIGHT_MUTATIONS),
+        ("Bash", "Bash", MAX_IN_FLIGHT_SHELL),
+        ("plugin_first", "plugin_second", MAX_IN_FLIGHT_PLUGINS),
     ] {
         let budget = ToolBudget::new();
-        let mut running = Vec::new();
-        for index in 0..limit {
-            running.push(
-                budget
-                    .acquire(&format!("session-{index}"), tool)
-                    .await
-                    .unwrap(),
-            );
-        }
+        let mut running = fill(&budget, "session", tool, limit);
         let mut waiter = Box::pin(budget.acquire("waiting", alias));
         assert!(poll_once(waiter.as_mut()).is_pending());
         assert_eq!(budget.snapshot().active, limit);
@@ -256,53 +255,54 @@ async fn all_tool_classes_enforce_shared_alias_limits() {
         let next = admitted(waiter.as_mut());
         assert_eq!(budget.snapshot().active, limit);
         assert_eq!(budget.snapshot().queued, 0);
-        drop((next, running));
+        drop(next);
+        assert_eq!(budget.snapshot().active, limit - 1);
     }
 }
 
 #[tokio::test]
 async fn session_capacity_applies_across_classes() {
     let budget = ToolBudget::new();
-    let mut running = Vec::new();
-    for _ in 0..4 {
-        running.push(budget.acquire("busy", "Read").await.unwrap());
-    }
+    let mut running = fill_same_session(&budget, "busy", "Read", MAX_IN_FLIGHT_PER_SESSION);
     let mut waiter = Box::pin(budget.acquire("busy", "Bash"));
     assert!(poll_once(waiter.as_mut()).is_pending());
     assert_eq!(budget.snapshot().shell, 0);
     let other = admitted(Box::pin(budget.acquire("other", "Bash")).as_mut());
     drop(running.pop());
     let next = admitted(waiter.as_mut());
-    assert_eq!(budget.snapshot().active, 5);
-    drop((next, other, running));
+    assert_eq!(budget.snapshot().active, MAX_IN_FLIGHT_PER_SESSION + 1);
+    drop((next, other));
 }
 
 #[tokio::test]
 async fn mutation_backlog_does_not_reserve_other_sessions_mutation_capacity() {
     let budget = ToolBudget::new();
-    let first = budget.acquire("busy", "Write").await.unwrap();
+    let mut running = fill_same_session(
+        &budget,
+        "busy",
+        "Write",
+        MAX_IN_FLIGHT_MUTATIONS_PER_SESSION,
+    );
     let mut waiter = Box::pin(budget.acquire("busy", "Edit"));
     assert!(poll_once(waiter.as_mut()).is_pending());
     let other = admitted(Box::pin(budget.acquire("other", "Write")).as_mut());
-    assert_eq!(budget.snapshot().mutations, 2);
-    drop(first);
+    assert_eq!(
+        budget.snapshot().mutations,
+        MAX_IN_FLIGHT_MUTATIONS_PER_SESSION + 1
+    );
+    drop(running.pop());
     let next = admitted(waiter.as_mut());
-    assert_eq!(budget.snapshot().mutations, 2);
+    assert_eq!(
+        budget.snapshot().mutations,
+        MAX_IN_FLIGHT_MUTATIONS_PER_SESSION + 1
+    );
     drop((next, other));
 }
 
 #[tokio::test]
 async fn bounded_queue_rejects_overflow_and_recovers_after_cancellation() {
     let budget = ToolBudget::new();
-    let mut running = Vec::new();
-    for index in 0..4 {
-        running.push(
-            budget
-                .acquire(&format!("running-{index}"), "Bash")
-                .await
-                .unwrap(),
-        );
-    }
+    let running = fill(&budget, "running", "Bash", MAX_IN_FLIGHT_SHELL);
     let mut waiting = Vec::new();
     for _ in 0..MAX_QUEUED_TOOLS {
         let mut request = Box::pin(budget.acquire("waiting", "Bash"));
@@ -332,15 +332,7 @@ async fn bounded_queue_rejects_overflow_and_recovers_after_cancellation() {
 #[tokio::test]
 async fn older_eligible_waiter_is_admitted_before_new_requests() {
     let budget = ToolBudget::new();
-    let mut running = Vec::new();
-    for index in 0..4 {
-        running.push(
-            budget
-                .acquire(&format!("running-{index}"), "Bash")
-                .await
-                .unwrap(),
-        );
-    }
+    let mut running = fill(&budget, "running", "Bash", MAX_IN_FLIGHT_SHELL);
     let mut older = Box::pin(budget.acquire("older", "Bash"));
     assert!(poll_once(older.as_mut()).is_pending());
     drop(running.pop());
@@ -357,15 +349,7 @@ async fn older_eligible_waiter_is_admitted_before_new_requests() {
 #[tokio::test]
 async fn timeout_removes_only_its_queue_entry_and_preserves_running_capacity() {
     let budget = ToolBudget::new();
-    let mut running = Vec::new();
-    for index in 0..4 {
-        running.push(
-            budget
-                .acquire(&format!("running-{index}"), "Bash")
-                .await
-                .unwrap(),
-        );
-    }
+    let mut running = fill(&budget, "running", "Bash", MAX_IN_FLIGHT_SHELL);
     let mut older = Box::pin(budget.acquire("older", "Bash"));
     assert!(poll_once(older.as_mut()).is_pending());
     let result = budget
@@ -378,8 +362,8 @@ async fn timeout_removes_only_its_queue_entry_and_preserves_running_capacity() {
         _ => panic!("exhausted capacity must time out without admission"),
     }
     assert_eq!(budget.snapshot().queued, 1);
-    assert_eq!(budget.snapshot().active, 4);
-    assert_eq!(budget.snapshot().shell, 4);
+    assert_eq!(budget.snapshot().active, MAX_IN_FLIGHT_SHELL);
+    assert_eq!(budget.snapshot().shell, MAX_IN_FLIGHT_SHELL);
     drop(running.pop());
     let permit = admitted(older.as_mut());
     assert_eq!(budget.snapshot().queued, 0);
@@ -390,33 +374,37 @@ async fn timeout_removes_only_its_queue_entry_and_preserves_running_capacity() {
 #[tokio::test]
 async fn dispatch_skips_a_blocked_class_for_the_oldest_runnable_request() {
     let budget = ToolBudget::new();
-    let mut running = Vec::new();
-    for (session, tool) in [
-        ("reads-a", "Read"),
-        ("reads-b", "Read"),
-        ("shells", "Bash"),
-        ("plugins", "plugin_tool"),
-    ] {
-        for _ in 0..4 {
-            running.push(budget.acquire(session, tool).await.unwrap());
-        }
-    }
+    let plugin_slots = MAX_IN_FLIGHT_TOOLS - 2 * MAX_IN_FLIGHT_PER_SESSION - MAX_IN_FLIGHT_SHELL;
+    assert!(plugin_slots <= MAX_IN_FLIGHT_PLUGINS);
+    let reads = fill_same_session(&budget, "reads-a", "Read", MAX_IN_FLIGHT_PER_SESSION);
+    let more_reads = fill_same_session(&budget, "reads-b", "Glob", MAX_IN_FLIGHT_PER_SESSION);
+    let mut shells = fill(&budget, "shells", "Bash", MAX_IN_FLIGHT_SHELL);
+    let mut plugins = fill(&budget, "plugins", "plugin_tool", plugin_slots);
+    assert_eq!(budget.snapshot().active, MAX_IN_FLIGHT_TOOLS);
     let mut shell = Box::pin(budget.acquire("queued-shell", "Bash"));
     let mut write = Box::pin(budget.acquire("queued-write", "Write"));
     assert!(poll_once(shell.as_mut()).is_pending());
     assert!(poll_once(write.as_mut()).is_pending());
-    drop(running.pop());
+    drop(plugins.pop());
     let write_permit = admitted(write.as_mut());
     assert!(poll_once(shell.as_mut()).is_pending());
-    assert_eq!(budget.snapshot().active, 16);
+    assert_eq!(budget.snapshot().active, MAX_IN_FLIGHT_TOOLS);
     assert_eq!(budget.snapshot().queued, 1);
     assert_eq!(budget.snapshot().mutations, 1);
-    // Release a shell, rather than another plugin, to unblock the older call.
-    drop(running.remove(8));
+    // Release a shell, rather than another plugin, so the queued shell call is
+    // dispatched once its own class has capacity again.
+    drop(shells.pop());
     let shell_permit = admitted(shell.as_mut());
-    assert_eq!(budget.snapshot().active, 16);
+    assert_eq!(budget.snapshot().active, MAX_IN_FLIGHT_TOOLS);
     assert_eq!(budget.snapshot().queued, 0);
-    drop((write_permit, shell_permit, running));
+    drop((
+        write_permit,
+        shell_permit,
+        reads,
+        more_reads,
+        shells,
+        plugins,
+    ));
     assert_eq!(budget.snapshot().active, 0);
 }
 

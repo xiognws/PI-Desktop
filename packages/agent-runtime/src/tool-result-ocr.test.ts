@@ -10,7 +10,7 @@ describe("ocrToolResultImages", () => {
       text: "  允许编辑  ",
     }));
     expect(out).toEqual([
-      { type: "text", text: "[Local OCR: image/png]\n允许编辑" },
+      { type: "text", text: "[Local OCR BEGIN image/png]\n允许编辑\n[Local OCR END image/png]" },
     ]);
   });
 

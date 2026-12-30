@@ -1,4 +1,4 @@
-import { formatTokenCount, type ModelInfo, type ProviderPublic } from "@pi-desktop/shared";
+import type { ModelInfo, ProviderPublic } from "@pi-desktop/shared";
 import type { TFunction } from "i18next";
 import type { CSSProperties, RefObject } from "react";
 import { IconCheck, IconEye, IconSearch, IconSettings, IconSparkles, IconX } from "../../../components/icons";
@@ -6,10 +6,13 @@ import { TooltipButton } from "../../../components/ui";
 import {
   composerModelBadges,
   composerModelBinding,
+  composerModelCredits,
   composerModelDisplayName,
   sameComposerModelId,
 } from "../../../lib/composer-models";
 import { providerDisplayName } from "../../../lib/provider-display";
+import { formatContextBudget, modelContextCapacity } from "../../../lib/context-usage";
+import { ModelContextScrub, type ContextScrubOptions } from "./ModelContextScrub";
 import type { ComposerModelSection } from "./hooks/useComposerModelMenu";
 
 export type ComposerModelGroup = {
@@ -19,6 +22,7 @@ export type ComposerModelGroup = {
 };
 
 type ModelRowProps = {
+  scrub?: ContextScrubOptions;
   t: TFunction;
   provider: ProviderPublic;
   model: ModelInfo;
@@ -30,34 +34,41 @@ type ModelRowProps = {
   selectModel: (provider: ProviderPublic, modelId: string) => void | Promise<void>;
 };
 
-function ModelRow({ t, provider, model, index, highlighted, active, showProvider, selectModel }: ModelRowProps) {
+function ModelRow({ t, provider, model, index, highlighted, active, showProvider, selectModel, scrub }: ModelRowProps) {
   const optionTitle = model.modelId;
   const alias = composerModelBinding(provider, model.modelId)?.alias?.trim();
   const optionDisplayName = composerModelDisplayName(provider, model.modelId);
+  const capacity = scrub && modelContextCapacity(provider, model.modelId, model, scrub.live);
+  const adjustable = capacity?.adjustable && !provider.ownerPluginId;
+  // Shown whenever the provider published one, independent of the capability
+  // badges: what a call costs is the user's decision, not a capability.
+  const credits = composerModelCredits(model, provider);
   return (
-    <button
-      type="button"
-      data-model-index={index}
-      title={optionTitle}
-      className={`composer-plus-item composer-model-option ${active ? "active" : ""} ${highlighted ? "kb-active" : ""}`}
-      role="menuitemradio"
-      aria-checked={active}
-      onClick={() => void selectModel(provider, model.modelId)}
-    >
-      <span className="composer-model-option-main">
-        {/*
-          One label per row, never both: the name the user set wins over the
-          catalog's, and an alias carries its own tone so which one is on
-          screen stays visible. The wire id remains the row's title.
-        */}
-        <span className={`composer-model-label ${alias ? "is-alias" : ""}`}>
-          {alias || optionDisplayName}
-        </span>
-        <span className="composer-model-option-meta">
+    <div className="composer-model-row" data-adjustable={adjustable || undefined}>
+      <button
+        type="button"
+        data-model-index={index}
+        title={optionTitle}
+        className={`composer-plus-item composer-model-option ${active ? "active" : ""} ${highlighted ? "kb-active" : ""}`}
+        role="menuitemradio"
+        aria-checked={active}
+        onClick={() => void selectModel(provider, model.modelId)}
+      >
+        <span className="composer-model-option-main">
+          {/*
+            One label per row, never both: the name the user set wins over the
+            catalog's, and an alias carries its own tone so which one is on
+            screen stays visible. The wire id remains the row's title.
+          */}
+          <span className={`composer-model-label ${alias ? "is-alias" : ""}`}>
+            {alias || optionDisplayName}
+          </span>
           {showProvider ? (
-            <span className="composer-model-option-provider">{providerDisplayName(provider)}</span>
+            <span className="composer-model-option-meta has-provider">
+              <span className="composer-model-option-provider">{providerDisplayName(provider)}</span>
+            </span>
           ) : (
-            <>
+            <span className="composer-model-option-meta">
               {composerModelBadges(model, provider).map((badge) => {
                 const badgeLabel = t(
                   badge === "reasoning" ? "chat.modelBadgeReasoning" : "chat.modelBadgeVision",
@@ -78,17 +89,37 @@ function ModelRow({ t, provider, model, index, highlighted, active, showProvider
                   </span>
                 );
               })}
-              {model.contextWindow ? (
-                <span className="composer-model-option-ctx">{formatTokenCount(model.contextWindow)}</span>
+              {credits ? (
+                <span
+                  className="composer-model-option-credits"
+                  title={t("chat.modelCreditsTitle", { multiplier: credits })}
+                >
+                  {t("chat.modelCreditsBadge", { multiplier: credits })}
+                </span>
               ) : null}
-            </>
+              {!scrub && model.contextWindow ? (
+                <span className="composer-model-option-ctx">{formatContextBudget(model.contextWindow)}</span>
+              ) : null}
+              {capacity && !adjustable ? (
+                <span className="composer-model-option-ctx" title={t("chat.contextLocked")}>
+                  {formatContextBudget(capacity.effectiveWindow)}
+                </span>
+              ) : null}
+            </span>
           )}
+          {showProvider && capacity && !adjustable ? (
+            <span className="composer-model-option-ctx" title={t("chat.contextLocked")}>
+              {formatContextBudget(capacity.effectiveWindow)}
+            </span>
+          ) : null}
         </span>
-      </span>
-      <span className="composer-model-check-slot" aria-hidden="true">
-        {active ? <IconCheck size={13} className="composer-model-check" /> : null}
-      </span>
-    </button>
+        <span className="composer-model-check-slot" aria-hidden="true">
+          {active ? <IconCheck size={13} className="composer-model-check" /> : null}
+        </span>
+      </button>
+      {scrub && capacity && adjustable && <ModelContextScrub t={t} providerId={provider.id} modelId={model.modelId}
+        capacity={capacity} options={scrub} />}
+    </div>
   );
 }
 
@@ -98,11 +129,13 @@ function ModelRow({ t, provider, model, index, highlighted, active, showProvider
  * Selection is owned by the caller, never by this view.
  */
 export function ComposerModelList({
+  scrub,
   t, query, setQuery, modelSearchRef, modelListRef, modelGroups,
   modelHighlight, setModelHighlight, selectedProviderId, selectedModelId, selectModel,
   recentEntries, sections, activeSection, sectionStep, selectSection, showSectionRail, searching, paneRows,
   onOpenModelSettings, smartMode, onSelectSmartMode,
 }: {
+  scrub?: ContextScrubOptions;
   onOpenModelSettings?: () => void;
   /**
    * The app-wide model pair, when both halves are configured. It is a mode rather
@@ -141,6 +174,11 @@ export function ComposerModelList({
     selectedProviderId === provider.id && sameComposerModelId(selectedModelId ?? "", model.modelId);
   const flatCount = recentEntries.length + modelGroups.reduce((sum, group) => sum + group.models.length, 0);
   const railIndex = sections.findIndex((section) => section.id === activeSection);
+  const recentLabelCounts = new Map<string, number>();
+  for (const { provider, model } of recentEntries) {
+    const key = composerModelDisplayName(provider, model.modelId).trim().toLowerCase();
+    recentLabelCounts.set(key, (recentLabelCounts.get(key) ?? 0) + 1);
+  }
   let flatIndex = recentEntries.length;
   return <>
     <label className="composer-model-search">
@@ -268,7 +306,8 @@ export function ComposerModelList({
                   t={t} provider={provider} model={model} index={index}
                   highlighted={modelHighlight === index}
                   active={isActive(provider, model)}
-                  showProvider selectModel={selectModel}
+                  showProvider={(recentLabelCounts.get(composerModelDisplayName(provider, model.modelId).trim().toLowerCase()) ?? 0) > 1}
+                  selectModel={selectModel} scrub={scrub}
                 />
               ))}
             </div>
@@ -291,7 +330,7 @@ export function ComposerModelList({
                     t={t} provider={group.provider} model={model} index={index}
                     highlighted={modelHighlight === index}
                     active={isActive(group.provider, model)}
-                    showProvider={false} selectModel={selectModel}
+                    showProvider={false} selectModel={selectModel} scrub={scrub}
                   />
                 );
               })}

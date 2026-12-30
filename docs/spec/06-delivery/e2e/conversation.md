@@ -51,6 +51,22 @@ automatic delivery, Stop, late reports and interrupted request ordering.
   and `apps/desktop/test/compaction-summary-user-path.test.mjs`. Parser coverage:
   `apps/desktop/test/markdown-void-elements.test.mjs`.
 
+## E2E-SUBAGENT-delegation-preferences
+
+- **Specs linked**: [Agent runtime §5f](../../03-runtime/02-agent-runtime.md).
+- **Acceptance criterion**: The parent prompt and complete built-in Task catalog
+  leave delegation choices to the user without a task-size threshold.
+- **Milestone**: M6+.
+- **Status/Coverage**: Manual request inspection pending. Runtime unit tests in
+  `runtime.test.ts` cover prompt composition and the built-in catalog only,
+  not provider transport or model behavior.
+
+With a subagent enabled, inspect the first Agent request with project
+instructions requesting delegation for single-file lookups, then repeat
+with delegation prohibited. Confirm each instruction reaches the model
+and neither the parent prompt nor the Task description imposes a competing
+default or minimum task size. Check the request, not a model's choice.
+
 ## E2E-SUBAGENT-styles
 
 Start two delegates in a local session with the default **Topology** style.
@@ -1229,24 +1245,35 @@ folder/mixed-selection behavior. No system clipboard contents are changed.
   message keeps the link text visible and shows a chat-icon chip labelled with
   the catalog's reference label and A's title; activating the chip opens A. The
   answer uses A's content, and the follow-up still reads the same reference
-  without the link being written again. C's link and A's own link attach
-  nothing: the message keeps its plaintext and the model receives no excerpt
-  from them, because the resolver drops a self-reference before any read and
-  discards an excerpt whose conversation belongs to another project.
+  without the link being written again. C's explicitly pasted link attaches a
+  bounded excerpt without a second prompt. Repeat with C's standalone UUID,
+  including uppercase, a queued draft and Send now. Put four example links
+  in a fenced block before C's link: the prose reference must still resolve
+  within the four-target limit. A's own link attaches nothing and produces
+  no missing-excerpt warning. Replaying the
+  same cross-project content from a tool, automation or restored queue row
+  must not attach C. A restored row reports a missing excerpt to the model.
+  Reject a submission, then submit its restored draft again: C should attach
+  without retyping. A link in C's text must not fetch a third conversation.
   Renaming A afterwards renames the chip in B, which names the conversation from
   its current title; the excerpt the model already read keeps the name recorded
   when the reference was made.
 - **Multi-root regression**: Create A before promoting another member folder
   to primary, then create B under the new primary. Sending A’s link in B still
   includes the excerpt. Detach A’s folder and send the link in a fresh chat
-  under B’s folder; the new request must contain no excerpt from A.
+  under B’s folder; only an explicit user target may now cross groups, and
+  only if A still belongs to a registered local project.
   Repeat with mixed Windows separators in the Host root records before
   detachment. Two chats without a project must never exchange excerpts.
 - **Specs linked**: `04-ux/08-component-spec.md` §20B,
   `03-runtime/04-data-storage.md`, `03-runtime/02-agent-runtime.md`
 - **Acceptance criterion**: C — Conversation & stream
 - **Milestone**: M2
-- **Status**: Draft — the resolver and the chip are covered at source level by
+- **Status**: Offline Host coverage: `node scripts/e2e-session-references.mjs`.
+  This exercises resolution and quotation, not a full desktop restart.
+  The isolated Electron input test is `apps/desktop/test/composer-alt-enter-queue.test.mjs`;
+  queue dispatch and recovery use `apps/desktop/test/agent-host-bridge-per-turn-ceiling.test.mjs`.
+  The resolver and the chip are also covered at source level by
   `apps/desktop/test/session-references.test.mjs` and
   `apps/desktop/test/session-reference-ui.test.mjs`
 
@@ -1425,8 +1452,8 @@ folder/mixed-selection behavior. No system clipboard contents are changed.
   row. Repeat with a captured file-reference draft. 12) Withhold a local Host
   queue-save request until its existing RPC deadline expires, then retry.
   13) With an empty composer and two waiting rows, press the steering shortcut
-  (`⌥/Alt+Enter`): verify the first row is promoted, press it again to promote
-  the second, then repeat with only a saving row present. 14) Repeat with a
+  (`⌥/Alt+Enter`) twice: verify neither row moves. Repeat with only a saving
+  row present. 14) Repeat with a
   draft in the composer and confirm the shortcut steers the draft and leaves
   both rows waiting. 15) Queue two rows, choose Send now on one, withhold its
   transcript append confirmation, and restart the Host. Reopen A and verify the
@@ -1463,9 +1490,8 @@ folder/mixed-selection behavior. No system clipboard contents are changed.
   exactly its captured draft; neither row reappears after refresh. A local Host
   admission timeout clears the pending row, reports the error, and restores
   the rejected composer draft; retry can queue normally. With an empty composer
-  the steering shortcut promotes the first waiting row exactly as its Send now
-  action does, skipping rows that are saving or already promoted; with a draft
-  present it steers the draft and leaves the queue untouched. A Send now row
+  the steering shortcut never promotes anything. With a draft present it
+  prioritizes only that draft and leaves existing rows in order. A Send now row
   stays visible in both queues until its transcript append is confirmed. After
   a restart with an unconfirmed append, the row restores as "Check before
   resending" and keeps the queue paused across attach; a matching transcript
@@ -3696,6 +3722,14 @@ must keep splitting are covered by `markdown-blocks.test.mjs`.
 - **Milestone**: M5
 - **Status**: Draft (run only in a capable environment when this surface changes)
 
+## E2E-102e-many: Anthropic image replay across turns
+
+- **Steps**: Use an `anthropic-messages` recording endpoint. Send 20 images
+  including a 3001 px screenshot and a 3000 px image. Add one tool-result
+  image and continue the session.
+- **Expected**: Both screenshots are present at 20. At 21 only the 3001 px
+  screenshot becomes an in-place size notice. History retains the original.
+
 ## E2E-102f: Oversized image references do not block session startup
 
 - **Preconditions**: A project contains an image larger than the 10 MB inline
@@ -4027,6 +4061,41 @@ must keep splitting are covered by `markdown-blocks.test.mjs`.
   `runtime.test.ts`, `subagent-context.test.ts`); isolated overflow recovery
   fixture passed through `pnpm test:e2e:transcript`; broader provider/UI journey Draft
 
+## E2E-CHAT-diagnostic-investigation-efficiency: Bounded diagnostic loops and convergence across compaction
+
+- **Preconditions**: A provider fixture can complete a multi-round troubleshooting
+  request and trigger automatic compaction once a diagnostic chain has already
+  ruled out an initial branch. Custom `SYSTEM.md` persona replacement is
+  available in the same runtime configuration.
+- **Steps**:
+  1. Send a root-cause investigation prompt and capture the first user-visible
+     assistant message and composed base system prompt.
+  2. Continue the diagnostic loop past several tool rounds and across one
+     automatic compaction; capture the summary prompt, the generated summary,
+     and the follow-up provider request.
+  3. Replace the persona with a custom `SYSTEM.md` file and repeat step 1.
+  4. Keep automatic compaction thresholds, tool-result bounds, and provider
+     request shaping unchanged.
+- **Expected**: The base prompt states the target and `<=15 tool rounds to an
+  intermediate conclusion`, the backward one-link-per-round chain walk,
+  `confirmed` / `ruled out` / `open` working notes, the ban on version bisection
+  or git archaeology while the current chain is open, and narrow tool-result
+  reads (`Grep`, `Read offset/limit`, `ReadToolResult(callId, offset, limit)`)
+  without raising output limits. The summary prompt reserves `## Diagnostic
+  State` for confirmed/ruled-out/open hypotheses, tool rounds used out of
+  `<=15`, and a single next narrowing check, with handoff rules forbidding
+  re-refutation of ruled-out branches. Custom persona replacement retains the
+  diagnostic rules. Thresholds, caps, and provider requests are unchanged.
+- **Specs linked**: `03-runtime/02-agent-runtime.md` §7.0.1, §7.0.2 (Diagnostic
+  investigation discipline), §5.3 (native compaction);
+  `03-runtime/16-tool-result-limits.md`
+- **Acceptance**: C (chat/stream), Quality
+- **Milestone**: M5
+- **Status**: Unit-covered (`packages/agent-runtime/src/runtime.test.ts`,
+  `compaction-convergence.test.ts`, `compaction-summary-budget.test.ts`,
+  `compaction-summary-plan.test.ts`, `compaction-summary-text.test.ts`);
+
+  full desktop journey Draft
 ## E2E-177: Switching a long running session keeps the newest prompt in view
 
 - **Preconditions**: A session has stayed open long enough that the renderer
@@ -4326,7 +4395,10 @@ must keep splitting are covered by `markdown-blocks.test.mjs`.
      attachment ref and shows the image.
   3. Send a turn whose assistant markdown includes `![](docs/pixel.png)` and
      `![](/etc/passwd)`. Confirm the workspace image renders inline and the
-     outside-root path does not load file bytes.
+     outside-root path does not load file bytes. Repeat with a local
+     `file:///` URL for the workspace image, including a percent-encoded
+     space in its name. Check that the viewer and side panel open the same
+     file and that `file://server/share/pixel.png` stays unloaded.
   4. Confirm `fs/readImageDataUrl` with `ref: "/etc/passwd"` and
      `mimeType: "image/png"` returns `missing`, not a data URL.
   5. Right-click the inline workspace image; choose Copy image, then
@@ -4666,8 +4738,20 @@ and promoted input, the durable echo and the next outbound request separately.
 - **Expected**: Enter queues an ordinary follow-up. Alt+Enter creates a user
   row in the current turn with no queue row or new public `agent_start`.
   Started tools finish, then the next request contains the corrections/images.
+  In a controlled clock, alternate Alt+Enter, row Send now and Alt+Enter at
+  0, 1,500 and 3,400 ms. Check one waiting hint on the latest message in both
+  transcript modes. With tools settled, no new model request precedes 5,400 ms;
+  the next request includes all three distinct inputs in order. An intervening
+  ordinary send stays queued through automatic report delivery and does not
+  extend the window. Repeat during background-only waiting: a priority draft
+  opens a foreground turn while the ordinary row waits. From idle, send an
+  immediate draft or press Alt+Enter: the row echoes and the turn starts
+  immediately, the controlled clock shows no model request before 2,000 ms,
+  and Stop before dispatch cancels that request in both paths. Fail a queued
+  task and verify that the
+  next row still runs after definitive settlement.
   The ordinary FIFO starts only after durable turn finalization. IME and
-  newline actions never submit; idle Alt+Enter sends normally. A stale/closed
+  newline actions never submit; idle Alt+Enter with no queued rows sends normally. A stale/closed
   target keeps the draft in its own session and never fails the active turn.
   Accepted input is not replayed independently after Stop. Completed replies
   and accepted steering input remain in history after renderer reload and Stop.
@@ -4682,6 +4766,18 @@ and promoted input, the durable echo and the next outbound request separately.
 - **Status**: Draft. Existing regression suites cover surrounding behavior;
   the rendered steering journey has not been run
   (do not run E2E locally unless explicitly requested).
+
+## E2E-SESSION-find-in-chat
+
+Open a conversation with a repeated term. Press Cmd/Ctrl+F from the composer.
+Verify the field floats below the fixed titlebar at the conversation's right
+edge, remains clickable as the pane resizes and does not shift messages.
+Enter the term and verify the newest matching message is highlighted. Cycle
+with Enter and Shift+Enter, load an older page and verify the count updates.
+Escape restores composer focus without sending a message. Reopen find, click
+in the transcript or composer and verify Escape still closes find and clears
+its highlight. An IME dismissal must leave find open. Switching sessions
+clears the query. Cmd/Ctrl+K still opens global search.
 
 ## E2E-SESSION-content-search-and-message-navigation
 

@@ -421,10 +421,10 @@ model's input, not its permissions.
   BrowserPreview, OAuth, and Feedback keep their existing destinations.
 - Composer text actions are contributed by explicitly installed plugins and
   appear only while their plugin is enabled and its `composer.transform`
-  permission is granted. The host does not include a prompt-enhancement card or
-  install the standalone `pi.prompt-enhancement` plugin by default. Plugin-owned
-  settings are edited on the Plugins page; the one-time migration of legacy
-  prompt-enhancement preferences is specified in
+  permission is granted. The host does not include a prompt-enhancement card, and
+  it neither ships nor installs the standalone `pi.prompt-enhancement` plugin.
+  Plugin-owned settings are edited on the Plugins page; the legacy
+  prompt-enhancement preferences are no longer migrated and are specified in
   `04-ux/12-prompt-enhancement.md`.
 - **Show thinking** is a toggle that persists as the optional `showThinking`
   boolean in host-owned settings. Off leaves the current `Thinking` row as a
@@ -473,7 +473,7 @@ model's input, not its permissions.
 ### Agent behavior (`behavior` tab)
 
 Conversation defaults and lifecycle, and what the agent may do while it runs.
-Card order is **Session defaults → Sessions → Self-improvement review → Execution → Computer use**.
+Card order is **Session defaults → Smart mode → Sessions → Self-improvement review → Execution → Retry policy → Computer use**.
 
 - **Session defaults** card: the host-backed default operating mode (Agent /
   PTC / Plan / Goal), the global permission mode (ask / accept-edits / auto) that
@@ -527,6 +527,10 @@ Card order is **Session defaults → Sessions → Self-improvement review → Ex
   there is no enable switch. The retry switch is off by default and explains
   that network/transient provider failures keep retrying until success; Stop
   still cancels the turn and the setting may continue API usage while enabled.
+- **Retry policy** card: advanced rules are initially collapsed and independent of infinite retry.
+  Select a provider and enter an HTTP error status, a message keyword, or
+  both (both must match). The empty list preserves the default policy.
+  Removing the last rule disables additional retries.
 - **Computer use** card: last on the page. It omits card/row explanatory copy
   and the static scope note; controls, platform and permission status, errors,
   and the missing-model hint remain unchanged.
@@ -660,6 +664,10 @@ a usage tab.
     row and keeps the global default model in sync when that account is selected
   - Test connection resolves the account's OAuth authorization and reports a
     transient success or failure without probing the provider with an API key
+  - When services exist, Models offers a local, case-insensitive substring
+    search over service names, displayed account labels, base URLs and configured
+    model IDs. A nonblank query preserves order and suspends reordering. No
+    matches show a distinct status; clearing restores the full sortable list.
   - At viewport widths up to 940px, both provider and vendor-account model
     panes stack without shrinking to the remaining dialog height. Each model
     list scrolls within its bounded tray; the dialog body scrolls to reach

@@ -350,7 +350,7 @@ matching turn boundary and `turn-process-header.test.mjs` the rendered labels.
 
 - **Preconditions**: An isolated host-core test uses `PI_DESKTOP_PLUGIN_MARKET_URL` to load a catalog fixture whose version URL points at a host outside the allowlist, plus fixtures with embedded credentials and plain HTTP.
 - **Steps**: 1) Refresh the fixture catalog. 2) Inspect the plugin card and detail sheet. 3) Attempt an install. 4) Repeat with a private catalog whose packages sit on its own host.
-- **Expected**: The row does not offer an install action for an off-allowlist URL; an attempted install fails with `PLUGIN_MARKET_UNTRUSTED_HOST` naming the rejected host before any request leaves the machine; a credentialed URL and non-loopback plain HTTP are refused the same way; a private catalog can still serve packages from the host that served it, without widening the allowlist for third-party hosts.
+- **Expected**: The row does not offer an install action for an off-allowlist URL; an attempted install fails with `PLUGIN_MARKET_UNTRUSTED_HOST` naming the rejected host before any request leaves the machine; a credentialed URL and non-loopback plain HTTP are refused the same way; GitHub HTTPS upstreams are wrapped with `https://gh-proxy.com/<upstream>` while the client still validates the unwrapped upstream against the allowlist and verifies checksum and size; a private catalog can still serve packages from the host that served it, without widening the allowlist for third-party hosts.
 - **Specs linked**: `07-plugins/07-plugin-marketplace.md`, `07-plugins/04-plugin-security.md`
 - **Acceptance**: G (marketplace download boundary)
 - **Status**: Documented / host-core covered by unit tests
@@ -592,6 +592,20 @@ window; opening a normal panel afterward must still work.
 - **Acceptance**: G (theme contribution) + Security
 - **Status**: Unit-covered (`plugin-themes.test.mjs`, `theme-css` SDK tests, host-core package-relative asset/install tests). `test:e2e:window-controls` selects an authorized test plugin theme with `cornerRadius: 0` and returns to a built-in theme, verifying the native shape follows both choices. The broader asset visual scenario remains Draft.
 
+## E2E-PLUGIN-theme-editor-layout-and-keyboard
+
+- **Preconditions**: A local chat has a theme editor shortcut and another work-panel tab.
+- **Steps**: Open the editor from the sidebar. Focus a sample button and press Space in interaction mode, then try Space-drag in design mode. Switch tabs, resize the panel and deliver a pending split or exit request from the editor.
+- **Expected**: Only the visible editor shortcut is current. Space activates the button in interaction mode and pans with a drag in design mode. The delayed request releases editing without changing the selected tab or overwriting its new width. Reopening the editor uses its own width preference.
+- **Specs linked**: `07-plugins/README.md` (layout and session ownership).
+
+## E2E-PLUGIN-interactive-theme-canvas
+
+- **Preconditions**: Open a live theme canvas with the sample conversation in interaction mode.
+- **Steps**: Style the chat surface with a background image, scroll and reset the sample conversation. Switch model sources, search and select a model, open mode and permission menus, insert and remove `@` and `/` references. Open the session context card, collapse and expand changes, inspect usage, then open Appearance settings and its theme menu.
+- **Expected**: The background remains visible through the transcript and beside the composer after reset. Rows fade at the composer boundary as in an installed theme. Production controls use the canvas CSS, including portaled menus. Sample models, references, file changes and usage are local to the frame. No workspace access, model execution, plugin card calls or host theme selection occurs.
+- **Specs linked**: `07-plugins/README.md` (interactive theme authoring).
+
 ## E2E-PLUGIN-runtime-theme-apis
 
 - **Preconditions**: A plugin with `ui.theme` that can drive `pi.app.setTheme` and `pi.themes.upsert` / `remove` (panel or command). Settings → Appearance shows the searchable theme picker.
@@ -818,6 +832,56 @@ window; opening a normal panel afterward must still work.
 - **Milestone**: M6
 - **Status**: Renderer user path automated in `apps/desktop/test/subagent-conversation-user-path.test.mjs`;
   full work-panel tab lifecycle remains a manual scenario.
+
+## E2E-SUBAGENT-custom-extension-selection
+
+- **Preconditions**: A user subagent, an unchanged legacy definition, more than
+  100 skills and multiple MCP servers and plugins with unique test markers.
+- **Steps**:
+  1. Create a worker. Check the summary and initial selection, then search
+     across pages, select matches and filter to selected items. Switch tabs
+     with arrow keys. Retry one failed catalog. Cancel and reopen the picker.
+  2. Deselect two existing entries per category, toggle automatic inclusion,
+     change loading modes, save and restart. Add a source with the switch on,
+     then freeze the selection and add another. Clear overrides via RPC.
+  3. In Agent and PTC, compare messages and tool schemas before and after
+     discovery for inherited and explicit native tools, with eager, deferred
+     and disabled sources. Compare the parent, a sibling and shipped workers.
+- **Expected**: Initially all entries are selected. Cancel leaves the outer draft
+  unchanged. Only new sources follow the switch; exclusions survive restart.
+  Clearing removes the field. No unselected markers or unrelated helpers enter
+  the delegate request; activation stays local. Legacy and built-in behavior is unchanged.
+  Eight 48 px rows, native checkboxes, single-line descriptions with hover text
+  and a stable footer fit normal screens; short screens scroll the results.
+- **Specs linked**: `03-runtime/02-agent-runtime.md`, `docs/adr/0353-custom-subagent-extension-loading.md`
+- **Acceptance**: Quality
+- **Milestone**: M6
+- **Status**: Selection, registry and model requests automated in
+  `apps/desktop/test/subagent-extensions-user-path.test.mjs`, `scripts/e2e-subagents.mjs`
+  and `scripts/e2e-subagent-models.mjs`; layout and restart remain manual.
+
+## E2E-SUBAGENT-private-skill-import
+
+- **Preconditions**: Two custom roles, a local Markdown file and a folder
+  containing `SKILL.md` and a reference file. Use distinct body markers.
+- **Steps**:
+  1. Under Extensions → Skill, import a file. Cancel, reopen and verify no change.
+     After a failed save, discard one preview, import it again and verify that
+     only the replacement is submitted. Discarding the last preview on a
+     legacy role must not create an extension override.
+  2. Import the folder with automatic inclusion off. Save the owner and reopen.
+     Remove the source folder. Run the owner and the other role in Agent and PTC.
+  3. Compare the parent and delegate requests before and after a Skill call.
+     Deselect the import, save and verify a subsequent lookup is denied.
+- **Expected**: Only the owner can select and load the copied guide. References
+  resolve against its local copy. No new public listing or parent declaration
+  appears. Disabled, stale and mismatched delegations cannot read the body.
+- **Specs linked**: `03-runtime/01-ipc-protocol.md`, `03-runtime/02-agent-runtime.md`
+- **Acceptance**: Quality
+- **Milestone**: M6
+- **Status**: Automated in `scripts/e2e-subagents.mjs`, `scripts/e2e-subagent-models.mjs`,
+  `apps/desktop/test/subagent-extensions-user-path.test.mjs` and
+  `apps/desktop/test/subagent-private-skill.test.mjs`; native picker selection is manual.
 
 ## E2E-119: Parallel subagents report back without entering the parent's context
 
@@ -1354,6 +1418,18 @@ window; opening a normal panel afterward must still work.
   save/reopen/edit/reset is covered by `plugin-settings-json-user-path.test.mjs`
   in an isolated Electron renderer with a settings IPC fixture; full desktop
   journey Draft (run only in a capable environment when this surface changes)
+
+## E2E-plugin-work-panel-focus
+
+1. Grant `ui.view` to a work panel view with `layout: "focus"` and `sidebarEntry: true`.
+   In a local conversation resize both columns, close the dock, and click the shortcut.
+2. Verify one maximized tab, a collapsed sidebar and no new center-page route.
+   Request `view.setLayout` with `mode: "split"`, reveal again, and check that
+   the same tab stays beside chat with the original widths and sidebar state.
+3. Maximize via the toolbar, then request `exit`. Verify the closed dock and
+   original sidebar. Repeat with a manually collapsed sidebar and an open dock.
+4. Switch tabs, switch sessions, and disable the plugin while focused in separate
+   runs. Verify no stale maximization or changes to a different session's tabs.
 
 ## E2E-152: A plugin contributes a work panel view
 
@@ -2397,6 +2473,76 @@ window; opening a normal panel afterward must still work.
   `plugin-session-context.test.ts`, `subagent-wiring.test.mjs`); full UI
   journey Draft (run only in a capable environment when this surface changes)
 
+## E2E-plugin-agent-run: Isolated background runs, provider cache grouping, and optional chat
+
+- **Preconditions**: Isolated Desktop profile, loopback model endpoint capturing
+  requests, and development plugins with harmless local and MCP fixtures.
+  Start an ordinary chat with an identifiable history and use no paid providers.
+- **Steps and expected results**:
+  1. Try `pi.agent.run` with only `agent.complete` granted: no provider/tool
+     call occurs. Install or update with `agent.run`; review shows a separate
+     high-risk grant. Review `agent.run.mcp` separately; a transport grant
+     alone must not enable background calls.
+  2. Run two distinct inputs concurrently with the same default group. Repeat
+     using an explicit group and after a restart. Capture unique run IDs,
+     stable system/tool/message prefixes and compatible cache routing within a
+     group, but different keys across plugins, model routes, or explicit
+     groups. Disable caching or use an unsupported route; no unsupported
+     cache field or continuation pointer is sent. No request contains Desktop
+     chat context, another run's inputs, or another run's tool results.
+  3. Omit `tools` and inspect the empty model tool catalog. Then explicitly
+     select an allowed tool and script two calls followed by final text. Verify
+     turns and call counts, stable prefixes on continuation, and usage with
+     reported zeroes, missing fields, and partial per-turn reports. These
+     checks do not establish actual provider cache hits.
+  4. Try paths outside scratch storage, tools requiring user approval, a
+     nested run from a plugin tool callback, other plugins' tools, and
+     user-configured MCP tools. All are refused. Run the plugin's own MCP
+     fixture with both required grants, then revoke permission or unload
+     during a held run. Also exercise timeout, max turns, and provider failure.
+     Verify named outcomes, no subsequent dispatch, and scratch cleanup.
+  5. Verify no project, chat, or history was added. Opt into saving without
+     `session.import` and verify no write. Enable the grant and repeat;
+     verify exactly one visible chat with the returned `sessionId`, surviving
+     restart, with no credentials, hidden reasoning, or scratch state. Force a
+     save failure and verify `saveError` does not replace the run outcome or
+     replay the model/tool work. Recheck one-shot and ordinary chat behavior.
+  6. Start background work, observe queued/running/finished status, send user
+     text, pause and resume across a model/tool boundary, then stop a second
+     run. Check plugin ownership, concurrency/start-rate/queue limits, timeout
+     while waiting, token limits, and result expiry. Truncate a tool call without
+     a caller token budget: expect `max_tokens` and no tool execution. Resume a
+     saved follow-up and check both replies in order. Cancel during a pending
+     save: expect `SAVE_UNKNOWN` without replay; confirmed saves keep their ID.
+     Uninstall one plugin and verify only its hidden chats are removed.
+  7. Try project reads, writes, an owned tool, persistence, and visible chats
+     with required grants missing, then grant only the needed capability.
+     Verify explicit project scope and read-only restrictions still apply.
+     Continue a persistent session with its original plugin and `agentId`;
+     reject other ownership. Verify `Delegate` emits an event only for an
+     allowed target and does not launch another agent.
+  8. Read a missing file, write once, attempt an unmatched edit and an invalid
+     search, then read the original content. Check sanitized tool results,
+     recovery count and a single 429 retry after the write without replaying it.
+  9. Unit coverage only (not part of the loopback fixture): mix valid and invalid arguments, repeat
+     identical failures three times and try a denied batch. Check bounded
+     retries on 429, no replay after streaming, and no retry after cancellation.
+     Exhaust the budget before dispatching a queued send and compare its ID
+     with the undelivered list. Stop during save and cleanup; a settled answer
+     must survive both, with save uncertainty reported separately.
+- **Specs linked**: `07-plugins/03-plugin-api.md`,
+  `07-plugins/13-plugin-permissions-matrix.md`, ADR `plugin-headless-agent-run`
+- **Acceptance**: G (plugin agent tools), F (persistence), Security
+- **Milestone**: M5
+- **Status**: Partially automated by `pnpm test:e2e:plugin-agent-run`
+  ([loopback fixture](../../../../scripts/e2e-plugin-agent-run.mjs)): process
+  bridge, cache grouping across restart, isolation, the legacy save path,
+  streamed output, event-based delegation, project documents and memory,
+  private continuation after restart, cross-agent denial, visible project chats,
+  file error recovery and a 429 retry after a successful write. Step 9 is covered
+  separately by the plugin agent runtime, retry and Desktop queue tests.
+  Remaining review/interaction steps are not implied by the fixture.
+
 ## E2E-189: Bundled Advisor plugin is temporarily unavailable
 
 - **Preconditions**: A packaged or development build of PI-Desktop.
@@ -2573,35 +2719,35 @@ window; opening a normal panel afterward must still work.
 - **Milestone**: M6+
 - **Status**: Unit/source-contract-covered; full UI journey Draft (run only in a capable environment when this surface changes)
 
-## E2E-259: Installing the prompt-enhancement plugin migrates preferences once
+## E2E-259: The Composer ships one prompt-enhancement action
 
 - **Preconditions**: The profile contains legacy host prompt-enhancement
-  settings and has no `pi.prompt-enhancement` plugin data. The standalone plugin
-  is available from a configured catalog or repository; a Composer session is
+  settings from an older build. The build ships exactly one Composer transform
+  titled `增强提示词`, contributed by the bundled `pi.official-enhancements`
+  plugin, and ships no `pi.prompt-enhancement` copy. A Composer session is
   ready.
-- **Steps**: 1) With the plugin absent, inspect the Composer and Settings and
-  confirm there is no prompt-enhancement action or settings card. 2) Install the
-  plugin explicitly and grant its requested permissions. 3) Inspect the
-  plugin-owned settings and confirm valid legacy model, thinking, and enabled
-  custom-template values were copied before the plugin loaded. 4) Transform a
-  draft, undo it, and send it; confirm the action does not create a transcript
-  row. 5) Clear a migrated plugin value, reload the plugin, and confirm the
-  migration does not restore it. 6) Uninstall the plugin and confirm legacy host
-  values remain.
-- **Expected**: Installing the plugin is the only path that exposes the action.
-  Existing plugin settings win over legacy values; invalid or inactive custom
-  templates are skipped. A private marker makes migration one-time. Clearing a
-  plugin setting does not cause a later import, and uninstalling the plugin does
-  not delete legacy host values. Plugin transforms preserve draft/session race
-  safety and attachment chip positions.
+- **Steps**: 1) Open the Composer and confirm there is exactly one
+  `增强提示词` action, and that Settings has no prompt-enhancement card. 2) Read
+  the host settings and record the legacy model, thinking, and enabled
+  custom-template values. 3) Transform a draft, undo it, and send it; confirm
+  the action does not create a transcript row. 4) Install a plugin from a
+  configured catalog or repository that registers the same transform id and
+  title, and grant its requested permissions. 5) Reload the window and inspect
+  the Composer again. 6) Uninstall that plugin and read the host settings again.
+- **Expected**: Exactly one `增强提示词` action ships, and the host dedupes a
+  second plugin's identical id plus title, so the Composer never shows two. The
+  host copies nothing into plugin-private settings and writes no migration
+  marker: the recorded legacy values are identical before and after, and the
+  plugin's own settings are the only source of truth for the transform. Plugin
+  transforms preserve draft/session race safety and attachment chip positions.
 - **Specs linked**: `04-ux/12-prompt-enhancement.md`,
   `04-ux/06-settings-ia.md`, `03-runtime/04-data-storage.md`,
   `07-plugins/03-plugin-api.md`, ADR 0324
 - **Acceptance**: C (conversation & stream), Quality, compatibility
 - **Milestone**: M6+
-- **Status**: Migration and plugin-runtime integration tests cover the copy,
-  precedence, one-time marker, permission gate, and callback; full UI journey
-  Draft (run only in a capable environment when this surface changes)
+- **Status**: Composer transform registration, title dedupe, and plugin-runtime
+  integration tests cover the single action and the absent migration; full UI
+  journey Draft (run only in a capable environment when this surface changes)
 
 ## E2E-220: Local MCP control drives a running desktop
 
@@ -4185,64 +4331,13 @@ registry-only installation and credential isolation.
 - **Steps**: Open the Enhancements settings, complete a turn in a new session,
   then switch titles off and prompt enhancement on. Reload the plugin.
 - **Expected**: Only titles start enabled; the first completed turn can replace
-  the fallback title without reading the full transcript, offering a suggestion,
-  or recalling memory. A manual name wins. Explicit settings survive reload.
+  the fallback title without reading the full transcript or offering a
+  suggestion. A manual name wins. Explicit settings survive reload.
 - **Specs linked**: `04-ux/08-component-spec.md` §3.4; ADR 0323.
 - **Acceptance**: G (plugins), Quality.
 - **Milestone**: M6+.
 - **Status**: Plugin-process coverage in
   `apps/desktop/test/bundled-official-enhancements.test.mjs`.
-
-## E2E-PLUGIN-bundled-enhancements-memory-and-suggestions
-
-- **Preconditions**: Isolated profile and a loopback completion provider. Enable
-  memory and AI recall, seed a synthetic preference, and enable three follow-ups
-  with both controls. Keep AI writes off for the recall path.
-- **Steps**: Ask about the preference. Inspect the provider request and tool
-  response. Select the second suggestion in the left `composerControl` slot,
-  switch sessions and return, refresh, then accept.
-- **Expected**: Recall guidance, not memory bodies or save instructions, reaches
-  the system prompt. The first outbound user message and tool follow-ups carry
-  the same bounded, untrusted snapshot. The stored user message contains no
-  injected data. A real tool invocation returns the matching fact. One
-  completion yields three lines. The other session shows none of them; return
-  restores the selected line at no cost. Refresh replaces the group once.
-  Accept fills only the draft and creates no user message.
-- **Additional checks**: With memory off there is no memory tool or policy.
-  Seed distinct facts in two projects and a shared user preference. Keep the
-  first session selected and prompt the second through the renderer bridge.
-  Both its outgoing snapshots and the real recall tool result must contain
-  the second project's fact and the shared preference, never the selected
-  project's fact. The foreground selection must not change.
-  Enable writes in Agent, save and delete a fact, and verify Plan and Goal
-  cannot write. Repeat with `--enhancements --ptc`: the provider gets write
-  guidance but not the memory tool declaration. ToolSearch activates the tool
-  and the next script saves exactly one user fact through the plugin. A later
-  turn preserves the original prefix; a new session sees the saved fact.
-  With `--memory-off` no snapshot, policy or tool is present. Also verify cold
-  restore, new checkpoint, empty snapshots, scope changes, canceled reads and
-  lease revocation with the host and runtime integration suites. Test multiple
-  trusted instruction owners, independent revision changes, mode isolation,
-  checkpoint refresh, denial before dispatch without an owner verifier,
-  and denial of stale owners on retry and warming. A settled turn permits
-  only read-only lease verification, never new snapshot reads or writes.
-  `node scripts/e2e-sidecar-idle-release.mjs` checks cold instruction replay
-  with a non-memory plugin and the real system journal. Change its policy,
-  disable it and re-enable it with new guidance: no removed section may
-  resurface on the wire. Verify that changed tool permissions invalidate
-  warming without rotating the read key, and that repeated identical settings
-  leave it eligible. Reject stale, replayed and cross-turn writes in Host tests.
-  Reach the capacity threshold, compact and reload: the reduced
-  level and pending write survive together. A rejected summary must leave
-  the original file unchanged. Prompt enhancement preserves the user's goal,
-  scope, negations and approval boundaries; a custom template still wins.
-- **Coverage**: `node scripts/e2e-plugin-ui-slots.mjs --enhancements` (Electron
-  recall and slot journey, repeat with `--memory-off` to verify exclusion),
-  `node scripts/e2e-plugin-ui-slots.mjs --enhancements --ptc` (deferred save),
-  `apps/desktop/test/bundled-official-enhancements.test.mjs`
-  (process lifecycle and compaction), and upstream plugin contract tests.
-- **Specs linked**: `07-plugins/03-plugin-api.md`, `07-plugins/16-trusted-extensions.md`,
-  [frozen plugin session context](../../../adr/frozen-plugin-session-context.md).
 
 ## E2E-1175: A plugin suggestion rides in the Composer placeholder and is taken with Tab
 

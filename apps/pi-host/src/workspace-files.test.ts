@@ -2,6 +2,7 @@ import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promis
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { canCreateSymlinks } from "./test-support.js";
 import { createWorkspaceFiles } from "./workspace-files.js";
 
 const dirs: string[] = [];
@@ -90,14 +91,14 @@ describe("sessionless SSH file views", () => {
     expect(resolved).toMatchObject({ match: { relativePath: "src/main.ts", root: "workspace", absolutePath: join(await realpath(path), "src", "main.ts") } });
     expect(await files.read({ path, operation: "read", ref: "src/main.ts" })).toEqual({ kind: "text", content: "remote source", size: 13 });
   });
-  it("does not fall back to this computer or cross symlink containment", async () => {
+  it.skipIf(!canCreateSymlinks())("does not fall back to this computer or cross symlink containment", async () => {
     const path = await fixture(); const outside = await fixture(); const files = createWorkspaceFiles();
     await symlink(join(outside, "src", "main.ts"), join(path, "escaped.ts"));
     await expect(files.read({ path, operation: "read", ref: join(outside, "src", "main.ts") })).rejects.toMatchObject({ code: "REMOTE_PATH_FORBIDDEN" });
     await expect(files.read({ path, operation: "read", ref: "escaped.ts" })).rejects.toMatchObject({ code: "REMOTE_PATH_FORBIDDEN" });
     expect(await files.read({ path, operation: "resolve", ref: join(outside, "src", "main.ts") })).toEqual({ match: null, reason: "outside-allowed-roots" });
   });
-  it("supports canonical root aliases and refuses nonexistent/nonabsolute roots", async () => {
+  it.skipIf(!canCreateSymlinks())("supports canonical root aliases and refuses nonexistent/nonabsolute roots", async () => {
     const path = await fixture(); const link = `${path}-link`; dirs.push(link); await symlink(path, link);
     const files = createWorkspaceFiles();
     expect(await files.read({ path: link, operation: "read", ref: "src/main.ts" })).toMatchObject({ content: "remote source" });
@@ -114,11 +115,13 @@ describe("sessionless SSH file views", () => {
     await writeFile(join(path, "AGENTS.override.md"), "界".repeat(20_000));
     const loaded = await files.read({ path, operation: "instructions" }) as { entries: Array<{ source: string; content: string }> };
     expect(loaded.entries).toHaveLength(1);
-    expect(loaded.entries[0]?.content).toContain("PI-Desktop truncated AGENTS.override.md");
+    // The notice follows the current product name; the loader builds it in
+    // `project-instructions.ts` as `[Pi Workspace truncated <source>: …]`.
+    expect(loaded.entries[0]?.content).toContain("Pi Workspace truncated AGENTS.override.md");
     expect(Buffer.byteLength(loaded.entries[0]?.content ?? "")).toBeLessThan(33_000);
     expect(loaded.entries[0]?.content).not.toContain("�");
   });
-  it("ignores repository instruction links escaping the explicit root", async () => {
+  it.skipIf(!canCreateSymlinks())("ignores repository instruction links escaping the explicit root", async () => {
     const path = await fixture(); const outside = await fixture();
     await writeFile(join(outside, "AGENTS.md"), "outside private instructions");
     await symlink(join(outside, "AGENTS.md"), join(path, "AGENTS.override.md"));

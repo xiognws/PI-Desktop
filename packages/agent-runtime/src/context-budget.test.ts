@@ -37,8 +37,8 @@ describe("contextBudgetFor", () => {
       { window: 128_000, piDesktop: 108_800, codex: 115_200 },
       { window: 200_000, piDesktop: 170_000, codex: 180_000 },
       { window: 272_000, piDesktop: 231_200, codex: 244_800 },
-      { window: 400_000, piDesktop: 340_000, codex: 360_000 },
-      { window: 1_000_000, piDesktop: 850_000, codex: 900_000 },
+      { window: 400_000, piDesktop: 200_000, codex: 360_000 },
+      { window: 1_000_000, piDesktop: 300_000, codex: 900_000 },
     ];
     for (const { window, piDesktop, codex } of cases) {
       const defaultLimits = contextBudgetLimitsFor({ contextWindow: window, maxTokens: 105_000 });
@@ -56,6 +56,19 @@ describe("contextBudgetFor", () => {
     }
     expect(AUTO_COMPACTION_TRIGGER_RATIO).toBe(0.9);
     expect(automaticCompactionThresholdFor({ hardLimit: 1 })).toBe(1);
+  });
+
+  it("caps the PI-Desktop trigger on large windows (token-budget tiers), leaving Codex untouched", () => {
+    const midPi = contextBudgetLimitsFor({ contextWindow: 400_000, maxTokens: 105_000 }, "pi-desktop");
+    expect(midPi.autoCompactAt).toBe(200_000);
+    const bigPi = contextBudgetLimitsFor({ contextWindow: 1_000_000, maxTokens: 105_000 }, "pi-desktop");
+    expect(bigPi.autoCompactAt).toBe(300_000);
+    // Windows below the cap floor keep the pure reserve formula.
+    const smallPi = contextBudgetLimitsFor({ contextWindow: 272_000, maxTokens: 105_000 }, "pi-desktop");
+    expect(smallPi.autoCompactAt).toBe(231_200);
+    // The Codex strategy is not capped.
+    const codex = contextBudgetLimitsFor({ contextWindow: 1_000_000, maxTokens: 105_000 }, "codex");
+    expect(codex.autoCompactAt).toBe(900_000);
   });
 
   it.each([8_192, 16_384, 32_768, 65_536, 105_000, 500_000, undefined, Number.NaN, 0])(
@@ -153,7 +166,9 @@ describe("contextBudgetFor", () => {
     });
 
     expect(budget.hardLimit).toBe(996_147);
-    expect(budget.autoCompactAt).toBe(891_290);
+    // Tier cap (>=1M -> 300K): without it a 1M window would carry ~199K
+    // tokens forward and every later reply would re-read them.
+    expect(budget.autoCompactAt).toBe(300_000);
     // Without the cap a 1M window would carry ~199K tokens forward.
     expect(budget.keepRecentTokens).toBe(COMPACTION_MAX_KEEP_RECENT_TOKENS);
   });

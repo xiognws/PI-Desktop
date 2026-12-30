@@ -20,7 +20,7 @@ mod truncate;
 pub use truncate::truncate_from;
 mod smart_mode;
 pub use smart_mode::{sync_smart_pair, SmartModeWrite, SMART_MODE_OPTED_OUT_JSON};
-mod usage;
+pub(crate) mod usage;
 pub use usage::{record_usage, session_usage_cost};
 
 pub const MODES: [&str; 4] = ["agent", "ptc", "plan", "goal"];
@@ -3668,7 +3668,32 @@ pub fn end_turn_settling(
         .map(serde_json::from_str::<Value>)
         .transpose()?;
     let merged_usage = usage.map(|next| usage::merge_usage(existing_usage.as_ref(), next));
-    let usage = merged_usage.as_ref().or(existing_usage.as_ref());
+    let estimated_usage;
+    let usage = match merged_usage.as_ref().or(existing_usage.as_ref()) {
+        Some(usage) => Some(usage),
+        None => {
+            // Providers that never report usage (some OpenAI-compatible
+            // relays omit it entirely in streaming responses) would leave
+            // the turn with no token accounting at all and blind every
+            // stats view for exactly those providers. Estimate from the
+            // persisted transcript, flagged `usageOrigin: "estimated"`;
+            // real usage replaces the estimate whenever it shows up later.
+            let session_id: Option<String> = db
+                .conn()
+                .query_row(
+                    "SELECT session_id FROM turns WHERE id = ?1",
+                    params![turn_id],
+                    |row| row.get(0),
+                )
+                .optional()?
+                .flatten();
+            estimated_usage = match session_id.as_deref() {
+                Some(session_id) => usage::estimate_turn_usage(db, session_id, turn_id)?,
+                None => None,
+            };
+            estimated_usage.as_ref()
+        }
+    };
     let input_tokens = usage
         .and_then(|u| u.get("inputTokens"))
         .and_then(|v| v.as_i64());

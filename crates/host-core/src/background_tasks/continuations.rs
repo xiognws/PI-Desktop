@@ -17,6 +17,7 @@ pub enum ContinuationState {
 #[derive(Debug)]
 pub struct Continuation {
     pub source_turn_id: String,
+    pub request_id: Option<String>,
     pub state: ContinuationState,
     /// Explicit daemons report back only on abnormal termination (Failed).
     /// Yielded finite commands report every terminal state (Exited/Failed/Stopped).
@@ -37,7 +38,69 @@ pub fn enabled(st: &AppState) -> Result<bool, String> {
         != Some(false))
 }
 
-pub fn can_auto_register(st: &AppState, session_id: &str, turn_id: &str) -> bool {
+pub(super) fn register(st: &mut AppState, task: &BackgroundTask, source: Option<&str>) {
+    let Some(turn_id) = source.filter(|turn| can_auto_register(st, &task.session_id, turn)) else {
+        return;
+    };
+    insert_continuation(st, task, turn_id);
+}
+
+/// Register the continuation for a task re-spawned by restart recovery. The
+/// source turn was aborted by the restart, so the turn-running gate is
+/// replaced by "the turn still exists"; the permission ceiling, session mode,
+/// setting, and pending cap still apply so a resumed task cannot start a
+/// Desktop turn the original launch could not have.
+pub(crate) fn register_resumed(st: &mut AppState, task: &BackgroundTask, source: Option<&str>) {
+    let Some(turn_id) = source else {
+        return;
+    };
+    if !enabled(st).unwrap_or(false) || !agent_session(st, &task.session_id).unwrap_or(false) {
+        return;
+    }
+    if turn_status(st, &task.session_id, turn_id)
+        .ok()
+        .flatten()
+        .is_none()
+    {
+        return;
+    }
+    if crate::turn_permissions::for_call(st.db.conn(), &task.session_id, Some(turn_id))
+        .ok()
+        .flatten()
+        .is_some()
+    {
+        return;
+    }
+    if st
+        .background_tasks
+        .continuations
+        .values()
+        .filter(|entry| entry.state == ContinuationState::Pending)
+        .count()
+        >= 64
+    {
+        return;
+    }
+    insert_continuation(st, task, turn_id);
+}
+
+fn insert_continuation(st: &mut AppState, task: &BackgroundTask, turn_id: &str) {
+    let request_id = st
+        .continuation_roots
+        .get(&(task.session_id.clone(), turn_id.to_owned()))
+        .cloned();
+    st.background_tasks.continuations.insert(
+        task.id.clone(),
+        Continuation {
+            source_turn_id: turn_id.to_owned(),
+            request_id,
+            state: ContinuationState::Pending,
+            on_abnormal_exit_only: task.kind == BackgroundTaskKind::Daemon,
+        },
+    );
+}
+
+fn can_auto_register(st: &AppState, session_id: &str, turn_id: &str) -> bool {
     if !enabled(st).unwrap_or(false) || !agent_session(st, session_id).unwrap_or(false) {
         return false;
     }

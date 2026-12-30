@@ -97,6 +97,7 @@ fn hydrate_dynamic_plugin_models(db: &Database, provider: &mut ProviderPublic) -
                 id: model.model_id,
                 alias,
                 context_window_source: None,
+                context_window_percent: None,
                 max_tokens_source: None,
                 context_window: model.context_window.unwrap_or(DEFAULT_CONTEXT_WINDOW),
                 max_tokens: DEFAULT_MAX_TOKENS,
@@ -475,7 +476,8 @@ pub fn update_provider(
         };
         forget_missing_discovered_models(db, &input.id, &configured)?;
         db.conn().execute(
-            "UPDATE models SET discovery_state = NULL, reported_context_window = NULL
+            "UPDATE models SET discovery_state = NULL, reported_context_window = NULL,
+                reported_credits = NULL
              WHERE provider_id = ?1",
             params![input.id],
         )?;

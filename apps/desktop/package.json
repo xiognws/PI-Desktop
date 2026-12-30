@@ -1,6 +1,6 @@
 {
   "name": "@pi-desktop/desktop",
-  "version": "0.25.3",
+  "version": "0.25.4",
   "desktopName": "pi-desktop.desktop",
   "private": true,
   "description": "Pi Workspace Electron application",
@@ -19,10 +19,15 @@
     "clean": "node -e \"fs.rmSync('out',{recursive:true,force:true});fs.rmSync('dist',{recursive:true,force:true})\"",
     "build:host-release": "node ../../scripts/run-cargo.mjs build --release --manifest-path ../../Cargo.toml -p host-core",
     "bundle:runtime": "pnpm -C ../../packages/agent-runtime bundle",
+    "bundle:python": "pnpm --filter @pi-desktop/python-runtime bundle && node ../../scripts/sync-python-runtime.mjs",
     "pack": "pnpm run build:deps && pnpm run build:host-release && pnpm run bundle:runtime && electron-vite build && electron-builder --dir",
-    "dist": "pnpm run build:deps && pnpm run build:host-release && pnpm run bundle:runtime && electron-vite build && node ../../scripts/build-desktop-release.mjs",
+    "bundle:autotest-framework": "pnpm --filter @pi-desktop/autotest-framework bundle",
+    "bundle:autotest-engine": "node ../../scripts/bundle-autotest-engine.mjs",
+    "bundle:autotest-ui": "npm --prefix ../../services/autotest/ui ci --no-audit --no-fund && npm --prefix ../../services/autotest/ui run build",
+    "dist": "pnpm run build:deps && pnpm run build:host-release && pnpm run bundle:runtime && electron-vite build && pnpm run bundle:autotest-engine && pnpm run bundle:autotest-ui && node ../../scripts/build-desktop-release.mjs",
     "dist:mac": "pnpm run build:deps && pnpm run build:host-release && pnpm run bundle:runtime && electron-vite build && electron-builder --mac --publish never",
-    "dist:win": "pnpm run build:deps && pnpm run build:host-release && pnpm run bundle:runtime && electron-vite build && node ../../scripts/build-desktop-release.mjs win",
+    "dist:win": "pnpm run build:deps && pnpm run build:host-release && pnpm run bundle:runtime && electron-vite build && pnpm run bundle:autotest-engine && pnpm run bundle:autotest-ui && node ../../scripts/build-desktop-release.mjs win",
+    "dist:win:no-autotest": "pnpm run build:deps && pnpm run build:host-release && pnpm run bundle:runtime && electron-vite build && node ../../scripts/build-desktop-release.mjs win --no-autotest",
     "dist:linux": "pnpm run build:deps && pnpm run build:host-release && pnpm run bundle:runtime && electron-vite build && electron-builder --linux --publish never"
   },
   "dependencies": {
@@ -41,6 +46,7 @@
     "@pi-desktop/plugin-devkit": "workspace:*",
     "@pi-desktop/plugin-sdk": "workspace:*",
     "@pi-desktop/racp": "workspace:*",
+    "@pi-desktop/racp-client": "workspace:*",
     "@pi-desktop/shared": "workspace:*",
     "@pi-desktop/voice-runtime": "workspace:*",
     "@tailwindcss/vite": "^4.3.3",
@@ -81,13 +87,15 @@
     "appId": "net.aiuo.pi-desktop",
     "productName": "Pi Workspace",
     "directories": {
-      "output": "release"
+      "output": "out/release"
     },
     "extraMetadata": {
       "piDistribution": "installed"
     },
     "files": [
       "out/**/*",
+      "!out/release*/**",
+      "!out/release*",
       "package.json",
       "!**/*.map",
       "!**/node_modules/*/{test,tests,__tests__,powered-test,example,examples}/**",
@@ -131,12 +139,36 @@
         "to": "plugins"
       },
       {
+        "from": "../../plugins/autotest-shell",
+        "to": "plugins/com.autotest.workflow"
+      },
+      {
         "from": "resources/models.dev",
         "to": "models.dev"
       },
       {
         "from": "resources/ocr",
         "to": "ocr"
+      },
+      {
+        "from": "../../services/autotest/prompts",
+        "to": "autotest/prompts"
+      },
+      {
+        "from": "../../services/autotest/ui-shell",
+        "to": "autotest/ui-shell"
+      },
+      {
+        "from": "../../services/autotest/ui/dist",
+        "to": "autotest/ui/dist"
+      },
+      {
+        "from": "../../services/autotest/runner",
+        "to": "autotest/runner"
+      },
+      {
+        "from": "../../services/autotest/.deps",
+        "to": "autotest/.deps"
       }
     ],
     "mac": {
@@ -220,7 +252,22 @@
         },
         {
           "from": "resources/minigit",
-          "to": "minigit"
+          "to": "minigit",
+          "filter": [
+            "**/*",
+            "!usr/bin/vim.exe",
+            "!usr/bin/vimdiff.exe",
+            "!usr/bin/view.exe",
+            "!usr/bin/rvim.exe",
+            "!usr/bin/rview.exe",
+            "!usr/bin/ex.exe",
+            "!usr/bin/vimtutor",
+            "!usr/bin/mintty.exe"
+          ]
+        },
+        {
+          "from": "../../target/release/pi-autotest.exe",
+          "to": "autotest/pi-autotest.exe"
         }
       ]
     },

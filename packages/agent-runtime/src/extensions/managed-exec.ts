@@ -1,7 +1,20 @@
 import { constants as bufferConstants } from "node:buffer";
 import { spawn } from "node:child_process";
 import { StringDecoder } from "node:string_decoder";
+import { join } from "node:path";
 import type { ExtensionExecOptions, ExtensionExecResult } from "./runner.js";
+
+/**
+ * Absolute path to taskkill.exe.
+ *
+ * Resolving through PATH is unreliable: a shell may omit System32 (Git Bash,
+ * stripped CI environments), and the spawn then fails with ENOENT while the
+ * process tree is still alive. SystemRoot is the authoritative location.
+ */
+function taskkillPath(): string {
+  const systemRoot = process.env.SystemRoot || process.env.windir || "C:\\Windows";
+  return join(systemRoot, "System32", "taskkill.exe");
+}
 
 /** Default combined stdout + stderr byte cap for pi.exec. */
 export const DEFAULT_EXTENSION_EXEC_MAX_BUFFER = 10 * 1024 * 1024;
@@ -67,7 +80,7 @@ export function managedExec(command: string, args: string[], cwd: string,
       killTimer = setTimeout(() => finish(new Error("Extension process cleanup timed out")), 5_000);
       if (!child.pid) return;
       if (process.platform === "win32") {
-        const killer = spawn("taskkill", ["/PID", String(child.pid), "/T", "/F"], {
+        const killer = spawn(taskkillPath(), ["/PID", String(child.pid), "/T", "/F"], {
           stdio: "ignore", windowsHide: true,
         });
         killer.once("error", (error) => { child.kill(); finish(error); });

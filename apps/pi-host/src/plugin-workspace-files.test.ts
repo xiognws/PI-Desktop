@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import { createHostOperations } from "./host-operations.js";
+import { canCreateSymlinks } from "./test-support.js";
 
 const temporary: string[] = [];
 afterEach(async () => {
@@ -62,7 +63,7 @@ it("lists nested remote directories and previews text with real metadata", { tim
   expect(await read("preview", "image.png")).toMatchObject({ kind: "image", dataUrl: "data:image/png;base64,iVBORw==", size: 4 });
 });
 
-it("enforces scope on both the requested and canonical file", { timeout: 60_000 }, async () => {
+it.skipIf(!canCreateSymlinks())("enforces scope on both the requested and canonical file", { timeout: 60_000 }, async () => {
   const { root, read } = await fixture();
   await symlink(join(root, "other.txt"), join(root, "docs", "alias.txt"));
   expect(await read("list", "docs", ["docs/**"])).toMatchObject({ entries: [{ name: "guide.md" }] });
@@ -83,7 +84,7 @@ it("caps a remote directory listing at the plugin SDK limit", { timeout: 60_000 
   expect(result.entries).toHaveLength(1000);
 });
 
-it("refuses credentials, escaped links, protected Host data and browse-root escapes", { timeout: 60_000 }, async () => {
+it.skipIf(!canCreateSymlinks())("refuses credentials, escaped links, protected Host data and browse-root escapes", { timeout: 60_000 }, async () => {
   const { home, root, data, read } = await fixture();
   await symlink(join(root, ".env"), join(root, "docs", "credential.txt"));
   await symlink(data, join(root, "host-link"));
@@ -145,7 +146,7 @@ it("returns explicit oversized/binary results and missing-file errors", { timeou
   await expect(read("preview", "docs")).rejects.toMatchObject({ code: "INVALID_ARGUMENT" });
 });
 
-it("refuses credential directories used as the workspace root, including aliases", { timeout: 60_000 }, async () => {
+it.skipIf(!canCreateSymlinks())("refuses credential directories used as the workspace root, including aliases", { timeout: 60_000 }, async () => {
   const { home, read } = await fixture();
   const credentials = join(home, ".aws");
   const alias = join(home, "credential-alias");

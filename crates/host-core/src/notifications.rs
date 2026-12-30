@@ -114,6 +114,74 @@ pub fn insert_for_terminal_turn(
     }))
 }
 
+/// Insert the durable notification for work that a host restart interrupted:
+/// a background task whose process died with the host, or a subagent
+/// delegation whose tool result never reached a terminal state. `dedup_key`
+/// stands in for a turn id so one interrupted item produces one unread
+/// notification, keyed `restart:<task-id>` / `restart:<tool-call-id>`.
+pub fn insert_restart_interruption(
+    db: &Database,
+    session_id: &str,
+    dedup_key: &str,
+    error_code: &str,
+) -> Result<Option<Notification>> {
+    let session_title: Option<String> = db
+        .conn()
+        .query_row(
+            "SELECT title FROM sessions WHERE id = ?1",
+            params![session_id],
+            |row| row.get(0),
+        )
+        .optional()?;
+    let Some(session_title) = session_title else {
+        return Ok(None);
+    };
+
+    let id = Uuid::new_v4().to_string();
+    let created_at = now_ms();
+    let inserted = db
+        .conn()
+        .prepare_cached(
+            "INSERT INTO notifications
+                (id, kind, session_id, session_title, turn_id, error_code, created_at)
+             VALUES (?1, 'task.failed', ?2, ?3, ?4, ?5, ?6)
+             ON CONFLICT(turn_id) DO NOTHING",
+        )?
+        .execute(params![
+            id,
+            session_id,
+            session_title,
+            dedup_key,
+            error_code,
+            created_at
+        ])?;
+    if inserted == 0 {
+        return Ok(None);
+    }
+
+    db.conn()
+        .prepare_cached(
+            "DELETE FROM notifications
+             WHERE id IN (
+               SELECT id FROM notifications
+               ORDER BY created_at DESC, id DESC
+               LIMIT -1 OFFSET ?1
+             )",
+        )?
+        .execute(params![NOTIFICATION_KEEP])?;
+
+    Ok(Some(Notification {
+        id,
+        kind: "task.failed".to_string(),
+        session_id: session_id.to_string(),
+        session_title,
+        turn_id: dedup_key.to_string(),
+        error_code: Some(error_code.to_string()),
+        created_at: ms_to_ts(created_at),
+        read_at: None,
+    }))
+}
+
 pub fn list(db: &Database, unread_only: bool, limit: i64) -> Result<(Vec<Notification>, i64)> {
     let limit = limit.clamp(1, NOTIFICATION_KEEP);
     let sql = if unread_only {

@@ -49,11 +49,12 @@ test("project memory crosses the IPC and runtime boundary", () => {
   assert.match(sidecar, /projectMemory: params\.projectMemory/);
   assert.match(runtime, /projectMemoryPrompt/);
   assert.match(runtime, /config\.projectMemory/);
-  assert.match(db, /PROJECT_MEMORY_NAMESPACE/);
   assert.match(db, /MAX_PROJECT_MEMORY_BYTES/);
   assert.match(groups, /GROUP_NAMESPACE/);
   assert.match(groups, /project_group_context_for_path/);
   assert.match(rpc, /resolve_tool_workspace_for_call/);
   assert.match(rpc, /"project\.memory\.get"/);
   assert.match(rpc, /"project\.memory\.set"/);
+  assert.match(db, /scope = 'project'/);
+  assert.match(db, /source = 'user'/);
 });

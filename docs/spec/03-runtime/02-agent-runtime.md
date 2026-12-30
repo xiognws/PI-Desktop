@@ -100,9 +100,15 @@ continue admitting work independently.
 
 `steer` validates the current turn identity before changing any state, then
 queues user input through pi-agent-core's native steering queue in `all` mode.
-The current provider request and any started tool batch finish first; all
-accepted input is included at the next model-request boundary within the same
-durable turn. A live provider request is not rewritten or aborted. Main owns
+Accept, echo, start persistence and invalidate pending calls immediately.
+The next model request waits for both safe tool settlement and 2,000 ms of
+silence since the last accepted immediate input in this session and turn.
+The two waits overlap. A promoted prompt opening its own turn starts the same
+window before the first model request. Further accepted corrections reset it;
+ordinary FIFO entries do not. Keep IDs and attachments independent and include
+the batch in acceptance order. Later arrivals after consumption use the next
+window. Stop, terminal failure and disposal must not dispatch a stale batch.
+A live provider request is not rewritten or aborted. Main owns
 attachment validation and transcript persistence as for ordinary prompts.
 
 Skip unstarted calls in the previous decision, including calls awaiting Host
@@ -184,10 +190,17 @@ truncated tool calls retain their existing behavior.
    hashing/copying and the existing safe path fallback. An image whose header
    reports a longest edge above 8000 px (D675) also takes the path fallback
    A `pi-desktop://session/<id>` link in the draft is resolved in the same step
-   into a bounded excerpt attachment: the same project only, the current
-   conversation dropped before any read, and the runtime quotes it to the model
-   as one `<session_reference name="…" session="…">` block ahead of the user's
-   own words
+   into a bounded excerpt attachment. Same-project resolution is unchanged.
+   Only targets explicitly submitted in the local desktop Composer can cross
+   registered local groups (including a standalone session UUID). Admission
+   checks the submitted draft against the prompt before command expansion.
+   Only its live queued or promoted turn carries these targets. A restored
+   queue reports a missing excerpt without restoring cross-project access.
+   The system prompt forbids proactively searching or reading other chats
+   without explicit user permission for the target and treats quoted links
+   as data, not permission. Self-links are dropped before
+   reading. The runtime quotes the excerpt as one `<session_reference name="…" session="…">` block after the user's
+   own words. Unavailable explicit targets are reported only to the model.
    A validated File Manager `lineRange` travels as file attachment metadata.
    Inclusive line numbers are positive 32-bit signed integers and each range
    spans at most 4,000 lines, matching the Host Read line budget. Unsupported
@@ -372,17 +385,25 @@ the main session and its builtin subagents skip only the ten-retry ceiling for
 `NETWORK_ERROR`, `TIMEOUT`, `STREAM_FAILED`, retryable `PROVIDER_ERROR`
 (including 5xx gateway failures), and `PROVIDER_RATE_LIMITED`. The same backoff,
 `Retry-After` precedence, visible retry status, and abort/Stop path remain in
-force. Non-retryable errors, context recovery, compaction, tool execution, and
-one-shot completions are unchanged. The setting can keep billing requests alive
+force. Non-retryable errors, context recovery, compaction, and tool execution
+keep their existing behavior. The setting can keep billing requests alive
 indefinitely until the user stops the turn.
-Settings reads expose an explicit boolean for this flag: absent or disabled
-values normalize to `false`. Read-modify-write operations on unrelated settings
-must remain valid without enabling retries; non-boolean writes stay invalid.
-Each retry is abortable and reports its current backoff through the normalized
-status event. The `retrying` activity carries the classified error code, the
-bounded/redacted provider message, and the HTTP status when known. The main
-session, builtin subagents, and plugin one-shot completions use the same
-codes, budget size, and precedence.
+
+`providerRetryRules` supplements the default policy without changing its
+budgets, pacing or cancellation. An absent or empty list enables no additional
+retries. Each of up to 32 rules selects an exact provider ID and at least one
+of an HTTP error status (integer 400–599) and a literal, case-insensitive
+substring of the provider error message. Both conditions must match if given;
+any matching rule suffices. Provider IDs and keywords are trimmed and limited
+to 256 and 200 UTF-16 code units respectively. Invalid lists are rejected on
+write and treated as empty on read. Rules cannot retry local failures or aborts.
+Changing rules applies to the next turn, including on a reused runtime.
+
+`infiniteProviderRetry` remains an independent boolean, normalized to `false`
+when absent. A custom rule does not by itself enable infinite retries.
+Main-session and subagent retries are abortable and report their backoff through
+the normalized status event. The `retrying` activity carries the classified
+error code, bounded/redacted provider message, and HTTP status when known.
 
 When the retry budget is exhausted, the final assistant error and lifecycle
 `error` are emitted once. Provider failures carry bounded diagnostics in
@@ -883,8 +904,27 @@ sending a request, after three consecutive checkpoints that each followed the
 previous one within three model rounds (the streak is stored in checkpoint
 details, so it survives a restart; the first automatic compaction after a new
 user prompt still runs) and after three consecutive automatic failures on one
-model binding (reset by a manual compaction or another model). A long turn may
-otherwise compact as often as it needs; manual compaction is never paused.
+model binding (reset by a manual compaction or another model). Only failures
+that say something about whether the transcript can be compacted count toward
+that streak: a summary request that produced no summary at all (provider
+outage, exhausted key pool, network, refusal) holds the next automatic attempt
+back for 60s and never feeds it, so a burst of such attempts during one outage
+cannot disable automatic compaction.
+A paused streak lets one probe attempt through every five minutes, which re-arms
+the window when it fails and clears the streak when it succeeds; no prompt,
+restart, or manual run is required for automatic compaction to resume. A long
+turn may otherwise compact as often as it needs; manual compaction is never
+paused.
+
+The native summary prompt (`SUMMARY_FORMAT` and `handoffRules` in
+`packages/agent-runtime/src/pi-runtime-compaction-summary.ts`) reserves a
+`## Diagnostic State` section for active troubleshooting handoffs: confirmed
+links and hypotheses, ruled-out branches with the evidence that ruled them out,
+open links and hypotheses, tool rounds used out of `<=15`, and a single next
+narrowing check. The handoff rules forbid re-refuting ruled-out hypotheses or
+restarting version archaeology while the current causal chain is still open.
+This preserves diagnostic convergence across compaction without changing
+thresholds, caps, or checkpoint persistence.
 
 For the native strategies, provider-reported context overflow is the last recovery layer: omit the failed
 assistant from model context, compact once, and retry once. A second overflow
@@ -1131,7 +1171,10 @@ when the history fits, while over-budget or oversized images become safe
 8000 px (D675). A pixel-limit rejection does not consume the aggregate byte
 budget, so an older image that still fits is inlined. Every provider request also replaces any image block past that
 pixel limit, in user prompts and tool results alike, with a text notice naming
-its size, so a session that already holds one recovers. An image whose message names it inline (`inlinePath`) is
+its size, so a session that already holds one recovers. For `anthropic-messages`
+requests with more than 20 remaining user and tool-result images combined,
+the final request uses a 3000 px longest-edge limit instead. This projection
+leaves stored images unchanged. An image whose message names it inline (`inlinePath`) is
 spliced back into the prompt at that position, so a restored turn keeps the
 order the user wrote. Reads are bounded by the admitted file size. Base64 is
 transient and never restored into durable UI messages or transcript records.
@@ -1187,6 +1230,9 @@ transient and never restored into durable UI messages or transcript records.
 
 The session Agent can hand separable pieces of work to delegates that run in
 their own context, in the background, and report back on demand.
+The parent prompt follows the user's instructions on whether and how to
+delegate, then compatible project instructions. Neither the prompt nor the
+`Task` description prescribes a default strategy or minimum task size.
 
 **Catalog.** Definitions are Markdown documents from two sources: the five
 builtins shipped inline in `agent-runtime` (`explorer`, `code-reviewer`,
@@ -1200,6 +1246,69 @@ Electron main loads
 on the next prompt. The catalog is capped at `MAX_SUBAGENT_DEFINITIONS` (16);
 a malformed or unreadable document becomes a launch diagnostic and never fails
 the launch.
+
+Custom subagents can override extension loading independently of the built-in
+file and shell tool selection (ADR 0353). The optional `extensionLoading` map
+has keys `skills`, `mcp` and `plugins`. Each entry specifies a `mode` and at most
+one list of stable skill, server or plugin IDs. A fixed `include` list selects
+only those IDs (`[]` selects none). An `exclude` list selects all eligible
+sources except those IDs, including future additions. Neither list means
+dynamic selection of all eligible sources, the initial editor selection.
+Turning automatic inclusion on records the unchecked IDs across the whole
+catalog; turning it off freezes the current selection. Neither action changes
+existing checkboxes. Search, pagination and bulk selection do not change the switch.
+
+The editor saves new categories as `follow` when inheriting, otherwise `off`.
+For existing definitions, omitted categories retain legacy inheritance:
+selected public skills load on demand and public MCP and plugin tools are
+declared up front when inheriting; otherwise the category is off.
+Selection never grants access to unavailable sources. On update, omitting
+`extensionLoading` preserves it; `{}` clears it. Empty maps are absent from
+saved documents and returned records. Built-ins and definitions without
+overrides keep their original behavior.
+
+In the custom role's Skill tab, **Import** previews one Markdown file or a
+folder with `SKILL.md` and its resources. Saving the role stores a local copy;
+canceling either draft does not install the package. The new ID is selected
+without changing other choices, automatic inclusion or the loading mode.
+Discarding a pending preview removes its ID and lets the user import the same
+name again after expiry without losing the editor draft. Deselecting a saved
+item disables access without deleting the copy. Private imports
+are not published to global/project skills or copied with a Markdown role.
+
+A private role rename records both document fingerprints. After interruption,
+the owner marker selects the committed side; the registry preserves any
+externally edited document and moves an unchanged duplicate out of discovery.
+An unreadable ownership marker blocks destructive changes, not other roles.
+Deletion stages the private directory before removing the definition. A later
+scan restores an uncommitted deletion or retries cleanup after commit.
+
+Only the owning registry definition contributes `subagent:` skills. An
+explicit, active Skill rule and the existing mode and scope gates are required.
+The parent, other delegates, built-ins and mode-owned namesakes receive no
+private catalog. The guarded delegate can load its package even when the
+parent has no Skill tool. The runtime supplies the owner outside model
+arguments. Main checks the running session, turn, delegation and role before
+and after the Host read. A rejected ID never falls through to public lookup.
+
+For a configured user definition, native tools are limited to its explicit
+assignable names, or the seven editor tools for bare `inherit`. Neither
+unrelated host helpers nor mode/expert private catalogs enter that set.
+Normal plugin registrations and trusted plugin tools require a known owner;
+MCP servers use their registered IDs. Tool names do not establish ownership.
+The three categories are independent: selecting a plugin does not also select
+its skills. A write scope can further reduce the grant.
+
+- `off` excludes the category without discarding its selection.
+- For `skills`, `follow` is equivalent to `auto`: list selected descriptions and
+  load the body only on request.
+- For `mcp` servers and `plugins`, `follow` snapshots the parent's deferred and
+  active tools at launch. Selected non-deferred and already active tools are
+  declared immediately. Only remaining deferred tools need discovery; omit
+  the directory and `ToolSearch` if none remain at launch or resume.
+- `auto` advertises skill descriptions or tool summaries and loads the selected
+  instructions or tool schemas on demand. Tool activation is local to the delegate.
+- `all` loads selected skill instructions or tool definitions up front.
 
 Frontmatter adds `permission: inherit | ask | accept-edits | auto` (default
 `inherit`), which controls the scope the delegate's tool calls resolve under
@@ -1228,7 +1337,7 @@ Execution requires an agent-level mode or stage:
   whose tools are all unavailable each return a tool error explaining the
   failure rather than throwing), starts the delegate **in the background**, and
   returns immediately with a `delegationId`. Starting fails with a tool error
-  when the session already runs `MAX_SUBAGENT_CONCURRENCY` (10) delegates.
+  when the session already runs `MAX_SUBAGENT_CONCURRENCY` (64) delegates.
 
   The `Task` tool accepts an optional `model` parameter
   (`"provider/modelId"`) that overrides the delegate's model for that run.
@@ -1667,6 +1776,29 @@ turn via steering, and do not trigger another callback. This path does not resto
 the withdrawn `A2A` or `Peer` tools and does not change `Task`,
 `TaskList`, or `TaskStop` semantics.
 
+### 5f.4 Subagent budget and parent sweep (ADR 0480, amends ADR 0253 / D328 / ADR 0166)
+
+A delegate runs under two total budgets, independent of its idle watchdog: at
+most `250` tool calls and `30 min` of wall-clock time by default. A call site
+may raise either per delegation, but the request is clamped to the hard ceiling
+of `800` tool calls and `90 min`; a missing, non-positive or non-finite request
+falls back to the default. Crossing either budget aborts the run and fails it as
+`SUBAGENT_BUDGET_EXCEEDED` (see `08-error-codes.md`), keeping the partial report
+so the work already done is not lost and the parent can re-dispatch smaller
+packages. A delegate inside its budget is left untouched.
+
+The parent additionally audits its running delegations once every `30 s`. The
+sweep reports each running delegation (`delegationId`, `agentName`, `toolCalls`,
+`elapsedMs`, `overBudget`, `overHardCeiling`, `stoppedBySweep`) and aborts any
+delegation past the hard ceiling. Only one timer exists per runtime regardless of
+how many delegations start; the sweep disarms itself once nothing is running and
+is cleared on dispose.
+
+A delegate also arms its own idle watchdog: `5 min` without provider or tool
+activity settles the run as failed with `SUBAGENT_IDLE_TIMEOUT` instead of
+leaving it hanging, and a delegation definition's `idleTimeoutSeconds` overrides
+that default (a non-positive value leaves the watchdog disarmed).
+
 ## 6. Providers & models
 
 > Full policy: `11-provider-model-system.md`, `12-provider-config-schema.md`, `13-model-catalog-and-selection.md`.
@@ -1806,6 +1938,40 @@ gains no affinity header or body key.
 + [project instruction chain, when present]
 + [optional user custom instructions]
 ```
+
+Every session — builtin `agent`, `ptc`, `plan`, `goal`, or a user-defined mode —
+closes a settled user request with one fixed six-section summary the collapsed
+process never hides: `问题是什么`/`What was asked`, `结论`/`Result`,
+`改动`/`Changes`, `验证`/`Verification`, `风险与待定`/`Risks and open decisions`,
+`下一步建议`/`Next steps`, in that order, in the user's language, with nothing
+written after it. A section states what actually happened, including that nothing
+changed or ran; a check or a file the request did not produce is never invented,
+and an empty section says so rather than being dropped. A mode prompt must not
+restate this shape.
+
+**When** the summary is due is runtime state, not prompt wording. The composed
+system prompt carries the `turnSummary` section only while this session owns no
+running work: no background command waiting for delivery and no running
+delegation. At a yield point — a detached command, a background job or a subagent
+still running — the section is withheld, so the message that lets the turn end is
+one plain progress sentence with no `##`, no bold and no list. The section returns
+by itself at the next provider request after that work lands, so the request
+closes with the summary exactly once. `TURN_SUMMARY_FORMAT_PROMPT` therefore
+describes the shape only; how it is worded never changes when a summary appears.
+The renderer does not verify the shape or add missing sections; the summary is the
+model's alone.
+
+Outstanding work is counted by id rather than inferred from the last batch: every
+`Bash` job with `delivery: on_settle` and every running `Task` delegation enters a
+pending set when it launches, and a delivered completion or a status query removes
+exactly the ids it names. Two jobs started in different turns therefore stay
+outstanding independently, and the closing summary waits for the last of them.
+
+The summary's `下一步建议` section is also where the prose ends: the bundled
+`local.next-reply` plugin reads that section from the finished reply and renders
+its items as clickable next-step options below it, where one click submits that
+item as the user's message. Since the runtime withholds the section at a yield
+point, those options appear only once the request is settled.
 
 ### 7.0.0 Chronological system state (issue #1285)
 
@@ -1956,7 +2122,30 @@ the tag returned by every successful write", and the worked anti-patterns. The
 sidecar's `Edit` schema is `{ path, tag, ops }`; `old_string` and `new_string` no
 longer exist, and the sidecar's tool description must stay byte-identical in
 substance to host-core's `builtin_tool_defs()` entry, because a model taught one
-grammar and validated against another fails every call.
+
+### 7.0.2 Diagnostic investigation discipline
+
+For troubleshooting and root-cause requests, the composed base prompt also
+includes `DIAGNOSTIC_INVESTIGATION_BUDGET` and `TOOL_RESULT_FETCH_DISCIPLINE`
+from `packages/agent-runtime/src/investigation-discipline.ts`, appended after
+the background workflow rules and before optional custom instructions:
+
+- State the target and a budget of `<=15 tool rounds to an intermediate
+  conclusion` in the first user-visible message, then report at that
+  checkpoint instead of continuing open-ended exploration.
+- Walk backward along the currently producing chain one link per round and
+  maintain explicit `confirmed`, `ruled out`, and `open` lists in working
+  notes. Do not start version bisection, git archaeology, or broad parallel
+  exploration while the current causal chain is still open.
+- Fetch tool output narrowly with precise `Grep` patterns, `Read` using
+  `offset`/`limit`, and `ReadToolResult(callId, offset, limit)` for stored
+  results. Never raise a tool-result output limit as a workaround or spill
+  full results to scratch files only to reread them wholesale.
+
+These are behavioral prompt rules only: tool schemas, output caps, provider
+requests, and automatic compaction thresholds are unchanged. Custom
+`SYSTEM.md` persona replacement keeps them, matching the §7.0.1 invariant
+that operational rules are not removed by a persona file.
 
 ### 7.1 Active tool context and on-demand loading (D185, ADR 0048)
 
@@ -2094,7 +2283,13 @@ definition is additionally told never to report an edit it could not have made;
 a write-capable one is told to touch only the files the task is about.
 Mutation framing uses the resolved set, not the raw frontmatter extras.
 
-Guidance blocks are the same text the session prompt uses, included only when
+Configured custom workers receive guidance only for their admitted tools.
+The first request contains one current baseline, not the parent's system
+messages, project memory, or any archived system declarations. After compaction
+the current prompt and active tool set replace the previous baseline. On resume
+only successful, still-eligible ToolSearch records can restore local activation.
+
+For legacy workers, guidance blocks follow the session prompt, included only when
 the resolved tools include the matching name: search/read scoping for
 Read/Grep/Glob, edit discipline for Edit/Write, the command shell contract for
 Bash, the `# Skills` catalog when `Skill` is present, and the scratch-directory
@@ -2126,6 +2321,11 @@ claims are cached by project root and target directory, so repeated file tools
 in the same directory do not perform another IPC request. Claims are discarded
 at the next prompt, allowing edits and newly created instruction files to take
 effect without a stale cross-message cache.
+
+The composed system prompt also states the session's project root once, as its
+absolute path, in a `# Project` block that precedes any `# Project instructions`
+section, so the model resolves project-relative paths against a known directory.
+A session without a project root adds no such block.
 
 Path-specific resolution is best-effort and has a 2-second deadline. If the
 resolver or its host RPC is unavailable or exceeds that deadline, the file
@@ -2175,7 +2375,7 @@ merging to the user, and how to resolve a merge conflict).
 | same session | single turn serial |
 | different sessions | limited parallel |
 | tools | sequential by default |
-| `Task` calls in one assistant message | parallel; 10 running delegates per session (ADR 0089) |
+| `Task` calls in one assistant message | parallel; 64 running delegates per session across batches (ADR 0089) |
 
 Tool concurrency uses pi's ordered preparation and source-order result contract.
 Read/Glob/Grep remain parallel; Write/Edit join only after the local Host
@@ -2435,7 +2635,28 @@ controls remain usable. Transport and Host failures propagate.
 
 ### Shared prefix and scratch identity (#1926)
 
-The base runtime system section keeps shell dialect, scratch-variable syntax and temporary-file policy stable across sessions. The exact scratch directory is appended after project/memory context rather than embedded twice in the leading runtime rules. Bash tool descriptions retain their exact path guidance. This preserves a shared system-text prefix, without promising provider cache hits or changing history reconstruction.
+The base runtime system section keeps shell dialect, host platform identity, scratch-variable syntax and temporary-file policy stable across sessions. The exact scratch directory is appended after project/memory context rather than embedded twice in the leading runtime rules. Bash tool descriptions retain their exact path guidance. This preserves a shared system-text prefix, without promising provider cache hits or changing history reconstruction.
+### Host platform facts in instructions
+
+The base runtime system section states the host operating system explicitly,
+detected from `process.platform` / `process.arch` in the agent sidecar and
+never hard-coded. Stating the shell dialect alone is not enough: on Windows the
+selected shell is usually Git Bash, whose POSIX syntax read as a Linux host and
+produced Linux-only commands, paths and scripts that failed at execution time.
+
+- `hostPlatformGuidance(shell)` appends a platform paragraph to the shell
+  guidance used by the main system prompt and by subagent instructions.
+- `hostPlatformSummary()` appends one sentence to the `Bash` tool description.
+- Windows hosts receive the traps that break there (`sudo`, `apt-get`,
+  `systemctl`, `/tmp` and `/usr/bin`, `python3`, `kill -9`) with the
+  replacements that work (`winget`, `sc.exe`/`Get-Service`, `tasklist`,
+  `taskkill //PID <pid> //F`, `/c/...` paths, `.cmd`/`.ps1`/`node` entry
+  points, UTF-8 with `-Encoding utf8` for PowerShell 5.1).
+- POSIX hosts state instead that no Windows path or Windows-only command
+  applies, including when a Windows shell dialect is selected.
+
+The paragraph carries only platform identity, so it stays stable across
+sessions on one machine and leaves the shared system prefix intact.
 
 
 ### Automatic background continuation (supersedes opt-in #2143)

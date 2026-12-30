@@ -1,4 +1,5 @@
 import { currentWorkPanelContext } from "./work-panel-slice";
+import { createModelContextPreferences } from "../runtime/model-context-preferences";
 import { receiveFileManagerEntry } from "../../lib/project-file-manager-tab";
 import { rememberModelInList, saveRecentModels } from "../../lib/recent-models";
 import type { AppNotification, LiveContextWindowEntry } from "@pi-desktop/shared";
@@ -32,8 +33,11 @@ export function createCatalogSlice({
 }: CatalogSliceDependencies): Pick<
   AppState,
   | "rememberModel"
+  | "saveSettings"
   | "refreshProviders"
   | "refreshProviderList"
+  | "setModelContextPercent"
+  | "pendingModelContextSave"
   | "loadProviderModels"
   | "setLiveContextWindow"
   | "refreshPlugins"
@@ -50,6 +54,7 @@ export function createCatalogSlice({
   let pluginViewRefresh: object | undefined;
   let providerListRefresh = 0;
   return {
+    ...createModelContextPreferences({ get, set }),
     rememberModel: (model) => {
       const recentModels = rememberModelInList(get().recentModels, model);
       set({ recentModels });
@@ -59,6 +64,35 @@ export function createCatalogSlice({
         console.warn("Could not persist recent model selection", error);
       }
     },
+    saveSettings: async (patch) => {
+      const settings = get().settings;
+      if (!settings) return;
+      const nextSettings = { ...settings, ...patch };
+      // A rejected write must be visible: the host can refuse or time out on a
+      // value a control just produced (a plugin theme, a keybinding), and a
+      // silent rollback reads as an unresponsive control rather than a failure.
+      try {
+        await api.setSettings(nextSettings);
+      } catch (error) {
+        set({ settings });
+        get().showToast(error instanceof Error ? error.message : String(error), {
+          variant: "error",
+        });
+        return;
+      }
+      set({ settings: nextSettings });
+      // Provider rows are re-read after every write so in-app gateways stay
+      // current; a failed refresh means the write landed but the snapshot is
+      // stale, which is worth reporting without pretending the save failed.
+      try {
+        await get().refreshProviders();
+      } catch (error) {
+        get().showToast(error instanceof Error ? error.message : String(error), {
+          variant: "error",
+        });
+      }
+    },
+
     refreshProviders: async () => {
       const refreshStartedAt = Date.now();
       const generation = catalogRuntime.beginProviderRefresh();

@@ -1,6 +1,7 @@
 import { Button, Tooltip, cx } from "../../components/ui";
 import { IconCheck, IconSearch, IconShield } from "../../components/icons";
 import { PermissionChips, RatingChip } from "./presentation";
+import { AutotestEntry } from "./AutotestEntry";
 import { ReviewTicker } from "./ReviewTicker";
 import { MarketLoadMore } from "./MarketLoadMore";
 import { MARKET_SORTS, MARKET_SORT_LABEL_KEYS } from "./market-paging";
@@ -48,6 +49,7 @@ export function MarketplacePanel({
             aria-busy={marketLoading || undefined}
             className="plugins-panel"
           >
+            <AutotestEntry t={t} />
             <div className="plugins-browse-bar">
               {categories.length > 0 ? (
                 <div
@@ -195,10 +197,6 @@ export function MarketplacePanel({
                             </span>
                             <span className="plugins-card-meta">
                               <span className="plugins-card-author">{item.author}</span>
-                              <span className="plugins-dot" aria-hidden>
-                                ·
-                              </span>
-                              <span>v{item.latestVersion}</span>
                               {item.downloads != null ? (
                                 <>
                                   <span className="plugins-dot" aria-hidden>
@@ -209,16 +207,16 @@ export function MarketplacePanel({
                                   </span>
                                 </>
                               ) : null}
-                              <span className="plugins-dot" aria-hidden>
-                                ·
-                              </span>
-                              <span>
-                                {installed
-                                  ? t("plugins.installedVersion", { version: installed.version })
-                                  : t("plugins.updatedOn", {
-                                      date: formatDate(item.updatedAt, locale),
-                                    })}
-                              </span>
+                              {upgradable ? (
+                                <>
+                                  <span className="plugins-dot" aria-hidden>
+                                    ·
+                                  </span>
+                                  <span>
+                                    {t("plugins.installedVersion", { version: installed.version })}
+                                  </span>
+                                </>
+                              ) : null}
                             </span>
                           </span>
                         </span>

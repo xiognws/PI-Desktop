@@ -30,6 +30,7 @@ export type ComposerRoutes = Pick<
   | "addAttachment"
   | "listAttachments"
   | "removeAttachment"
+  | "submit"
 >;
 
 const utf8 = new TextEncoder();
@@ -99,6 +100,23 @@ function replaceDraftInput(payload: Record<string, unknown>): DraftReplaceInput 
     text,
     marks: marks.map(markInput),
   };
+}
+/**
+ * `composer.submit` sends the given text as the user's next message. The text
+ * is an argument, not a draft write: the composer's own draft stays as the
+ * user left it.
+ */
+function submitInput(payload: Record<string, unknown>): string {
+  const action = "composer.submit";
+  onlyKeys(payload, action, ["text"]);
+  const { text } = payload;
+  if (typeof text !== "string" || !text.trim()) {
+    invalid(`${action} requires non-empty text`);
+  }
+  if (utf8.encode(text).byteLength > PLUGIN_INSERT_TEXT_MAX_BYTES) {
+    invalid(`${action} text holds at most ${PLUGIN_INSERT_TEXT_MAX_BYTES} UTF-8 bytes`);
+  }
+  return text;
 }
 
 // Control characters and path separators have no place in a file name.
@@ -173,6 +191,8 @@ export function runComposerAction(
       return routes.readDraft(pluginId);
     case "composer.replaceDraft":
       return routes.replaceDraft(pluginId, replaceDraftInput(payload), userGesture);
+    case "composer.submit":
+      return routes.submit(pluginId, submitInput(payload), userGesture);
     case "attachments.add":
       return routes.addAttachment(pluginId, attachmentInput(payload));
     case "attachments.list":
