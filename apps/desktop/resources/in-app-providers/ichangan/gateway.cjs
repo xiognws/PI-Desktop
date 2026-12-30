@@ -41,15 +41,6 @@ const PROBE_PATH = "/iai/v1/session-running?llm_type=iagent";
 /** 对外暴露的唯一模型 id；别名 iagent 也接受。 */
 const MODEL_ID = "xiaoi";
 
-/**
- * iChangan 前端 bundle 里写死的公共常量，不是用户凭据，也不是密钥。
- * 真正决定「是谁在问」的是用户的 EacToken。
- */
-const CLIENT_CONSTANTS = {
-  authorization: "Bearer ragflow-A1YmI1ZDQ2ZjQzZDExZWZhODYyMDI0Mm",
-  appcodeKey: "6628d0e3f89c6f7c7a8be53f",
-  appId: "4fc8228b-d7d2-40e4-90cf-0adf4ed588cc",
-};
 
 const DEBUG_PORT = Number(process.env.PI_ICHANGAN_DEBUG_PORT || 9222);
 /** 令牌缓存时长：偏短，过期后重新读一次即可，代价很低。 */
@@ -59,7 +50,7 @@ const END_USER = process.env.PI_ICHANGAN_USER || "pi-desktop";
 
 let key = "";
 let server = null;
-const tokenCache = { value: "", at: 0 };
+const tokenCache = { creds: null, at: 0 };
 let lastStatus = { state: "unknown", reasonCode: "not-probed", reason: "尚未检查登录状态" };
 
 // ---------------------------------------------------------------- shim 协议
@@ -181,7 +172,12 @@ function cdpCommand(wsUrl, method, params) {
 
 // ---------------------------------------------------------------- 令牌获取
 
-/** 从运行中的 iChangan 读取 EacAccessToken（内存会话 cookie，只能走 CDP）。 */
+/**
+ * 从运行中的 iChangan 读一对凭据（都在 cookie 里，只能走 CDP）：
+ * - EacAccessToken → 请求头 EacToken
+ * - IcaClientToken → 请求头 identityToken
+ * 实测两者必须同时发送：只带 EacToken 时上游一律回 401 unauthorized。
+ */
 async function readTokenFromClient() {
   const version = await httpJsonOnce(DEBUG_PORT, "/json/version");
   if (!version) throw new Error("debug-port-unreachable");
@@ -198,9 +194,14 @@ async function readTokenFromClient() {
   const result = await cdpCommand(target.webSocketDebuggerUrl, "Network.getCookies", {
     urls: [`https://${UPSTREAM_HOST}`],
   });
-  const cookie = (result && result.cookies ? result.cookies : []).find((c) => c.name === "EacAccessToken");
-  if (!cookie || typeof cookie.value !== "string" || cookie.value.length === 0) return "";
-  return cookie.value;
+  const cookies = result && result.cookies ? result.cookies : [];
+  const eac = cookies.find((c) => c.name === "EacAccessToken");
+  const identity = cookies.find((c) => c.name === "IcaClientToken");
+  if (!eac || typeof eac.value !== "string" || eac.value.length === 0) return null;
+  return {
+    eac: eac.value,
+    identity: identity && typeof identity.value === "string" ? identity.value : "",
+  };
 }
 
 /** 可选：把客户端带着调试端口拉起来。默认关闭，只有显式开启才会动用户的进程。 */
@@ -249,21 +250,28 @@ function findClientExe() {
 }
 
 /**
- * 拿到一个可用的令牌。返回 { token } 或 { error }，error 是给用户看的原因码。
+ * 拿到一对可用凭据。返回 { eac, identity } 或 { error, detail }。
+ * 两个头缺一个上游就回 401，所以缺 IcaClientToken 时直接报清楚。
  */
 async function resolveToken({ force = false } = {}) {
-  if (!force && tokenCache.value && Date.now() - tokenCache.at < TOKEN_TTL_MS) {
-    return { token: tokenCache.value };
+  if (!force && tokenCache.creds && Date.now() - tokenCache.at < TOKEN_TTL_MS) {
+    return tokenCache.creds;
   }
   try {
-    let token = await readTokenFromClient();
-    if (!token && (await maybeAutostartClient())) token = await readTokenFromClient();
-    if (!token) {
+    let creds = await readTokenFromClient();
+    if (!creds && (await maybeAutostartClient())) creds = await readTokenFromClient();
+    if (!creds) {
       return { error: "token-missing", detail: "已在调试端口读到目标页面，但没有 EacAccessToken cookie（可能未登录）" };
     }
-    tokenCache.value = token;
+    if (!creds.identity) {
+      return {
+        error: "identity-missing",
+        detail: "读到 EacAccessToken 但缺少 IcaClientToken：请在长安客户端里打开小i，再回来点「重新检查」",
+      };
+    }
+    tokenCache.creds = creds;
     tokenCache.at = Date.now();
-    return { token };
+    return creds;
   } catch (error) {
     const reason = String(error && error.message ? error.message : error);
     if (reason === "debug-port-unreachable") {
@@ -281,8 +289,8 @@ async function resolveToken({ force = false } = {}) {
 
 // ---------------------------------------------------------------- 上游调用
 
-/** 探活：只凭 EacToken 调一次轻量接口，能返回 code:0 就算登录有效。 */
-function probeLogin(token) {
+/** 探活：带上两个头调一次轻量接口，能返回 code:0 就算登录有效。 */
+function probeLogin(creds) {
   return new Promise((resolve) => {
     const req = https.request(
       {
@@ -291,11 +299,9 @@ function probeLogin(token) {
         path: PROBE_PATH,
         method: "GET",
         headers: {
-          Accept: "application/json",
-          EacToken: token,
-          appId: CLIENT_CONSTANTS.appId,
-          "apim-appcode-key": CLIENT_CONSTANTS.appcodeKey,
-          Authorization: CLIENT_CONSTANTS.authorization,
+          Accept: "application/json, text/plain, */*",
+          EacToken: creds.eac,
+          identityToken: creds.identity,
         },
       },
       (res) => {
@@ -354,7 +360,7 @@ function buildQuery(messages) {
 }
 
 /** 向上游发起一次对话，返回 200 的 IncomingMessage（SSE）。 */
-function openUpstream({ token, query, conversationId }) {
+function openUpstream({ eac, identity, query, conversationId }) {
   return new Promise((resolve, reject) => {
     const payload = JSON.stringify({
       inputs: {},
@@ -372,10 +378,8 @@ function openUpstream({ token, query, conversationId }) {
         headers: {
           "Content-Type": "application/json",
           Accept: "text/event-stream",
-          Authorization: CLIENT_CONSTANTS.authorization,
-          "apim-appcode-key": CLIENT_CONSTANTS.appcodeKey,
-          appId: CLIENT_CONSTANTS.appId,
-          EacToken: token,
+          EacToken: eac,
+          identityToken: identity,
           "Content-Length": Buffer.byteLength(payload),
         },
       },
@@ -406,11 +410,13 @@ function openUpstream({ token, query, conversationId }) {
 /**
  * 读上游 SSE，每拿到一段正文回调一次。
  * 正文只在 type_name === 'LLM_answer' 的 content 里；其余是 run_timing / token_usage 等元数据。
+ * token_usage 的 content 原样带回，交给调用方转成 OpenAI 的 usage。
  */
 function pumpAnswer(upstream, onDelta) {
   return new Promise((resolve, reject) => {
     let buffer = "";
     let conversationId = "";
+    let usage = "";
     upstream.setEncoding("utf8");
     upstream.on("data", (chunk) => {
       buffer += chunk;
@@ -431,11 +437,40 @@ function pumpAnswer(upstream, onDelta) {
         if (event.type_name === "LLM_answer" && typeof event.content === "string" && event.content) {
           onDelta(event.content);
         }
+        if (event.type_name === "token_usage" && typeof event.content === "string") {
+          usage = event.content;
+        }
       }
     });
-    upstream.on("end", () => resolve({ conversationId }));
+    upstream.on("end", () => resolve({ conversationId, usage }));
     upstream.on("error", reject);
   });
+}
+
+/**
+ * token_usage 的 content 是 JSON 字符串，形如 {"delta":{...},"cumulative":{...}}，
+ * 里面只有 token 数没有模型名。取 cumulative（缺失时退回 delta）转成 OpenAI usage。
+ */
+function toOpenAiUsage(raw) {
+  if (!raw) return null;
+  let parsed = null;
+  try {
+    parsed = typeof raw === "string" ? JSON.parse(raw) : raw;
+  } catch {
+    return null;
+  }
+  const box = (parsed && (parsed.cumulative || parsed.delta)) || {};
+  const prompt = Number(box.inputTokens);
+  const completion = Number(box.outputTokens);
+  if (!Number.isFinite(prompt) && !Number.isFinite(completion)) return null;
+  const promptTokens = Number.isFinite(prompt) ? prompt : 0;
+  const completionTokens = Number.isFinite(completion) ? completion : 0;
+  const total = Number(box.totalTokens);
+  return {
+    prompt_tokens: promptTokens,
+    completion_tokens: completionTokens,
+    total_tokens: Number.isFinite(total) ? total : promptTokens + completionTokens,
+  };
 }
 
 // ---------------------------------------------------------------- 路由
@@ -482,22 +517,25 @@ async function readStatusPayload(force) {
     };
     return lastStatus;
   }
-  const probe = await probeLogin(resolved.token);
+  const probe = await probeLogin(resolved);
   if (probe.ok) {
     lastStatus = {
       state: "signed-in",
       reasonCode: "ok",
-      reason: `已登录 iChangan（令牌 …${resolved.token.slice(-6)}）`,
+      reason: `已登录 iChangan（令牌 …${resolved.eac.slice(-6)}）`,
     };
     return lastStatus;
   }
-  // 探针拒绝基本等于令牌过期：清掉缓存，下次重新读。
-  tokenCache.value = "";
+  // 探针拒绝基本等于凭据过期：清掉缓存，下次重新读。
+  tokenCache.creds = null;
   tokenCache.at = 0;
+  const rejected = probe.status === 401 || probe.status === 403;
   lastStatus = {
     state: "signed-out",
     reasonCode: "token-rejected",
-    reason: `iChangan 令牌未被接受（HTTP ${probe.status}${probe.detail ? "：" + probe.detail : ""}）`,
+    reason: rejected
+      ? `iChangan 登录已过期（HTTP ${probe.status}）：请在长安客户端里打开小i 或重新登录，然后回来点「重新检查」`
+      : `iChangan 令牌未被接受（HTTP ${probe.status}${probe.detail ? "：" + probe.detail : ""}）`,
   };
   return lastStatus;
 }
@@ -528,7 +566,7 @@ async function handleChat(req, res) {
       error.code = resolved.error;
       throw error;
     }
-    return openUpstream({ token: resolved.token, query, conversationId });
+    return openUpstream({ eac: resolved.eac, identity: resolved.identity, query, conversationId });
   };
 
   let upstream;
@@ -542,7 +580,11 @@ async function handleChat(req, res) {
     }
   } catch (error) {
     const status = error.statusCode === 401 || error.statusCode === 403 ? 401 : 503;
-    openAiError(res, status, error.message, error.code);
+    const message =
+      status === 401
+        ? "iChangan 登录已过期（上游 HTTP 401）：请在长安客户端里打开小i 或重新登录，然后到设置里点「重新检查」"
+        : error.message;
+    openAiError(res, status, message, error.code);
     return;
   }
 
@@ -552,8 +594,10 @@ async function handleChat(req, res) {
 
   if (!wantsStream) {
     let answer = "";
+    let usage = null;
     try {
-      await pumpAnswer(upstream, (delta) => (answer += delta));
+      const result = await pumpAnswer(upstream, (delta) => (answer += delta));
+      usage = toOpenAiUsage(result.usage);
     } catch (error) {
       openAiError(res, 502, error.message, "stream_error");
       return;
@@ -570,10 +614,11 @@ async function handleChat(req, res) {
           finish_reason: "stop",
         },
       ],
-      usage: { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 },
+      usage: usage || { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 },
     });
     return;
   }
+
 
   res.writeHead(200, {
     "Content-Type": "text/event-stream; charset=utf-8",
@@ -589,8 +634,9 @@ async function handleChat(req, res) {
     model,
     choices: [{ index: 0, delta: { role: "assistant" }, finish_reason: null }],
   });
+  let usage = null;
   try {
-    await pumpAnswer(upstream, (delta) => {
+    const result = await pumpAnswer(upstream, (delta) => {
       write({
         id,
         object: "chat.completion.chunk",
@@ -599,6 +645,7 @@ async function handleChat(req, res) {
         choices: [{ index: 0, delta: { content: delta }, finish_reason: null }],
       });
     });
+    usage = toOpenAiUsage(result.usage);
   } catch (error) {
     write({ id, object: "chat.completion.chunk", created, model, choices: [{ index: 0, delta: {}, finish_reason: "stop" }] });
     res.write("data: [DONE]\n\n");
@@ -606,6 +653,8 @@ async function handleChat(req, res) {
     return;
   }
   write({ id, object: "chat.completion.chunk", created, model, choices: [{ index: 0, delta: {}, finish_reason: "stop" }] });
+  // OpenAI 流式约定：finish_reason 之后、[DONE] 之前补一个只带 usage 的 chunk。
+  if (usage) write({ id, object: "chat.completion.chunk", created, model, choices: [], usage });
   res.write("data: [DONE]\n\n");
   res.end();
 }

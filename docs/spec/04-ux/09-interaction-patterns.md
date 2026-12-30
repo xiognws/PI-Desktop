@@ -1133,12 +1133,14 @@ of their own targets.
   mode selects the layout: `command-first` lifts
   commands into standalone rows, and `fully-folded` (the default) keeps commands
   inside their groups.
-- The trailing answer carries the turn's fixed six-section summary, in the same
-  order and with the headings every operating mode receives (`问题是什么`/`What
-  was asked`, `结论`/`Result`, `改动`/`Changes`, `验证`/`Verification`,
-  `风险与待定`/`Risks and open decisions`, `下一步建议`/`Next steps`). A finished
-  turn keeps those sections readable in full; folding never reaches them. It is
-  emitted once per turn, with no heading block between tool calls.
+- The trailing answer of a settled request carries the fixed six-section
+  summary, in the same order and with the headings every operating mode receives
+  (`问题是什么`/`What was asked`, `结论`/`Result`, `改动`/`Changes`,
+  `验证`/`Verification`, `风险与待定`/`Risks and open decisions`,
+  `下一步建议`/`Next steps`). A finished turn keeps those sections readable in
+  full; folding never reaches them. The runtime withholds the summary from the
+  prompt while background work or a subagent is still running, so a yield point
+  produces no heading block — the summary appears once, when the request settles.
   The renderer renders the answer as written: it neither checks the shape nor
   appends a note about sections the model left out.
 - A contiguous activity segment receives a group disclosure only when it has at

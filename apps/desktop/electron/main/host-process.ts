@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
+import { app } from "electron";
 import {
   HostProcess as RuntimeHostProcess,
   type DiagnosedHostFailure,
@@ -16,6 +17,7 @@ import { resolveBundledGit } from "./bundled-git";
 import { getModuleDirectory } from "./module-path";
 import { resolveHostBinary } from "./host-binary";
 
+import { ensureStableBuiltinPluginsDir } from "./builtin-plugins";
 export { resolveHostBinary };
 
 export type {
@@ -117,7 +119,16 @@ function resolveBundledBash(): string | null {
  */
 export class HostProcess extends RuntimeHostProcess {
   constructor(dataDir: string, onStderr?: StderrHandler) {
-    const builtinPlugins = resolveBuiltinPluginsDir();
+    const builtinPlugins = ensureStableBuiltinPluginsDir({
+      source: resolveBuiltinPluginsDir(),
+      dataDir,
+      version: app.getVersion(),
+      // A mirror is an optimization for stable paths, never a launch
+      // requirement: the shipped directory still works for this process.
+      onWarn: (message, error) => {
+        console.warn(message, error);
+      },
+    }).dir;
     const bundledBash = resolveBundledBash();
     const bundledGit = resolveBundledGit();
     super({

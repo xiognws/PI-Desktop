@@ -1940,22 +1940,26 @@ gains no affinity header or body key.
 ```
 
 Every session — builtin `agent`, `ptc`, `plan`, `goal`, or a user-defined mode —
-closes each turn with one fixed six-section summary the collapsed process never
-hides: `问题是什么`/`What was asked`, `结论`/`Result`, `改动`/`Changes`,
-`验证`/`Verification`, `风险与待定`/`Risks and open decisions`,
-`下一步建议`/`Next steps`, in that order, in the user's language, after the
-turn's last tool call, with nothing written after it. A section states what
-actually happened, including that nothing changed or ran; a check or a file the
-turn did not produce is never invented, and an empty section says so rather than
-being dropped. The runtime appends this shape once when it composes the system
-prompt, so a mode prompt must not restate it, and a progress or plan-submission
-turn uses the same six headings rather than a bare one-liner. It is emitted once
-per turn: a mid-turn progress note is one plain sentence with no `##`, no bold and
-no list — that emphasis belongs to the closing summary alone. While a background
-job or a delegated subagent still runs, the turn has not ended: it keeps leaving
-that plain progress sentence and writes the summary only once nothing is still
-running. The renderer does not verify the shape or add missing sections; the
-summary is the model's alone.
+closes a settled user request with one fixed six-section summary the collapsed
+process never hides: `问题是什么`/`What was asked`, `结论`/`Result`,
+`改动`/`Changes`, `验证`/`Verification`, `风险与待定`/`Risks and open decisions`,
+`下一步建议`/`Next steps`, in that order, in the user's language, with nothing
+written after it. A section states what actually happened, including that nothing
+changed or ran; a check or a file the request did not produce is never invented,
+and an empty section says so rather than being dropped. A mode prompt must not
+restate this shape.
+
+**When** the summary is due is runtime state, not prompt wording. The composed
+system prompt carries the `turnSummary` section only while this session owns no
+running work: no background command waiting for delivery and no running
+delegation. At a yield point — a detached command, a background job or a subagent
+still running — the section is withheld, so the message that lets the turn end is
+one plain progress sentence with no `##`, no bold and no list. The section returns
+by itself at the next provider request after that work lands, so the request
+closes with the summary exactly once. `TURN_SUMMARY_FORMAT_PROMPT` therefore
+describes the shape only; how it is worded never changes when a summary appears.
+The renderer does not verify the shape or add missing sections; the summary is the
+model's alone.
 
 ### 7.0.0 Chronological system state (issue #1285)
 

@@ -4231,6 +4231,35 @@ describe("DesktopAgentRuntime configuration matching", () => {
     } finally { await runtime.dispose(); }
   });
 
+  it("withholds the closing summary while the request still owns running work", async () => {
+    const runtime = createRuntime();
+    const internals = runtime as any;
+    const agent = internals.agent as Agent;
+    const heading = "问题是什么/What was asked";
+    try {
+      expect(agent.state.systemPrompt).toContain(heading);
+
+      // A yield point: a detached command is still waiting for delivery.
+      internals.backgroundHandoff.canEndSilently = true;
+      internals.refreshClosingSummary();
+      expect(agent.state.systemPrompt).not.toContain(heading);
+
+      internals.backgroundHandoff.canEndSilently = false;
+      internals.refreshClosingSummary();
+      expect(agent.state.systemPrompt).toContain(heading);
+
+      // A running delegation withholds it on the same terms.
+      internals.delegations.set("delegate-1", { delegationId: "delegate-1", status: "running" });
+      internals.refreshClosingSummary();
+      expect(agent.state.systemPrompt).not.toContain(heading);
+
+      // The work landed: the request's closing message carries the summary.
+      internals.delegations.delete("delegate-1");
+      internals.refreshClosingSummary();
+      expect(agent.state.systemPrompt).toContain(heading);
+    } finally { await runtime.dispose(); }
+  });
+
   it("omits legacy notifyOnExit from Bash schema and forwards runInBackground cleanly", async () => {
     for (const enabled of [false, true]) {
       const host = { call: vi.fn().mockResolvedValue({ ok: true, content: "done" }) };
