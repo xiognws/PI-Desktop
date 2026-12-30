@@ -206,6 +206,12 @@ The minimum selection is:
   `pnpm test:e2e:plugin-ui-slots` and `pnpm test:e2e:plugin-slot-history --base origin/main`
   (both parts of `E2E-PLUGIN-ui-slots-demand`). The latter writes two PNGs
   and raw samples for three synthetic million-token conversations.
+- The closing summary's 下一步建议 section becoming the next-step card, and a real
+  click sending that step as the user's message: `pnpm test:e2e:next-reply-card`
+  (`E2E-NEXT-REPLY-card-takeover`).
+- Every plugin this build ships loading in a real app instance, from the
+  data-directory mirror rather than the source checkout (which cannot run their
+  CommonJS mains): `pnpm test:e2e:bundled-plugins` (`E2E-PLUGIN-bundled-boot`).
 - Session collaboration / Session Orchestrator: `pnpm test:e2e:collaboration`.
 - Completion-notice silence or the silent-turn contract (D193 / D446): `pnpm test:e2e:session-completion`.
 - Session collaboration, completion batches, and the session-context default
