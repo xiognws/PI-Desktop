@@ -273,7 +273,7 @@ test("manifest declares exactly the renderer surface the code uses", async () =>
     assert.ok(manifest.rendererCallMethods.includes(method), `${method} is declared`);
     assert.match(mainSource, new RegExp(`method === '${method.replace(".", "\\.")}'`), `${method} is handled`);
   }
-  assert.equal(manifest.version, "1.2.0");
+  assert.equal(manifest.version, "1.3.0");
 });
 
 test("the transcript card mounts from entryExtra and never renders on a mismatch", async () => {
