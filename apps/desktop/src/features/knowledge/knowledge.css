@@ -1,0 +1,209 @@
+/*
+  Personal knowledge book — the wiki view over the personal database.
+  Tokens only, so the page follows the active theme and font scale.
+*/
+
+.kb-page {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  height: 100%;
+  min-height: 0;
+  /* Frameless Windows/Linux pins minimize/maximize/close in a fixed 46px band
+     at the top-right (z-index 1000). Route pages are not inside .thread-content,
+     so without this top inset the header's buttons sit under that band and
+     cannot be clicked. Same inset the conversation uses on all platforms. */
+  padding: calc(var(--ds-toolbar-height) + 18px) 20px 0;
+}
+
+.kb-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.kb-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--ds-text-primary);
+}
+
+.kb-title h2 {
+  margin: 0;
+  font-size: var(--text-md);
+  font-weight: var(--font-weight-semibold);
+  line-height: var(--leading-tight);
+}
+
+/* Import / refresh sit on the scope row, right-aligned, so they share the
+   baseline of the personal / AutoTest book switch instead of floating in the
+   title row above it. */
+.kb-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+/* The empty state carries its own buttons: the top-right header row is easy to
+   miss, so a user staring at an empty book gets an obvious next action. */
+.kb-empty { display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 32px 12px; }
+.kb-empty-actions { display: flex; gap: 10px; }
+
+.kb-import {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+}
+
+.kb-import-actions { display: flex; gap: 8px; align-items: center; }
+
+/* The native picker is ugly; a styled Button triggers it via ref. */
+.kb-file-input { display: none; }
+
+/* Drop target inside the import panel and the page-level drag overlay share
+   the same dashed box so both look like the same affordance. */
+.kb-drop-zone {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 14px;
+  border: 1px dashed var(--ds-border, rgba(127,127,127,0.3));
+  border-radius: var(--radius-md, 6px);
+  color: var(--ds-text-secondary);
+  background: var(--ds-bg-hover, rgba(127,127,127,0.04));
+  font-size: var(--text-sm);
+}
+
+.kb-drop-zone-large { flex-direction: column; gap: 10px; padding: 32px; }
+.kb-drop-icon { font-size: var(--text-lg, 20px); line-height: 1; }
+.kb-drop-hint { display: flex; align-items: center; gap: 6px; margin: 0; }
+.kb-drop-browse {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ds-accent, var(--ds-text-primary));
+  font: inherit;
+  cursor: pointer;
+  text-decoration: underline;
+}
+.kb-drop-browse:disabled { cursor: default; opacity: 0.6; }
+
+.kb-page.is-drag-active { position: relative; }
+.kb-drop-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: var(--ds-bg-overlay, rgba(0,0,0,0.45));
+  border-radius: var(--radius-md, 6px);
+}
+.kb-drop-overlay .kb-drop-zone { background: var(--ds-bg-panel, var(--ds-bg-hover, rgba(127,127,127,0.12))); }
+.kb-drop-overlay-panel { align-items: flex-start; padding-top: 120px; }
+
+/* Imported-file list: export for offline editing / sharing. */
+.kb-documents { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; }
+.kb-documents-head { display: flex; align-items: center; justify-content: space-between; }
+.kb-documents-head h3 { margin: 0; font-size: 13px; font-weight: 600; }
+.kb-documents-list { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.kb-document-row { display: flex; align-items: center; gap: 10px; }
+.kb-document-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kb-document-meta { color: var(--muted-foreground, rgba(127,127,127,0.8)); font-size: 12px; }
+.kb-document-delete { color: var(--ds-danger, #d13438); }
+
+.kb-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.kb-toolbar .field-input { flex: 1; min-width: 200px; }
+
+.kb-toolbar-scope {
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--ds-border, rgba(127,127,127,0.3));
+}
+
+.kb-project-select { min-width: 180px; max-width: 280px; }
+
+.kb-body {
+  display: grid;
+  grid-template-columns: minmax(220px, 320px) 1fr;
+  gap: 16px;
+  flex: 1;
+  min-height: 0;
+}
+
+.kb-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.kb-entry {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  text-align: left;
+  padding: 8px 10px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md, 6px);
+  background: transparent;
+  color: var(--ds-text-primary);
+  cursor: pointer;
+}
+
+.kb-entry:hover { background: var(--ds-bg-hover, rgba(127,127,127,0.1)); }
+.kb-entry.is-active { background: var(--ds-bg-active, rgba(127,127,127,0.16)); border-color: var(--ds-border, rgba(127,127,127,0.3)); }
+
+.kb-entry-title { font-weight: var(--font-weight-medium); }
+.kb-entry-summary {
+  color: var(--ds-text-secondary);
+  font-size: var(--text-sm);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.kb-detail {
+  overflow-y: auto;
+  padding: 12px 14px;
+  border: 1px solid var(--ds-border, rgba(127,127,127,0.3));
+  border-radius: var(--radius-md, 6px);
+}
+
+.kb-detail h3 { margin: 0 0 8px; color: var(--ds-text-primary); }
+.kb-span { margin: 0 0 10px; color: var(--ds-text-secondary); }
+.kb-span code { font-family: var(--font-mono); }
+.kb-detail-text {
+  margin: 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: var(--ds-text-primary);
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  line-height: var(--leading-normal);
+}
+
+.kb-placeholder { color: var(--ds-text-secondary); padding: 20px 0; }
+.kb-error { color: var(--ds-danger, #e00); }
+.kb-note { color: var(--ds-text-muted, #667); }
+
+@media (max-width: 720px) {
+  .kb-body { grid-template-columns: 1fr; }
+}

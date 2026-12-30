@@ -189,6 +189,10 @@ test("packaging keeps only shipped locales and excludes non-runtime artifacts", 
       to: "tray-icon.png",
     },
     {
+      from: "resources/in-app-providers",
+      to: "in-app-providers",
+    },
+    {
       from: "../../packages/agent-runtime/dist-bundle",
       to: "agent-runtime",
     },
@@ -209,9 +213,41 @@ test("packaging keeps only shipped locales and excludes non-runtime artifacts", 
       from: "resources/plugins",
       to: "plugins",
     },
+    // The AutoTest workflow plugin lives in the repo as source; mapping it
+    // straight from there keeps a single copy instead of a staged duplicate.
+    {
+      from: "../../plugins/autotest-shell",
+      to: "plugins/com.autotest.workflow",
+    },
     {
       from: "resources/models.dev",
       to: "models.dev",
+    },
+    {
+      from: "resources/ocr",
+      to: "ocr",
+    },
+    // AutoTest ships its engine, webview bundle, Python runner and pinned
+    // Python dependencies as plain files under resources/autotest.
+    {
+      from: "../../services/autotest/prompts",
+      to: "autotest/prompts",
+    },
+    {
+      from: "../../services/autotest/ui-shell",
+      to: "autotest/ui-shell",
+    },
+    {
+      from: "../../services/autotest/ui/dist",
+      to: "autotest/ui/dist",
+    },
+    {
+      from: "../../services/autotest/runner",
+      to: "autotest/runner",
+    },
+    {
+      from: "../../services/autotest/.deps",
+      to: "autotest/.deps",
     },
   ]);
   assert.doesNotMatch(JSON.stringify(packageJson.build), /node-pty/);
@@ -332,7 +368,7 @@ test("main output is minified without renaming and shares one Pi SDK copy", () =
   assert.match(mainConfig, /minify:\s*"esbuild"/);
   // Packaged builds ship no source maps; identifiers keep stack traces readable.
   assert.match(mainConfig, /minifyIdentifiers:\s*false/);
-  assert.match(mainConfig, /plugins:\s*\[dedupeMainPackages\(\)\]/);
+  assert.match(mainConfig, /plugins:\s*\[dedupeMainPackages\(\)[,\]]/);
   assert.match(
     viteConfigSource,
     /MAIN_SHARED_PACKAGES = \["@earendil-works\/pi-ai", "typebox"\]/,

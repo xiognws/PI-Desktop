@@ -996,6 +996,47 @@
   color: var(--ds-text-primary);
 }
 
+/* AutoTest entry: an optional surface, offered above the market list. */
+.plugins-autotest-entry {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px 16px;
+  flex-wrap: wrap;
+  padding: 12px 14px;
+  border: 1px solid var(--ds-border-default);
+  border-radius: var(--radius-md);
+  background: var(--ds-bg-hover);
+}
+
+.plugins-autotest-entry-copy {
+  flex: 1 1 320px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.plugins-autotest-entry-title {
+  margin: 0;
+  color: var(--ds-text-primary);
+  font-size: var(--text-md);
+  font-weight: var(--font-weight-semibold);
+}
+
+.plugins-autotest-entry-description {
+  margin: 0;
+  color: var(--ds-text-muted);
+  font-size: var(--text-xs);
+  line-height: var(--leading-relaxed);
+}
+
+.plugins-autotest-entry-error {
+  margin: 0;
+  color: var(--ds-error);
+  font-size: var(--text-xs);
+}
+
 /* Browse bar: category chips on the left, sort pills on the right. */
 .plugins-browse-bar {
   display: flex;
@@ -1003,6 +1044,43 @@
   justify-content: space-between;
   gap: 10px 16px;
   flex-wrap: wrap;
+}
+
+/* AutoTest workbench entry: only rendered by builds that bundle the payload. */
+.marketplace-autotest-entry {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 16px;
+  padding: 10px 12px;
+  border: 1px solid var(--ds-border-subtle);
+  border-radius: var(--radius-xs);
+  background: var(--ds-tile);
+}
+
+.marketplace-autotest-entry-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.marketplace-autotest-entry-title {
+  font-size: var(--text-sm);
+  font-weight: var(--font-weight-semibold);
+  color: var(--ds-text-primary);
+}
+
+.marketplace-autotest-entry-description {
+  margin: 0;
+  font-size: var(--text-xs);
+  color: var(--ds-text-muted);
+}
+
+.marketplace-autotest-entry-error {
+  margin: 0;
+  font-size: var(--text-xs);
+  color: var(--ds-error);
 }
 
 .plugins-browse-bar > .plugins-filters {
@@ -1768,6 +1846,17 @@
   color: var(--ds-text-muted);
   font-size: var(--text-xs-plus);
   min-width: 0;
+}
+
+.plugins-sheet-meta-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  padding-top: 12px;
+  border-top: 1px solid var(--ds-border-subtle);
+  color: var(--ds-text-faint);
+  font-size: var(--text-2xs);
 }
 
 .plugins-sheet-state {

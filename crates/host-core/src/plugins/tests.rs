@@ -1,3 +1,4 @@
+use super::validation::{github_package_url_via_proxy, package_url_allowed_via_proxy};
 use super::*;
 use crate::activation::ActivationMode;
 use tempfile::tempdir;
@@ -12,6 +13,22 @@ pub(crate) static MARKET_ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(
 
 fn lock_market_env() -> std::sync::MutexGuard<'static, ()> {
     MARKET_ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Serializes tests whose outcome depends on the bundled plugins dir.
+///
+/// `PI_DESKTOP_BUILTIN_PLUGINS_DIR` is process-global, and a value inherited
+/// from the ambient shell — a packaged app exports its own to the host it
+/// spawns — would make `PluginManager::new` prune against that build's
+/// plugins instead of the test fixture. Tests asserting on sync behaviour
+/// clear it first and hold the lock while the manager is built.
+fn lock_bundled_env() -> std::sync::MutexGuard<'static, ()> {
+    let guard = MARKET_ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    // Safety: test-only process env mutation.
+    unsafe {
+        std::env::remove_var("PI_DESKTOP_BUILTIN_PLUGINS_DIR");
+    }
+    guard
 }
 
 pub(super) fn with_local_market<T>(f: impl FnOnce() -> T) -> T {
@@ -1229,6 +1246,140 @@ fn view_contributions_validate_placement_and_scope() {
 }
 
 #[test]
+fn view_contributions_validate_layout_and_sidebar_entry() {
+    let dir = tempdir().unwrap();
+    let write_view = |name: &str, extra: Value| {
+        let root = dir.path().join(name);
+        let mut view = json!({ "id": "a", "title": "A", "entry": "views/a.html" });
+        for (key, value) in extra.as_object().unwrap() {
+            view[key] = value.clone();
+        }
+        write_plugin(
+            &root,
+            capability_manifest(json!({ "views": [view] }), json!(["ui.view"])),
+            &[("views/a.html", "<html></html>")],
+        );
+        root
+    };
+
+    for layout in ["focus", "wideSplit", "split"] {
+        let default = write_view(&format!("layout-{layout}"), json!({ "layout": layout }));
+        assert!(PluginManager::read_manifest(&default).is_ok());
+        let work_panel = write_view(
+            &format!("work-panel-{layout}"),
+            json!({ "placement": "workPanel", "layout": layout, "sidebarEntry": true }),
+        );
+        assert!(PluginManager::read_manifest(&work_panel).is_ok());
+        let sidebar_layout = write_view(
+            &format!("sidebar-layout-{layout}"),
+            json!({ "placement": "sidebar", "layout": layout }),
+        );
+        assert!(read_manifest_err(&sidebar_layout).contains("require workPanel placement"));
+    }
+
+    for (name, value) in [
+        ("bad-layout", json!("wide")),
+        ("typed-layout", json!(true)),
+        ("number-layout", json!(1)),
+        ("null-layout", json!(null)),
+        ("object-layout", json!({})),
+    ] {
+        let root = write_view(name, json!({ "layout": value }));
+        assert!(read_manifest_err(&root).contains("layout must be one of: focus, wideSplit, split"));
+    }
+    let bad_sidebar_entry = write_view("bad-sidebar-entry", json!({ "sidebarEntry": 1 }));
+    assert!(read_manifest_err(&bad_sidebar_entry).contains("sidebarEntry must be a boolean"));
+    let sidebar_entry = write_view(
+        "sidebar-entry",
+        json!({ "placement": "sidebar", "sidebarEntry": false }),
+    );
+    assert!(read_manifest_err(&sidebar_entry).contains("require workPanel placement"));
+}
+
+#[test]
+fn view_dock_target_is_sidebar_only_and_a_local_view_id() {
+    let dir = tempdir().unwrap();
+    let write_views = |name: &str, views: Value| {
+        let root = dir.path().join(name);
+        write_plugin(
+            &root,
+            capability_manifest(json!({ "views": views }), json!(["ui.view"])),
+            &[
+                ("views/a.html", "<html></html>"),
+                ("views/side.html", "<html></html>"),
+            ],
+        );
+        root
+    };
+    let sidebar = |extra: Value| {
+        let mut view = json!({
+            "id": "side",
+            "title": "Side",
+            "entry": "views/side.html",
+            "placement": "sidebar"
+        });
+        for (key, value) in extra.as_object().unwrap() {
+            view[key] = value.clone();
+        }
+        view
+    };
+    let work = json!({ "id": "main", "title": "Main", "entry": "views/a.html" });
+
+    for (name, extra) in [
+        ("dock-ok", json!({ "dockTarget": "main" })),
+        // The host resolves the target against available views at runtime.
+        ("dock-missing", json!({ "dockTarget": "notDeclared" })),
+    ] {
+        let root = write_views(name, json!([work.clone(), sidebar(extra)]));
+        assert!(PluginManager::read_manifest(&root).is_ok());
+    }
+
+    let work_panel = write_views(
+        "dock-work-panel",
+        json!([
+            work.clone(),
+            sidebar(json!({ "placement": "workPanel", "dockTarget": "main" }))
+        ]),
+    );
+    assert!(read_manifest_err(&work_panel).contains("dockTarget is only supported in the sidebar"));
+    let default_placement = write_views(
+        "dock-default",
+        json!([
+            work.clone(),
+            {
+                "id": "side",
+                "title": "Side",
+                "entry": "views/side.html",
+                "dockTarget": "main"
+            }
+        ]),
+    );
+    assert!(read_manifest_err(&default_placement)
+        .contains("dockTarget is only supported in the sidebar"));
+    for (name, value) in [
+        ("dock-empty", json!("")),
+        ("dock-bad", json!("1bad")),
+        ("dock-slash", json!("other/view")),
+        ("dock-cross", json!("pi.other/view")),
+        ("dock-null", json!(null)),
+        ("dock-number", json!(7)),
+    ] {
+        let root = write_views(
+            name,
+            json!([work.clone(), sidebar(json!({ "dockTarget": value }))]),
+        );
+        assert!(
+            read_manifest_err(&root).contains("dockTarget must be a valid view id of this plugin")
+        );
+    }
+    let self_target = write_views(
+        "dock-self",
+        json!([work.clone(), sidebar(json!({ "dockTarget": "side" }))]),
+    );
+    assert!(read_manifest_err(&self_target).contains("dockTarget cannot point to itself"));
+}
+
+#[test]
 fn bundled_plugins_refresh_from_disk_but_keep_user_state() {
     let ship = tempdir().unwrap();
     let plugin_manifest = |version: &str| {
@@ -1323,10 +1474,11 @@ fn bundled_plugin_can_default_to_disabled_without_overwriting_user_state() {
     assert!(after.enabled, "an explicit enable survives the next launch");
 }
 
-/// The user updates a bundled plugin; the update must outlive the next launch
-/// while the plugin stays uninstallable (ADR 0241).
+/// A bundled plugin has exactly one source of truth: the copy this build
+/// ships. A user install of the same id — even a newer version — converges
+/// onto the shipped copy on the next launch instead of shadowing it.
 #[test]
-fn a_bundled_plugin_keeps_the_update_the_user_installed() {
+fn a_bundled_plugin_is_replaced_by_the_shipped_version_even_if_the_user_installed_newer() {
     let ship = tempdir().unwrap();
     let shipped = ship.path().join("pi.view");
     let shipped_manifest = |version: &str| {
@@ -1364,17 +1516,25 @@ fn a_bundled_plugin_keeps_the_update_the_user_installed() {
         "updating does not stop a plugin from being bundled"
     );
 
-    // The next launch reconciles against the shipped 1.0.0 again.
+    // The next launch reconciles against the shipped 1.0.0 again: the bundled
+    // copy is the only copy of the id, so the user's 1.1.0 does not survive.
     let mut mgr = PluginManager::new(data.path(), MarketChannel::Official, None);
     mgr.sync_builtin(Some(ship.path())).unwrap();
     let after = mgr.get("pi.view").unwrap();
     assert_eq!(
-        after.version, "1.1.0",
-        "the user's update is not rolled back"
+        after.version, "1.0.0",
+        "the bundled copy is the single source of truth for its id"
     );
-    assert_eq!(after.source, "marketplace");
+    assert_eq!(after.source, "builtin");
     assert!(after.bundled);
-    assert_eq!(after.path, installed.plugin.path);
+    let shipped_path = shipped.to_string_lossy().to_string();
+    assert_eq!(
+        after.path.as_deref(),
+        Some(shipped_path.as_str()),
+        "the registered copy is the one this build ships"
+    );
+    let rows = mgr.list().into_iter().filter(|p| p.id == "pi.view").count();
+    assert_eq!(rows, 1, "one row per id, not two competing copies");
 
     // Updating is allowed; removing is still not.
     assert!(mgr
@@ -1472,6 +1632,146 @@ fn a_plugin_a_build_stops_shipping_is_no_longer_bundled() {
         "a plugin this build does not ship is not advertised as bundled"
     );
     assert!(mgr.uninstall("pi.view").unwrap());
+}
+
+/// Older builds wrote bundled rows with `source: "preinstalled"` and paths
+/// pointing at a previous install directory. On upgrade, a build that no
+/// longer ships such a plugin must drop the leftover row instead of showing it
+/// in the UI, while still converging shipped ids to `source: "builtin"` and
+/// leaving user-installed rows untouched.
+#[test]
+fn sync_builtin_cleans_legacy_preinstalled_rows_and_keeps_user_installs() {
+    let _env = lock_bundled_env();
+    let ship = tempdir().unwrap();
+    write_plugin(
+        &ship.path().join("pi.still-shipped"),
+        json!({
+            "schemaVersion": 1,
+            "id": "pi.still-shipped",
+            "name": "Still Shipped",
+            "version": "2.0.0",
+            "main": "main.js",
+            "permissions": ["ui.panel"],
+        }),
+        &[],
+    );
+
+    let data = tempdir().unwrap();
+    let registry_path = data.path().join("plugins").join("registry.json");
+    fs::create_dir_all(registry_path.parent().unwrap()).unwrap();
+    let legacy_rows = json!([
+        {
+            "id": "pi.still-shipped",
+            "name": "Still Shipped",
+            "version": "1.0.0",
+            "source": "preinstalled",
+            "bundled": true,
+            "enabled": true,
+            "status": "enabled",
+            "path": "C:\\Pi\\build\\previous\\resources\\plugins\\pi.still-shipped",
+            "permissions": []
+        },
+        {
+            "id": "pi.removed",
+            "name": "Removed",
+            "version": "1.0.0",
+            "source": "preinstalled",
+            "bundled": true,
+            "enabled": true,
+            "status": "enabled",
+            "path": "C:\\Pi\\build\\previous\\resources\\plugins\\pi.removed",
+            "permissions": []
+        },
+        {
+            "id": "pi.user-installed",
+            "name": "User Installed",
+            "version": "1.1.0",
+            "source": "marketplace",
+            "bundled": false,
+            "enabled": false,
+            "status": "disabled",
+            "path": "D:\\PiWorkspace\\data\\plugins\\installed\\pi.user-installed",
+            "permissions": []
+        }
+    ]);
+    fs::write(
+        &registry_path,
+        serde_json::to_string_pretty(&legacy_rows).unwrap(),
+    )
+    .unwrap();
+
+    let mut mgr = PluginManager::new(data.path(), MarketChannel::Official, None);
+    mgr.sync_builtin(Some(ship.path())).unwrap();
+
+    let listed = mgr.list();
+    let ids: Vec<&str> = listed.iter().map(|p| p.id.as_str()).collect();
+    assert_eq!(ids.len(), 2, "stale preinstalled row must be removed");
+    assert!(ids.contains(&"pi.still-shipped"));
+    assert!(ids.contains(&"pi.user-installed"));
+    assert!(!ids.contains(&"pi.removed"));
+
+    let shipped = mgr.get("pi.still-shipped").unwrap();
+    assert_eq!(shipped.source, "builtin");
+    assert_eq!(shipped.version, "2.0.0");
+    assert!(shipped.bundled);
+
+    let user = mgr.get("pi.user-installed").unwrap();
+    assert_eq!(user.source, "marketplace");
+    assert!(!user.bundled);
+    assert!(!user.enabled);
+
+    let on_disk: Vec<serde_json::Value> =
+        serde_json::from_str(&fs::read_to_string(&registry_path).unwrap()).unwrap();
+    let disk_ids: Vec<&str> = on_disk.iter().map(|p| p["id"].as_str().unwrap()).collect();
+    assert_eq!(disk_ids.len(), 2);
+    assert!(!disk_ids.contains(&"pi.removed"));
+    assert_eq!(
+        on_disk
+            .iter()
+            .find(|p| p["id"] == "pi.still-shipped")
+            .unwrap()["source"],
+        "builtin"
+    );
+}
+
+/// When no bundled plugins dir is available there is no authoritative list of
+/// shipped plugins, so legacy rows must survive untouched: an abnormal or dev
+/// launch must never be able to wipe the user's plugin registry.
+#[test]
+fn sync_builtin_without_dir_preserves_legacy_rows() {
+    let _env = lock_bundled_env();
+    let data = tempdir().unwrap();
+    let registry_path = data.path().join("plugins").join("registry.json");
+    fs::create_dir_all(registry_path.parent().unwrap()).unwrap();
+    let legacy_rows = json!([
+        {
+            "id": "pi.legacy",
+            "name": "Legacy",
+            "version": "1.0.0",
+            "source": "preinstalled",
+            "bundled": true,
+            "enabled": true,
+            "status": "enabled",
+            "path": "C:\\Pi\\build\\previous\\resources\\plugins\\pi.legacy",
+            "permissions": []
+        }
+    ]);
+    fs::write(
+        &registry_path,
+        serde_json::to_string_pretty(&legacy_rows).unwrap(),
+    )
+    .unwrap();
+
+    let mgr = PluginManager::new(data.path(), MarketChannel::Official, None);
+    let on_disk: Vec<serde_json::Value> =
+        serde_json::from_str(&fs::read_to_string(&registry_path).unwrap()).unwrap();
+    let legacy = on_disk
+        .iter()
+        .find(|row| row["id"] == "pi.legacy")
+        .expect("legacy preinstalled row must be preserved");
+    assert_eq!(legacy["source"], "preinstalled");
+    assert_eq!(legacy["bundled"], true);
+    assert!(mgr.list().iter().any(|p| p.id == "pi.legacy"));
 }
 
 #[test]
@@ -2783,6 +3083,17 @@ fn a_valid_id_cannot_take_over_a_legacy_plugin_stored_under_its_sanitized_name()
             .collect()
     };
     assert_eq!(ids(&mgr), ["e2e.foo!bar"]);
+    // Startup reconciles bundled rows (including timestamps). The rejected
+    // installs must not change any byte of the post-restart registry.
+    let after_restart = fs::read_to_string(&registry_path).unwrap();
+    let legacy = |text: &str| {
+        serde_json::from_str::<Vec<serde_json::Value>>(text)
+            .unwrap()
+            .into_iter()
+            .find(|row| row["id"] == "e2e.foo!bar")
+            .unwrap()
+    };
+    assert_eq!(legacy(&registry), legacy(&after_restart));
 
     for alias in ["e2e.foo_bar", "e2e.Foo_Bar"] {
         let second = dir.path().join(format!("src-{alias}"));
@@ -2801,7 +3112,25 @@ fn a_valid_id_cannot_take_over_a_legacy_plugin_stored_under_its_sanitized_name()
 
     assert_eq!(fs::read_to_string(installed_main).unwrap(), "// first\n");
     assert_eq!(fs::read_to_string(owner_file).unwrap(), "legacy data");
-    assert_eq!(fs::read_to_string(&registry_path).unwrap(), registry);
+    // `sync_builtin` re-registers the shipped plugins after the retained
+    // entries, so neither the row order nor the bundled rows' timestamps of
+    // the persisted registry are stable; compare the rows by id and ignore
+    // the volatile bookkeeping fields.
+    let sorted_rows = |json: &str| -> Vec<serde_json::Value> {
+        let mut rows: Vec<serde_json::Value> = serde_json::from_str(json).unwrap();
+        for row in &mut rows {
+            if let Some(object) = row.as_object_mut() {
+                object.remove("installedAt");
+                object.remove("updatedAt");
+            }
+        }
+        rows.sort_by_key(|row| row["id"].as_str().unwrap_or_default().to_string());
+        rows
+    };
+    assert_eq!(
+        sorted_rows(&fs::read_to_string(&registry_path).unwrap()),
+        sorted_rows(&registry)
+    );
     assert_eq!(ids(&mgr), ["e2e.foo!bar"]);
 }
 
@@ -3181,4 +3510,45 @@ fn expert_assets_reject_symlink_escapes_outside_plugin_root() {
         err.to_string().contains("outside the plugin package"),
         "expected symlink escape error, got: {err}"
     );
+}
+
+#[test]
+fn github_package_downloads_are_wrapped_with_gh_proxy() {
+    let catalog = "https://raw.githubusercontent.com/vastsa/pi-plugin-center/main/catalog.json";
+    for url in [
+        "https://github.com/vastsa/pi-plugin-center/releases/download/acme.todo@1.0.0/acme.todo-1.0.0.piplug",
+        "https://codeload.github.com/acme/pi-plugin-todo/zip/refs/tags/v1.0.0",
+        "https://objects.githubusercontent.com/github-production-release-asset/1",
+    ] {
+        let wrapped = github_package_url_via_proxy(url);
+        assert_eq!(wrapped, format!("https://gh-proxy.com/{url}"));
+        package_url_allowed_via_proxy(&wrapped, catalog)
+            .unwrap_or_else(|e| panic!("{wrapped}: {e}"));
+    }
+
+    let cnb_url = "https://cnb.cool/aixk/pi-plugin-center/-/releases/download/x.piplug";
+    assert_eq!(github_package_url_via_proxy(cnb_url), cnb_url);
+    package_url_allowed_via_proxy(cnb_url, catalog).unwrap_or_else(|e| panic!("{cnb_url}: {e}"));
+}
+
+#[test]
+fn gh_proxy_urls_reject_non_github_or_unsafe_upstreams() {
+    let catalog = "https://raw.githubusercontent.com/vastsa/pi-plugin-center/main/catalog.json";
+    for url in [
+        "https://gh-proxy.com/https://evil.test/x.piplug",
+        "https://gh-proxy.com/http://github.com/x.piplug",
+        "https://gh-proxy.com/https://user:pass@github.com/x.piplug",
+        "https://gh-proxy.com/https://notgithub.com/x.piplug",
+        "https://gh-proxy.com/https://github.com.evil.test/x.piplug",
+        "https://gh-proxy.com/https://gh-proxy.com/https://github.com/x.piplug",
+    ] {
+        let err = package_url_allowed_via_proxy(url, catalog)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            err.contains("PLUGIN_MARKET_UNTRUSTED_HOST")
+                || err.contains("must not embed credentials"),
+            "{url}: {err}"
+        );
+    }
 }

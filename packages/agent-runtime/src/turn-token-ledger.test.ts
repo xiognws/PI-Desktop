@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { AUTO_COMPACTION_TRIGGER_RATIO } from "./context-budget.js";
 import {
   TOOL_RESULT_TOKEN_CEILING,
   TurnTokenLedger,
@@ -6,7 +7,11 @@ import {
   turnTokenDiagnostic,
 } from "./turn-token-ledger.js";
 
-const budget = (tokens: number, hardLimit = 200_000) => ({ tokens, hardLimit });
+const budget = (tokens: number, hardLimit = 200_000) => ({
+  tokens,
+  hardLimit,
+  autoCompactAt: Math.floor(hardLimit * AUTO_COMPACTION_TRIGGER_RATIO),
+});
 
 function usage(inputTokens: number, outputTokens: number, aggregation?: "operation" | "aggregate") {
   return { inputTokens, outputTokens, ...(aggregation ? { aggregation } : {}) };
@@ -38,13 +43,13 @@ describe("TurnTokenLedger per-result ceiling", () => {
   it("reaches the tool-result share trigger two results in, not seven", () => {
     const ledger = new TurnTokenLedger();
     ledger.beginTurn("turn-share");
-    // 200k safe budget ⇒ 100k threshold, 80k early floor, 50% share trigger.
+    // 200k safe budget ⇒ 180k strategy threshold, 144k early floor, 50% share trigger.
     // Three real 128KB Reads (37.4k each) clear the share trigger; the old fixed
     // 8k ceiling would have recorded 24k for the same three results.
     ledger.recordToolResult(37_449, 180_000);
     ledger.recordToolResult(37_449, 180_000);
     ledger.recordToolResult(37_449, 180_000);
-    const view = turnTokenBudget(ledger, budget(90_000, 200_000));
+    const view = turnTokenBudget(ledger, budget(150_000, 200_000));
     expect(view.trigger).toBe("tool_result_share");
   });
 });
@@ -120,9 +125,9 @@ describe("turnTokenBudget", () => {
     const view = turnTokenBudget(ledger, budget(10_000));
     expect(view).toMatchObject({
       contextTokens: 10_000,
-      thresholdTokens: 100_000,
+      thresholdTokens: 180_000,
       hardLimitTokens: 200_000,
-      remainingTokens: 90_000,
+      remainingTokens: 170_000,
       remainingToHardLimitTokens: 190_000,
       usedRatio: 0.05,
       trigger: null,
@@ -132,8 +137,8 @@ describe("turnTokenBudget", () => {
   it("triggers on the context threshold, matching the live trigger", () => {
     const ledger = new TurnTokenLedger();
     ledger.beginTurn("turn-1");
-    expect(turnTokenBudget(ledger, budget(100_000)).trigger).toBe("context_threshold");
-    expect(turnTokenBudget(ledger, budget(99_999)).trigger).toBeNull();
+    expect(turnTokenBudget(ledger, budget(180_000)).trigger).toBe("context_threshold");
+    expect(turnTokenBudget(ledger, budget(179_999)).trigger).toBeNull();
     // The ledger never reports a negative budget.
     expect(turnTokenBudget(ledger, budget(300_000)).remainingTokens).toBe(0);
     expect(turnTokenBudget(ledger, budget(300_000)).usedRatio).toBe(1);
@@ -150,7 +155,7 @@ describe("turnTokenBudget", () => {
     expect(small.trigger).toBeNull();
 
     // The same output with the context already near the trigger does compact.
-    const large = turnTokenBudget(ledger, budget(85_000));
+    const large = turnTokenBudget(ledger, budget(150_000));
     expect(large.trigger).toBe("tool_result_share");
   });
 
@@ -171,7 +176,7 @@ describe("turnTokenDiagnostic", () => {
     ledger.recordToolResult(3_000);
 
     expect(turnTokenDiagnostic(turnTokenBudget(ledger, budget(96_000)))).toEqual({
-      remainingBudgetTokens: 4_000,
+      remainingBudgetTokens: 84_000,
       remainingHardLimitTokens: 104_000,
       budgetUsedRatio: 0.48,
       inputTokens: 12_000,

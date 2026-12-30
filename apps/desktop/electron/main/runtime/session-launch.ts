@@ -62,13 +62,16 @@ import type { RuntimeState } from "./context";
 import { probeModelList } from "../model-discovery";
 import type { RuntimeProvider } from "./provider-catalog";
 import { prepareExpertForTurnLaunch, type ExpertServices, type ExpertSidecarPayload } from "../experts/index";
-import { normalizeBaseMode, type SessionExpertBinding } from "@pi-desktop/shared";
+import {
+  normalizeBaseMode,
+  normalizeProviderRetryRules,
+  type SessionExpertBinding,
+} from "@pi-desktop/shared";
 import {
   type SmartCapabilities,
   type SmartTier,
   isSmartModeOptedOut,
   smartTemplateFromSettings,
-  snapshotFromTemplate,
   withSmartPair,
 } from "@pi-desktop/shared";
 import { ensureWorkerKey } from "./smart-worker-key";
@@ -189,7 +192,10 @@ export function createSessionLaunchRuntime({
     const { readFile } = await import("node:fs/promises");
     for (const record of records) {
       try {
-        documents.push({ id: record.id, document: await readFile(record.path, "utf8"), filePath: record.path });
+        documents.push({
+          id: record.id, document: await readFile(record.path, "utf8"), filePath: record.path,
+          ...(record.privateSkills?.length ? { privateSkills: record.privateSkills } : {}),
+        });
       } catch (error) {
         logger.app("plugin", "warn", "subagent document unreadable", { data: { id: record.id, error: String(error) } });
       }
@@ -472,24 +478,16 @@ export function createSessionLaunchRuntime({
       : (await resolveEffectiveCommandShell()).effective!;
     // Smart mode decides the tier before the session model is resolved, so a
     // `sub` turn resolves the cheap binding through exactly the same path as a
-    // single-model session. The pair comes from the session snapshot (adopted
-    // from settings when missing or stale) and never sends an extra request.
+    // single-model session. The pair is this session's own snapshot: turning
+    // the mode on is a per-session decision made in the composer, so a session
+    // that never opted in stays a single-model session and the settings pair
+    // only ever refreshes a pair the session already runs on.
     type SmartLaunchPlan = ReturnType<SmartRouting["planTurn"]>;
     let smartPlan: SmartLaunchPlan;
     {
       const settingsPair = smartTemplateFromSettings(
         settings as Parameters<typeof smartTemplateFromSettings>[0],
       );
-      if (settingsPair && !session.smartMode) {
-        session.smartMode = snapshotFromTemplate(settingsPair);
-        logger.app("session", "info", "smart pair adopted from settings", {
-          sessionId,
-          data: {
-            main: `${settingsPair.main.providerId}/${settingsPair.main.modelId}`,
-            sub: `${settingsPair.sub.providerId}/${settingsPair.sub.modelId}`,
-          },
-        });
-      }
       if (session.smartMode && settingsPair && !isSmartModeOptedOut(session.smartMode)) {
         const reconciled = withSmartPair(session.smartMode, settingsPair);
         if (reconciled !== session.smartMode) {
@@ -702,9 +700,16 @@ export function createSessionLaunchRuntime({
       providers: providers.providers,
       getSecret: async (id: string) =>
         (await runtimeState.host!.call<{ value?: string }>("providers.getSecret", { id })).value,
-      resolveVendorBinding: (pinned, pinnedModelId) =>
-        vendorOAuth.bindingFor(pinned.id, pinnedModelId),
+      resolveVendorBinding: async (pinned, pinnedModelId) => {
+        const vendor = await vendorOAuth.bindingFor(pinned.id, pinnedModelId);
+        const row = providers.providers.find(candidate => candidate.id === pinned.id);
+        if (!vendor || !row || !bindingForModel(row, pinnedModelId)?.contextWindowPercent) return vendor;
+        return { ...vendor, modelConfig: effectiveSubagentModelConfig(row, pinnedModelId, vendor.modelConfig).modelConfig };
+      },
       resolveModel: async (pinned, pinnedModelId) => {
+        if (pinned.id === provider.id && modelWireIdsEqual(pinnedModelId, modelId)) {
+          return { modelConfig, capabilities: thinkingCapabilities };
+        }
         const catalogModelConfig = catalogModelConfigFor(modelsDevCatalog, {
           providerId: pinned.id,
           vendorKey: pinned.vendorKey,
@@ -712,15 +717,9 @@ export function createSessionLaunchRuntime({
           apiStyle: pinned.apiStyle,
           modelId: pinnedModelId,
         });
-        const configuredProvider = providers.providers.find(
-          (candidate) => candidate.id === pinned.id,
-        );
+        const configuredProvider = providers.providers.find(candidate => candidate.id === pinned.id);
         return configuredProvider
-          ? effectiveSubagentModelConfig(
-              configuredProvider,
-              pinnedModelId,
-              catalogModelConfig,
-            )
+          ? effectiveSubagentModelConfig(configuredProvider, pinnedModelId, catalogModelConfig)
           : {
               modelConfig: catalogModelConfig,
               capabilities: capabilitiesFromModelConfig(catalogModelConfig),
@@ -803,13 +802,9 @@ export function createSessionLaunchRuntime({
             modelId: binding.id,
           });
         }
-        const effective = effectiveSubagentModelConfig(
-          row,
-          binding.id,
-          catalogModelConfig,
-        );
-        const mc = effective.modelConfig;
-        const caps = effective.capabilities;
+        const { modelConfig: mc, capabilities: caps } = row.id === provider.id && modelWireIdsEqual(binding.id, modelId)
+          ? { modelConfig, capabilities: thinkingCapabilities }
+          : effectiveSubagentModelConfig(row, binding.id, catalogModelConfig);
         subagentBindings.providers[key] = {
           id: row.id,
           name: row.name,
@@ -820,8 +815,7 @@ export function createSessionLaunchRuntime({
           ...(row.authKind ? { authKind: row.authKind } : {}),
           ...(row.apiStyle ? { apiStyle: row.apiStyle } : {}),
           ...optionalProviderHeaders(row.headers),
-          supportsReasoning: caps.supportsReasoning,
-          supportedThinkingLevels: [...caps.supportedThinkingLevels],
+          supportsReasoning: caps.supportsReasoning, supportedThinkingLevels: [...caps.supportedThinkingLevels],
           ...(mc ? { modelConfig: mc } : {}),
         };
         if (authorizeForDelegation) subagentModelKeys.push(key);
@@ -1021,10 +1015,10 @@ export function createSessionLaunchRuntime({
         ...(planTaskActive ? { planTaskActive: true } : {}),
         ...(overrides.turnId ? { turnId: overrides.turnId } : {}),
         thinkingLevel,
+        providerRetryRules: normalizeProviderRetryRules(settings.providerRetryRules),
         infiniteProviderRetry: settings.infiniteProviderRetry === true,
         backgroundJobContinuationEnabled: settings.backgroundJobContinuationEnabled !== false && mode === "agent",
-        // The session `/fast` switch only reaches a model the user allowed it
-        // for in model settings (ADR 0334).
+        // Honor `/fast` only for models allowed in settings (ADR 0334).
         fastMode: session.fastMode === true && storedModel?.fastModeAllowed === true,
         // The background review runs inside the runtime — that is where the
         // agent loop and its tools are — so its policy travels with the launch.
@@ -1091,6 +1085,12 @@ export function createSessionLaunchRuntime({
         pluginSkills: [...pluginSkills, ...(expertPayload?.mainSkills ?? [])],
         ...(expertPayload ? { expert: expertPayload } : {}),
         contextStrategy: settings.contextStrategy,
+        // Tool-result content controls. A stored value reaches the runtime so
+        // it beats the runtime default; an absent one is left out so the
+        // runtime keeps its default and any env override.
+        ...(settings.toolResultElision !== undefined ? { toolResultElision: settings.toolResultElision } : {}),
+        ...(settings.toolResultBounding !== undefined ? { toolResultBounding: settings.toolResultBounding } : {}),
+        ...(settings.toolResultDedup !== undefined ? { toolResultDedup: settings.toolResultDedup } : {}),
         trustedExtensions: plugins
           .getAgentExtensions()
           .filter((extension) => pluginActiveInProject(extension.pluginId, projectPath))
@@ -1124,19 +1124,9 @@ export function createSessionLaunchRuntime({
               },
             }
           : {}),
-        // A `Task` child on the delegation default model that keeps producing
-        // tool errors hands the rest of its run to the strong half with the
-        // same thresholds, instead of hanging or burning its whole budget.
-        ...(smartDelegationKey && smartPlan?.snapshot.policy.delegateToSub
-          ? {
-              delegationEscalationPolicy: {
-                afterToolErrors: smartPlan.snapshot.policy.escalateAfterToolErrors,
-                afterTotalToolErrors: smartPlan.snapshot.policy.escalateAfterTotalToolErrors,
-                afterSteps: smartPlan.snapshot.policy.escalateAfterSteps,
-                afterBudgetUsed: smartPlan.snapshot.policy.escalateAfterBudgetUsed,
-              },
-            }
-          : {}),
+        // Task subagents keep their frozen delegation model binding: they never
+        // escalate to the main model. Smart-mode escalation stays turn-level, for
+        // the main agent's own sub -> main promotion.
       },
     };
   }

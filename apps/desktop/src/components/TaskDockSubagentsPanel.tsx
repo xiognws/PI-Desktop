@@ -86,8 +86,15 @@ export function SubagentsPanel({
                   }}
                 >
                   <SubagentAvatar status={status} size="sm" />
-                  <span className="dock-subagent-name" dir="auto">
+                  <span
+                    className="dock-subagent-name"
+                    dir="auto"
+                    title={item.taskDescription || undefined}
+                  >
                     {item.agentName}
+                    {item.taskDescription
+                      ? <span className="dock-subagent-task">{` \u00b7 ${item.taskDescription}`}</span>
+                      : null}
                   </span>
                   <span className="task-meta">{meta}</span>
                 </div>

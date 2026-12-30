@@ -256,4 +256,134 @@ describe("Smart mode supervision in the runtime", () => {
     expect(promptOf()).not.toContain("orchestrating half");
     expect(promptOf()).toContain("Do the work yourself by default");
   });
+
+  it("runs a Task without model on the snapshot's worker half, not the main model", async () => {
+    let executed = 0;
+    const f = await modelServer((req, res, index) => {
+      if (index === 1) {
+        return reply(res, req.model, "", [{ name: "Task", args: { agent: "fixer", task: "Inspect the fixture." } }]);
+      }
+      if (req.model === "worker") {
+        executed += 1;
+      }
+      reply(res, req.model, "Delegated.");
+    });
+    const { runtime, events } = session(
+      f.provider("main"),
+      (method) => {
+        if (method === "tools.execute") return { ok: true, content: "ran" };
+        return undefined;
+      },
+      {
+        smartTurn: { tier: "main", reason: "first-turn" },
+        delegationDefaultModel: "fixture/worker",
+        subagentProviders: { "fixture/worker": f.provider("worker") },
+        subagentModelKeys: ["fixture/worker"],
+      },
+    );
+    await runtime.prompt("Fix the failing test", "user-1", "turn-1");
+    // The turn's request sequence is `main -> (Task -> worker turn) -> main`:
+    // the parent opens and closes on the main half, and the delegated turn in
+    // between must run on the snapshot's worker half, not the main model.
+    expect(f.requests[0].model).toBe("main");
+    expect(f.requests.some((request) => request.model === "worker")).toBe(true);
+    expect(executed).toBeGreaterThan(0);
+    expect(f.requests.every((request) => request.model === "main" || request.model === "worker")).toBe(true);
+    expect(toolEnds(events).some((event) => event.isError)).toBe(false);
+    expect(toolEnds(events).some((event) => event.isError && textOf(event.result).includes("not available for delegation"))).toBe(false);
+  });
+
+  it("refuses a Task instead of silently running the main model when the worker key is missing", async () => {
+    const f = await modelServer((req, res, index) => {
+      if (index === 1) {
+        return reply(res, req.model, "", [{ name: "Task", args: { agent: "fixer", task: "Inspect the fixture." } }]);
+      }
+      reply(res, req.model, "Finished.");
+    });
+    const { runtime, events } = session(
+      f.provider("main"),
+      () => undefined,
+      {
+        smartTurn: { tier: "main", reason: "first-turn" },
+        delegationDefaultModel: "fixture/worker",
+        subagentProviders: {},
+        subagentModelKeys: [],
+      },
+    );
+    await runtime.prompt("Fix the failing test", "user-1", "turn-1");
+    const ends = toolEnds(events);
+    expect(ends).toHaveLength(1);
+    expect(ends[0].isError).toBe(true);
+    expect(textOf(ends[0].result)).toContain("fixture/worker");
+    expect(textOf(ends[0].result)).toContain("no longer available");
+    // No worker/model request was ever made — the main model did not run the task.
+    expect(f.requests).toHaveLength(2);
+    expect(f.requests.every((request) => request.model === "main")).toBe(true);
+  });
+
+  it("refuses a Task when the delegation key drifted to a different model", async () => {
+    const f = await modelServer((req, res, index) => {
+      if (index === 1) {
+        return reply(res, req.model, "", [{ name: "Task", args: { agent: "fixer", task: "Inspect the fixture." } }]);
+      }
+      reply(res, req.model, "Finished.");
+    });
+    const { runtime, events } = session(
+      f.provider("main"),
+      () => undefined,
+      {
+        smartTurn: { tier: "main", reason: "first-turn" },
+        delegationDefaultModel: "fixture/worker",
+        subagentProviders: { "fixture/worker": f.provider("stale-worker") },
+        subagentModelKeys: ["fixture/worker"],
+      },
+    );
+    await runtime.prompt("Fix the failing test", "user-1", "turn-1");
+    const ends = toolEnds(events);
+    expect(ends).toHaveLength(1);
+    expect(ends[0].isError).toBe(true);
+    expect(textOf(ends[0].result)).toContain("fixture/worker");
+    expect(f.requests).toHaveLength(2);
+    expect(f.requests.every((request) => request.model === "main")).toBe(true);
+  });
+
+  it("resolves a worker key whose provider part contains a slash", async () => {
+    // Regression: the worker key was split with indexOf("/"), which breaks
+    // when the provider part (name or vendorKey) contains "/" — e.g. a
+    // user-defined provider named "my/provider". The key "my/provider/worker"
+    // was split into providerPart="my", modelPart="provider/worker", and the
+    // binding check failed even though the binding was correct.
+    // The fix reconstructs the key from the binding's fields instead of parsing.
+    let executed = 0;
+    const f = await modelServer((req, res, index) => {
+      if (index === 1) {
+        return reply(res, req.model, "", [{ name: "Task", args: { agent: "fixer", task: "Inspect the fixture." } }]);
+      }
+      if (req.model === "worker") {
+        executed += 1;
+      }
+      reply(res, req.model, "Delegated.");
+    });
+    // Create a provider whose name contains "/" — the key will be
+    // "my/provider/worker" (name/modelId), which has two slashes.
+    const slashProvider = { ...f.provider("worker"), name: "my/provider" };
+    const { runtime, events } = session(
+      f.provider("main"),
+      (method) => {
+        if (method === "tools.execute") return { ok: true, content: "ran" };
+        return undefined;
+      },
+      {
+        smartTurn: { tier: "main", reason: "first-turn" },
+        delegationDefaultModel: "my/provider/worker",
+        subagentProviders: { "my/provider/worker": slashProvider },
+        subagentModelKeys: ["my/provider/worker"],
+      },
+    );
+    await runtime.prompt("Fix the failing test", "user-1", "turn-1");
+    // The Task should have been delegated to the worker, not refused.
+    expect(toolEnds(events).some((event) => event.isError && textOf(event.result).includes("not available for delegation"))).toBe(false);
+    expect(executed).toBeGreaterThan(0);
+    expect(f.requests.some((request) => request.model === "worker")).toBe(true);
+  });
 });

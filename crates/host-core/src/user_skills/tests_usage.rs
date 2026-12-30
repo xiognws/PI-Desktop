@@ -51,7 +51,7 @@ fn an_id_the_library_does_not_own_is_not_an_error() {
         // A built-in or plugin skill loads fine and is simply not in this library.
         let mut registry = UserSkillRegistry::new(app.path());
         assert!(registry
-            .record_use("nubo-desktop/imagegen", None)
+            .record_use("pi-desktop/imagegen", None)
             .unwrap()
             .is_none());
     });

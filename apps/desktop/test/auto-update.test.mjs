@@ -281,7 +281,14 @@ test("packaging ships no online update feed or authorship metadata", async () =>
   assert.match(buildReleaseSource, /"--win",\s*"portable"/);
   assert.match(buildReleaseSource, /piDistribution=portable/);
   assert.match(buildReleaseSource, /"--publish",\s*"never"/);
-  assert.match(buildReleaseSource, /rm\(WINDOWS_RELEASE_DIR/);
+  // Local Windows builds write to an isolated output directory outside the
+  // deployed portable runtime tree; the guard runs before the clean, and the
+  // portable executable is copied into place instead of wiping the tree.
+  assert.match(buildReleaseSource, /assertOutputNotInUse\(\{\s*outputDir:\s*LOCAL_WINDOWS_OUTPUT_DIR\s*\}\)/);
+  assert.match(buildReleaseSource, /rm\(LOCAL_WINDOWS_OUTPUT_DIR/);
+  assert.match(buildReleaseSource, /deployWindowsOutput\(\{\s*sourceDir:\s*LOCAL_WINDOWS_OUTPUT_DIR\s*\}\)/);
+  assert.doesNotMatch(buildReleaseSource, /WINDOWS_RELEASE_DIR/);
+  assert.doesNotMatch(buildReleaseSource, /rm\(WINDOWS_RELEASE_DIR|rm\(RELEASE_DIR/);
   assert.doesNotMatch(buildReleaseSource, /"nsis"|"zip"/);
   assert.doesNotMatch(buildReleaseSource, /piDistribution=installed|piDistribution=zip/);
   assert.match(

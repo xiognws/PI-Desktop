@@ -1,0 +1,2870 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* 宿主设计变量的镜像。视图页面拿不到宿主的 renderer CSS，只能自己复刻一份
+   （宿主内置 pi.files 的做法相同），这样面板调色板一变，这里跟着变。 */
+:root {
+  color-scheme: dark;
+  --bg: #181818;
+  --surface: #181818;
+  --surface-raised: #1f1f1f;
+  --surface-hover: color-mix(in oklab, #ffffff 6%, transparent);
+  --surface-active: color-mix(in oklab, #ffffff 10%, transparent);
+  --fg: #ffffff;
+  --secondary: color-mix(in oklab, #ffffff 70%, transparent);
+  --muted: color-mix(in oklab, #ffffff 52%, transparent);
+  --faint: color-mix(in oklab, #ffffff 38%, transparent);
+  --border: color-mix(in oklab, #ffffff 5%, transparent);
+  --border-strong: color-mix(in oklab, #ffffff 14%, transparent);
+  --accent: #ffffff;
+  --danger: #ff6764;
+  --icon-folder: color-mix(in oklab, #ffffff 46%, transparent);
+  --icon-doc: color-mix(in oklab, #ffffff 58%, transparent);
+  /* JSON 树的取值配色，与 lib/highlight.ts 的深色高亮表一致 */
+  --json-key: #e06c75;
+  --json-string: #98c379;
+  --json-number: #d19a66;
+  --json-literal: #c678dd;
+  /* git 状态徽标（0.7.0）。刻意与 --danger 那套语义色分开：删除不是错误，
+     红只是「这一类变化」的约定，扫一眼要能把新增 / 修改 / 删除分清。 */
+  --git-added: #3fb950;
+  --git-modified: #d29922;
+  --git-deleted: #f85149;
+  --git-renamed: #58a6ff;
+  --git-conflicted: #bc8cff;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+  /* 预览字体阶梯（Issue #2014）。槽位名对齐宿主的 --text-* 阶梯
+     （apps/desktop/src/styles/tokens.css:367-380），数值仍是本插件自己的作者字号：
+     正文 / 代码槽 --fm-type-base 是 12px，长文（Markdown 正文）槽 --fm-type-md 是 13px。
+     刻意不写成 calc(px * fontScale)：宿主对 docked 插件页已经按
+     fontScale × windowZoom 整页缩放（apps/desktop/electron/main/plugin-view-scale.ts），
+     再乘一次就是双重放大。这里只留一个「档位位移」，由 lib/typeScale.ts 按宿主的
+     离散档位（shared/font-size.ts 的 PRESETS 0.85 / 1 / 1.15 / 1.25）写一次 px 值。 */
+  --fm-type-shift: 0px;
+  --fm-type-3xs: calc(9px + var(--fm-type-shift));
+  --fm-type-2xs: calc(9.5px + var(--fm-type-shift));
+  --fm-type-xs: calc(10px + var(--fm-type-shift));
+  --fm-type-xs-plus: calc(10.5px + var(--fm-type-shift));
+  --fm-type-sm: calc(11px + var(--fm-type-shift));
+  --fm-type-sm-plus: calc(11.5px + var(--fm-type-shift));
+  --fm-type-base: calc(12px + var(--fm-type-shift));
+  --fm-type-md: calc(13px + var(--fm-type-shift));
+  --fm-type-lg: calc(15px + var(--fm-type-shift));
+  --fm-type-xl: calc(18px + var(--fm-type-shift));
+}
+
+:root[data-base="light"] {
+  color-scheme: light;
+  --bg: #fafafa;
+  --surface: #ffffff;
+  --surface-raised: #f3f3f3;
+  --surface-hover: color-mix(in oklab, #1a1c1f 5%, transparent);
+  --surface-active: color-mix(in oklab, #1a1c1f 8%, transparent);
+  --fg: #1a1c1f;
+  --secondary: color-mix(in oklab, #1a1c1f 74%, transparent);
+  --muted: #5d5d5d;
+  --faint: #9a9a9a;
+  --border: color-mix(in oklab, #1a1c1f 5%, transparent);
+  --border-strong: color-mix(in oklab, #1a1c1f 12%, transparent);
+  --accent: #1a1c1f;
+  --danger: #e02e2a;
+  --icon-folder: #c99a3c;
+  --icon-doc: #6b7280;
+  --json-key: #e45649;
+  --json-string: #50a14f;
+  --json-number: #986801;
+  --json-literal: #a626a4;
+  --git-added: #1a7f37;
+  --git-modified: #9a6700;
+  --git-deleted: #cf222e;
+  --git-renamed: #0969da;
+  --git-conflicted: #8250df;
+}
+
+/* Tailwind preflight 已关闭，这里给出最小必要的基础样式。 */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  /* 嵌入态为 0px，独立面板窗为 46px——用变量而不是写死值。 */
+  padding-top: var(--pi-plugin-titlebar-height, 0px);
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--fg);
+  font-size: var(--fm-type-base);
+  line-height: 1.45;
+  font-family:
+    -apple-system,
+    BlinkMacSystemFont,
+    "Segoe UI",
+    system-ui,
+    "PingFang SC",
+    "Microsoft YaHei",
+    sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+#root {
+  height: 100%;
+  min-height: 0;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+}
+
+input {
+  font: inherit;
+  color: inherit;
+}
+
+button:focus-visible,
+input:focus-visible {
+  outline: 2px solid color-mix(in oklab, var(--accent) 58%, transparent);
+  outline-offset: -2px;
+}
+
+.fm-icon-button { display: inline-grid; place-items: center; flex: none; width: 28px; height: 28px; border: 0; border-radius: 5px; padding: 0; background: transparent; color: var(--secondary); cursor: pointer; }
+.fm-icon-button[data-small] { width: 24px; height: 24px; }
+.fm-icon-button:hover:not(:disabled), .fm-icon-button:focus-visible { background: var(--surface-hover); color: var(--fg); }
+.fm-icon-button[aria-pressed="true"] { background: var(--surface-active); color: var(--fg); }
+.fm-icon-button:disabled { opacity: .4; cursor: default; }
+.fm-key-tip { position: fixed; z-index: 100; max-width: min(200px, 95vw); padding: 4px 7px; background: var(--surface-raised); color: var(--fg); border: 1px solid var(--border-strong); border-radius: 4px; pointer-events: none; font-size: var(--fm-type-sm); }
+
+/* One strip for document, diff and commit tabs. */
+.fm-tab { min-width: 0; display: inline-flex; align-items: center; gap: 5px; margin: 0; border: 0; background: transparent; color: var(--muted); cursor: pointer; font: inherit; font-size: var(--fm-type-sm-plus); line-height: 1.2; }
+.fm-tab > svg { flex: none; }
+.fm-tab-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fm-tab:hover { background: var(--surface-hover); color: var(--fg); }
+.fm-tab-detail { flex: none; padding: 1px 4px; border-radius: 3px; background: var(--surface-active); font-size: var(--fm-type-xs); color: var(--secondary); }
+.fm-dirty-dot { width: 6px; height: 6px; border-radius: 50%; flex: none; background: var(--secondary); }
+.fm-tab-close { display: grid; place-items: center; flex: none; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--muted); cursor: pointer; }
+.fm-tab-close:hover, .fm-tab-close:focus-visible { background: var(--surface-active); color: var(--fg); }
+.fm-tab-close:disabled { opacity: .45; cursor: default; }
+
+/* Source control occupies the explorer column; only the change list scrolls. */
+.scm-pane { display: flex; flex-direction: column; height: 100%; min-height: 0; color: var(--fg); font-size: var(--fm-type-base); }
+.scm-controls { padding: 3px 8px 8px; border-bottom: 1px solid var(--border); }
+.scm-controls header { height: 29px; display: flex; align-items: center; gap: 6px; color: var(--secondary); }
+.scm-controls strong { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 550; }
+.scm-compose { display: flex; flex-direction: column; gap: 3px; padding: 4px; background: var(--bg); border: 1px solid var(--border-strong); border-radius: 5px; }
+.scm-compose:focus-within { border-color: var(--secondary); }
+.scm-compose textarea { flex: 1; min-width: 0; padding: 2px; border: 0; outline: none; font: inherit; resize: vertical; min-height: 30px; max-height: 100px; color: var(--fg); background: transparent; }
+.scm-compose textarea::placeholder { color: var(--muted); }
+.scm-list { flex: 1; min-height: 0; overflow: auto; padding: 3px 4px; }
+.scm-pane footer, .scm-list p { padding: 4px 6px; margin: 0; color: var(--muted); font-size: var(--fm-type-sm); overflow-wrap: anywhere; }
+.scm-pane footer { border-top: 1px solid var(--border); }
+.scm-list p[role="alert"] { color: var(--danger); }
+.scm-group h3, .scm-group ul { margin: 0; padding: 0; list-style: none; }
+.scm-group-toggle, .scm-file { display: flex; align-items: center; gap: 5px; padding: 0 4px; text-align: left; min-width: 0; border: 0; border-radius: 4px; background: transparent; color: inherit; cursor: pointer; }
+.scm-group-toggle { width: 100%; min-height: 26px; font-size: var(--fm-type-sm-plus); font-weight: 600; }
+.scm-group-toggle:hover, .scm-row:hover, .scm-row:focus-within { background: var(--surface-hover); }
+.scm-group-toggle[aria-expanded="true"] svg { transform: rotate(90deg); }
+.scm-count { margin-left: auto; min-width: 17px; padding: 0 4px; border-radius: 8px; text-align: center; background: var(--surface-active); color: var(--secondary); font: 10px/16px var(--mono); }
+.scm-row { display: flex; flex-wrap: nowrap; align-items: center; min-height: 26px; padding: 0 3px 0 10px; border-radius: 4px; }
+.scm-row[data-selected="true"] { background: var(--surface-active); box-shadow: inset 2px 0 var(--secondary); }
+.scm-file { flex: 1 1 auto; min-width: 0; height: 26px; overflow: hidden; }
+.scm-name, .scm-file small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.scm-file small { flex: 0 3 auto; color: var(--muted); font-size: var(--fm-type-xs-plus); }
+.scm-status { flex: none; width: 16px; color: var(--scm-file-color, var(--muted)); text-align: center; font: 600 11px/1 var(--mono); }
+@media (hover: hover) { .scm-row:not(:hover):not(:focus-within):not([data-selected="true"]) .scm-row-action { opacity: 0; } }
+/* The row action is a fixed square: it must never wrap under the file name. */
+.scm-row .scm-row-action { flex: none; width: 22px; height: 22px; }
+.scm-row .scm-status { flex: none; }
+
+.scm-branches { margin: 0; padding: 2px 4px; list-style: none; }
+.scm-branches li { display: flex; align-items: center; gap: 6px; padding: 5px 7px; min-height: 26px; border-radius: 4px; }
+.scm-branches li[aria-current] { background: var(--surface-active); color: var(--fg); }
+.scm-branches svg { flex: none; color: var(--muted); }
+.scm-branches small { flex: none; margin-inline-start: auto; color: var(--muted); }
+.scm-error[role="alert"] { color: var(--danger); }
+.scm-actions { display: flex; align-items: center; gap: 2px; padding: 2px 6px; color: var(--muted); border-bottom: 1px solid var(--border); }
+.scm-actions > span { flex: 1; font-size: var(--fm-type-sm); }
+.scm-controls { flex: none; border-top: 1px solid var(--border-strong); border-bottom: 0; }
+.scm-guide { padding: 14px 10px; color: var(--secondary); overflow-wrap: anywhere; }
+.scm-guide strong { color: var(--fg); }
+.scm-guide p { margin: 6px 0 10px; }
+.scm-primary { display: inline-flex; align-items: center; gap: 5px; padding: 5px 9px; background: var(--fg); color: var(--bg); border: 0; border-radius: 4px; cursor: pointer; white-space: nowrap; }
+.scm-primary:disabled { opacity: .45; cursor: default; }
+.scm-primary > span { opacity: .75; }
+.scm-popover { position: fixed; z-index: 55; width: max-content; min-width: min(176px, calc(100vw - 16px)); max-width: min(300px, calc(100vw - 16px)); max-height: calc(100vh - 16px); overflow: auto; display: grid; gap: 7px; padding: 10px; background: var(--surface-raised); color: var(--fg); border: 1px solid var(--border-strong); border-radius: 6px; box-shadow: 0 5px 20px #0005; overflow-wrap: anywhere; }
+.scm-popover small, .scm-popover p { margin: 0; color: var(--muted); }
+.scm-popover label { display: grid; gap: 4px; }
+.scm-popover select { min-width: 0; max-width: 100%; padding: 3px; border: 1px solid var(--border-strong); border-radius: 4px; color: var(--fg); background: var(--surface); }
+.scm-popover > div { display: flex; justify-content: flex-end; gap: 4px; }
+.scm-popover button { padding: 4px 8px; border: 1px solid var(--border-strong); background: var(--surface); color: var(--fg); border-radius: 4px; cursor: pointer; }
+.scm-popover button:hover:not(:disabled) { background: var(--surface-active); }
+.scm-popover button:disabled { opacity: .45; cursor: default; }
+.scm-popover button.danger { color: var(--danger); }
+.scm-segments button svg { flex: none; }
+.scm-segments button > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.scm-segments .fm-seg-detail { flex: none; background: none; padding: 0; }
+
+/* Static layout, one composited opacity animation per visible placeholder. */
+.fm-skeleton { width: 100%; min-width: 0; padding: 10px 14px; overflow: hidden; contain: layout paint; pointer-events: none; }
+.fm-skeleton-body { max-width: 60rem; opacity: 0; animation: fm-skeleton-breathe 1.7s ease-in-out 140ms infinite alternate; }
+.fm-skeleton-row { display: flex; align-items: center; gap: 9px; height: 21px; }
+.fm-skeleton-row i { display: block; border-radius: 3px; background: color-mix(in oklab, var(--fg) 14%, var(--surface)); }
+.fm-skeleton-stroke { max-width: 100%; height: 7px; }
+.fm-skeleton-gutter { width: 10px; height: 6px; flex: none; opacity: .6; }
+.fm-skeleton[data-skeleton="list"] { padding: 2px 6px; }
+.fm-skeleton[data-skeleton="list"] .fm-skeleton-row { height: 24px; }
+.fm-skeleton[data-skeleton="list"] .fm-skeleton-gutter { width: 12px; height: 14px; }
+.fm-skeleton[data-skeleton="diff"] .fm-skeleton-gutter { width: 33px; }
+.fm-skeleton[data-skeleton="lines"] .fm-skeleton-row:nth-child(3n) .fm-skeleton-stroke { margin-left: 12px; }
+.fm-skeleton[data-skeleton="table"] .fm-skeleton-row { display: grid; grid-template-columns: 16px 2fr 1fr 1fr; gap: 12px; border-bottom: 1px solid var(--border); height: 28px; }
+.fm-skeleton[data-skeleton="table"] .fm-skeleton-stroke { width: 75%; }
+.fm-skeleton[data-skeleton="page"] { padding: 16px; }
+.fm-skeleton[data-skeleton="page"] .fm-skeleton-body { max-width: 38rem; margin: 0 auto; padding: 16px 8%; background: var(--surface-raised); border: 1px solid var(--border); }
+.fm-skeleton[data-compact] { padding-block: 2px; }
+@keyframes fm-skeleton-breathe { from { opacity: .50; } to { opacity: .94; } }
+@media (prefers-reduced-motion: reduce) { .fm-skeleton-body { animation: none; opacity: .78; } }
+
+/* 细滚动条，跟随面板配色。 */
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-thumb {
+  border: 3px solid transparent;
+  border-radius: 8px;
+  background-clip: content-box;
+  background-color: color-mix(in oklab, var(--fg) 18%, transparent);
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background-color: color-mix(in oklab, var(--fg) 30%, transparent);
+}
+
+::-webkit-scrollbar-corner,
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* ── CodeMirror 6：让编辑器跟随宿主调色板 ──────────────────────────────── */
+
+.cm-editor {
+  height: 100%;
+  background: transparent;
+}
+
+.cm-editor .cm-scroller {
+  font-family: var(--mono);
+  font-size: var(--fm-type-base);
+  line-height: 1.6;
+}
+
+.cm-editor.cm-focused {
+  outline: none;
+}
+
+.cm-editor .cm-gutters {
+  border-right: 1px solid var(--border);
+  background: transparent;
+  color: var(--faint);
+}
+
+.cm-editor .cm-activeLine {
+  background: color-mix(in oklab, var(--fg) 4%, transparent);
+}
+
+.cm-editor .cm-activeLineGutter {
+  background: color-mix(in oklab, var(--fg) 4%, transparent);
+}
+
+.cm-editor .cm-selectionBackground,
+.cm-editor .cm-content ::selection {
+  background: color-mix(in oklab, var(--accent) 22%, transparent) !important;
+}
+
+.cm-editor .cm-cursor,
+.cm-editor .cm-dropCursor {
+  border-left-color: var(--fg);
+}
+
+.cm-editor .cm-panels {
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-raised);
+  color: var(--fg);
+}
+
+.cm-editor .cm-panels.cm-panels-bottom {
+  border-top: 1px solid var(--border);
+  border-bottom: none;
+}
+
+/* 查找 / 替换面板，以及 CodeMirror 自己的对话框（Mod-Alt-g 的「跳转到行」）：
+   两者都用 .cm-textfield / .cm-button，而编辑器没有打开 CodeMirror 的 dark 主题，
+   基础主题的 &light 分支会把输入框刷成白底、按钮刷成浅色渐变，文字却继承
+   .cm-panels 的 var(--fg)——暗色外观下就是白底白字。这里按插件调色板显式覆盖。 */
+.cm-editor .cm-panel:is(.cm-search, .cm-dialog) .cm-textfield {
+  border: 1px solid var(--border-strong);
+  border-radius: 3px;
+  background: var(--surface);
+  color: var(--fg);
+  caret-color: var(--fg);
+}
+
+.cm-editor .cm-panel:is(.cm-search, .cm-dialog) .cm-textfield::placeholder {
+  color: var(--muted);
+}
+
+.cm-editor .cm-panel:is(.cm-search, .cm-dialog) .cm-button {
+  border: 1px solid var(--border-strong);
+  border-radius: 3px;
+  background: var(--surface-hover);
+  color: var(--fg);
+}
+
+.cm-editor .cm-panel:is(.cm-search, .cm-dialog) .cm-button:hover:not(:disabled) {
+  background: var(--surface-active);
+}
+
+.cm-editor .cm-searchMatch {
+  background: color-mix(in oklab, #f5c542 40%, transparent);
+}
+
+.cm-editor .cm-searchMatch.cm-searchMatch-selected {
+  background: color-mix(in oklab, #f5c542 70%, transparent);
+}
+
+.cm-editor .cm-tooltip {
+  border: 1px solid var(--border-strong);
+  background: var(--surface-raised);
+  color: var(--fg);
+}
+
+.cm-editor .cm-foldPlaceholder {
+  border: 1px solid var(--border);
+  background: var(--surface-hover);
+  color: var(--secondary);
+}
+
+/* ── 文件树 ───────────────────────────────────────────────────────────────
+   选中态与悬停态必须一眼可分：
+     悬停 = 中性、很淡（6% 前景），只表示「鼠标在这儿」；
+     选中 = 强调色底（18% 强调色）+ 左侧 2px 强调色竖条 + 前景色文字 +
+            中等字重，即使鼠标移开也保持。
+   用 data-selected 而不是 :hover 覆盖，避免悬停时把选中态盖掉。 */
+
+ul[data-count] > * { height: var(--window-height, auto); }
+.fm-tree-window { margin: 0; padding: 0; }
+.tree-row[data-cut] { opacity: .5; }
+.fm-drop-hint { flex: none; font-size: var(--fm-type-sm); font-weight: 500; }
+.tree-row[data-drop-target] .git-badge { display: none; }
+.fm-root-drop {
+  position: sticky;
+  bottom: 0;
+  padding: 7px 5px;
+  margin-top: 5px;
+  border: 1px dashed var(--border-strong);
+  border-radius: 5px;
+  background: var(--surface-raised);
+  font-size: var(--fm-type-sm);
+  text-align: center;
+}
+.fm-tree-window .tree-row[data-drop-target], .fm-root-drop[data-drop-target] {
+  background: color-mix(in oklab, var(--accent) 16%, var(--surface));
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+  color: var(--fg);
+}
+.fm-tree-window[style] > div { overflow: hidden; }
+
+.tree-row {
+  display: flex;
+  width: 100%;
+  min-height: 24px;
+  align-items: center;
+  gap: 6px;
+  border: 0;
+  border-radius: 6px;
+  /* 右侧留出滚动条的位置：行尾的 +N/−N 不该被压在滚动条下面。 */
+  padding: 3px 14px 3px 6px;
+  background: transparent;
+  color: var(--secondary);
+  cursor: pointer;
+  font-size: var(--fm-type-base);
+  line-height: 1.45;
+  text-align: left;
+  transition:
+    background 150ms cubic-bezier(0.22, 1, 0.36, 1),
+    color 150ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.tree-row:hover:not([data-selected="true"]) {
+  background: var(--surface-hover);
+  color: var(--fg);
+}
+
+.tree-row[data-selected="true"] {
+  background: color-mix(in oklab, var(--accent) 18%, transparent);
+  box-shadow: inset 2px 0 0 var(--accent);
+  color: var(--fg);
+  font-weight: 500;
+}
+
+/* 选中态在悬停时也保持明显，只是再加深一点，避免看起来「掉了选中」。 */
+.tree-row[data-selected="true"]:hover {
+  background: color-mix(in oklab, var(--accent) 24%, transparent);
+}
+
+.tree-row:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+@container sidebar (max-width: 190px) {
+  .tree-row .tree-size { display: none; }
+  .tree-row { gap: 4px; padding-right: 6px; }
+}
+
+.tree-row:disabled:hover {
+  background: transparent;
+}
+
+.tree-row[data-ignored="true"] {
+  color: var(--faint);
+  font-style: italic;
+}
+
+.tree-row[data-ignored="true"] .tree-icon,
+.tree-row[data-ignored="true"] svg {
+  opacity: 0.65;
+}
+
+.tree-row .tree-name {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tree-row .tree-caret {
+  display: inline-flex;
+  width: 12px;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  color: var(--faint);
+  transition: transform 150ms ease-out;
+}
+
+.tree-row .tree-size,
+.tree-row .tree-mark {
+  flex: 0 0 auto;
+  color: var(--faint);
+  font-size: var(--fm-type-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.tree-row[data-selected="true"] .tree-caret,
+.tree-row[data-selected="true"] .tree-size,
+.tree-row[data-selected="true"] .tree-mark {
+  color: color-mix(in oklab, var(--fg) 70%, transparent);
+}
+
+/* git 状态徽标（0.7.0）。一个字母 + 颜色：先扫颜色分出「哪一类变化」，再要细节
+   时看行尾的 +N/−N 或 tooltip。目录上额外带一个受影响文件数。 */
+.git-badge {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  min-width: 13px;
+  height: 13px;
+  padding: 0 3px;
+  border-radius: 4px;
+  font-family: var(--mono);
+  font-size: var(--fm-type-2xs);
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: 0;
+  color: var(--git-added);
+  background: color-mix(in oklab, currentColor 16%, transparent);
+}
+
+.git-badge-count {
+  margin-left: 2px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.git-stats {
+  display: inline-flex;
+  flex: 0 0 auto;
+  gap: 3px;
+  font-family: var(--mono);
+  font-size: var(--fm-type-2xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.git-stats .git-add {
+  color: var(--git-added);
+}
+
+.git-stats .git-del {
+  color: var(--git-deleted);
+}
+
+/* 差异视图：hunk 头 + 带双侧行号的对照行。整块用等宽字体，行高固定，横向滚动。 */
+.diff-hunk {
+  font-family: var(--mono);
+  font-size: var(--fm-type-sm-plus);
+  line-height: 1.5;
+  white-space: pre;
+  min-width: max-content;
+}
+
+.diff-hunk-head {
+  padding: 2px 8px;
+  color: var(--faint);
+  background: var(--surface-raised);
+  border-top: 1px solid var(--border);
+}
+
+.diff-line {
+  display: flex;
+  align-items: baseline;
+}
+
+.diff-num {
+  flex: 0 0 auto;
+  width: 34px;
+  padding-right: 6px;
+  text-align: right;
+  color: var(--faint);
+  user-select: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.diff-sign {
+  flex: 0 0 auto;
+  width: 12px;
+  text-align: center;
+  user-select: none;
+  color: var(--muted);
+}
+
+.diff-text {
+  flex: 1 0 auto;
+  padding-right: 12px;
+}
+
+.diff-line-add {
+  background: color-mix(in oklab, var(--git-added) 14%, transparent);
+}
+
+.diff-line-add .diff-sign,
+.diff-line-add .diff-text {
+  color: var(--git-added);
+}
+
+.diff-line-del {
+  background: color-mix(in oklab, var(--git-deleted) 14%, transparent);
+}
+
+.diff-line-del .diff-sign,
+.diff-line-del .diff-text {
+  color: var(--git-deleted);
+}
+
+.diff-line-note {
+  color: var(--faint);
+  font-style: italic;
+}
+
+/* 选中行的图标保留满色，普通行略降，选中因此更「亮」。 */
+.tree-row:not([data-selected="true"]) svg {
+  opacity: 0.92;
+}
+
+/* ── 查看器（预览 / 图片 / 播放器 / 表格 / 树）─────────────────────────────
+   四种看法共用内容区那一块定高、overflow:hidden 的位置，所以一律绝对定位铺满。
+   以前的 .md-scroll 是普通流里的子块（height:auto）——长文档会被父级裁掉，
+   而且因为高度没被约束，overflow:auto 根本不会出现滚动条。 */
+
+.md-scroll,
+.dt-view,
+.dt-empty,
+.json-scroll,
+.img-stage,
+.media-stage {
+  position: absolute;
+  inset: 0;
+}
+
+/* ── Markdown 预览 ─────────────────────────────────────────────────────── */
+
+.md-scroll {
+  overflow: auto;
+  padding: 4px 20px 64px;
+}
+
+.md-body {
+  max-width: 100%;
+  color: var(--fg);
+  font-size: var(--fm-type-md);
+  line-height: 1.7;
+  word-wrap: break-word;
+}
+
+.md-body > *:first-child {
+  margin-top: 0;
+}
+
+.md-body :is(h1, h2, h3, h4, h5, h6) {
+  margin: 1.5em 0 0.6em;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.md-body h1 {
+  padding-bottom: 0.3em;
+  border-bottom: 1px solid var(--border);
+  font-size: 1.7em;
+}
+
+.md-body h2 {
+  padding-bottom: 0.25em;
+  border-bottom: 1px solid var(--border);
+  font-size: 1.4em;
+}
+
+.md-body h3 { font-size: 1.2em; }
+.md-body h4 { font-size: 1.06em; }
+.md-body h5 { font-size: 1em; color: var(--secondary); }
+.md-body h6 { font-size: 0.94em; color: var(--muted); }
+
+.md-body p {
+  margin: 0.75em 0;
+  white-space: pre-wrap;
+}
+
+.md-body :not(pre) > code {
+  border-radius: 4px;
+  padding: 0.12em 0.36em;
+  background: color-mix(in oklab, var(--fg) 9%, transparent);
+  font-family: var(--mono);
+  font-size: 0.88em;
+}
+
+.md-code {
+  margin: 0.9em 0;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 10px 12px;
+  background: color-mix(in oklab, var(--fg) 4%, transparent);
+  font-family: var(--mono);
+  font-size: 0.88em;
+  line-height: 1.55;
+}
+
+.md-code code {
+  white-space: pre;
+}
+
+.md-body blockquote {
+  margin: 0.9em 0;
+  border-left: 3px solid color-mix(in oklab, var(--fg) 18%, transparent);
+  padding: 0.1em 0 0.1em 1em;
+  color: var(--secondary);
+}
+
+.md-body hr {
+  height: 1px;
+  margin: 1.6em 0;
+  border: 0;
+  background: var(--border-strong);
+}
+
+.md-body :is(ul, ol) {
+  margin: 0.7em 0;
+  padding-left: 1.5em;
+}
+
+.md-body li {
+  margin: 0.25em 0;
+}
+
+.md-body .task-list-item {
+  list-style: none;
+  margin-left: -1.35em;
+}
+
+.md-body .task-list-item > p {
+  margin: 0.25em 0;
+}
+
+.md-body .task-list-item input[type="checkbox"] {
+  margin-right: 0.5em;
+  vertical-align: middle;
+  accent-color: var(--accent);
+  opacity: 0.9;
+}
+
+.md-table-wrap {
+  margin: 0.9em 0;
+  overflow-x: auto;
+}
+
+.md-table {
+  border-collapse: collapse;
+  font-size: 0.95em;
+}
+
+.md-table th,
+.md-table td {
+  border: 1px solid var(--border-strong);
+  padding: 5px 10px;
+}
+
+.md-table th {
+  background: color-mix(in oklab, var(--fg) 5%, transparent);
+  font-weight: 600;
+}
+
+.md-link {
+  color: #4aa3d9;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.md-link-unsafe {
+  color: var(--danger);
+  text-decoration-style: dotted;
+}
+
+.md-image-preview {
+  display: inline-block;
+  max-width: 100%;
+  height: auto;
+  vertical-align: middle;
+}
+
+.md-image {
+  display: inline-block;
+  border-radius: 6px;
+  padding: 0.1em 0.45em;
+  background: color-mix(in oklab, var(--fg) 7%, transparent);
+  color: var(--muted);
+  font-size: 0.92em;
+}
+
+/* ── 图片查看 ───────────────────────────────────────────────────────────── */
+
+.img-stage {
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+}
+
+.img-canvas {
+  /* 平移与缩放完全由 img 的 transform 接管，这里只负责棋盘格背景与裁剪；
+     img 的布局盒永远是被 max-width/max-height 约束好的适应尺寸（transform
+     不参与排版），所以不需要滚动条。 */
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  overflow: hidden;
+  padding: 16px;
+  background-color: var(--surface);
+  background-image:
+    linear-gradient(
+      45deg,
+      color-mix(in oklab, var(--fg) 5%, transparent) 25%,
+      transparent 25%,
+      transparent 75%,
+      color-mix(in oklab, var(--fg) 5%, transparent) 75%
+    ),
+    linear-gradient(
+      45deg,
+      color-mix(in oklab, var(--fg) 5%, transparent) 25%,
+      transparent 25%,
+      transparent 75%,
+      color-mix(in oklab, var(--fg) 5%, transparent) 75%
+    );
+  background-size: 16px 16px;
+  background-position: 0 0, 8px 8px;
+}
+
+.img-canvas img {
+  max-width: 100%;
+  max-height: 100%;
+  margin: auto;
+  object-fit: contain;
+  user-select: none;
+  /* 缩放围绕图片左上角，锚点公式才算得准；平移量由 transform 的 translate 出。 */
+  transform-origin: 0 0;
+  will-change: transform;
+  cursor: grab;
+  touch-action: none;
+}
+
+/* 拖拽中：光标变 grabbing，由容器上的 data-dragging 控制。 */
+.img-canvas[data-dragging="true"] img {
+  cursor: grabbing;
+}
+
+.img-bar {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 10px;
+  border-top: 1px solid var(--border);
+  padding: 6px 12px;
+  color: var(--muted);
+  font-size: var(--fm-type-xs-plus);
+  font-variant-numeric: tabular-nums;
+}
+
+.img-bar .img-dims {
+  color: var(--secondary);
+}
+
+.img-zoom {
+  margin-left: auto;
+  border: 0;
+  border-radius: 999px;
+  padding: 3px 10px;
+  background: var(--surface-hover);
+  color: var(--secondary);
+  cursor: pointer;
+  font-size: var(--fm-type-xs-plus);
+  transition: background 150ms ease-out, color 150ms ease-out;
+}
+
+.img-zoom:hover {
+  background: var(--surface-active);
+  color: var(--fg);
+}
+
+/* ── 音视频播放 ─────────────────────────────────────────────────────────── */
+
+.media-stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 24px;
+  background: var(--bg);
+}
+
+.media-box {
+  display: flex;
+  width: 100%;
+  justify-content: center;
+}
+
+.media-box video {
+  max-width: 100%;
+  max-height: 62vh;
+  border-radius: 8px;
+  background: #000;
+}
+
+.media-box audio {
+  width: 100%;
+  max-width: 520px;
+}
+
+.media-meta {
+  display: flex;
+  max-width: 100%;
+  align-items: center;
+  gap: 10px;
+  color: var(--muted);
+  font-size: var(--fm-type-xs-plus);
+  font-variant-numeric: tabular-nums;
+}
+
+.media-meta .media-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--mono);
+}
+
+.media-error {
+  border-radius: 8px;
+  padding: 6px 12px;
+  background: color-mix(in oklab, var(--danger) 14%, transparent);
+  color: var(--danger);
+  font-size: var(--fm-type-sm-plus);
+}
+
+/* ── 分隔符文本表格 ───────────────────────────────────────────────────────
+   结构是三段：.dt-view（铺满）→ .dt-scroll（只让表格滚）+ .dt-bar（底部钉住）。
+   表头吸顶、行号列吸左——表格通常比面板宽，两条都要固定住才找得到位置。
+   吸顶/吸左的格子背景必须是不透明的，否则下面的内容会透上来。 */
+
+.dt-view {
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+}
+
+.dt-scroll {
+  min-height: 0;
+  flex: 1;
+  overflow: auto;
+}
+
+.dt-table {
+  min-width: 100%;
+  /* 用 separate 而不是 collapse：collapse 下吸顶/吸左格子的边框会随内容一起滚走 */
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: var(--fm-type-sm-plus);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.dt-table th,
+.dt-table td {
+  border-right: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  padding: 4px 10px;
+  text-align: left;
+  max-width: 36ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dt-table td {
+  color: var(--secondary);
+}
+
+[data-delimited-table] .dt-table :is(th, td):not(.dt-index) {
+  max-width: none;
+}
+
+[data-delimited-table] .dt-table .dt-index {
+  width: 1px;
+}
+
+/* 数字列右对齐：小数点对得齐，量级才一眼看得出来 */
+.dt-table td[data-numeric="true"] {
+  text-align: right;
+}
+
+/* 斑马纹 + 悬停：横向扫一行时不串行 */
+.dt-table tbody tr:nth-child(even) td {
+  background: color-mix(in oklab, var(--fg) 2.5%, var(--bg));
+}
+
+.dt-table tbody tr:hover td {
+  background: color-mix(in oklab, var(--fg) 7%, var(--bg));
+  color: var(--fg);
+}
+
+.dt-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--surface-raised);
+  color: var(--fg);
+  font-weight: 600;
+}
+
+/* ── 可排序表头 ───────────────────────────────────────────────────────────
+   整格都是按钮：一下升序、两下降序、三下回到文件原序（行号列会把原序显示出来，
+   所以「取消排序」是有意义的，不只是复位）。箭头只在不排序时留出宽度，
+   六十列也不会满屏噪声。 */
+
+.dt-table thead th.dt-sortable {
+  padding: 0;
+}
+
+.dt-sort {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 4px;
+  border: 0;
+  padding: 4px 10px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  transition: background 150ms ease-out;
+}
+
+.dt-sort:hover {
+  background: color-mix(in oklab, var(--fg) 8%, var(--surface-raised));
+}
+
+.dt-sort .dt-head {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dt-sort .dt-arrow {
+  flex: 0 0 auto;
+  width: 1ch;
+  color: var(--faint);
+  font-size: var(--fm-type-3xs);
+}
+
+.dt-sort[data-active="true"] {
+  color: var(--fg);
+}
+
+.dt-sort[data-active="true"] .dt-arrow {
+  color: var(--fg);
+}
+
+.dt-table .dt-index {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  width: 1%;
+  min-width: 5ch;
+  padding-right: 8px;
+  background: var(--bg);
+  color: var(--faint);
+  font-size: var(--fm-type-xs);
+  text-align: right;
+}
+
+.dt-table thead .dt-index {
+  z-index: 3;
+  background: var(--surface-raised);
+}
+
+.dt-table tbody tr:nth-child(even) .dt-index {
+  background: color-mix(in oklab, var(--fg) 2.5%, var(--bg));
+}
+
+.dt-table tbody tr:hover .dt-index {
+  background: color-mix(in oklab, var(--fg) 7%, var(--bg));
+  color: var(--secondary);
+}
+
+/* 底部：行数范围 · 翻页 · 每页行数 */
+.dt-bar {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  border-top: 1px solid var(--border);
+  padding: 5px 10px;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: var(--fm-type-xs-plus);
+}
+
+.dt-bar .dt-range {
+  color: var(--secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.dt-bar .dt-warn {
+  color: var(--faint);
+}
+
+.dt-pager {
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  margin-left: auto;
+}
+
+.dt-pager button {
+  display: inline-flex;
+  min-width: 20px;
+  height: 20px;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--secondary);
+  cursor: pointer;
+  font-size: var(--fm-type-base);
+  line-height: 1;
+  transition: background 150ms ease-out, color 150ms ease-out;
+}
+
+.dt-pager button:hover:not(:disabled) {
+  background: var(--surface-hover);
+  color: var(--fg);
+}
+
+.dt-pager button:disabled {
+  cursor: default;
+  opacity: 0.35;
+}
+
+.dt-page {
+  min-width: 8ch;
+  text-align: center;
+  color: var(--secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.dt-size {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+
+.dt-size select {
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  padding: 1px 4px;
+  background: var(--bg);
+  color: var(--fg);
+  font: inherit;
+  cursor: pointer;
+}
+
+.dt-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+  font-size: var(--fm-type-base);
+}
+
+/* ── JSON 折叠树 ────────────────────────────────────────────────────────── */
+
+.json-scroll {
+  overflow: auto;
+  padding: 6px 0 32px;
+  background: var(--bg);
+}
+
+.json-body {
+  min-width: min-content;
+  font-family: var(--mono);
+  font-size: var(--fm-type-sm-plus);
+  line-height: 1.65;
+}
+
+.json-row {
+  display: flex;
+  width: 100%;
+  align-items: baseline;
+  gap: 6px;
+  border: 0;
+  padding: 1px 12px;
+  background: transparent;
+  color: var(--secondary);
+  text-align: left;
+}
+
+button.json-row {
+  cursor: pointer;
+}
+
+button.json-row:hover {
+  background: var(--surface-hover);
+}
+
+.json-caret {
+  flex: 0 0 auto;
+  width: 10px;
+  color: var(--faint);
+  font-size: var(--fm-type-3xs);
+}
+
+.json-key {
+  flex: 0 0 auto;
+  color: var(--json-key);
+}
+
+.json-key::after {
+  content: ":";
+  margin-left: 1px;
+  color: var(--faint);
+}
+
+.json-string {
+  color: var(--json-string);
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+.json-number {
+  color: var(--json-number);
+}
+
+.json-boolean {
+  color: var(--json-literal);
+}
+
+.json-null {
+  color: var(--muted);
+}
+
+.json-brace,
+.json-count {
+  flex: 0 0 auto;
+  color: var(--faint);
+}
+
+.json-count {
+  font-size: var(--fm-type-xs-plus);
+}
+
+.json-more {
+  display: block;
+  border: 0;
+  padding: 1px 12px;
+  background: transparent;
+  color: #4aa3d9;
+  cursor: pointer;
+  font-family: var(--mono);
+  font-size: var(--fm-type-sm);
+}
+
+.json-more:hover {
+  text-decoration: underline;
+}
+
+.json-error {
+  padding: 12px 16px;
+  color: var(--danger);
+  font-family: var(--mono);
+  font-size: var(--fm-type-sm-plus);
+}
+
+/* ── SQLite 查看器 ───────────────────────────────────────────────────────
+   上层是概览条 / 页签 / 工具条，下面是共用表格；表格在这一层要退回普通流，
+   才能跟着 flex 撑满剩余高度（.dt-view 默认是绝对定位铺满内容区）。 */
+
+.sq-view {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+}
+
+.sq-view .dt-view {
+  position: static;
+  min-height: 0;
+  flex: 1;
+}
+
+.sq-view .dt-scroll {
+  min-height: 0;
+}
+
+.sq-info {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  border-bottom: 1px solid var(--border);
+  padding: 5px 10px;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: var(--fm-type-xs-plus);
+  font-variant-numeric: tabular-nums;
+}
+
+.sq-info .sq-name {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--fg);
+  font-family: var(--mono);
+  font-size: var(--fm-type-sm);
+}
+
+.sq-badge {
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  padding: 0 6px;
+  color: var(--secondary);
+}
+
+.sq-warn {
+  flex: 0 0 auto;
+  border-bottom: 1px solid var(--border);
+  padding: 5px 10px;
+  background: color-mix(in oklab, #f5c542 14%, transparent);
+  color: color-mix(in oklab, #f5c542 62%, var(--fg));
+  font-size: var(--fm-type-xs-plus);
+}
+
+.sq-notice {
+  flex: 0 0 auto;
+  padding: 10px 12px;
+  color: var(--muted);
+  font-size: var(--fm-type-sm-plus);
+}
+
+.sq-danger {
+  color: var(--danger);
+}
+
+.sq-tabs {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 2px;
+  border-bottom: 1px solid var(--border);
+  padding: 4px 8px 0;
+  background: var(--surface);
+}
+
+.sq-tab {
+  border: 0;
+  border-bottom: 2px solid transparent;
+  padding: 4px 10px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  font-size: var(--fm-type-sm-plus);
+}
+
+.sq-tab:hover {
+  color: var(--fg);
+}
+
+.sq-tab[data-active="true"] {
+  border-bottom-color: var(--accent);
+  color: var(--fg);
+  font-weight: 600;
+}
+
+.sq-bar {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  border-bottom: 1px solid var(--border);
+  padding: 6px 8px;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: var(--fm-type-xs-plus);
+}
+
+.sq-select,
+.sq-size select {
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  padding: 1px 4px;
+  background: var(--bg);
+  color: var(--fg);
+  font: inherit;
+  max-width: 100%;
+}
+
+.sq-select {
+  min-width: 0;
+  flex: 1 1 110px;
+}
+
+.sq-size {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  white-space: nowrap;
+}
+
+.sq-toggle,
+.sq-run {
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  padding: 2px 8px;
+  background: transparent;
+  color: var(--secondary);
+  cursor: pointer;
+  font-size: var(--fm-type-xs-plus);
+  transition: background 150ms ease-out, color 150ms ease-out;
+}
+
+.sq-toggle:hover:not(:disabled) {
+  background: var(--surface-hover);
+  color: var(--fg);
+}
+
+.sq-toggle[data-active="true"] {
+  background: var(--surface-active);
+  color: var(--fg);
+}
+
+.sq-toggle:disabled,
+.sq-run:disabled {
+  cursor: default;
+  opacity: 0.4;
+}
+
+.sq-run {
+  border-color: transparent;
+  background: var(--accent);
+  color: var(--bg);
+  font-weight: 600;
+}
+
+.sq-hint {
+  color: var(--faint);
+}
+
+.sq-editor {
+  flex: 0 0 auto;
+  height: 108px;
+  min-height: 64px;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  padding: 8px 10px;
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--mono);
+  font-size: var(--fm-type-sm-plus);
+  line-height: 1.6;
+  outline: none;
+  resize: vertical;
+}
+
+.sq-result {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+}
+
+.sq-result-meta {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 5px 10px;
+  color: var(--muted);
+  font-size: var(--fm-type-xs-plus);
+  font-variant-numeric: tabular-nums;
+}
+
+.sq-structure {
+  min-height: 0;
+  flex: 1;
+  overflow: auto;
+  padding: 10px 12px 24px;
+}
+
+.sq-struct-title {
+  margin: 14px 0 4px;
+  color: var(--muted);
+  font-size: var(--fm-type-xs-plus);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.sq-struct-title:first-child {
+  margin-top: 0;
+}
+
+.sq-struct-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sq-struct-list li {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 2px 0;
+  color: var(--secondary);
+  font-size: var(--fm-type-sm-plus);
+}
+
+.sq-col-name {
+  color: var(--fg);
+  font-family: var(--mono);
+}
+
+.sq-col-type {
+  color: var(--muted);
+  font-size: var(--fm-type-xs-plus);
+}
+
+.sq-flag {
+  border-radius: 4px;
+  padding: 0 4px;
+  background: var(--surface-hover);
+  color: var(--faint);
+  font-size: var(--fm-type-2xs);
+}
+
+.sq-sql {
+  margin: 0;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px 10px;
+  background: color-mix(in oklab, var(--fg) 4%, transparent);
+  color: var(--secondary);
+  font-family: var(--mono);
+  font-size: var(--fm-type-sm);
+  line-height: 1.6;
+  white-space: pre-wrap;
+}
+
+/* 表格：NULL 与「取数中」 */
+.dt-null {
+  color: var(--faint);
+  font-style: italic;
+}
+
+.dt-view[data-busy="true"] .dt-scroll {
+  opacity: 0.5;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    transition: none !important;
+    animation: none !important;
+  }
+}
+
+/* ══════════════════════════════════════════════════════════════════════════
+   Workbench: activity bar + one swappable sidebar + tabbed content.
+
+   Layout, top to bottom / left to right:
+     .fm-topbar       38px  which folder, remote verbs, display toggles
+     .fm-body         flex  [.fm-sidebar 220–520][.fm-gutter][.fm-content] (reversed when docked right)
+     .fm-rail-bottom  31px  compact horizontal view tabs and sidebar controls, aligned with sidebar side
+     .fm-status       23px  branch/upstream on the left, cursor on the right
+
+   Everything below is scoped to the class names this layout owns, so the
+   existing viewer styles (markdown, table, json, image, pdf, sqlite) and the
+   source-control list styles keep working unchanged inside the new shell.
+   ══════════════════════════════════════════════════════════════════════════ */
+
+.fm-app {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font-size: var(--fm-type-base);
+}
+
+/* ── 顶栏 ─────────────────────────────────────────────────────────────────── */
+
+.fm-topbar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  height: 38px;
+  padding: 0 10px;
+  border-bottom: 1px solid var(--border-strong);
+  background: var(--surface);
+}
+
+.fm-topbar-tools, .fm-file-tools {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 3px;
+}
+
+.fm-workbench-alert {
+  flex: none;
+  max-height: 24vh;
+  overflow: auto;
+  padding: 6px 10px;
+  color: var(--danger);
+  background: color-mix(in oklab, var(--danger) 12%, var(--bg));
+  overflow-wrap: anywhere;
+}
+
+.fm-brand {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fm-type-sm-plus);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.fm-rootchip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  max-width: 22rem;
+  height: 22px;
+  padding: 0 6px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--secondary);
+  font-size: var(--fm-type-sm);
+  cursor: pointer;
+}
+
+.fm-rootchip svg { flex: none; }
+
+.fm-topbar .fm-rootchip[data-switched="true"] {
+  background: color-mix(in oklab, #338aff 16%, var(--surface));
+  border-color: color-mix(in oklab, #338aff 55%, transparent);
+  color: var(--fg);
+}
+
+.fm-root-notice {
+  position: absolute;
+  z-index: 40;
+  inset: 42px auto auto 10px;
+  max-width: calc(100% - 20px);
+  padding: 6px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--surface-raised);
+  box-shadow: 0 3px 12px #0002;
+  color: var(--fg);
+  font-size: var(--fm-type-sm);
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}
+
+button.fm-rootchip:hover,
+button.fm-rootchip:focus-visible {
+  border-color: var(--border);
+  background: var(--surface-hover);
+  color: var(--fg);
+}
+
+.fm-rootchip[data-static="true"] {
+  cursor: default;
+}
+
+.fm-rootchip-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fm-rootchip-hint {
+  flex: none;
+  color: var(--faint);
+  font-size: var(--fm-type-xs-plus);
+  line-height: 1;
+  font-family: var(--mono);
+}
+
+.fm-topbar-note {
+  flex: none;
+  color: var(--muted);
+  font-size: var(--fm-type-xs-plus);
+}
+
+.fm-topbar-grow {
+  flex: 1;
+  min-width: 0;
+}
+
+.fm-rail-spacer {
+  flex: 1;
+  min-width: 0;
+}
+
+/* Top-bar remote actions: Pull / Push / Fetch. */
+.scm-inline-sync {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+}
+
+.scm-sync-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 23px;
+  padding: 0 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 5px;
+  background: transparent;
+  color: var(--secondary);
+  font-size: var(--fm-type-sm);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.scm-sync-btn:hover:not(:disabled),
+.scm-sync-btn[aria-expanded="true"] {
+  background: var(--surface-hover);
+  color: var(--fg);
+}
+
+.scm-sync-btn:disabled {
+  opacity: .45;
+  cursor: default;
+}
+
+/* Ahead/behind on the Pull / Push buttons: the only sync number worth a badge. */
+.scm-sync-count {
+  min-width: 12px;
+  padding: 0 3px;
+  border-radius: 6px;
+  background: var(--surface-active);
+  color: var(--secondary);
+  font-size: var(--fm-type-2xs);
+  line-height: 12px;
+  font-family: var(--mono);
+  text-align: center;
+}
+
+
+/* ── 活动栏 ───────────────────────────────────────────────────────────────── */
+
+.fm-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.fm-body[data-sidebar-position="right"] {
+  flex-direction: row-reverse;
+}
+
+.fm-rail {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  width: 46px;
+  padding: 5px 0;
+  border-right: 1px solid var(--border-strong);
+  background: color-mix(in oklab, var(--fg) 4%, var(--bg));
+}
+
+.fm-rail-views { display: flex; flex-direction: column; gap: 1px; }
+
+.fm-rail-btn {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--faint);
+  cursor: pointer;
+}
+
+.fm-rail-btn:hover {
+  background: var(--surface-hover);
+  color: var(--fg);
+}
+
+.fm-rail-btn[aria-selected="true"],
+.fm-rail-btn[aria-pressed="true"] {
+  color: var(--fg);
+}
+
+/* The active marker sits in the rail's own left padding, so it reads as a tab
+   on the boundary between the rail and the sidebar. */
+.fm-rail-btn[aria-selected="true"]::before {
+  content: "";
+  position: absolute;
+  left: -5px;
+  top: 9px;
+  bottom: 9px;
+  width: 2px;
+  border-radius: 2px;
+  background: var(--fg);
+}
+
+.fm-rail-badge {
+  position: absolute;
+  right: 3px;
+  top: 3px;
+  min-width: 14px;
+  height: 14px;
+  padding: 0 3px;
+  border-radius: 7px;
+  background: var(--git-modified);
+  color: #1a1c1f;
+  font-size: calc(var(--fm-type-3xs) - 0.5px);
+  font-weight: 700;
+  line-height: 14px;
+  font-family: var(--mono);
+  text-align: center;
+}
+
+.fm-rail.fm-rail-bottom {
+  flex-direction: row;
+  justify-content: flex-start;
+  width: auto;
+  height: 31px;
+  padding: 0 6px;
+  gap: 2px;
+  border-right: 0;
+  border-top: 1px solid var(--border-strong);
+  background: var(--surface);
+}
+
+.fm-rail.fm-rail-bottom[data-sidebar-position="right"] {
+  justify-content: flex-end;
+}
+
+.fm-rail.fm-rail-bottom .fm-rail-spacer {
+  flex: none;
+  width: 1px;
+  height: 14px;
+  margin: 0 4px;
+  background: var(--border-strong);
+}
+
+.fm-rail.fm-rail-bottom .fm-rail-views {
+  flex-direction: row;
+  gap: 2px;
+}
+
+.fm-rail.fm-rail-bottom .fm-rail-btn {
+  width: 30px;
+  height: 26px;
+  border-radius: 5px;
+}
+
+.fm-rail.fm-rail-bottom .fm-rail-btn:has(.fm-rail-badge) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  width: auto;
+  min-width: 30px;
+  padding: 0 6px;
+}
+
+.fm-rail.fm-rail-bottom .fm-rail-btn[aria-selected="true"]::before {
+  left: 6px;
+  right: 6px;
+  top: auto;
+  bottom: -2px;
+  width: auto;
+  height: 2px;
+}
+
+.fm-rail.fm-rail-bottom .fm-rail-badge {
+  position: static;
+  min-width: 14px;
+  height: auto;
+  min-height: 14px;
+  padding: 1px 4px;
+  line-height: 1.15;
+}
+
+/* ── 侧边栏 ───────────────────────────────────────────────────────────────── */
+
+.fm-sidebar {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+  border-right: 1px solid var(--border-strong);
+  background: var(--surface);
+  container: sidebar / inline-size;
+}
+
+.fm-body[data-sidebar-position="right"] .fm-sidebar {
+  border-right: 0;
+  border-left: 1px solid var(--border-strong);
+}
+
+.fm-sidebar[hidden], .fm-view[hidden] { display: none; }
+
+.fm-side-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  height: 32px;
+  padding: 0 6px 0 10px;
+  border-bottom: 1px solid var(--border);
+}
+
+.fm-side-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: var(--fm-type-xs);
+  font-weight: 600;
+  letter-spacing: .07em;
+  text-overflow: ellipsis;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.fm-side-actions {
+  display: flex;
+  flex: none;
+  gap: 1px;
+}
+
+.fm-side-body {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 3px 5px 8px;
+}
+
+/* The source-control panel brings its own scroll container and padding. */
+.fm-side-body-flush {
+  overflow: hidden;
+  padding: 0;
+}
+
+.fm-side-hint {
+  margin: 0;
+  padding: 14px 10px;
+  color: var(--faint);
+  font-size: var(--fm-type-sm);
+  line-height: 1.7;
+}
+
+.fm-side-caption {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0;
+  padding: 4px 4px 2px;
+  color: var(--secondary);
+  font-size: var(--fm-type-xs-plus);
+  font-weight: 600;
+  letter-spacing: .02em;
+}
+
+.fm-side-caption > span:first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fm-side-caption-actions {
+  display: flex;
+  flex: none;
+  margin-left: auto;
+}
+
+.fm-search {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  margin: 5px 6px 4px;
+  padding: 0 7px;
+  border: 1px solid var(--border-strong);
+  border-radius: 5px;
+  background: var(--bg);
+}
+
+.fm-search:focus-within { border-color: var(--secondary); }
+
+.fm-search > svg {
+  flex: none;
+  color: var(--faint);
+}
+
+.fm-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--fg);
+  font-size: var(--fm-type-sm);
+}
+
+.fm-search input::placeholder {
+  color: var(--faint);
+}
+
+.fm-search > button {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--faint);
+  font-size: var(--fm-type-md);
+  line-height: 1;
+  cursor: pointer;
+}
+
+.fm-search > button:hover {
+  background: var(--surface-active);
+  color: var(--fg);
+}
+
+.fm-search-results {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: auto;
+  padding: 2px 0;
+}
+.fm-search-results ul { flex: none; list-style: none; padding: 0; margin: 0; }
+
+.fm-search-hit {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 25px;
+  padding: 0 5px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--secondary);
+  font-size: var(--fm-type-sm-plus);
+  text-align: left;
+  cursor: pointer;
+}
+
+.fm-search-hit:hover {
+  background: var(--surface-hover);
+  color: var(--fg);
+}
+
+.fm-search-hit[aria-selected="true"] {
+  background: var(--surface-active);
+  color: var(--fg);
+}
+
+.fm-search-hit-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fm-search-hit-dir {
+  flex: none;
+  max-width: 45%;
+  overflow: hidden;
+  color: var(--faint);
+  font-size: var(--fm-type-2xs);
+  line-height: 1;
+  font-family: var(--mono);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fm-gutter {
+  flex: none;
+  width: 4px;
+  background: transparent;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.fm-gutter:hover, .fm-gutter:focus-visible, .fm-body[data-resizing] .fm-gutter {
+  background: var(--border-strong);
+  outline: none;
+}
+.fm-body[data-resizing] { user-select: none; cursor: col-resize; }
+
+/* ── 内容区 ───────────────────────────────────────────────────────────────── */
+
+.fm-content {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  container: content / inline-size;
+}
+
+.fm-document-tabs {
+  display: flex;
+  flex: none;
+  align-items: stretch;
+  gap: 1px;
+  min-height: 34px;
+  padding: 4px 6px 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  border-bottom: 1px solid var(--border-strong);
+  background: var(--surface-raised);
+}
+
+.fm-document-tabs::-webkit-scrollbar {
+  height: 4px;
+}
+
+.fm-document-tabs::-webkit-scrollbar-thumb {
+  border: 1px solid transparent;
+}
+
+.fm-file-tab {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  min-width: 0;
+  max-width: min(240px, 85%);
+  height: 29px;
+  padding: 0 2px 0 7px;
+  border-radius: 5px 5px 0 0;
+}
+
+.fm-file-tab .fm-tab {
+  height: 100%;
+  padding: 0 2px;
+}
+
+.fm-file-tab[data-active="true"] {
+  background: var(--bg);
+  box-shadow: inset 0 2px var(--secondary);
+}
+
+.fm-file-tab[data-active="true"] .fm-tab {
+  color: var(--fg);
+  font-weight: 600;
+}
+
+.fm-file-tab[data-menu]:not([data-active="true"]) { background: var(--surface-active); }
+
+.fm-tabs-empty {
+  padding: 0 4px;
+  align-self: center;
+  color: var(--faint);
+  font-size: var(--fm-type-sm);
+}
+
+.fm-file-tab .fm-tab-close {
+  font-size: var(--fm-type-lg);
+}
+
+.fm-content-bar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 3px 8px;
+  background: var(--surface);
+  font-size: var(--fm-type-sm-plus);
+}
+
+.fm-file-tools .fm-editor-fact + .fm-editor-fact { margin-inline-start: 3px; }
+
+.fm-bar-title {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--fg);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fm-bar-mono { font-family: var(--mono); }
+
+.fm-seg {
+  display: inline-flex;
+  flex: none;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 6px;
+  background: var(--surface-hover);
+}
+
+.fm-seg button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted);
+  font-size: var(--fm-type-xs-plus);
+  cursor: pointer;
+}
+
+.fm-seg button:hover {
+  color: var(--fg);
+}
+
+.fm-seg button[aria-selected="true"] {
+  background: var(--surface-raised);
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+  color: var(--fg);
+  font-weight: 600;
+}
+
+.fm-seg-detail {
+  color: var(--faint);
+  font: 9px/1 var(--mono);
+}
+
+.fm-tbtn {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 5px;
+  height: 23px;
+  padding: 0 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 5px;
+  background: transparent;
+  color: var(--secondary);
+  font-size: var(--fm-type-sm);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.fm-tbtn:hover {
+  background: var(--surface-hover);
+  color: var(--fg);
+}
+
+.fm-views {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.fm-view {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+
+.fm-empty {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 24px;
+  text-align: center;
+}
+
+.fm-empty-glyph {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 1px solid var(--border-strong);
+  border-radius: 11px;
+  background: var(--surface-raised);
+  color: var(--secondary);
+}
+
+.fm-empty h3 {
+  margin: 0;
+  font-size: var(--fm-type-md);
+}
+
+.fm-empty p {
+  max-width: 330px;
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--fm-type-sm-plus);
+  line-height: 1.7;
+}
+
+.fm-empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  justify-content: center;
+}
+
+.fm-empty-kbd {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  justify-content: center;
+}
+
+.fm-empty-kbd span {
+  padding: 3px 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  color: var(--muted);
+  font: 10px/1 var(--mono);
+}
+
+/* ── 编辑器挂载点（头部搬去了内容区顶栏） ─────────────────────────────────── */
+
+.fm-editor-pane {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.fm-editor-path {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  background: transparent;
+  color: var(--secondary);
+  font: 11px/1.6 var(--mono);
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.fm-editor-path:hover {
+  color: var(--fg);
+}
+
+.fm-editor-fact {
+  flex: none;
+  color: var(--muted);
+  font-size: var(--fm-type-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ── 差异视图 ─────────────────────────────────────────────────────────────── */
+
+.diff-pane {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--bg);
+}
+
+.diff-bar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 3px 7px;
+  min-height: 30px;
+  padding: 2px 8px;
+  border-bottom: 1px solid var(--border);
+  color: var(--secondary);
+  font-size: var(--fm-type-sm);
+}
+
+.diff-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--secondary);
+  cursor: pointer;
+}
+
+.diff-action:hover:not(:disabled) {
+  background: var(--surface-hover);
+  color: var(--fg);
+}
+.diff-action:disabled { opacity: .45; cursor: default; }
+.diff-base { color: var(--muted); }
+
+@container content (max-width: 340px) {
+  .fm-editor-fact, .fm-seg-detail, .fm-tab-detail, .diff-base { display: none; }
+  .fm-content-bar:has(.fm-seg) { flex-wrap: wrap; }
+  .fm-content-bar:has(.fm-seg) .fm-editor-path { flex-basis: 75%; }
+  .fm-seg button, .scm-seg button { padding-inline: 5px; }
+}
+
+/* Small segmented control shared by the diff scope switch and the panel tabs. */
+.scm-seg {
+  display: inline-flex;
+  flex: none;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 6px;
+  background: var(--surface-hover);
+}
+
+.scm-seg button {
+  padding: 2px 8px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted);
+  font-size: var(--fm-type-xs-plus);
+  cursor: pointer;
+}
+
+.scm-seg button[aria-selected="true"] {
+  background: var(--surface-raised);
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+  color: var(--fg);
+  font-weight: 600;
+}
+
+/* ── 源代码管理：分段、提交列表、提交详情 ─────────────────────────────────── */
+
+.scm-segments {
+  display: flex;
+  flex: none;
+  gap: 2px;
+  margin: 5px 6px 4px;
+}
+
+.scm-segments button {
+  display: inline-flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-width: 0;
+  height: 24px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--muted);
+  font-size: var(--fm-type-sm);
+  cursor: pointer;
+}
+
+.scm-segments button:hover {
+  background: var(--surface-hover);
+  color: var(--fg);
+}
+
+@container sidebar (min-width: 241px) and (max-width: 330px) {
+  .scm-segments button { padding-inline: 2px; gap: 3px; }
+  .scm-segments button:has(.fm-seg-detail) svg { display: none; }
+}
+
+.scm-segments button[aria-selected="true"] {
+  background: var(--surface-active);
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+  color: var(--fg);
+  font-weight: 600;
+}
+
+@container sidebar (max-width: 240px) {
+  .scm-segments button { padding-inline: 3px; }
+  .scm-segments button svg, .scm-segments .fm-seg-detail { display: none; }
+}
+
+.scm-segments .scm-count {
+  /* Inline with the label, not a pill floating to the right of it. */
+  margin-left: 0;
+  min-width: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--faint);
+  font-size: var(--fm-type-2xs);
+  line-height: 1;
+  font-family: var(--mono);
+}
+
+.scm-compose-bar {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 0 0 4px;
+}
+
+.scm-compose-hint {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--faint);
+  font-size: var(--fm-type-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.scm-commits {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.scm-commit {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  height: 48px;
+  padding: 0 5px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+
+.scm-commit:hover {
+  background: var(--surface-hover);
+}
+
+.scm-commit[data-selected="true"] {
+  background: var(--surface-active);
+  box-shadow: inset 2px 0 var(--secondary);
+}
+
+.scm-graph-controls, .scm-file-filter { position: sticky; top: 0; z-index: 1; background: var(--surface); }
+.scm-graph-controls { gap: 5px; padding-block: 4px; }
+.scm-graph-controls select { flex: 1; min-width: 0; padding: 3px; border-radius: 4px; color: var(--secondary); background: var(--surface-raised); font-size: var(--fm-type-sm); }
+.scm-rail { flex: none; max-width: 42%; }
+.scm-commit .scm-commit-meta { flex-wrap: nowrap; color: var(--muted); white-space: nowrap; margin-top: 2px; }
+.scm-commit-meta > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.scm-commit-meta .scm-ref { display: inline-flex; align-items: center; gap: 2px; max-width: 56%; padding: 0 4px; border-radius: 4px; color: var(--git-conflicted); background: color-mix(in oklab, currentColor 12%, transparent); }
+.scm-ref svg { flex: none; }
+.scm-ref > span { overflow: hidden; text-overflow: ellipsis; }
+.scm-ref b { flex: none; font-weight: 500; }
+.scm-commit-meta .scm-ref[data-head="true"] { color: var(--git-renamed); }
+.scm-commit .scm-commit-meta time { margin-inline-start: auto; }
+.scm-commit-title .scm-commit-meta { color: var(--secondary); font-size: var(--fm-type-sm); gap: 8px; }
+.scm-graph-controls select { text-overflow: ellipsis; }
+@container sidebar (max-width: 320px) {
+  .scm-commit-meta:has(.scm-ref) code + span { display: none; }
+}
+@container sidebar (max-width: 250px) {
+  .scm-commit .scm-commit-meta time { display: none; }
+  .scm-graph-controls > svg { display: none; }
+  .scm-graph-controls { padding-inline: 0; gap: 1px; }
+  .scm-commit-meta .scm-ref { max-width: 65%; }
+}
+.scm-more { width: 100%; justify-content: center; }
+.scm-file-filter .scm-more { margin-bottom: 5px; }
+
+.scm-commit-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.scm-commit-subject {
+  overflow: hidden;
+  color: var(--fg);
+  font-size: var(--fm-type-sm-plus);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.scm-commit-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  overflow: hidden;
+  color: var(--faint);
+  font-size: var(--fm-type-2xs);
+}
+
+.scm-commit-meta code {
+  color: var(--secondary);
+  font-size: var(--fm-type-2xs);
+  line-height: 1;
+  font-family: var(--mono);
+}
+
+.scm-note {
+  margin: 0;
+  padding: 6px 10px;
+  color: var(--muted);
+  font-size: var(--fm-type-sm);
+  overflow-wrap: anywhere;
+}
+
+.scm-group-caption {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding: 6px 8px 4px;
+  color: var(--secondary);
+  font-size: var(--fm-type-xs);
+  font-weight: 600;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+}
+
+/* A commit opened as a content tab: file column + patch. */
+.scm-commit-view {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.scm-commit-head {
+  display: flex;
+  flex: none;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.scm-commit-title {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  gap: 3px;
+}
+
+.scm-commit-title h2 {
+  font-size: var(--fm-type-md);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.scm-commit-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.scm-commit-files {
+  flex: none;
+  width: 250px;
+  max-width: 40%;
+  overflow: auto;
+  border-right: 1px solid var(--border-strong);
+  padding: 0 5px 6px;
+}
+
+.scm-commit-files ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.scm-file-filter { padding-bottom: 5px; border-bottom: 1px solid var(--border); color: var(--muted); font-size: var(--fm-type-sm); }
+.scm-file-filter input { width: 100%; border: 1px solid var(--border-strong); border-radius: 5px; background: var(--surface-raised); padding: 4px 6px; color: var(--fg); }
+.scm-file-filter .scm-group-caption { flex-wrap: wrap; }
+.scm-file-filter .scm-count { margin-inline-start: auto; }
+
+.scm-commit-files button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 24px;
+  padding: 0 5px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+
+.scm-commit-files button:hover {
+  background: var(--surface-hover);
+}
+
+.scm-commit-files button[data-selected="true"] {
+  background: var(--surface-active);
+  box-shadow: inset 2px 0 var(--secondary);
+}
+
+.scm-commit-files small {
+  flex: 0 3 auto;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: var(--fm-type-2xs);
+  line-height: 1;
+  font-family: var(--mono);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.scm-commit-status {
+  flex: none;
+  width: 14px;
+  color: var(--git-modified);
+  font: 700 10px/1 var(--mono);
+  text-align: center;
+}
+
+.scm-commit-patch {
+  flex: 1;
+  min-width: 0;
+  overflow: auto;
+  padding-bottom: 20px;
+}
+
+.scm-commit-status[data-status="A"] { color: var(--git-added); }
+.scm-patch-pages { position: sticky; top: 0; left: 0; display: flex; gap: 6px; align-items: center; padding: 4px 7px; background: var(--surface); color: var(--secondary); font-size: var(--fm-type-sm); }
+.scm-commit-status[data-status="D"] { color: var(--git-deleted); }
+.scm-patch-path { padding: 8px 12px; position: sticky; left: 0; font: var(--fm-type-sm)/1.6 var(--mono); color: var(--secondary); overflow-wrap: anywhere; }
+.scm-commit-patch pre span { display: block; min-width: 100%; padding-inline: 12px; }
+.scm-commit-patch [data-kind="+"] { color: var(--git-added); background: color-mix(in oklab, currentColor 9%, transparent); }
+.scm-commit-patch [data-kind="-"] { color: var(--git-deleted); background: color-mix(in oklab, currentColor 9%, transparent); }
+.scm-commit-patch [data-kind="@"] { color: var(--git-renamed); background: color-mix(in oklab, currentColor 9%, transparent); }
+
+.scm-commit-patch pre {
+  margin: 0;
+  width: max-content;
+  min-width: 100%;
+  color: var(--secondary);
+  font: 11.5px/1.6 var(--mono);
+  white-space: pre;
+}
+
+@container content (max-width: 460px) {
+  .scm-commit-body { flex-direction: column; }
+  .scm-commit-head { padding: 8px; gap: 4px; }
+  .scm-commit-title h2 { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+  .scm-commit-title .scm-commit-meta { flex-wrap: nowrap; }
+  .scm-commit-title .scm-commit-meta time, .scm-commit-title .scm-commit-meta span:last-child, .scm-copy span { display: none; }
+  .scm-commit-files { width: 100%; max-width: none; max-height: 44%; border-right: 0; border-bottom: 1px solid var(--border-strong); }
+  .scm-file-filter .scm-group-caption { padding-inline: 2px; letter-spacing: 0; }
+  .scm-file-filter .scm-count { flex: none; white-space: nowrap; }
+  .scm-commit-patch pre { width: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .scm-patch-path, .scm-commit-patch pre span { padding-inline: 7px; }
+}
+
+/* ── 状态栏 ───────────────────────────────────────────────────────────────── */
+
+.fm-status {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  height: 23px;
+  min-width: 0;
+  overflow: hidden;
+  padding: 0 10px;
+  border-top: 1px solid var(--border-strong);
+  background: var(--surface-raised);
+  color: var(--muted);
+  font-size: var(--fm-type-xs);
+}
+
+.fm-status-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+.fm-status-branch, .fm-status-upstream, .fm-status-watch { min-width: 0; overflow: hidden; }
+.fm-status-branch svg { flex: none; }
+.fm-status-branch > span, .fm-status-upstream { overflow: hidden; text-overflow: ellipsis; }
+.fm-status-upstream { display: block; }
+.fm-status-position, .fm-status-kind { flex: none; }
+
+.fm-status-mono {
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Narrow work panels retain the controls, but trade labels for icons. */
+@media (max-width: 760px) {
+  .fm-topbar .fm-brand, .fm-rootchip-hint:empty { display: none; }
+}
+@media (max-width: 520px) {
+  .fm-topbar { gap: 4px; padding-inline: 5px; }
+  .fm-topbar-tools { gap: 0; }
+  .fm-topbar-tools .fm-icon-button { width: 24px; }
+  .scm-sync-btn { padding-inline: 5px; }
+  .scm-sync-label, .scm-sync-count, .fm-rootchip-hint, .fm-status-upstream { display: none; }
+  .fm-status { gap: 6px; padding-inline: 6px; }
+}
+
+/* Motion never gates input. All selected/disabled states remain readable without it. */
+.fm-app { --fm-ease: cubic-bezier(.22,.8,.3,1); }
+.fm-icon-button, .fm-rail-btn, .fm-tab, .fm-tab-close {
+  transition: background-color 85ms ease-out, color 85ms ease-out, opacity 120ms ease-out;
+}
+.fm-icon-button > svg, .fm-rail-btn > svg { transition: transform 120ms var(--fm-ease); }
+:is(.fm-icon-button,.fm-rail-btn):active:not(:disabled):not([aria-busy]) > svg { transform: scale(.92); transition-duration: 60ms; }
+.fm-icon-button[aria-busy] { cursor: progress; opacity: .85; }
+.fm-button-shape, .fm-button-result { transform-origin: center; transition: opacity 100ms, transform 140ms var(--fm-ease); }
+.fm-button-result { opacity: 0; transform: scale(.75); color: var(--git-added); }
+.fm-icon-button:is([data-feedback="done"],[data-feedback="failed"]) .fm-button-shape { opacity: 0; transform: scale(.8); }
+.fm-icon-button:is([data-feedback="done"],[data-feedback="failed"]) .fm-button-result { opacity: 1; transform: none; }
+.fm-icon-button[data-feedback="failed"] .fm-button-result { color: var(--danger); stroke-width: 2.5; }
+.fm-icon-button[data-feedback="spin"] .fm-button-shape { animation: fm-rotate .85s linear infinite; }
+@keyframes fm-rotate { to { transform: rotate(360deg); } }
+.fm-folder-flap { transform-origin: 3px 20px; transition: transform 140ms var(--fm-ease); fill: var(--surface); }
+[data-folder-open="true"] .fm-folder-flap { transform: skewX(-19deg) scaleY(.75); }
+.tree-row .tree-caret, .fm-app .art-tree-toggle .art-chevron { transition: transform 140ms var(--fm-ease); }
+.fm-eye-slash { stroke-dasharray: 1; stroke-dashoffset: 0; transition: stroke-dashoffset 140ms var(--fm-ease); }
+[aria-pressed="true"] .fm-eye-slash { stroke-dashoffset: 1; }
+.fm-rail-bottom .fm-rail-views { position: relative; }
+.fm-rail-bottom .fm-rail-btn[aria-selected="true"]::before { display: none; }
+.fm-rail-bottom .fm-rail-btn[data-view="git"] { width: 50px; padding: 0; }
+.fm-rail-bottom .fm-rail-btn[data-view="git"]:has(.fm-rail-badge) { width: 50px; justify-content: center; padding: 0; }
+.fm-rail-bottom .fm-rail-badge { font-variant-numeric: tabular-nums; }
+.fm-rail-marker { position: absolute; bottom: -2px; left: 6px; width: 18px; height: 2px; background: var(--fg); border-radius: 2px;
+  transition: transform 140ms var(--fm-ease), opacity 100ms; pointer-events: none; }
+.fm-rail-views[data-current="search"] .fm-rail-marker { transform: translateX(32px); }
+.fm-rail-views[data-current="git"] .fm-rail-marker { transform: translateX(74px) scaleX(1.65); }
+.fm-rail-views[data-current="artifacts"] .fm-rail-marker { transform: translateX(116px); }
+.fm-rail-views[data-collapsed] .fm-rail-marker { opacity: 0; }
+.fm-file-tab[data-preview] .fm-tab-name { font-style: italic; }
+.fm-file-tab[data-reorder] { box-shadow: inset 0 -2px var(--accent); }
+.fm-copy-notice { position: fixed; z-index: 50; padding: 4px 9px; border-radius: 6px; background: var(--surface-raised);
+  color: var(--fg); border: 1px solid var(--border-strong); pointer-events: none; }
+.fm-copy-notice::before { content: '✓ '; color: var(--git-added); }
+.fm-search-hit-name mark { color: var(--fg); background: color-mix(in oklab, var(--git-modified) 23%, transparent); }
+.fm-side-caption-actions { flex: none; }
+.fm-quick { width: min(460px, 92%); margin: 5vh auto auto; padding: 0; color: var(--fg); background: var(--surface-raised);
+  border: 1px solid var(--border-strong); border-radius: 9px; box-shadow: 0 10px 32px color-mix(in oklab, var(--fg) 12%, transparent); }
+.fm-quick::backdrop { background: color-mix(in oklab, var(--bg) 40%, transparent); }
+.fm-quick > div { padding: 7px; }
+.fm-quick input { width: 100%; padding: 8px; border: 1px solid var(--border-strong); border-radius: 5px; color: var(--fg); background: var(--surface); }
+.fm-quick-list { max-height: min(54vh, 345px); overflow-y: auto; margin-top: 5px; }
+.fm-quick-list button { width: 100%; display: flex; align-items: center; gap: 8px; padding: 7px; border: 0; border-radius: 5px; background: none; text-align: left; cursor: pointer; }
+.fm-quick-list span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; unicode-bidi: plaintext; }
+.fm-quick-list button:hover { background: var(--surface-hover); }
+.fm-quick-list button[aria-selected=true] { background: var(--surface-active); }
+.fm-quick p { padding-inline: 6px; color: var(--muted); }
+.tree-row[data-drop-blocked] { cursor: not-allowed; box-shadow: inset 0 0 0 1px var(--danger); }
+.tree-row[data-arrived] { animation: fm-arrived .9s ease-out; }
+@keyframes fm-arrived { from { background-color: color-mix(in oklab, var(--git-added) 30%, transparent); } }

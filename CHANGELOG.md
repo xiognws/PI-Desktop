@@ -2,6 +2,71 @@
 
 ## Unreleased
 
+- Work interrupted by an app restart is no longer lost silently. On the next
+  start, background tasks and subagent delegations that were still running
+  leave an unread notification, the interrupted delegation shows a clear
+  result in the conversation instead of a stuck spinner, and — by default —
+  the task re-runs and the delegation is re-run in its session
+  (Settings → Agent Behavior → "Resume after restart" / 重启后自动恢复).
+
+- The Composer shows a single Enhance prompt (增强提示词) button again. The app no
+  longer bundles the legacy `pi.prompt-enhancement` plugin, whose action
+  duplicated the built-in `pi.official-enhancements` one. Existing plugin
+  settings are untouched, and the app no longer copies old prompt-enhancement
+  preferences into that plugin when it loads.
+- Fixed plugin agent runs stopping on correctable tool errors, losing track of
+  queued follow-ups, or reporting a settled answer as cancelled during save.
+  Runs now report sanitized failures and bound retries for safe model requests.
+
+- Each session can now run up to 64 subagents at once, up from 10.
+- Configure skills, MCP servers and plugins separately for a custom
+  subagent. Search and select sources across pages without changing builtins.
+- Paste a conversation link or send a standalone conversation UUID in the
+  desktop Composer to quote a bounded excerpt from another local project
+  without a second confirmation (#3218).
+- Press Cmd+F (Ctrl+F on Windows and Linux) to find text in the current
+  conversation. Use Enter or Shift+Enter to move between matching messages.
+- In Settings → Models, find AI services by name, account label, base URL,
+  or configured model ID (#3204).
+
+- Plugins can run bounded background agent tasks with your models after you
+  grant the new `agent.run` permission. Runs use only the supplied context,
+  have no tools by default, and leave no chat history unless the plugin opts
+  in and has permission to save a temporary chat (#3117).
+- Plugins can start runs without waiting, listen for progress, and stop,
+  pause, resume, or send user text to their own runs. Separate permissions
+  cover project access, registered tools, delegation events, and persistent
+  plugin sessions. Showing those sessions in chats requires session import
+  permission (#3195).
+- Alt+Enter now sends the current draft ahead of waiting prompts even while
+  only background work remains. Empty shortcuts leave the queue alone. Send
+  now and corrections share a two-second pause after the last input and show
+  one waiting hint without combining the individual messages.
+
+- Drag a model's context size in the Composer to limit its window without
+  changing its configured maximum. New sessions remember the limit, and
+  running turns pick it up at the next model request. Double-click to reset
+  (#3124).
+
+- Reading busy background logs no longer holds up session operations. Output
+  updates reuse existing conversation history and keep the final task result
+  visible if a late progress event arrives (#3155).
+
+- The 0.25.2 release guide covers Plan and Goal, conversation search, experts,
+  model context limits and scheduled reports in five cards. Replay it from
+  Settings → About. Opening the beta preview does not dismiss the stable guide.
+
+- Steering and Send now wait for running tools instead of stopping them.
+  Pending calls can be skipped before dispatch, and the conversation shows
+  what an accepted follow-up is waiting for (#3153, #3154).
+
+- Background replies now stay after your follow-ups and context checkpoints.
+  Earlier tools keep their results, and the request shows one usage total
+  across automatic continuations (#3151, #3152).
+
+- Scrolling up with the mouse wheel no longer snaps back to the latest message
+  when the window is briefly busy, in conversations and in subagent panels
+  (#3132).
 - Long tasks no longer stop after eight automatic follow-ups. Subagent reports
   distinguish partial work from failure diagnostics. After three identical
   failures on one delegation chain, Desktop asks before retrying it (#3074).
@@ -33,6 +98,10 @@
   for a visible browser page, one at a time, after a trusted user click or
   key press; it hides with the panel and closes when the page navigates or the
   tab closes (#3046).
+- Agent behavior settings now let you retry specific provider errors by HTTP
+  status or message. For example, a shared gateway can retry a credit error
+  without retrying every invalid API key. No rules are enabled by default.
+  Thanks to @czxieddan for the proposal and initial implementation (#3066, #3067).
 - Windows can now use SSH password authentication with a compatible OpenSSH
   client. Remote project creation distinguishes denied or missing directories
   from connection failures, including paths entered by hand.
@@ -77,6 +146,17 @@
   typography axes marker.
 - Regenerating, retrying or editing a message in a long conversation no longer
   freezes other conversations and settings while the kept history is rewritten.
+- When the shared AI runtime runs out of memory, every interrupted conversation
+  now says that the shared runtime ran out of memory and the turn was
+  interrupted, that the runtime restarts automatically, and to check what
+  already ran before retrying, instead of blaming each conversation's own
+  length (#3131).
+- After a staged run reports a blocker, finishing it now requires a new
+  completed report. A later report-less CompleteStage call or an ordinary
+  completed turn used to mark the run finished and the goal achieved while the
+  stored blocked report stayed unchanged; both now keep the run waiting until
+  a new report replaces the blocker and its acceptance criteria are reported
+  complete again (#3135).
 
 Stable release notes shown in the app remain in
 `packages/shared/src/changelog-*.ts`; this unreleased entry does not change the

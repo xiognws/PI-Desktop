@@ -1,9 +1,10 @@
+import { readFileSync } from "node:fs";
 import { createServer, type ServerResponse } from "node:http";
 import { afterEach, describe, expect, it } from "vitest";
 import type { AgentTool } from "@earendil-works/pi-agent-core";
 import type { AgentEventEnvelope } from "@pi-desktop/shared";
 import { Type } from "typebox";
-import { SubagentRun, type SubagentRunOptions } from "./subagent.js";
+import { SUBAGENT_IDLE_WATCHDOG_MS, SubagentRun, type SubagentRunOptions } from "./subagent.js";
 import type { RuntimeProviderConfig } from "./provider-binding.js";
 
 type Request = { model: string; messages: Array<{ role: string; content: unknown; tool_call_id?: string; tool_calls?: Array<{ id: string }> }> };
@@ -79,6 +80,10 @@ async function fixture(options: {
 }
 
 describe("subagent idle watchdog", () => {
+  it("defaults the idle watchdog to five minutes", () => {
+    expect(SUBAGENT_IDLE_WATCHDOG_MS).toBe(300_000);
+  });
+
   it("settles a hung provider request as failed instead of running forever", async () => {
     const f = await fixture({ hang: ["primary"] });
     // Generous enough to cover the first request's lazy adapter import, still
@@ -100,6 +105,32 @@ describe("subagent idle watchdog", () => {
     expect(result.error).toBeUndefined();
     expect(f.requests.every((request) => request.model === "primary")).toBe(true);
   });
+});
+
+describe("subagent total-budget watchdog", () => {
+  it("stops a delegate that exceeds its tool-call budget", async () => {
+    const f = await fixture({ toolRounds: { primary: 8 } });
+    const result = await f.run({ maxToolCalls: 2, maxWallClockMs: 60_000 });
+    expect(result.status).toBe("failed");
+    expect(result.error?.code).toBe("SUBAGENT_BUDGET_EXCEEDED");
+    expect(result.error?.message).toContain("budget");
+    expect(result.reportKind).toBe("diagnostic");
+  });
+
+  it("stops a delegate that exceeds its wall-clock budget", async () => {
+    const f = await fixture({ toolRounds: { primary: 8 } });
+    const result = await f.run({ maxToolCalls: 500, maxWallClockMs: 1 });
+    expect(result.status).toBe("failed");
+    expect(result.error?.code).toBe("SUBAGENT_BUDGET_EXCEEDED");
+  });
+
+  it("leaves a delegate inside its budget alone", async () => {
+    const f = await fixture({ toolRounds: { primary: 2 } });
+    const result = await f.run({ maxToolCalls: 50, maxWallClockMs: 60_000 });
+    expect(result.status).toBe("completed");
+    expect(result.error).toBeUndefined();
+  });
+
 });
 
 describe("subagent escalation fallback", () => {
@@ -157,5 +188,38 @@ describe("subagent escalation fallback", () => {
     expect(changes).toEqual([]);
     expect(result.status).toBe("completed");
     expect(f.requests.every((request) => request.model === "primary")).toBe(true);
+  });
+});
+
+describe("smart delegation model binding", () => {
+  // Regression guard for the delegation-level escalation injection that used
+  // to repoint a Task subagent at the main model mid-run. A delegate's model
+  // is a frozen binding key (`workerKey`), so the session runtime must build
+  // the SubagentRun without any escalation binding; the pair's strong half is
+  // only ever reached via the parent turn's own promotion.
+  const runtimeSource = readFileSync(new URL("./runtime.ts", import.meta.url), "utf8");
+
+  /**
+   * The object literal passed to the delegation path's `new SubagentRun(...)`.
+   * Anchored on the assignment to `subagentRun`: runtime.ts also builds a
+   * SubagentRun for skill review, and that one is not a Task delegation.
+   */
+  function delegationRunOptions(): string {
+    const start = runtimeSource.indexOf("subagentRun = new SubagentRun({");
+    if (start < 0) throw new Error("no delegation SubagentRun construction found in runtime.ts");
+    const end = runtimeSource.indexOf("\n          });", start);
+    if (end < 0) throw new Error("could not delimit the delegation options literal");
+    return runtimeSource.slice(start, end);
+  }
+
+  it("builds Task delegations without an escalation binding", () => {
+    expect(delegationRunOptions()).not.toMatch(/\bescalation\s*:/);
+  });
+
+  it("still forwards the definition's idle timeout to the delegation watchdog", () => {
+    const options = delegationRunOptions();
+    expect(options).toMatch(/\bidleWatchdogMs\s*:/);
+    // The value must come from the resolved definition, not the hard default.
+    expect(runtimeSource).toMatch(/definition\.idleTimeoutSeconds/);
   });
 });

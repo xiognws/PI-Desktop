@@ -14,6 +14,7 @@ import { renderToolSample, toCodemodeIdentifier } from "@earendil-works/pi-codem
 import { discover, type DiscoveryTool } from "@earendil-works/pi-codemode/discovery";
 import { CodemodeSourceError, parseCodemodeSource } from "@earendil-works/pi-codemode/source";
 import { Type } from "typebox";
+import type { ImageFirstReadingReader } from "../image-first-reading.js";
 import { CODEMODE_LIMITS, CODEMODE_TOOL_NAME } from "./limits.js";
 import { createModelGlobals, type CodemodeModelHost } from "./model-globals.js";
 import { NestedCallRecorder, scriptValueOf, type NestedCallRecord, type NestedToolRunner } from "./nested-calls.js";
@@ -40,6 +41,12 @@ export type CodemodeToolOptions = {
   models?: CodemodeModelHost;
   /** A nested call asked the turn to stop after this tool (mutation recovery). */
   onTerminate?(callerId: string): void;
+  /**
+   * Built-in local OCR (`image.ocr`) and whether the model can see. Script
+   * output images go through the same image-first decision as every other
+   * image; without a reader the picture reaches vision exactly as before.
+   */
+  imageFirst?: { vision: boolean; read?: ImageFirstReadingReader };
   /** Test seam for asset locations. */
   assets?: CodemodeAssets;
 };
@@ -193,7 +200,13 @@ export function createCodemodeTool(options: CodemodeToolOptions): AgentTool<Retu
         }
         recorder.cancelRunning();
         const { result } = run;
-        const formatted = formatScriptResult(result, recorder.calls, maxOutputTokens, elapsed());
+        const formatted = await formatScriptResult(
+          result,
+          recorder.calls,
+          maxOutputTokens,
+          elapsed(),
+          options.imageFirst ?? { vision: false },
+        );
         const snapshot = recorder.snapshot();
         return {
           content: formatted.content,

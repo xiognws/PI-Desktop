@@ -74,7 +74,6 @@ export class AgentSidecar extends RuntimeAgentSidecar {
         // Windows and Linux the flag behaves as documented and stays.
         // Never bypass TLS verification.
         args: [
-          "--max-old-space-size=2048",
           ...(process.platform === "darwin" ? [] : ["--use-system-ca"]),
           resolveSidecarEntry(),
         ],

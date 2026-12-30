@@ -100,16 +100,18 @@ export const WORK_TURN_STEPS = 40;
 /** Turn-level policy. Every field has a default; the renderer edits a copy. */
 export type SmartModePolicy = {
   /**
-   * Route whole turns to the sub model. Off — the default — keeps every turn on
-   * the main model, which supervises and delegates the execution to the sub
-   * model through `Task`. Switching it on hands entire turns to the cheap model
-   * instead: a cost experiment, not the intended shape, because nothing
-   * supervises a cheap turn that stalls.
+   * Route whole turns to the sub model. On — the default — a turn that argues for
+   * no judgement is answered by the worker end to end, and the main model opens
+   * only the turns that argue for one. Off keeps every turn on the main model,
+   * which then supervises and delegates the execution through `Task`; that shape
+   * is the more expensive one, and it stays available.
    *
-   * The default was `true` while this documentation said `false`, so the shipped
-   * behaviour was the one the doc calls failed: an audit of one day found 70 of 93
-   * turns on the cheap half, 29 of them aborted, and a session where thirteen turns
-   * ran unsupervised because every prompt was short.
+   * `decideTurnTier` decides, and the rule table is ordered quality-first: long
+   * prompts, planning and diagnosis, code and tool work, staged runs and
+   * continuations of real work are all evaluated before any cheapness rule, so the
+   * only turns that reach the worker are the ones nothing argued for. A worker turn
+   * is not unsupervised either: the escalation brake hands it back to the main
+   * model on tool-failure or step evidence, and the next turns stay there.
    */
   turnRouting: boolean;
   /** Consecutive tool failures inside a sub turn that escalate it. */
@@ -164,38 +166,49 @@ const PREVIOUS_DEFAULT_POLICY: SmartModePolicy = {
   delegateToSub: true,
 };
 
-/** Carry an untouched session policy forward; leave a customised one alone. */
+/**
+ * Carry an untouched session policy forward; leave a customised one alone.
+ *
+ * Two shapes count as "nobody chose these numbers": the thresholds this build shipped
+ * before they were re-measured, and the routing default it shipped until whole-turn
+ * routing was put back on. A session that froze either shape is re-decided; a session
+ * that differs in any single field keeps what it stored.
+ */
 export function migrateSmartPolicy(policy: SmartModePolicy): SmartModePolicy {
-  const keys = Object.keys(PREVIOUS_DEFAULT_POLICY) as (keyof SmartModePolicy)[];
-  const untouched = keys.every((key) => policy[key] === PREVIOUS_DEFAULT_POLICY[key]);
+  const keys = Object.keys(DEFAULT_SMART_POLICY) as (keyof SmartModePolicy)[];
+  const superseded = [PREVIOUS_DEFAULT_POLICY, SUPERSEDED_DEFAULT_POLICY];
+  const untouched = superseded.some((fingerprint) =>
+    keys.every((key) => policy[key] === fingerprint[key]),
+  );
   return untouched ? { ...DEFAULT_SMART_POLICY } : policy;
 }
 
 /**
- * The pair is a supervisor and a worker, not two turn routers.
+ * The pair is a worker and a judge, and the default spends the judge only where it
+ * earns its cost.
  *
- * The main model owns every turn: it holds the plan, makes the calls that need
- * judgement or deep reasoning, and supervises the rest. The work itself —
- * searching, reading, running commands, editing — goes to the sub model through
- * `Task`, and every report comes back to the main model for review. That is what
- * `delegateToSub` configures, and it is on by default.
+ * A turn that argues for no judgement — a short question, small talk, a single-step
+ * transformation, the first turn of a session — is answered by the sub model end to
+ * end (`turnRouting`, on by default). The main model opens only the turns that argue
+ * for it: a long or multi-step request, planning or diagnosis, code and tool work, a
+ * continuation of real work, a staged run. When it does open one, it scopes the work,
+ * dispatches the mechanics through `Task` and judges each report (`delegateToSub`).
  *
- * Routing a whole turn to the cheap half is a different mechanism, and it is off
- * by default: it hands the turn to the worker end to end, which is the opposite of
- * supervision — nobody scopes the work, nobody judges the result, and the pair is
- * idle precisely on the turns where a plan and a verdict would pay. Supervision is
- * per turn: the strong half opens every turn, decides how much work the request is,
- * dispatches it in packages, and judges each report. A user who wants the cheap
- * half to answer a plain question outright can turn routing back on; the pair still
- * supervises the turns the strong half owns.
+ * The two mechanisms compose: routing decides which half owns the turn, delegation
+ * decides how a turn the strong half owns is carved up. An earlier build shipped
+ * routing on with a classifier that had no strong-half rules worth the name and no
+ * supervision of the cheap turns (one audit: 70 of 93 turns on the worker, 29
+ * aborted). What makes it safe now is the rule table below — every quality rule is
+ * evaluated before any cheapness rule — plus the escalation brake, which hands a
+ * worker turn back to the strong half on tool-failure or step evidence.
+ *
+ * `turnRouting: false` keeps every turn on the strong half, which still delegates the
+ * mechanics. That is the more expensive shape, and it stays available.
  */
 export const DEFAULT_SMART_POLICY: SmartModePolicy = {
-  // Off: the split happens *inside* the turn (`delegateToSub`), not by handing the
-  // whole turn to the cheap half. Every turn opens on the strong half, which scopes
-  // the work, dispatches packages with `Task`, and judges each report — that is the
-  // mechanism the pair exists for, and it needs the strong half to see the request.
-  // Routing a whole turn to the worker is opt-in.
-  turnRouting: false,
+  // On: a turn that argues for no judgement is the worker's, and the strong half is
+  // paid for the turns that carry one (see the rules in `decideTurnTier`).
+  turnRouting: true,
   // Two consecutive failures handed the turn over on a rule the cheap half did not
   // deserve: measured over eight days, 75 of 92 hand-overs were this brake, and the
   // cheap half's tool-error rate (10.6%) was *lower* than the strong half's (14.4%).
@@ -212,6 +225,21 @@ export const DEFAULT_SMART_POLICY: SmartModePolicy = {
   simplePromptChars: 600,
   mainPromptChars: 1800,
   delegateToSub: true,
+};
+
+/**
+ * The default this build shipped while whole-turn routing was off: identical to
+ * {@link DEFAULT_SMART_POLICY} except for the switch itself.
+ *
+ * A session frozen with exactly this shape never chose it — the routing default was
+ * flipped off, then on again — so {@link migrateSmartPolicy} re-decides it instead of
+ * leaving an existing conversation on the expensive half forever. A session that
+ * edited any field keeps what it stored, including one that deliberately turned
+ * routing off together with some other threshold.
+ */
+const SUPERSEDED_DEFAULT_POLICY: SmartModePolicy = {
+  ...DEFAULT_SMART_POLICY,
+  turnRouting: false,
 };
 
 /**

@@ -1,7 +1,7 @@
 "use strict";
 
 /**
- * 文件管理器 — Pi Workspace 插件主进程
+ * 文件管理器 — PI-Desktop 插件主进程
  *
  * 插件 id: pi.file-manager
  * 视图:    contributes.views[0] → views/index.html（右侧工作面板）
@@ -72,6 +72,11 @@ const WORKBOOK_EXT = /^\.(?:xlsx|xlsm|xltx|xltm)$/;
 const MAX_WRITE_BYTES = 8 * 1024 * 1024;
 const LIST_PAGE_SIZE = 512;
 const listSessions = new Map();
+const listingTickets = new Map();
+function releaseTicket(id) {
+  clearTimeout(listingTickets.get(id)?.expiry);
+  listingTickets.delete(id);
+}
 function releaseListing(cursor) {
   const listing = listSessions.get(cursor);
   if (!listing) return;
@@ -176,6 +181,7 @@ let prefs = {
   csvTable: true,
   jsonTree: false,
   wrapLines: true,
+  previewTabs: false,
   tablePageSize: 1000,
   /**
    * 项目组里「当前在看哪个 folder root」的记忆：projectKey → 绝对路径。
@@ -260,12 +266,12 @@ async function currentRoot() {
 }
 
 /**
- * The view identifies the group by its primary root, which can differ from
- * workspace.path when the active session still belongs to a secondary root.
- * The folder being browsed is tracked separately in prefs.projectRoots.
+ * 组形状：path / name 是组的**主根**（与 pi.workspace.get 完全一致），projectId
+ * 与 roots 原样透传给视图（宿主没给就一个都不带）。视图只从这里认「这是哪个组、
+ * 一共有哪些 folder」，当前看的是哪个由 prefs.projectRoots 推导。
  */
 async function projectGroup(workspace) {
-  const project = workspace?.path ? rootPayload(workspace, projectPrimaryRoot(workspace)) : null;
+  const project = workspace?.path ? rootPayload(workspace, primaryRootOf(rootsOf(workspace))) : null;
   if (isRemoteWorkspace(workspace) || !pi.session?.getActiveDirectory) return project;
   let directory;
   try {
@@ -551,16 +557,11 @@ function primaryRootOf(roots) {
   return roots.find((entry) => entry.primary === true) ?? roots[0];
 }
 
-// Both view payloads and their receivers must use the same project identity.
-function projectPrimaryRoot(workspace) {
-  return primaryRootOf(rootsOf(workspace));
-}
-
 /** 记忆键：优先 projectId；宿主没给就退回主根路径（前缀让两种键不会互相撞上）。 */
 function projectKeyOf(workspace) {
   return typeof workspace.projectId === "string" && workspace.projectId
     ? `p:${workspace.projectId}`
-    : `r:${projectPrimaryRoot(workspace).path}`;
+    : `r:${workspace.path}`;
 }
 
 /**
@@ -618,7 +619,9 @@ async function selectRoot(workspace, rootPath) {
 function dropRootScopedCaches() {
   gitViewEpoch = gitEpoch();
   for (const cursor of listSessions.keys()) releaseListing(cursor);
+  for (const id of listingTickets.keys()) releaseTicket(id);
   searchSessions.clear();
+  invalidateSearch();
   for (const key of [...sqliteHandles.keys()]) closeSqliteHandle(key);
 }
 
@@ -676,14 +679,19 @@ function compileIgnoreLine(rawLine, base) {
   return { base, regex: new RegExp(pattern), negated, dirOnly };
 }
 
-async function readIgnoreFile(rootPath, relDir) {
+async function readIgnoreFile(rootPath, relDir, onError, entries) {
   const dirAbs = relDir ? path.join(rootPath, relDir.split("/").join(path.sep)) : rootPath;
   const rules = [];
   for (const name of IGNORE_FILE_NAMES) {
+    // Use the directory snapshot to avoid two failed opens per empty directory.
+    if (entries && !entries.some(entry => entry.name.toLowerCase() === name)) continue;
     let text;
     try {
-      text = await fs.readFile(path.join(dirAbs, name), "utf8");
-    } catch {
+      const file = path.join(dirAbs, name);
+      if (!(await fs.lstat(file)).isFile()) continue; // Never follow a rule-file symlink.
+      text = await fs.readFile(file, "utf8");
+    } catch (error) {
+      if (entries || error.code !== "ENOENT") onError?.();
       continue;
     }
     for (const line of text.split("\n")) {
@@ -886,10 +894,6 @@ function runGit(rootPath, binary, args, { maxBytes, timeoutMs = GIT_TIMEOUT_MS, 
     const timer = setTimeout(() => {
       timedOut = true;
       child.kill("SIGKILL");
-      // Inherited pipes can delay close; settle at the deadline instead.
-      finish(reject, fail("GIT_TIMEOUT", "git command timed out"));
-      child.stdout?.destroy?.();
-      child.stderr?.destroy?.();
     }, timeoutMs);
 
     child.stdout?.on("data", (chunk) => {
@@ -1446,12 +1450,10 @@ const unsafeIndex = () => fail("GIT_INDEX_BLOCKED", "The index contains a protec
 async function gitContext(payload) {
   const ws = await pi.workspace.get();
   gitViewEpoch ||= gitEpoch();
-  if (!ws?.path || isRemoteWorkspace(ws) || payload.external) throw staleGit();
-  const primaryPath = projectPrimaryRoot(ws).path;
-  if (payload.workspacePath !== primaryPath || (payload.projectId || null) !== (ws.projectId || null) ||
-      payload.rootPath !== selectedRootOf(ws).path) throw staleGit();
+  if (!ws?.path || isRemoteWorkspace(ws) || payload.external || payload.workspacePath !== ws.path ||
+      (payload.projectId || null) !== (ws.projectId || null) || payload.rootPath !== selectedRootOf(ws).path) throw staleGit();
   return { root: payload.rootPath, nested: rootsOf(ws).map(r => r.path).filter(p => isInside(payload.rootPath, p)),
-    key: JSON.stringify([gitViewEpoch, primaryPath, ws.path, ws.projectId, ws.sessionId, payload.rootPath, rootsOf(ws).map(r => r.path)]) };
+    key: JSON.stringify([gitViewEpoch, ws.path, ws.projectId, ws.sessionId, payload.rootPath, rootsOf(ws).map(r => r.path)]) };
 }
 
 // Git uses '/' on every OS. Do not normalize an unsafe spelling into a different file.
@@ -1748,6 +1750,7 @@ function noteWatchChange(rel) {
 }
 
 function stopWatching() {
+  invalidateSearch();
   if (watchTimer) {
     clearTimeout(watchTimer);
     watchTimer = null;
@@ -1755,17 +1758,18 @@ function stopWatching() {
   watchPending = new Set();
   if (watcher) {
     try {
-      watcher.close();
+      const previous = watcher;
+      watcher = null;
+      previous.close();
     } catch {
       /* 已经关掉了 */
     }
-    watcher = null;
   }
 }
 
 /** 对着基点 root 开一只递归监听。同一时刻只有一只——换基点就是换监听对象。 */
-function startWatching(rootPath) {
-  if (watcher?.rootPath === rootPath) return true;
+function startWatching(rootPath, scope) {
+  if (watcher?.scope === scope) return true;
   stopWatching();
   watchHistory = [];
   selfWrites.clear();
@@ -1775,30 +1779,37 @@ function startWatching(rootPath) {
     return false;
   }
   try {
+    const active = { rootPath, scope };
     const handle = watch(
       // Electron on Windows slices event names against the native long path;
       // an 8.3 alias otherwise leaves stray characters before the relative path.
       process.platform === "win32" ? require("node:fs").realpathSync.native(rootPath) : rootPath,
       // persistent: false —— 监听不该让插件进程一直活着；没有变化时它可以自然退出。
       { recursive: true, persistent: false },
-      (_eventType, filename) => {
+      (eventType, filename) => {
+        if (watcher !== active) return;
+        // Search includes node_modules and self-writes; invalidate before UI filters/debounce.
+        const rel = filename ? String(filename).replace(/\\/g, "/") : "";
+        searchPathChanged(rel, eventType);
         // 有些平台不提供文件名：那就只知道「根底下有东西变了」，把根本身报出去，
         // 视图据此刷新当前目录——宁可多刷一次，也不要漏掉一次。
         if (!filename) {
           noteWatchChange("");
           return;
         }
-        const rel = String(filename).replace(/\\/g, "/");
         if (isWatchIgnored(rel)) return;
         noteWatchChange(rel);
       },
     );
     handle.on("error", () => {
+      if (watcher !== active) return;
       // 监听器自己出错了（例如根目录被删了）：退回手动刷新，不把错误抛给任何通道。
       stopWatching();
       watchSupported = false;
     });
-    watcher = { rootPath, close: () => handle.close() };
+    handle.on("close", () => { if (watcher === active) stopWatching(); });
+    active.close = () => handle.close();
+    watcher = active;
     return true;
   } catch {
     // 老平台不支持 recursive watch：不假装能用，让视图把自动刷新关掉。
@@ -1815,9 +1826,12 @@ function startWatching(rootPath) {
  */
 async function handleWatch(payload) {
   const root = await currentRoot();
-  if (!root) return { ok: true, available: false, revision: watchRevision, changed: [] };
+  if (!root) {
+    stopWatching();
+    return { ok: true, available: false, revision: watchRevision, changed: [] };
+  }
 
-  if (watchSupported) startWatching(root.path);
+  if (watchSupported) startWatching(root.path, searchScope(root, payload));
   flushWatchChanges();
 
   const since = Number.isFinite(payload?.since) ? Number(payload.since) : 0;
@@ -1847,7 +1861,7 @@ async function handleWatch(payload) {
 // 四者都是 O(候选数)，没有任何递归列目录——「遍历整个磁盘找软件」是这个功能最
 // 容易写出来的那个错误版本，也是最慢的一个。
 //
-// 结果按**日期**缓存一天，写进插件数据目录（editors.json）：多个 Pi Workspace 实例
+// 结果按**日期**缓存一天，写进插件数据目录（editors.json）：多个 PI-Desktop 实例
 // 共享同一次探测，同一天里再打开菜单不会重复跑注册表。写盘失败只是退回「本进程内
 // 缓存」，功能不受影响；探测不到时菜单里就只剩「默认应用」一项——绝不摆一个点了
 // 没反应的编辑器上去。
@@ -2569,18 +2583,45 @@ async function mapConcurrent(items, read) {
   return values;
 }
 
+// Only decorate entries which passed handleList's filesystem checks. Tickets are
+// scoped, short-lived and consumed once, never an alternative path-reading API.
+async function handleListGit(payload) {
+  const { root, abs, rel } = await resolveInsideRoot(payload?.path ?? '', { allowRoot: true });
+  const request = listingTickets.get(payload?.ticket);
+  if (!request || request.scope !== searchScope(root, payload) || request.abs !== abs) {
+    throw fail('WORKSPACE_CHANGED', 'The directory listing expired.');
+  }
+  releaseTicket(payload.ticket);
+  // Reuse the in-flight probe unless a write invalidated it in the meantime.
+  const snapshot = await gitSnapshotFor(root.path);
+  const current = await currentRoot();
+  if (!current || searchScope(current, payload) !== request.scope) throw staleGit();
+  const badges = [];
+  if (snapshot) {
+    const groups = rollupByChildDirectory(snapshot, rel);
+    for (const [file, directory] of request.items) {
+      const badge = directory ? groups.get(path.posix.basename(file)) : snapshot.files.get(file);
+      if (badge) badges.push([file, badge]);
+    }
+  }
+  return { ok: true, git: snapshot ? summarizeGit(snapshot) : { available: false }, badges };
+}
+
 async function handleList(payload) {
-  const { rootPath, abs, rel } = await resolveInsideRoot(payload?.path ?? "", {
+  const { root, rootPath, abs, rel } = await resolveInsideRoot(payload?.path ?? "", {
     allowRoot: true,
   });
 
   const cursor = payload?.cursor;
   const session = listSessions.get(cursor);
-  if (cursor != null && (!session || session.abs !== abs || session.rootPath !== rootPath)) {
+  const scope = searchScope(root, payload);
+  if (cursor != null && (!session || session.abs !== abs || session.scope !== scope)) {
     throw fail("WORKSPACE_CHANGED", "Directory listing expired. Refresh to read it again.");
   }
   releaseListing(cursor);
   const snapshotPromise = session?.snapshot ?? gitSnapshotFor(rootPath);
+  const deferred = session ? session.deferred : payload?.deferGit && !root.session && gitCache.get(rootPath)?.pending
+    ? { scope, abs, items: [] } : null;
   const rules = session?.rules ?? await rulesForDirectory(rootPath, rel);
   let dirents = session?.dirents;
   try {
@@ -2646,7 +2687,8 @@ async function handleList(payload) {
 
   // git 状态：整个工作区一次算完（2s 缓存），文件各取各的，目录取子树的汇总。
   // 非仓库 / 没有 git 时 snapshot 为 null，整列就是 null——树照旧，只是没有徽标。
-  const snapshot = await snapshotPromise;
+  const snapshot = deferred ? null : await snapshotPromise;
+  if (deferred) for (const e of entries) deferred.items.push([e.path, e.isDirectory]);
   const gitGroups = session?.gitGroups ?? (snapshot ? rollupByChildDirectory(snapshot, rel) : new Map());
   for (const entry of entries) {
     entry.git = snapshot
@@ -2658,10 +2700,18 @@ async function handleList(payload) {
 
   if ((await currentRoot())?.path !== rootPath) throw fail("WORKSPACE_CHANGED", "The active directory changed.");
   const nextCursor = end < dirents.length ? gitEpoch() : null;
+  let gitTicket;
+  if (deferred && !nextCursor) {
+    gitTicket = gitEpoch();
+    deferred.expiry = setTimeout(() => releaseTicket(gitTicket), 30000);
+    deferred.expiry.unref?.();
+    listingTickets.set(gitTicket, deferred);
+    while (listingTickets.size > 16) releaseTicket(listingTickets.keys().next().value);
+  }
   if (nextCursor) {
     const expiry = setTimeout(() => releaseListing(nextCursor), 30000);
     expiry.unref?.();
-    listSessions.set(nextCursor, { abs, rootPath, rules, dirents, offset: end, snapshot: snapshotPromise, gitGroups, expiry });
+    listSessions.set(nextCursor, { abs, scope, deferred, rules, dirents, offset: end, snapshot: snapshotPromise, gitGroups, expiry });
     while (listSessions.size > 16) releaseListing(listSessions.keys().next().value);
   }
   return {
@@ -2672,6 +2722,7 @@ async function handleList(payload) {
     truncated: false,
     ignoreActive: rules.length > 0,
     git: snapshot ? summarizeGit(snapshot) : { available: false },
+    ...(gitTicket ? { gitTicket } : {}),
   };
 }
 
@@ -2947,14 +2998,7 @@ async function handleRead(payload) {
     mtimeMs: stat.mtimeMs,
     git: await gitInfoFor(abs, rel),
   };
-  let extension = path.extname(rel).toLowerCase();
-  // Host attachment MIME only selects an existing bounded reader after path validation.
-  // Never reinterpret ordinary project files or expand the supported MIME allowlist.
-  if (!extension && payload?.external === true && typeof payload.mimeType === "string" && payload.mimeType.length <= 255) {
-    const mime = payload.mimeType.split(";", 1)[0].trim().toLowerCase();
-    extension = mime === "application/pdf" ? ".pdf" :
-      [...IMAGE_MIME, ...MEDIA_MIME].find(([, type]) => type === mime)?.[0] ?? "";
-  }
+  const extension = path.extname(rel).toLowerCase();
 
   // 数据库：只读 100 字节的头部就能认出它，所以这一支**不做体积限制**——
   // 几百 MB 的 .db 也会在这里秒开（真正的取数走 fm.sqlite.*，一次只拿一页）。
@@ -3151,6 +3195,7 @@ async function handleWrite(payload) {
 
   noteSelfWrite(rel); // Windows may report parent changes before rename/audit completes.
   await atomicWrite(abs, serialized, stat?.mode ?? null);
+  invalidateSearch();
 
   const next = await fs.stat(abs);
   await audit({
@@ -3178,7 +3223,6 @@ function assertValidName(rawName) {
   const name = rawName.trim();
   if (!name || name === "." || name === "..") throw fail("INVALID_NAME", "invalid name");
   if (/[\\/:*?"<>|\x00-\x1f]/.test(name)) throw fail("INVALID_NAME", "name contains an illegal character");
-  if (name.endsWith(".")) throw fail("INVALID_NAME", "name must not end with a dot");
   if (WINDOWS_RESERVED.test(name)) throw fail("INVALID_NAME", "name is reserved by the system");
   if (name.length > 200) throw fail("INVALID_NAME", "name is too long");
   return name;
@@ -3211,6 +3255,7 @@ async function handleCreate(payload) {
   const isDirectory = Boolean(payload?.isDirectory);
   if (isDirectory) await fs.mkdir(childAbs);
   else await fs.writeFile(childAbs, "", { flag: "wx" });
+  invalidateSearch();
 
   await audit({ api: "fm.create", path: childRel, result: "ok" });
   invalidateGitSnapshots(); // 新文件立刻就该有「新增」徽标。
@@ -3231,6 +3276,7 @@ async function handleRename(payload) {
   if (await exists(nextAbs)) throw fail("EXISTS", "an entry with that name already exists");
 
   await fs.rename(source.abs, nextAbs);
+  invalidateSearch();
   await audit({ api: "fm.rename", path: `${source.rel} → ${nextRel}`, result: "ok" });
   invalidateGitSnapshots();
   noteSelfWrite(source.rel);
@@ -3278,6 +3324,8 @@ async function handleMove(payload) {
     // 跨卷：复制 + 删除。
     await fs.cp(source.abs, nextAbs, { recursive: true, errorOnExist: true, force: false });
     await fs.rm(source.abs, { recursive: true });
+  } finally {
+    invalidateSearch(); // Cross-volume moves can partially succeed.
   }
 
   await audit({ api: "fm.move", path: `${source.rel} → ${nextRel}`, result: "ok" });
@@ -3310,7 +3358,7 @@ async function handleDelete(payload) {
     throw fail("NOT_FOUND", "entry does not exist");
   }
 
-  await fs.rm(target.abs, { recursive: stat.isDirectory(), force: false });
+  await fs.rm(target.abs, { recursive: stat.isDirectory(), force: false }).finally(invalidateSearch);
 
   await audit({ api: "fm.delete", path: target.rel, result: "ok" });
   invalidateGitSnapshots();
@@ -3330,6 +3378,83 @@ function pruneSessions() {
   }
 }
 
+// A single watched scope, one published snapshot and at most one builder. Keep
+// directory order, not a flattened result: page breaks affect the DFS stack.
+const SEARCH_INDEX_TTL = 30000;
+const SEARCH_INDEX_ENTRIES = 150000;
+const SEARCH_INDEX_CHARS = 8000000;
+let searchIndex = null;
+let searchBuilder = null;
+
+function searchScope(root, payload) {
+  return JSON.stringify([root.path, root.projectId, root.workspacePath ?? root.roots?.map(r => r.path),
+    root.session ? [payload.sessionDirectory.sessionId] : null]);
+}
+
+function invalidateSearch() {
+  searchIndex = searchBuilder = null;
+  for (const [id, session] of searchSessions) {
+    if (session.index) searchSessions.delete(id);
+  }
+}
+
+function searchPathChanged(rel, eventType) {
+  searchBuilder = null;
+  if (!searchIndex) return;
+  // Never infer a rename pair from OS notifications. A rename in a tree,
+  // ambiguous path, rule change or a second dirty directory means rescan.
+  const parent = rel.slice(0, Math.max(0, rel.lastIndexOf("/")));
+  if (!rel || searchIndex.hasRules || !searchIndex.dirs.has(parent) ||
+      (eventType !== "change" && searchIndex.dirs.size !== 1) ||
+      (searchIndex.dirty !== undefined && searchIndex.dirty !== parent) ||
+      IGNORE_FILE_NAMES.includes(path.posix.basename(rel).toLowerCase())) return invalidateSearch();
+  searchIndex.dirty = parent;
+  for (const [id, session] of searchSessions) {
+    if (session.index) searchSessions.delete(id);
+  }
+}
+
+function indexEntry(index, rows, name, isDirectory, relative) {
+  index.chars += relative.length;
+  if (++index.count > SEARCH_INDEX_ENTRIES || index.chars > SEARCH_INDEX_CHARS) return false;
+  rows.push({ name, isDirectory, folded: relative.toLowerCase() });
+  return true;
+}
+
+// Re-enumerate one small leaf in its native order. No rule cache is needed:
+// encountering a directory or a rule file forces a normal budgeted traversal.
+async function repairSearchLeaf(index, rootPath) {
+  const dir = index.dirty;
+  const previous = index.dirs.get(dir);
+  if (previous.length > 4096 || previous.some(row => row.isDirectory)) return invalidateSearch();
+  index.dirty = undefined;
+  index.repairing = true;
+  const abs = path.join(rootPath, dir);
+  const real = await fs.realpath(abs).catch(() => null);
+  if (searchIndex !== index) return;
+  if (!real || path.relative(path.join(index.realRoot, dir), real)) return invalidateSearch();
+  const entries = await fs.readdir(abs, { withFileTypes: true }).catch(() => null);
+  if (searchIndex !== index) return;
+  if (!entries || entries.length > 4096 || index.dirty !== undefined) return invalidateSearch();
+  const rows = [];
+  const prefix = dir ? dir.length + 1 : 0;
+  index.count -= previous.length;
+  for (const row of previous) index.chars -= prefix + row.name.length;
+  for (const entry of entries) {
+    const relative = dir ? `${dir}/${entry.name}` : entry.name;
+    if (entry.name === '.git' || isDenied(relative, 'read')) continue;
+    if (entry.isDirectory() || IGNORE_FILE_NAMES.includes(entry.name.toLowerCase()) ||
+        !indexEntry(index, rows, entry.name, false, relative)) return invalidateSearch();
+  }
+  index.dirs.set(dir, rows);
+  index.repairing = false;
+}
+
+function freshIndex(index) {
+  const age = Date.now() - index.createdAt;
+  return age >= 0 && age < SEARCH_INDEX_TTL;
+}
+
 async function handleSearch(payload) {
   const root = await currentRoot();
   if (!root) throw fail("NO_WORKSPACE", "no project is open");
@@ -3340,9 +3465,13 @@ async function handleSearch(payload) {
 
   const cursor = typeof payload?.cursor === "string" ? payload.cursor : null;
   const limit = Math.min(Math.max(Number(payload?.limit) || MAX_SEARCH_MATCHES, 1), 200);
+  const scope = searchScope(root, payload);
+  const watched = prefs.watchFiles && watchSupported && watcher?.scope === scope;
+  if (!watched || (searchIndex && !freshIndex(searchIndex))) invalidateSearch();
+  if (searchIndex?.dirty !== undefined && !searchIndex.repairing) await repairSearchLeaf(searchIndex, rootPath);
 
   let session = cursor ? searchSessions.get(cursor) : null;
-  if (cursor && (!session || session.rootPath !== rootPath || session.needle !== query.toLowerCase())) {
+  if (cursor && (!session || session.busy || session.scope !== scope || session.needle !== query.toLowerCase())) {
     throw fail("WORKSPACE_CHANGED", "Search expired. Run the search again.");
   }
   if (!session) {
@@ -3351,15 +3480,22 @@ async function handleSearch(payload) {
     session = {
       id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
       createdAt: Date.now(),
-      rootPath,
+      scope,
+      index: searchIndex?.scope === scope && !searchIndex.repairing ? searchIndex : null,
       needle: query.toLowerCase(),
       stack: [{ dir: "", entries: null, index: 0, rules: [] }],
       scanned: 0,
     };
     searchSessions.set(session.id, session);
     pruneSessions();
+    if (watched && watcher?.scope === scope && !searchIndex) {
+      searchBuilder = { id: session.id, scope, createdAt: session.createdAt, dirs: new Map(), chars: 0, count: 0 };
+    }
   }
 
+  session.busy = true;
+  const builder = searchBuilder?.id === session.id ? searchBuilder : null;
+  const abandon = () => { if (builder === searchBuilder) searchBuilder = null; };
   const matches = [];
   const deadline = Date.now() + SEARCH_BUDGET_MS;
   const outOfBudget = () => matches.length >= limit || Date.now() > deadline;
@@ -3372,10 +3508,25 @@ async function handleSearch(payload) {
       const absDir = frame.dir
         ? path.join(rootPath, frame.dir.split("/").join(path.sep))
         : rootPath;
-      frame.rules = await rulesForDirectory(rootPath, frame.dir);
-      try {
+      if (session.index) {
+        frame.entries = session.index.dirs.get(frame.dir);
+      } else try {
+        // A queued directory may have become a junction since its parent was read.
+        if (!session.realRoot) session.realRoot = await fs.realpath(rootPath);
+        if (frame.dir && path.relative(path.join(session.realRoot, frame.dir), await fs.realpath(absDir))) {
+          abandon();
+          continue;
+        }
         frame.entries = await fs.readdir(absDir, { withFileTypes: true });
+        const local = await readIgnoreFile(rootPath, frame.dir, abandon, frame.entries);
+        if (local.length) frame.rules = frame.rules.concat(local);
+        if (builder && builder === searchBuilder) {
+          builder.realRoot = session.realRoot;
+          if (local.length) builder.hasRules = true;
+          builder.dirs.set(frame.dir, []);
+        }
       } catch {
+        abandon();
         frame.entries = [];
       }
       frame.index = 0;
@@ -3385,26 +3536,32 @@ async function handleSearch(payload) {
     // `pop()` 把刚压入的子帧弹掉，父帧则被反复重扫（死循环）。
     const children = [];
     while (frame.index < frame.entries.length) {
-      if (outOfBudget()) break;
+      // A hot directory has no filesystem work. Amortize the clock read, but
+      // keep the exact result limit and periodically yield for very wide folders.
+      if (matches.length >= limit || ((!session.index || (frame.index & 255) === 0) && Date.now() > deadline)) break;
 
       const dirent = frame.entries[frame.index];
       frame.index += 1;
+      if (session.index && !dirent.isDirectory && !dirent.folded.includes(session.needle)) {
+        session.scanned++;
+        continue;
+      }
 
       if (dirent.name === ".git") continue;
       const childRel = frame.dir ? `${frame.dir}/${dirent.name}` : dirent.name;
-      if (isDenied(childRel, "read")) continue;
-
-      const isDirectory = dirent.isDirectory();
-      if (frame.rules.length > 0 && matchesRules(childRel, isDirectory, frame.rules)) continue;
+      const isDirectory = session.index ? dirent.isDirectory : dirent.isDirectory() && !dirent.isSymbolicLink();
+      if (!session.index) {
+        if (isDenied(childRel, "read")) continue;
+        if (frame.rules.length && matchesRules(childRel, isDirectory, frame.rules)) continue;
+        if (builder && builder === searchBuilder &&
+            !indexEntry(builder, builder.dirs.get(frame.dir), dirent.name, isDirectory, childRel)) abandon();
+      }
 
       session.scanned += 1;
-      if (isDirectory && !dirent.isSymbolicLink()) {
-        children.push({ dir: childRel, entries: null, index: 0, rules: [] });
+      if (isDirectory) {
+        children.push({ dir: childRel, entries: null, index: 0, rules: frame.rules });
       }
-      if (
-        dirent.name.toLowerCase().includes(session.needle) ||
-        childRel.toLowerCase().includes(session.needle)
-      ) {
+      if (session.index ? (!isDirectory || dirent.folded.includes(session.needle)) : childRel.toLowerCase().includes(session.needle)) {
         matches.push({ name: dirent.name, path: childRel, isDirectory });
       }
     }
@@ -3416,9 +3573,20 @@ async function handleSearch(payload) {
     for (const child of children) session.stack.push(child);
   }
 
-  if ((await currentRoot())?.path !== rootPath) throw fail("WORKSPACE_CHANGED", "The search folder changed.");
+  const current = await currentRoot();
+  if (!current || searchScope(current, payload) !== scope || searchSessions.get(session.id) !== session) {
+    abandon();
+    throw fail("WORKSPACE_CHANGED", "The search folder changed.");
+  }
+  session.busy = false;
   const done = session.stack.length === 0;
-  if (done) searchSessions.delete(session.id);
+  if (done) {
+    searchSessions.delete(session.id);
+    if (builder && builder === searchBuilder) {
+      if (freshIndex(builder) && watcher?.scope === scope) searchIndex = builder;
+      searchBuilder = null;
+    }
+  }
 
   return {
     ok: true,
@@ -3945,6 +4113,7 @@ function sanitizePrefs(partial) {
     if (typeof partial.mdPreview === "boolean") next.mdPreview = partial.mdPreview;
     if (typeof partial.csvTable === "boolean") next.csvTable = partial.csvTable;
     if (typeof partial.wrapLines === "boolean") next.wrapLines = partial.wrapLines;
+    if (typeof partial.previewTabs === 'boolean') next.previewTabs = partial.previewTabs;
     if (typeof partial.jsonTree === "boolean") next.jsonTree = partial.jsonTree;
     // 表格每页行数：夹到 100–5000 并对齐到 100。视图的下拉框只提供几档固定值，
     // 这里不跟着枚举走（main.js 不该知道视图的选项表），夹紧就够了。
@@ -3988,7 +4157,7 @@ async function persistPrefs(payload) {
   let previous;
   if (touchesRoots) {
     const workspace = await pi.workspace.get().catch(() => null);
-    workspacePath = workspace?.path ? projectPrimaryRoot(workspace).path : null;
+    workspacePath = workspace?.path ?? null;
     if (payload.workspacePath !== undefined &&
         (typeof workspacePath !== "string" || typeof payload.workspacePath !== "string" || !samePath(payload.workspacePath, workspacePath))) {
       throw fail('WORKSPACE_CHANGED', 'The workspace changed before the folder selection was saved.');
@@ -3999,6 +4168,7 @@ async function persistPrefs(payload) {
 
   const next = sanitizePrefs(partial);
   await pi.plugin.setSettings({ fmPrefs: next });
+  if (prefs.watchFiles !== next.watchFiles) invalidateSearch();
   prefs = next;
 
   const rootSwitched = Boolean(key && (prefs.projectRoots ?? {})[key] !== previous);
@@ -4012,7 +4182,9 @@ async function persistPrefs(payload) {
 }
 
 async function handleHello(workspace) {
-  // The project identity is separate from the browse root selected in preferences.
+  // 组形状（主根）+ 偏好。这里**不是**当前基点：视图按 workspace.get 的同一形状
+  // 认这个字段，基点由 prefs.projectRoots 推导（两条投递路径形状一致，
+  // 「r:<主根路径>」这个记忆键才是稳的）。
   const root = await projectGroup(workspace);
   return {
     ok: true,
@@ -4062,6 +4234,7 @@ async function handleLinkOpen(payload) {
 
 const CHANNELS = {
   "fm.list": handleList,
+  "fm.listGit": handleListGit,
   "fm.read": handleRead,
   "fm.write": handleWrite,
   "fm.create": handleCreate,
@@ -4111,11 +4284,12 @@ async function onPanelInvoke(channel, payload) {
         throw fail("WORKSPACE_CHANGED", "The active session directory changed.");
       }
       if (channel.startsWith("fm.git.")) throw staleGit();
-      return await requestRoot.run({ path: directory.path, name: path.basename(directory.path), session: true }, () => handler(payload));
+      return await requestRoot.run({ path: directory.path, name: path.basename(directory.path), session: true,
+        projectId: workspace?.projectId, workspacePath: workspace?.path }, () => handler(payload));
     }
     if (payload?.workspacePath !== undefined &&
         (typeof workspace?.path !== "string" || typeof payload.workspacePath !== "string" ||
-          !samePath(payload.workspacePath, projectPrimaryRoot(workspace).path))) {
+          !samePath(payload.workspacePath, workspace.path))) {
       throw fail("WORKSPACE_CHANGED", "The workspace changed while the file was loading");
     }
     if (isRemoteWorkspace(workspace) && channel !== "fm.link.open") {
@@ -4208,7 +4382,7 @@ async function onContextCardItems(input, options) {
   let history;
   try {
     history = await CHANNELS["fm.git.history"]({
-      workspacePath: projectPrimaryRoot(ws).path,
+      workspacePath: ws.path,
       projectId: ws.projectId,
       rootPath: root.path,
       limit: HISTORY_CARD_ROWS,
@@ -4261,6 +4435,7 @@ async function onLoad() {
 async function onUnload() {
   gitViewEpoch = undefined;
   for (const cursor of listSessions.keys()) releaseListing(cursor);
+  for (const id of listingTickets.keys()) releaseTicket(id);
   searchSessions.clear();
   for (const key of [...sqliteHandles.keys()]) closeSqliteHandle(key);
   invalidateGitSnapshots();

@@ -26,15 +26,19 @@ use crate::workspace::{
     resolve_tool_path_with_external, simple_canonicalize, ContainedRoots, ToolRoot,
 };
 
+mod bash_capture;
+use bash_capture::CapturedOutput;
 mod bash_launch;
 pub(crate) use bash_launch::spawn_bash_runner;
 use bash_launch::tool_bash;
 #[cfg(test)]
 mod file_lease_tests;
-mod grep_rg;
 pub mod hashline;
 pub mod ignore_rules;
 mod image_dimensions;
+#[cfg(test)]
+mod native_text_tests;
+pub(crate) mod plugin_agent;
 #[cfg(any(unix, test))]
 mod process_group;
 pub mod shell;
@@ -552,7 +556,14 @@ pub async fn run_internal_tool_runner() -> Result<i32> {
     if let Some(scratch_dir) = config.scratch_dir.as_deref() {
         command.env("PI_SCRATCH_DIR", scratch_dir);
     }
-    if let Some(path) = config.env_path.as_deref() {
+    // A bundled bash ships its coreutils in the same `usr/bin`; without that
+    // directory on the child PATH a command like `cat` fails on a machine with
+    // no system Git (ADR 0458). A system bash already has its tools on PATH.
+    let path = match shell::bundled_bash_bin_dir(&config.program) {
+        Some(dir) => Some(shell::prepend_path(config.env_path.as_deref(), &dir)),
+        None => config.env_path.clone(),
+    };
+    if let Some(path) = path.as_deref() {
         command.env("PATH", path);
     }
     for (name, value) in &config.extra_env {
@@ -798,19 +809,37 @@ fn truncate_with_spill(
     budget: OutputBudget,
     scratch: Option<&Path>,
     label: &str,
+    omission: Option<&str>,
 ) -> (String, bool) {
-    if fits(text, budget) {
+    if omission.is_none() && fits(text, budget) {
         return (text.to_string(), false);
     }
     let spilled = spill_output(scratch, label, text);
-    (truncate_to(text, budget, spilled.as_deref()), true)
+    (
+        truncate_to(text, budget, spilled.as_deref(), omission),
+        true,
+    )
 }
 
-fn truncate_to(text: &str, budget: OutputBudget, spilled: Option<&Path>) -> String {
+fn truncate_to(
+    text: &str,
+    budget: OutputBudget,
+    spilled: Option<&Path>,
+    omission: Option<&str>,
+) -> String {
     let lines: Vec<&str> = text.lines().collect();
+    let mut end = lines.len();
     let window: &[&str] = match budget.direction {
         Direction::Head => &lines[..lines.len().min(budget.max_lines)],
-        Direction::Tail => &lines[lines.len().saturating_sub(budget.max_lines)..],
+        Direction::Tail => {
+            // Otherwise blank lines can be the only complete lines that fit,
+            // suppressing the single-line fallback for a long diagnostic.
+            end = lines
+                .iter()
+                .rposition(|line| !line.trim().is_empty())
+                .map_or(lines.len(), |index| index + 1);
+            &lines[end.saturating_sub(budget.max_lines)..end]
+        }
     };
 
     let mut kept: Vec<&str> = Vec::new();
@@ -842,7 +871,7 @@ fn truncate_to(text: &str, budget: OutputBudget, spilled: Option<&Path>) -> Stri
 
     // A single line longer than the entire budget (minified bundle, `tr`-style
     // one-shot output) fits no complete line, and returning nothing at all
-    // would be worse than returning a prefix of it.
+    // would be worse than returning a prefix or suffix of it.
     if kept.is_empty() {
         if let Some(line) = match budget.direction {
             Direction::Head => window.first(),
@@ -857,12 +886,21 @@ fn truncate_to(text: &str, budget: OutputBudget, spilled: Option<&Path>) -> Stri
         }
     }
 
+    let copy = if omission.is_some() {
+        "Partial"
+    } else {
+        "Full"
+    };
     let hint = match spilled {
         Some(path) => format!(
-            " Full output saved to {} — Grep it, or Read it with offset/limit.",
+            " {copy} output saved to {} — Grep it, or Read it with offset/limit.",
             path.display()
         ),
         None => " Narrow the request to see more.".to_string(),
+    };
+    let hint = match omission {
+        Some(note) => format!(" {note}{hint}"),
+        None => hint,
     };
     let marker = match single_line_clip {
         Some(bytes) => format!(
@@ -877,18 +915,22 @@ fn truncate_to(text: &str, budget: OutputBudget, spilled: Option<&Path>) -> Stri
             .unwrap_or(0),
             hint
         ),
-        None => format!(
-            "[truncated: kept the {} {} of {} lines; limit {} lines / {}KB.{}]",
-            match budget.direction {
-                Direction::Head => "first",
-                Direction::Tail => "last",
-            },
-            kept.len(),
-            lines.len(),
-            budget.max_lines,
-            budget.max_bytes / 1024,
-            hint
-        ),
+        None => {
+            let count = kept.len();
+            let range = match budget.direction {
+                Direction::Head => format!("the first {count}"),
+                Direction::Tail if end == lines.len() => format!("the last {count}"),
+                Direction::Tail if count == 1 => format!("line {end}"),
+                Direction::Tail => format!("lines {}-{end}", end - count + 1),
+            };
+            format!(
+                "[truncated: kept {range} of {} lines; limit {} lines / {}KB.{}]",
+                lines.len(),
+                budget.max_lines,
+                budget.max_bytes / 1024,
+                hint
+            )
+        }
     };
 
     let body = kept.join("\n");
@@ -1113,7 +1155,9 @@ impl<R: BufRead> LineReader<R> {
         if buf.last() == Some(&b'\r') {
             buf.pop();
         }
-        let text = String::from_utf8_lossy(&buf).into_owned();
+        // A child that never chose an encoding writes the ANSI code page, and a
+        // per-line lossy decode answered one replacement character per byte.
+        let text = native_text::decode_native_text(&buf);
         let (text, char_clipped) = clip_chars(text, max_chars);
         Ok(Some(ScannedLine {
             text,
@@ -1274,9 +1318,11 @@ async fn run_file_tool(
     let tool_name = tool_name.to_string();
     let args = args.clone();
     let hashline = hashline.map(|ctx| (ctx.session_id.to_string(), ctx.store.clone()));
-    #[cfg(test)]
-    let test_rg = grep_rg::current_test_rg();
+    // The RPC cancellation branch drops this future. Let blocking scans
+    // observe that drop without releasing the file lease early.
+    let (lifetime, _guard) = oneshot::channel::<()>();
     tokio::task::spawn_blocking(move || {
+        let cancelled = || lifetime.is_closed();
         // Dropping the transport future does not stop this closure. It must
         // retain the lease until the actual filesystem body has returned.
         let _file_lease = lease;
@@ -1296,10 +1342,6 @@ async fn run_file_tool(
                 )
                 .map_err(|e| hashline::ToolError::new("TOOL_FAILED", e))?;
         }
-        // The test rg override is thread-local; carry it onto the blocking
-        // thread for the duration of the body.
-        #[cfg(test)]
-        let _test_rg = test_rg.map(grep_rg::install_test_rg);
         let hashline = hashline.as_ref().map(|(id, store)| HashlineContext {
             session_id: id,
             store,
@@ -1307,11 +1349,25 @@ async fn run_file_tool(
         let (workspace, roots, hashline) = (workspace.as_deref(), &roots, hashline.as_ref());
         let args = &args;
         match tool_name.as_str() {
-            "Read" => tool_read(workspace, roots, args, allow_external_paths, hashline)
-                .map_err(Into::into),
+            "Read" => tool_read(
+                workspace,
+                roots,
+                args,
+                allow_external_paths,
+                hashline,
+                &cancelled,
+            )
+            .map_err(Into::into),
             "Glob" => tool_glob(workspace, roots, args, allow_external_paths).map_err(Into::into),
-            "Grep" => tool_grep(workspace, roots, args, allow_external_paths, hashline)
-                .map_err(Into::into),
+            "Grep" => tool_grep(
+                workspace,
+                roots,
+                args,
+                allow_external_paths,
+                hashline,
+                &cancelled,
+            )
+            .map_err(Into::into),
             "Write" => tool_write(
                 workspace,
                 roots,
@@ -1657,6 +1713,7 @@ fn tool_read(
     args: &Value,
     allow_external_paths: bool,
     hashline: Option<&HashlineContext<'_>>,
+    cancelled: &dyn Fn() -> bool,
 ) -> Result<Value, (String, String)> {
     let root = require_workspace(workspace)?;
     let path = args
@@ -1719,40 +1776,24 @@ fn tool_read(
         }
     }
 
-    let bytes = std::fs::read(&resolved).map_err(|e| {
-        if e.kind() == std::io::ErrorKind::NotFound {
-            ("FILE_NOT_FOUND".into(), format!("File not found: {path}"))
-        } else {
-            ("TOOL_FAILED".into(), format!("read failed: {e}"))
-        }
-    })?;
-    if hashline::looks_binary_bytes(&bytes) {
-        return Err((
-            "TOOL_BINARY_CONTENT".into(),
-            format!("{display} looks like binary content and was not read as text"),
-        ));
-    }
-
-    let file = hashline::normalize_file(&bytes);
-    let tag = hashline::tag_of_lf_text(&file.text);
-    let total_line_count = hashline::split_lines(&file.text).len();
-    let window = hashline::format_read_window(
-        &display,
-        &file,
-        &tag,
-        offset,
-        limit,
-        MAX_LINE_CHARS,
-        BUDGET_SEARCH.max_bytes,
-    );
-    hashline::record_read(
-        hashline,
-        &hashline::canonical_key(&resolved),
-        &file,
-        &tag,
-        window.seen_lines.clone(),
-    );
-
+    let window = hashline::read_window(hashline, &resolved, &display, offset, limit, cancelled)
+        .map_err(|e| {
+            if cancelled() {
+                ("TOOL_ABORTED".into(), "tool aborted".into())
+            } else if e.kind() == std::io::ErrorKind::NotFound {
+                ("FILE_NOT_FOUND".into(), format!("File not found: {path}"))
+            } else {
+                ("TOOL_FAILED".into(), format!("read failed: {e}"))
+            }
+        })?
+        .ok_or_else(|| {
+            (
+                "TOOL_BINARY_CONTENT".to_string(),
+                format!("{display} looks like binary content and was not read as text"),
+            )
+        })?;
+    let total_line_count = window.total;
+    let tag = window.tag;
     let mut notes: Vec<String> = Vec::new();
     if window.line_count == 0 && offset > 0 {
         notes.push(format!(
@@ -1789,7 +1830,7 @@ fn tool_read(
         "offset": offset,
         "lineCount": window.line_count,
         "totalLines": total_line_count,
-        "fileBytes": meta.len(),
+        "fileBytes": window.file_bytes,
     });
     if !notes.is_empty() {
         out["notice"] = json!(notes.join("; "));
@@ -2338,6 +2379,7 @@ fn tool_grep(
     args: &Value,
     allow_external_paths: bool,
     hashline: Option<&HashlineContext<'_>>,
+    cancelled: &dyn Fn() -> bool,
 ) -> Result<Value, (String, String)> {
     let root = require_workspace(workspace)?;
     let pattern = args
@@ -2383,15 +2425,6 @@ fn tool_grep(
         .map(|v| v.min(BUDGET_SEARCH.max_lines as u64) as usize)
         .filter(|v| *v > 0)
         .unwrap_or(GREP_DEFAULT_HEAD_LIMIT);
-    let include_pattern = args
-        .get("include")
-        .and_then(|v| v.as_str())
-        .map(str::trim)
-        .filter(|p| !p.is_empty());
-    let case_insensitive = args
-        .get("caseInsensitive")
-        .and_then(|v| v.as_bool())
-        .unwrap_or(false);
 
     let ignore_root = if root_kind == ToolRoot::Workspace {
         root
@@ -2399,31 +2432,8 @@ fn tool_grep(
         search_dir.as_path()
     };
 
-    // Prefer a system `rg` when one is installed (Codex's search default).
-    // The result shape, budgets, newest-first order, and scoped-ignore rule
-    // stay host-defined; a missing or failing binary falls through.
-    if let Some(value) = grep_rg::try_system_rg(grep_rg::SystemGrep {
-        pattern,
-        search_dir: &search_dir,
-        workspace_root: root,
-        ignore_root,
-        root_kind,
-        scoped,
-        include: include_pattern,
-        mode,
-        case_insensitive,
-        head_limit,
-    }) {
-        return Ok(mint_grep_tags(
-            root,
-            roots,
-            allow_external_paths,
-            mode,
-            value,
-            hashline,
-        ));
-    }
-
+    // Search runs in-process (ADR 0470): no child `rg` is spawned, so Grep
+    // never trips endpoint protection and has no external crate to miss.
     let (files, mut truncated) = candidate_files(
         &search_dir,
         ignore_root,
@@ -2509,6 +2519,7 @@ fn tool_grep(
             truncated,
         ),
         hashline,
+        cancelled,
     ))
 }
 
@@ -2564,58 +2575,36 @@ fn mint_grep_tags(
     mode: &str,
     out: Value,
     hashline: Option<&HashlineContext<'_>>,
+    cancelled: &dyn Fn() -> bool,
 ) -> Value {
     use std::collections::BTreeMap;
-    let mut per_file: BTreeMap<String, Option<Vec<u64>>> = BTreeMap::new();
-    match mode {
-        "content" => {
-            if let Some(matches) = out.get("matches").and_then(|v| v.as_array()) {
-                for hit in matches {
-                    let Some(path) = hit.get("path").and_then(|v| v.as_str()) else {
-                        continue;
-                    };
-                    let line = hit.get("line").and_then(|v| v.as_u64());
-                    let entry = per_file
-                        .entry(path.to_string())
-                        .or_insert_with(|| Some(Vec::new()));
-                    if let (Some(list), Some(line)) = (entry.as_mut(), line) {
-                        list.push(line);
-                    }
-                }
-            }
+    let mut per_file: BTreeMap<&str, BTreeMap<usize, &str>> = BTreeMap::new();
+    let key = match mode {
+        "content" => "matches",
+        "count" => "counts",
+        _ => "files",
+    };
+    for row in out[key].as_array().into_iter().flatten() {
+        let Some(path) = row.as_str().or_else(|| row["path"].as_str()) else {
+            continue;
+        };
+        let hits = per_file.entry(path).or_default();
+        if let (Some(line), Some(text)) = (row["line"].as_u64(), row["text"].as_str()) {
+            hits.insert(line as usize, text);
         }
-        "filesWithMatches" => {
-            if let Some(files) = out.get("files").and_then(|v| v.as_array()) {
-                for file in files {
-                    if let Some(path) = file.as_str() {
-                        per_file.insert(path.to_string(), Some(Vec::new()));
-                    }
-                }
-            }
-        }
-        "count" => {
-            if let Some(counts) = out.get("counts").and_then(|v| v.as_array()) {
-                for row in counts {
-                    if let Some(path) = row.get("path").and_then(|v| v.as_str()) {
-                        per_file.insert(path.to_string(), Some(Vec::new()));
-                    }
-                }
-            }
-        }
-        _ => {}
     }
     let mut tags = serde_json::Map::new();
-    for (display, lines) in per_file {
+    for (display, hits) in per_file {
+        if cancelled() {
+            break;
+        }
         let Ok((resolved, _)) =
-            resolve_tool_path_with_external(root, roots, &display, allow_external_paths)
+            resolve_tool_path_with_external(root, roots, display, allow_external_paths)
         else {
             continue;
         };
-        let matched = lines.as_deref();
-        if let Some((path, tag)) =
-            hashline::record_grep_file(hashline, &resolved, &display, matched)
-        {
-            tags.insert(path, json!(tag));
+        if let Some(tag) = hashline::record_grep_file(hashline, &resolved, hits, cancelled) {
+            tags.insert(display.to_owned(), json!(tag));
         }
     }
     hashline::attach_tags(out, tags)
@@ -2689,95 +2678,6 @@ impl Utf8Decoder {
         let output = String::from_utf8_lossy(&self.pending).to_string();
         self.pending.clear();
         output
-    }
-}
-
-#[derive(Debug, Default)]
-struct CapturedOutput {
-    bytes: Vec<u8>,
-    decoder: Utf8Decoder,
-    retained_lines: usize,
-    omitted_bytes: u64,
-    omitted_lines: u64,
-    truncated: bool,
-}
-
-impl CapturedOutput {
-    fn push(&mut self, bytes: &[u8]) -> String {
-        let decoded = self.decoder.push(bytes);
-        self.retain(&decoded);
-        decoded
-    }
-
-    fn finish(&mut self) -> String {
-        let decoded = self.decoder.finish();
-        self.retain(&decoded);
-        decoded
-    }
-
-    fn retain(&mut self, text: &str) {
-        if text.is_empty() {
-            return;
-        }
-        if self.truncated && self.bytes.len() >= CAPTURE_MAX_BYTES {
-            self.note_omitted(text);
-            return;
-        }
-
-        let mut text_end = text.len();
-        let mut lines = self.retained_lines;
-        if lines >= CAPTURE_MAX_LINES {
-            text_end = 0;
-        } else {
-            for (index, character) in text.char_indices() {
-                if character == '\n' {
-                    lines += 1;
-                    if lines >= CAPTURE_MAX_LINES {
-                        text_end = index + character.len_utf8();
-                        break;
-                    }
-                }
-            }
-        }
-
-        let capacity = CAPTURE_MAX_BYTES.saturating_sub(self.bytes.len());
-        let mut byte_end = text_end.min(capacity);
-        while byte_end > 0 && !text.is_char_boundary(byte_end) {
-            byte_end -= 1;
-        }
-        self.bytes
-            .extend_from_slice(text.as_bytes().get(..byte_end).unwrap_or_default());
-        self.retained_lines += text[..byte_end]
-            .bytes()
-            .filter(|byte| *byte == b'\n')
-            .count();
-
-        if byte_end < text.len() {
-            self.truncated = true;
-            self.note_omitted(&text[byte_end..]);
-        }
-    }
-
-    fn note_omitted(&mut self, text: &str) {
-        self.omitted_bytes = self.omitted_bytes.saturating_add(text.len() as u64);
-        self.omitted_lines = self.omitted_lines.saturating_add(
-            text.bytes().filter(|byte| *byte == b'\n').count() as u64
-                + u64::from(!text.is_empty() && !text.ends_with('\n')),
-        );
-    }
-
-    fn result(&self) -> (String, bool) {
-        let mut text = String::from_utf8_lossy(&self.bytes).to_string();
-        if self.truncated {
-            text.push_str(&format!(
-                "\n\n[truncated: output exceeded {}KB or {} lines; omitted {} bytes and {} lines]",
-                CAPTURE_MAX_BYTES / 1024,
-                CAPTURE_MAX_LINES,
-                self.omitted_bytes,
-                self.omitted_lines
-            ));
-        }
-        (text, self.truncated)
     }
 }
 
@@ -3005,7 +2905,11 @@ pub(crate) async fn spawn_tool_runner(
         if let Some(scratch_dir) = config.scratch_dir.as_deref() {
             command.env("PI_SCRATCH_DIR", scratch_dir);
         }
-        if let Some(path) = config.env_path.as_deref() {
+        let path = match shell::bundled_bash_bin_dir(&config.program) {
+            Some(dir) => Some(shell::prepend_path(config.env_path.as_deref(), &dir)),
+            None => config.env_path.clone(),
+        };
+        if let Some(path) = path.as_deref() {
             command.env("PATH", path);
         }
         for (name, value) in &config.extra_env {
@@ -3221,8 +3125,8 @@ async fn run_foreground_bash(
     let mut job: Option<BackgroundTask> = None;
     let mut background_stop = None;
     let mut cancellation = options.cancellation.clone();
-    let mut stdout = CapturedOutput::default();
-    let mut stderr = CapturedOutput::default();
+    let mut stdout = CapturedOutput::new(BUDGET_SHELL);
+    let mut stderr = CapturedOutput::new(BUDGET_SHELL_ERR);
     let mut notifier = OutputNotifier::new(&options);
     let mut output_tick = tokio::time::interval(OUTPUT_NOTIFICATION_INTERVAL);
     let mut output_closed = false;
@@ -3254,10 +3158,9 @@ async fn run_foreground_bash(
             _ = &mut initial_wait, if may_yield => {
                 may_yield = false;
                 let Some(state) = options.app_state.as_ref() else { continue };
-                let Some(early) = early.take() else { continue };
                 match crate::background_tasks::yielded::register_yielded_task(
                     state, &options.session_id, &command, &options.command_shell_id,
-                    started_at, cancellation.as_ref(), [stdout.result(), stderr.result()],
+                    started_at, cancellation.as_ref(), [stdout.snapshot(), stderr.snapshot()],
                     options.continuation_turn_id.as_deref(),
                 ).await {
                     Ok(Some((task, stop_rx, result))) => {
@@ -3269,7 +3172,13 @@ async fn run_foreground_bash(
                         job = Some(task);
                         notifier.finish();
                         notifier.tx = None;
-                        let _ = early.send(result);
+                        // Consume the handoff sender only once the job is really
+                        // published. Dropping it while the command keeps running
+                        // resolves the oneshot, and polling that resolved receiver
+                        // again panics with "called after complete".
+                        if let Some(sender) = early.take() {
+                            let _ = sender.send(result);
+                        }
                         tokio::task::yield_now().await;
                     }
                     Ok(None) => {}
@@ -3335,7 +3244,7 @@ async fn run_foreground_bash(
     }
 
     let was_stopped = matches!(stop, BashStop::Aborted);
-    let result = finish_foreground_bash(
+    let mut result = finish_foreground_bash(
         stop,
         timeout_ms,
         stdout,
@@ -3344,15 +3253,7 @@ async fn run_foreground_bash(
         &options.command_shell_id,
     );
     if let Some(capture) = artifact_capture {
-        use crate::session_artifacts::Outcome;
-        let outcome = match &result {
-            Ok(value) if value["exitCode"] == 0 => Outcome::Completed,
-            Err((code, _)) if code == "TOOL_TIMEOUT" || was_stopped => Outcome::Stopped,
-            _ => Outcome::Failed,
-        };
-        capture
-            .finish(job.as_ref().map(|task| task.id.clone()), outcome)
-            .await;
+        bash_launch::settle_outputs(capture, job.as_ref(), &mut result, was_stopped).await;
     }
     if let Some(job) = job {
         let (state, exit_code, error) = match &result {
@@ -3404,30 +3305,8 @@ fn finish_foreground_bash(
             let status = waited
                 .map_err(|error| ("TOOL_FAILED".into(), format!("bash wait failed: {error}")))?
                 .map_err(|error| ("TOOL_FAILED".into(), format!("bash failed: {error}")))?;
-            let (stdout, stream_trunc_out) = stdout.result();
-            let (stderr, stream_trunc_err) = stderr.result();
-            if let Some(error) = stderr
-                .split_once(INTERNAL_RUNNER_ERROR_PREFIX)
-                .and_then(|(_, value)| value.lines().next())
-            {
-                if let Some((code, message)) = error.split_once('\t') {
-                    return Err((code.to_string(), message.to_string()));
-                }
-            }
-            // The streaming capture above bounds what the host holds in memory;
-            // these budgets bound what reaches the model's context, which is far
-            // smaller. stderr keeps its tail because a failing command's
-            // actionable message is the last thing it prints, and the
-            // over-budget copy spills to scratch so the marker can name a real
-            // file to Grep instead of just apologizing. The runner-error probe
-            // runs first: the marker must be found before the tail budget can
-            // cut it away.
-            let (stdout, budget_trunc_out) =
-                truncate_with_spill(&stdout, BUDGET_SHELL, scratch, "bash-stdout");
-            let (stderr, budget_trunc_err) =
-                truncate_with_spill(&stderr, BUDGET_SHELL_ERR, scratch, "bash-stderr");
-            let trunc_out = stream_trunc_out || budget_trunc_out;
-            let trunc_err = stream_trunc_err || budget_trunc_err;
+            let (stderr, trunc_err) = stderr.preview(scratch, "bash-stderr")?;
+            let (stdout, trunc_out) = stdout.preview(scratch, "bash-stdout")?;
             Ok(json!({
                 "exitCode": status.code(),
                 "stdout": stdout,
@@ -3863,15 +3742,22 @@ mod tests {
         let _ = sibling.wait();
     }
 
+    #[cfg(windows)]
+    fn posix_default_shell_available() -> bool {
+        shell::resolve_shell(shell::GIT_BASH_ID).is_ok()
+    }
+
     #[tokio::test]
     async fn bash_large_output_does_not_deadlock() {
         // >64KB (OS pipe buffer) must not deadlock the child; reader tasks
         // drain concurrently with wait(). Single line under BUDGET_SHELL so
         // full drainage is observable in the returned stdout.
-        let dir = tempfile::tempdir().unwrap();
         #[cfg(windows)]
-        let command = "[Console]::Out.Write('a' * 80000)";
-        #[cfg(not(windows))]
+        if !posix_default_shell_available() {
+            eprintln!("git-bash is not installed; skipping the large output test");
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
         let command = "head -c 80000 /dev/zero | tr '\\0' 'a'";
         let result = execute_tool(
             Some(dir.path()),
@@ -3889,10 +3775,12 @@ mod tests {
 
     #[tokio::test]
     async fn bash_nonzero_exit_preserves_output_and_marks_failure() {
-        let dir = tempfile::tempdir().unwrap();
         #[cfg(windows)]
-        let command = "[Console]::Error.Write('diagnostic'); exit 7";
-        #[cfg(not(windows))]
+        if !posix_default_shell_available() {
+            eprintln!("git-bash is not installed; skipping the nonzero exit test");
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
         let command = "printf 'diagnostic' >&2; exit 7";
         let result = execute_tool(
             Some(dir.path()),
@@ -3916,10 +3804,12 @@ mod tests {
         // foreground Bash command that exits 0 comes back as a successful
         // result. The release-failure handling on this path (tracing::warn,
         // c38a1999) must not change what the user sees for a normal command.
-        let dir = tempfile::tempdir().unwrap();
         #[cfg(windows)]
-        let command = "Write-Output foreground-ok";
-        #[cfg(not(windows))]
+        if !posix_default_shell_available() {
+            eprintln!("git-bash is not installed; skipping the normal exit test");
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
         let command = "echo foreground-ok";
         let result = execute_tool(
             Some(dir.path()),
@@ -3935,7 +3825,7 @@ mod tests {
         assert_eq!(result.error_code, None);
         assert_eq!(result.content["exitCode"].as_i64(), Some(0));
         #[cfg(windows)]
-        let expected = Some("foreground-ok\r\n");
+        let expected = Some("foreground-ok\n");
         #[cfg(not(windows))]
         let expected = Some("foreground-ok\n");
         assert_eq!(result.content["stdout"].as_str(), expected);
@@ -3943,13 +3833,15 @@ mod tests {
 
     #[tokio::test]
     async fn bash_over_budget_output_spills_to_scratch() {
+        #[cfg(windows)]
+        if !posix_default_shell_available() {
+            eprintln!("git-bash is not installed; skipping the spill test");
+            return;
+        }
         let ws = tempfile::tempdir().unwrap();
         let data = tempfile::tempdir().unwrap();
         let scratch = data.path().join("scratch/session-spill");
         let lines = BUDGET_SHELL.max_lines + 500;
-        #[cfg(windows)]
-        let command = format!("1..{lines} | ForEach-Object {{ [Console]::Out.WriteLine($_) }}");
-        #[cfg(not(windows))]
         let command = format!("seq 1 {lines}");
         let result = execute_tool(
             Some(ws.path()),
@@ -3983,15 +3875,57 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn bash_stderr_survives_capture_and_later_stdout() {
+        let ws = tempfile::tempdir().unwrap();
+        let scratch = tempfile::tempdir().unwrap();
+        let command = crate::tools::shell::test_command_for_default_shell(
+            "[Console]::Error.WriteLine(('x' * 614400) + 'FINAL_ERROR'); [Console]::Out.Write('START' + ('y' * 614400)); exit 1",
+            "head -c 614400 /dev/zero | tr '\\0' x >&2; echo FINAL_ERROR >&2; printf START; head -c 614400 /dev/zero | tr '\\0' y; exit 1",
+        );
+        let result = execute_tool(
+            Some(ws.path()),
+            Some(scratch.path()),
+            "Bash",
+            &serde_json::json!({ "command": command }),
+            30_000,
+        )
+        .await;
+        assert_eq!(result.content["exitCode"], 1);
+        assert_eq!(result.content["truncated"], true);
+        let stderr = result.content["stderr"].as_str().unwrap();
+        let stdout = result.content["stdout"].as_str().unwrap();
+        assert!(stderr.trim_end().ends_with("FINAL_ERROR"));
+        assert!(stdout.starts_with("START"));
+        for stream in [stdout, stderr] {
+            assert!(!stream.contains("Full output saved"));
+        }
+        let spills = std::fs::read_dir(scratch.path().join("tool-output")).unwrap();
+        let mut count = 0;
+        for entry in spills {
+            let path = entry.unwrap().path();
+            let text = std::fs::read_to_string(&path).unwrap();
+            assert!(text.len() <= SPILL_MAX_BYTES);
+            if stderr.contains(&path.display().to_string()) {
+                assert!(text.trim_end().ends_with("FINAL_ERROR"));
+            } else {
+                assert!(stdout.contains(&path.display().to_string()));
+                assert!(text.starts_with("START"));
+            }
+            count += 1;
+        }
+        assert_eq!(count, 2);
+    }
+
+    #[tokio::test]
     async fn bash_stderr_keeps_the_tail() {
         // A failing command's actionable message is its last line.
+        #[cfg(windows)]
+        if !posix_default_shell_available() {
+            eprintln!("git-bash is not installed; skipping the stderr tail test");
+            return;
+        }
         let ws = tempfile::tempdir().unwrap();
         let lines = BUDGET_SHELL_ERR.max_lines + 200;
-        #[cfg(windows)]
-        let command = format!(
-            "1..{lines} | ForEach-Object {{ [Console]::Error.WriteLine($_) }}; [Console]::Error.WriteLine('error: the real problem'); exit 2"
-        );
-        #[cfg(not(windows))]
         let command = format!("seq 1 {lines} >&2; printf 'error: the real problem\\n' >&2; exit 2");
         let result = execute_tool(
             Some(ws.path()),
@@ -4018,7 +3952,7 @@ mod tests {
         // Minified bundles are one enormous line: keeping nothing would be
         // worse than keeping a clipped prefix.
         let text = "x".repeat(BUDGET_SEARCH.max_bytes * 2);
-        let (out, truncated) = truncate_with_spill(&text, BUDGET_SEARCH, None, "test");
+        let (out, truncated) = truncate_with_spill(&text, BUDGET_SEARCH, None, "test", None);
         assert!(truncated);
         assert!(out.starts_with(&"x".repeat(1000)));
         assert!(out.contains("no complete line fits"));
@@ -4920,145 +4854,6 @@ mod tests {
             .contains("headLimit"));
     }
 
-    fn write_fake_rg(dir: &std::path::Path, script: &str) -> std::path::PathBuf {
-        #[cfg(windows)]
-        {
-            let path = dir.join("rg.cmd");
-            std::fs::write(&path, script.replace('\n', "\r\n")).unwrap();
-            path
-        }
-        #[cfg(not(windows))]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let path = dir.join("rg");
-            std::fs::write(&path, format!("#!/bin/sh\n{script}")).unwrap();
-            let mut perms = std::fs::metadata(&path).unwrap().permissions();
-            perms.set_mode(0o755);
-            std::fs::set_permissions(&path, perms).unwrap();
-            path
-        }
-    }
-
-    #[tokio::test]
-    async fn grep_uses_injected_rg_when_present() {
-        let dir = tempfile::tempdir().unwrap();
-        std::fs::write(dir.path().join("a.txt"), "needle in workspace\n").unwrap();
-        let fake_dir = tempfile::tempdir().unwrap();
-        let rg = write_fake_rg(
-            fake_dir.path(),
-            if cfg!(windows) {
-                "@echo off\necho {\"type\":\"match\",\"data\":{\"path\":{\"text\":\"from-rg.txt\"},\"line_number\":1,\"lines\":{\"text\":\"hello from rg\"}}}\nexit /b 0\n"
-            } else {
-                "printf '%s\\n' '{\"type\":\"match\",\"data\":{\"path\":{\"text\":\"from-rg.txt\"},\"line_number\":1,\"lines\":{\"text\":\"hello from rg\"}}}'\n"
-            },
-        );
-        let _guard = grep_rg::install_test_rg(rg);
-        let result = execute_tool(
-            Some(dir.path()),
-            None,
-            "Grep",
-            &serde_json::json!({ "pattern": "needle" }),
-            5_000,
-        )
-        .await;
-        assert!(result.ok, "grep failed: {:?}", result.content);
-        assert_eq!(result.content["count"].as_u64(), Some(1));
-        assert_eq!(
-            result.content["matches"][0]["path"].as_str(),
-            Some("from-rg.txt")
-        );
-        assert_eq!(
-            result.content["matches"][0]["text"].as_str(),
-            Some("hello from rg")
-        );
-    }
-
-    #[tokio::test]
-    async fn grep_falls_back_when_rg_exits_with_error() {
-        let dir = tempfile::tempdir().unwrap();
-        std::fs::write(dir.path().join("a.txt"), "needle in workspace\n").unwrap();
-        let fake_dir = tempfile::tempdir().unwrap();
-        let rg = write_fake_rg(
-            fake_dir.path(),
-            if cfg!(windows) {
-                "@echo off\nexit /b 2\n"
-            } else {
-                "exit 2\n"
-            },
-        );
-        let _guard = grep_rg::install_test_rg(rg);
-        let result = execute_tool(
-            Some(dir.path()),
-            None,
-            "Grep",
-            &serde_json::json!({ "pattern": "needle" }),
-            5_000,
-        )
-        .await;
-        assert!(result.ok, "grep failed: {:?}", result.content);
-        assert_eq!(result.content["count"].as_u64(), Some(1));
-        assert_eq!(result.content["matches"][0]["path"].as_str(), Some("a.txt"));
-    }
-
-    #[tokio::test]
-    async fn grep_system_rg_honors_scoped_ignore_and_head_limit() {
-        let Some(rg) = super::shell::find_user_program("rg") else {
-            return;
-        };
-        let dir = tempfile::tempdir().unwrap();
-        std::fs::write(dir.path().join(".ignore"), "node_modules\n").unwrap();
-        std::fs::create_dir_all(dir.path().join("node_modules/pkg")).unwrap();
-        std::fs::write(
-            dir.path().join("node_modules/pkg/index.js"),
-            "export const needle = 1;\n",
-        )
-        .unwrap();
-        let body: String = (0..50).map(|_| "needle\n").collect();
-        std::fs::write(dir.path().join("many.txt"), body).unwrap();
-
-        let _guard = grep_rg::install_test_rg(rg);
-        let unscoped = execute_tool(
-            Some(dir.path()),
-            None,
-            "Grep",
-            &serde_json::json!({ "pattern": "needle" }),
-            5_000,
-        )
-        .await;
-        assert_eq!(
-            unscoped.content["count"].as_u64(),
-            Some(50),
-            "ignored tree stays hidden: {:?}",
-            unscoped.content
-        );
-
-        let scoped = execute_tool(
-            Some(dir.path()),
-            None,
-            "Grep",
-            &serde_json::json!({ "pattern": "needle", "path": "node_modules/pkg" }),
-            5_000,
-        )
-        .await;
-        assert_eq!(
-            scoped.content["count"].as_u64(),
-            Some(1),
-            "named ignored tree is searchable: {:?}",
-            scoped.content
-        );
-
-        let limited = execute_tool(
-            Some(dir.path()),
-            None,
-            "Grep",
-            &serde_json::json!({ "pattern": "needle", "path": "many.txt", "headLimit": 5 }),
-            5_000,
-        )
-        .await;
-        assert_eq!(limited.content["count"].as_u64(), Some(5));
-        assert_eq!(limited.content["truncated"].as_bool(), Some(true));
-    }
-
     #[tokio::test]
     async fn search_reaches_explicitly_named_ignored_directories() {
         // The measured failure: the agent asked about a package under
@@ -5504,10 +5299,12 @@ mod tests {
 
     #[tokio::test]
     async fn bash_output_accumulator_is_bounded_and_reports_omissions() {
-        let dir = tempfile::tempdir().unwrap();
         #[cfg(windows)]
-        let command = "[Console]::Out.Write(('x' * 600000) -join '')";
-        #[cfg(not(windows))]
+        if !posix_default_shell_available() {
+            eprintln!("git-bash is not installed; skipping the bounded output test");
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
         let command = "head -c 600000 /dev/zero | tr '\\0' 'x'";
         let shell_id = shell::catalog(None)
             .effective
@@ -5538,12 +5335,8 @@ mod tests {
         assert!(result.ok, "bounded output failed: {:?}", result.content);
         assert_eq!(result.content["truncated"], true);
         let stdout = result.content["stdout"].as_str().unwrap_or_default();
-        // Two layers bound this. The streaming capture keeps at most
-        // CAPTURE_MAX_BYTES in memory, then BUDGET_SHELL bounds what reaches the
-        // model. The marker the model sees is the budget layer's: 600KB arrives
-        // as a single line, so head-clipping it drops the capture layer's
-        // trailing note. The capture layer's own accounting is asserted directly
-        // in captured_output_reports_what_it_omitted.
+        // Capture omissions and the preview limit share a single marker.
+        assert!(stdout.contains("from the end"));
         assert!(
             stdout.contains("[truncated:"),
             "marker present: {:?}",
@@ -5554,41 +5347,6 @@ mod tests {
             "budget bounds what the model sees, got {} bytes",
             stdout.len()
         );
-    }
-
-    #[test]
-    fn captured_output_reports_what_it_omitted() {
-        // The capture layer is what backs the spill file, so its ceiling and its
-        // omission accounting are asserted here rather than through a tool call,
-        // where the per-result budget would clip the evidence away.
-        let mut captured = CapturedOutput::default();
-        let line = "y".repeat(1023);
-        let mut pushed_lines = 0_usize;
-        while pushed_lines * 1024 < CAPTURE_MAX_BYTES + 64 * 1024 {
-            captured.push(format!("{line}\n").as_bytes());
-            pushed_lines += 1;
-        }
-        let (text, truncated) = captured.result();
-        assert!(truncated, "capture must report hitting its ceiling");
-        assert!(
-            captured.omitted_bytes > 0 && captured.omitted_lines > 0,
-            "omissions accounted: {} bytes / {} lines",
-            captured.omitted_bytes,
-            captured.omitted_lines
-        );
-        assert!(
-            text.contains(&format!(
-                "output exceeded {}KB or {} lines",
-                CAPTURE_MAX_BYTES / 1024,
-                CAPTURE_MAX_LINES
-            )),
-            "marker names the real ceilings"
-        );
-        // Retention is bounded by bytes, and the ceiling sits above the result
-        // budget so a spilled copy can be fuller than the excerpt it backs.
-        assert!(captured.bytes.len() <= CAPTURE_MAX_BYTES);
-        const { assert!(CAPTURE_MAX_BYTES > BUDGET_SHELL.max_bytes) };
-        const { assert!(CAPTURE_MAX_LINES > BUDGET_SHELL.max_lines) };
     }
 
     #[test]

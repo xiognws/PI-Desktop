@@ -30,6 +30,7 @@ describe("renderer vocabulary", () => {
       "composer.insertText",
       "composer.readDraft",
       "composer.replaceDraft",
+      "composer.submit",
       "attachments.add",
       "attachments.list",
       "attachments.remove",

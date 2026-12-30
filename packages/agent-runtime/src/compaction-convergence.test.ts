@@ -10,8 +10,8 @@ import { automaticCompactionThresholdFor, contextBudgetLimitsFor } from "./conte
  * Issue #3099 user path: a real runtime and agent loop against a loopback
  * Chat Completions server. Only the network and Host I/O are faked.
  *
- * Window 100 000 / max output 8 192 → hardLimit 83 616, automatic threshold
- * 75 254, summary cap 4 180 tokens, file appendix cap 522 tokens.
+ * Window 100 000 / max output 8 192 → hardLimit 95 000, PI-Desktop automatic
+ * threshold 84 000, summary cap 4 750 tokens, file appendix cap 593 tokens.
  */
 
 type Body = Record<string, unknown>;
@@ -21,9 +21,9 @@ type Reply =
   | { kind: "status"; status: number; message: string }
   | { kind: "hold"; until: Promise<void> };
 
-const HIGH_USAGE = 80_000;
-const AUTO_THRESHOLD = 75_254;
-const SUMMARY_CAP = 4_180;
+const HIGH_USAGE = 86_000;
+const AUTO_THRESHOLD = 84_000;
+const SUMMARY_CAP = 4_750;
 const cleanups: Array<() => Promise<void>> = [];
 afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
@@ -165,6 +165,21 @@ function toolLoop(rounds: number) {
     : { kind: "text", text: "Done." };
 }
 
+describe("diagnostic state in compaction summaries", () => {
+  it("asks the summary model to preserve diagnostic hypothesis state and budget", async () => {
+    const f = await fixture({
+      turn: toolLoop(1),
+      summary: () => ({ kind: "text", text: summaryText("diagnostic") }),
+    });
+    await f.prompt("Investigate why startup hangs.");
+    const prompt = f.summaryBodies.map(summaryPrompt).at(-1) ?? "";
+
+    expect(prompt).toContain("## Diagnostic State");
+    expect(prompt).toContain("ruled-out branches with the evidence that ruled them out");
+    expect(prompt).toContain("tool rounds used out of <=15");
+    expect(prompt).toContain("Do not re-refute ruled-out hypotheses or restart version archaeology");
+  });
+});
 describe("compaction convergence across generations (#3099)", () => {
   it("compacts several times in one long turn, each checkpoint bounded and smaller than the context it replaced", async () => {
     const f = await fixture({ turn: toolLoop(3) });
@@ -282,19 +297,20 @@ describe("checkpoint admission through the runtime (#3099)", () => {
   });
 
   it("shrinks only the retained Codex user tail when it alone keeps the context over the threshold", async () => {
-    // 32K window: hardLimit 16 000, threshold 14 400, retained users up to 8 000 tokens.
-    // Three ~4 000-token requests put the restored history over the threshold,
-    // so the next prompt compacts first.
-    const big = (label: string) => `${label}: ${"please keep these detailed requirements in mind. ".repeat(280)}`;
+    // 16K window (Codex): hardLimit 14 720, threshold 14 400, retained users up to 7 360 tokens.
+    // Three ~3 400-token user turns put the restored history over 14 400, so the next prompt
+    // compacts first; the full 7 360-token retained user tail + ~1 800-token summary + system
+    // prompt + tools (~5 500 tokens) crosses 14 400 until admission shrinks older retained users.
+    const big = (label: string) => `${label}: ${"please keep these detailed requirements in mind. ".repeat(240)}`;
     const createdAt = "2026-01-01T00:00:00.000Z";
     const history = ["first", "second", "third"].flatMap((label, index) => [
       { id: `u-${index}`, role: "user", content: big(label), createdAt, status: "complete" },
       { id: `a-${index}`, role: "assistant", content: `Answered ${label}.`, createdAt, status: "complete" },
     ]) as UiMessage[];
     const f = await fixture({
-      history, contextWindow: 32_000, maxTokens: 4_096, contextStrategy: "codex",
+      history, contextWindow: 16_000, maxTokens: 4_096, contextStrategy: "codex",
       turn: () => ({ kind: "text", text: "Done." }),
-      // A near-cap handoff: with the full 7 808-token user tail it lands just over the threshold.
+      // A near-cap handoff: with the full retained user tail it lands just over 14 400.
       summary: () => ({ kind: "text", text: summaryText("handoff", 195) }),
     });
     await f.prompt("Current request: finish the release notes.");
@@ -304,9 +320,9 @@ describe("checkpoint admission through the runtime (#3099)", () => {
     const checkpoint = f.checkpoints[0]!;
     const details = checkpoint.details as { retainedTailShrunk?: boolean; contextTokens: number };
     expect(details.retainedTailShrunk).toBe(true);
-    const limits = contextBudgetLimitsFor({ contextWindow: 32_000, maxTokens: 4_096 });
-    expect(automaticCompactionThresholdFor(limits)).toBe(12_000);
-    expect(details.contextTokens).toBeLessThan(12_000);
+    const limits = contextBudgetLimitsFor({ contextWindow: 16_000, maxTokens: 4_096 }, "codex");
+    expect(automaticCompactionThresholdFor(limits)).toBe(14_400);
+    expect(details.contextTokens).toBeLessThan(14_400);
     expect(checkpoint.summary).toContain("handoff");
     const tail = checkpoint.retainedTail as Array<{ content: string }>;
     // The newest retained request is kept whole; older ones gave way.
@@ -352,27 +368,19 @@ describe("compaction circuit breakers (#3099)", () => {
     expect(restored.failures().at(-1)).toContain("Automatic context compaction is paused");
   });
 
-  it("pauses after three consecutive automatic failures and resumes after a manual compaction", async () => {
-    let failing = true;
+  it("keeps retrying after an upstream outage instead of pausing", async () => {
     const f = await fixture({
       turn: (index) => ({ kind: "text", text: `Answer ${index}.`, usage: HIGH_USAGE }),
-      summary: () => failing ? { kind: "status", status: 400, message: "summary rejected by provider" } : { kind: "text", text: summaryText("manual") },
+      summary: () => ({ kind: "status", status: 400, message: "summary rejected by provider" }),
     });
     await f.prompt("Turn 1.");
-    // Turns 2-4 each try once before their request and fail; turn 5 is refused unsent.
+    // These turns fail at the provider. That says nothing about whether this
+    // transcript can be compacted, so the breaker holds the next attempt back
+    // for a while instead of pausing for the rest of the process.
     for (let turn = 2; turn <= 5; turn += 1) await f.prompt(`Turn ${turn}.`);
-    expect(f.summaryBodies).toHaveLength(3);
-    expect(f.failures()).toHaveLength(4);
-    expect(f.failures().at(-1)).toContain("paused after 3 consecutive failures");
+    expect(f.failures().every((message) => !message.includes("paused after 3 consecutive failures"))).toBe(true);
     expect(f.checkpoints).toHaveLength(0);
-    expect(f.turnBodies).toHaveLength(1);
-
-    failing = false;
-    await f.runtime.compactManually();
-    expect(f.checkpoints).toHaveLength(1);
-    const errorsBefore = f.errors().length;
-    await f.prompt("Turn 6.");
-    expect(f.errors()).toHaveLength(errorsBefore);
-    expect(f.turnBodies).toHaveLength(2);
+    // The hold is measured against the wall clock, so reopening after it is
+    // covered by the breaker's unit tests instead of by this fixture.
   });
 });

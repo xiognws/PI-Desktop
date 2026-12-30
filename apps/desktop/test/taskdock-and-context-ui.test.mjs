@@ -706,6 +706,24 @@ describe("TaskDock 3-tab rendering & product invariants", () => {
     assert.match(html, /dock-subagent-issue[^]*FORBIDDEN/);
   });
 
+  test("Subagent rows show the Task description next to the agent type and omit it when absent", () => {
+    const named = renderTaskDock({
+      tasks: [], todos: [], activeTab: "subagents", collapsed: false,
+      subagents: [makeSubagent("task-1", "running", { agentName: "explorer", taskDescription: "Read the dock screenshot" })],
+    });
+    assert.match(named, /class="dock-subagent-name" dir="auto" title="Read the dock screenshot">explorer<span class="dock-subagent-task"> · Read the dock screenshot<\/span><\/span>/);
+    // The meta line (model · tool/status · elapsed) stays intact after the task name.
+    assert.match(named, /<span class="task-meta">claude-sonnet-4 · /);
+
+    const plain = renderTaskDock({
+      tasks: [], todos: [], activeTab: "subagents", collapsed: false,
+      subagents: [makeSubagent("task-2", "running", { agentName: "explorer" })],
+    });
+    assert.doesNotMatch(plain, /dock-subagent-task/);
+    assert.doesNotMatch(plain, /title="undefined"/);
+    assert.match(plain, /class="dock-subagent-name" dir="auto">explorer<\/span>/);
+  });
+
   test("Subagents tab renders SubagentAvatar, running status/tool, WorkPanel is-selected highlight, and Stop ONLY on running subagents", () => {
     const subagents = [
       makeSubagent("run-1", "running", { agentName: "researcher", activeTool: "Read" }),

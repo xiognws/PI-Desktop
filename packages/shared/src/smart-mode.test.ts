@@ -81,16 +81,16 @@ describe("smart mode policy normalization", () => {
 });
 
 describe("turn routing", () => {
-  it("routes and delegates by default, and only a plain turn is cheap", () => {
-    // Supervision is per turn: every turn opens on the strong half, which scopes the
-    // request, dispatches packages and judges the reports. Handing a whole turn to the
-    // cheap half is the other mechanism — it answers the turn end to end with nobody
-    // scoping or judging — so it is opt-in, not the default.
-    expect(DEFAULT_SMART_POLICY.turnRouting).toBe(false);
+  it("routes by default: simple turns open on the worker, judgement turns on the strong half", () => {
+    // The pair is a partition of labour, not a supervisor that opens every turn: the
+    // strong half is paid for judgement (planning, multi-step work, code, tools, long
+    // prompts), and every turn that argues for none of those is answered by the worker.
+    expect(DEFAULT_SMART_POLICY.turnRouting).toBe(true);
     expect(DEFAULT_SMART_POLICY.delegateToSub).toBe(true);
-    expect(decideTurnTier(signals())).toEqual({ tier: "main", reason: "smart-off" });
+    // A plain conversation turn is answered by the worker outright.
+    expect(decideTurnTier(signals())).toEqual({ tier: "sub", reason: "simple-turn" });
 
-    // With routing turned on, the classifier decides which turns may go cheap.
+    // The classifier still pulls judgement turns back to the strong half.
     expect(decideTurnTier(signals({ prompt: "跑一下测试" }), ROUTING_ON)).toEqual({
       tier: "main",
       reason: "tool-intent",
@@ -354,8 +354,8 @@ describe("the app-wide pair", () => {
       smartModeSubProviderId: "b",
       smartModeSubModelId: "b-1",
     });
-    // Unset switches keep the defaults: supervision with delegation, routing off.
-    expect(fromSettings?.policy.turnRouting).toBe(false);
+    // Unset switches keep the defaults: routing on, with delegation.
+    expect(fromSettings?.policy.turnRouting).toBe(true);
     expect(fromSettings?.policy.delegateToSub).toBe(true);
   });
 
@@ -409,10 +409,10 @@ describe("the opt-out marker", () => {
 
 describe("smart-mode policy migration", () => {
   it("carries a session that never touched the thresholds forward", () => {
-    // What every session stored before the thresholds were re-measured.
+    // What every session stored before the thresholds were re-measured: nobody chose
+    // any of these numbers.
     const stored = {
       ...DEFAULT_SMART_POLICY,
-      turnRouting: true,
       escalateAfterToolErrors: 2,
       escalateAfterTotalToolErrors: 8,
       escalateAfterSteps: 120,
@@ -421,6 +421,18 @@ describe("smart-mode policy migration", () => {
     expect(migrated.escalateAfterToolErrors).toBe(3);
     expect(migrated.escalateAfterTotalToolErrors).toBe(12);
     expect(migrated.escalateAfterSteps).toBe(80);
+    expect(migrated.turnRouting).toBe(true);
+  });
+
+  it("carries a session that only froze the previous routing default", () => {
+    // The shipped default until it was reverted: every number equal to the current
+    // default, with `turnRouting` off. Only that exact shape is re-decided, so a
+    // session that edited any one number keeps what it stored.
+    const stored = { ...DEFAULT_SMART_POLICY, turnRouting: false };
+    expect(migrateSmartPolicy(stored)).toEqual(DEFAULT_SMART_POLICY);
+
+    const edited = { ...DEFAULT_SMART_POLICY, turnRouting: false, escalateAfterSteps: 200 };
+    expect(migrateSmartPolicy(edited)).toEqual(edited);
   });
 
   it("leaves a policy someone actually chose alone", () => {
@@ -487,5 +499,54 @@ describe("intents the shell grew after the classifier was written", () => {
     for (const prompt of ["谢谢，很有帮助", "今天几号了", "这个功能挺不错的"]) {
       expect(main(prompt).tier, prompt).toBe("sub");
     }
+  });
+});
+
+describe("the default policy partitions simple turns to the worker half", () => {
+  // The deliverable of this matrix: with no explicit policy, a turn that argues for
+  // judgement stays on the strong half and everything else is answered by the worker.
+  const route = (patch: Partial<SmartTurnSignals>) => decideTurnTier(signals(patch));
+
+  it("answers short questions and small talk on the worker", () => {
+    for (const prompt of ["明天几点开会？", "好的，谢谢", "what does this error mean"]) {
+      expect(route({ prompt }).tier, prompt).toBe("sub");
+    }
+    // Nothing else claimed the turn, so it fell through to the simplest shape.
+    expect(route({ prompt: "谢谢，很有帮助" })).toEqual({ tier: "sub", reason: "simple-turn" });
+  });
+
+  it("hands a single-step transformation to the worker", () => {
+    for (const prompt of [
+      "把这段话翻译成英文：这段日志看不懂",
+      "summarize this paragraph in one sentence",
+    ]) {
+      expect(route({ prompt }), prompt).toEqual({ tier: "sub", reason: "mechanical-intent" });
+    }
+  });
+  it("keeps a multi-step task on the main model", () => {
+    const prompt = `${"把会话恢复流程按时间顺序整理成文档，".repeat(120)}最后一节列出失败分支。`;
+    expect(route({ prompt })).toEqual({ tier: "main", reason: "long-prompt" });
+  });
+
+  it("keeps tool work on the main model, which delegates the mechanics", () => {
+    expect(route({ prompt: "跑一下测试" })).toEqual({ tier: "main", reason: "tool-intent" });
+  });
+
+  it("keeps planning and diagnosis on the main model", () => {
+    expect(route({ prompt: "为什么这个测试偶发失败" })).toEqual({
+      tier: "main",
+      reason: "heavy-intent",
+    });
+  });
+
+  it("lets an explicit model choice outrank the default", () => {
+    expect(route({ prompt: "跑一下测试", override: "sub" })).toEqual({
+      tier: "sub",
+      reason: "user-override",
+    });
+    expect(route({ prompt: "谢谢", override: "main" })).toEqual({
+      tier: "main",
+      reason: "user-override",
+    });
   });
 });

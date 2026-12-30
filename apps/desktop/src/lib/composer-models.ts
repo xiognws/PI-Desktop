@@ -2,12 +2,20 @@ import {
   bindingSupportsImages,
   configuredChatModels,
   effectiveContextWindow,
+  formatCreditMultiplier,
   type ImageGenerationBindings,
   modelMatchesFilter,
   modelWireIdsEqual,
   type ModelBinding,
   type ModelInfo,
   type ProviderPublic,
+} from "@pi-desktop/shared";
+export {
+  compareCreditMultipliers,
+  creditMultiplierValue,
+  formatCreditMultiplier,
+  parseCreditMultiplier,
+  type CreditMultiplier,
 } from "@pi-desktop/shared";
 
 type ConfiguredProvider = Pick<ProviderPublic, "id" | "models" | "defaultModelId">;
@@ -98,6 +106,22 @@ export function composerModelBadges(
   const binding = provider ? composerModelBinding(provider, model.modelId) : undefined;
   if (bindingSupportsImages(binding, model)) badges.push("vision");
   return badges;
+}
+
+/**
+ * Credit multiplier label for one model, ready for a badge or a row subtitle.
+ *
+ * The provider's statement is the only source: a model whose multiplier was
+ * never published yields `undefined` rather than a default, so an unpriced
+ * model never renders as free.
+ */
+export function composerModelCredits(
+  model: ModelInfo | undefined,
+  provider?: ConfiguredProvider | null,
+): string | undefined {
+  if (!model) return undefined;
+  const binding = provider ? composerModelBinding(provider, model.modelId) : undefined;
+  return formatCreditMultiplier(model.credits ?? model.reportedCredits ?? binding?.credits);
 }
 
 /** Search the full id, configured alias, published name, family and provider. */

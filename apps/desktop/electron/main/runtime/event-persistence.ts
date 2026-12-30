@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
-import { usageForEvent, ownsUsageTurn, applyMessageUpdate, tagMessageToolLineage, toolCallLineage, type AgentEventEnvelope, type UiMessage } from "@pi-desktop/shared";
+import { usageForEvent, ownsUsageTurn, applyMessageUpdate, tagMessageToolLineage, toolCallLineage, skillReviewReports, type AgentEventEnvelope, type UiMessage } from "@pi-desktop/shared";
+import { enqueuePendingSkillReview } from "./skill-review-pending";
 import type { FinishTurn } from "./plans";
 import type { RuntimeState } from "./context";
 import type { InflightCheckpointer } from "@pi-desktop/host-runtime";
@@ -153,6 +154,16 @@ function persistAgentEvent(envelope: AgentEventEnvelope): UiMessage | undefined 
         ...(event.actions?.length ? { applied: event.actions.length, ops: event.actions } : {}),
       },
     });
+    if (skillReviewReports(event)) {
+      enqueuePendingSkillReview(envelope.sessionId, {
+        outcome: event.outcome,
+        ...(event.reason ? { reason: event.reason } : {}),
+        ...(event.actions ? { actions: event.actions } : {}),
+        ...(event.actionDetails ? { actionDetails: event.actionDetails } : {}),
+        createdAt: new Date(envelope.ts).toISOString(),
+        turnId: envelope.turnId,
+      });
+    }
     return undefined;
   }
   const event = envelope.event;
@@ -376,7 +387,8 @@ function persistAgentEvent(envelope: AgentEventEnvelope): UiMessage | undefined 
       completionNoticeTurns.delete(messageTurnId);
     if (
       empty && !carriesTool && !event.message.error && !reservedForSteering &&
-      !isCompletionNoticeReply && !event.message.providerReplay
+      !isCompletionNoticeReply && !event.message.providerReplay && !event.message.usage &&
+      !event.message.responseDurationMs && !event.message.responseOutputTokens
     ) {
       return;
     }
@@ -386,7 +398,7 @@ function persistAgentEvent(envelope: AgentEventEnvelope): UiMessage | undefined 
           key: `message:${envelope.sessionId}:${event.message.id}`,
           sessionId: envelope.sessionId,
           message: subagentTagged(event.message, envelope),
-          turnId,
+          turnId: messageTurnId,
         },
         () => runtimeState.host,
       )

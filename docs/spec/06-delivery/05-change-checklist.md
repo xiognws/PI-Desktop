@@ -139,6 +139,23 @@ After implementation (or alongside it):
   tested task candidate (conflict resolution or landing fixes), the affected
   suites were rerun on merged local `main` before pushing it to `origin/main`.
 
+### Minimum bar by task type
+
+Testing is decided by behavior risk, regression likelihood, and whether static
+checks can prove correctness — not by diff size. Name the observable behaviors
+the change alters or must preserve, including the representative user path, then
+pick the lowest test level that would actually fail on regression. Never finish
+the code and then argue "the change is small, skip tests."
+
+| Task type | Minimum acceptance |
+| --- | --- |
+| Bug fix | Failing repro or explicit baseline, regression test, fix, relevant checks green |
+| New feature | Implementation, user-path + key-behavior tests, i18n / user docs where applicable, changelog if a released surface |
+| Internal refactor | State the preserved invariants and prove them via existing tests, differential tests, or contract tests |
+| Public contract change | Cover producers and consumers, define compat / migration, add protocol / schema / API contract tests |
+| UI interaction change | Component / interaction tests; use targeted Electron E2E only for real cross-process risk. Do not run `verify:ui:*` unless the user asks |
+| Docs / copy / no-logic config | Verify links, paths, commands, and facts; no unit tests required |
+
 ---
 
 ## 5. Git Commit Checklist
@@ -246,3 +263,45 @@ user's delivery scope:
 
 If any applicable gate fails, the requested integration is **not Done**; report
 the blocker without weakening the gate.
+
+---
+
+## Test Requirement Detail
+
+`AGENTS.md` § 12 states the rule and the minimum-bar table. This section carries
+the required / may-skip / level detail behind it.
+
+Tests are **required** for: a reproducible bug (test red on old code first);
+changed observable behavior or degradation paths; a new or changed feature's
+representative user path; public contract changes (API, schema, IPC / RPC,
+events, persisted format, migration); permission / security / credential / path
+/ external-input logic; async race / retry / timeout / cancellation / lifecycle
+work; and refactors crossing responsibility or module boundaries where type
+checking cannot prove event order and side effects. Hard-to-test code caused by
+mixed responsibilities, I/O coupling, or global state means refactor per
+`AGENTS.md` § 6 to create seams first — "currently hard to test" is not an
+excuse to skip tests.
+
+Tests may be **skipped** (verification still required) only for: pure docs,
+comments, spelling, no-logic copy, or type-declaration tidy-ups with no runtime
+effect; visual styling, design tokens, or static asset swaps changing no
+interaction, responsive usability, accessible semantics, or content layout;
+files generated mechanically from a verified source (test the generator or
+source instead); behavior-preserving mechanical refactors already covered by
+existing tests that were actually run and cited; and branchless thin exports,
+type re-forwarders, or DI wiring whose errors typecheck, architecture guards, or
+existing contract tests catch. "Diff is small", "no time", "manually clicked
+through", "typecheck passed", or "full tests are slow" are never reasons; when
+you skip, state the basis, the alternative verification run, and the residual
+risk.
+
+Levels: pure compute / selection / validation / state → fast unit tests; public
+boundaries → contract tests; cross-module flows → integration tests; E2E only
+for real browser / Electron / process / filesystem / network boundaries lower
+layers cannot prove. User-path tests enter from a user-reachable entry point or
+the nearest component / service public interface, use real internal wiring, and
+mock only at real external boundaries. Assert observable behavior and stable
+contracts rather than private implementations, incidental call counts, fragile
+DOM hierarchies, or large snapshots. Use controlled clocks, fixed inputs, and
+explicit sync points for time / random / concurrency / retry — no arbitrary
+`sleep`.

@@ -111,15 +111,21 @@ test("optional dependencies and overrides cannot escape the registry before npm 
     assert.match(String(result.error), /non-registry spec/);
     assert.equal(npmRan, false);
   }
-  let deepOverrides = {};
-  let cursor = deepOverrides;
-  for (let index = 0; index < 2000; index += 1) {
-    cursor[`package-${index}`] = {};
-    cursor = cursor[`package-${index}`];
+  // Built as JSON text rather than with `JSON.stringify`: a 2000-deep object
+  // overflows the default V8 stack on Node 22, which `engines.node` still
+  // allows, and the nesting is the point of the case.
+  const depth = 2000;
+  let deepOverrides = "";
+  for (let index = 0; index < depth; index += 1) {
+    deepOverrides += `"package-${index}":{`;
   }
-  cursor.evil = "git+ssh://git@evil.example/evil.git";
+  deepOverrides += "\"evil\":\"git+ssh://git@evil.example/evil.git\"";
+  deepOverrides += "}".repeat(depth);
   const deepRoot = mkdtempSync(join(tmpdir(), "ext-deps-deep-overrides-"));
-  writeFileSync(join(deepRoot, "package.json"), JSON.stringify({ dependencies: { ok: "^1" }, overrides: deepOverrides }));
+  writeFileSync(
+    join(deepRoot, "package.json"),
+    `{"dependencies":{"ok":"^1"},"overrides":{${deepOverrides}}}`,
+  );
   const deepResult = await installExtensionDependencies(deepRoot, { runner: async () => ({ code: 0, stderr: "" }) });
   assert.equal(deepResult.state, "failed");
   assert.match(String(deepResult.error), /non-registry spec/);

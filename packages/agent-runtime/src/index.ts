@@ -1,6 +1,7 @@
 export * from "./host-client.js";
 export * from "./custom-system-prompt.js";
 export * from "./model-capabilities.js";
+export * from "./image-first-reading.js";
 export * from "./mode-prompts.js";
 export {
   builtinModeDefinition,
@@ -42,6 +43,7 @@ export * from "./plugin-skills-prompt.js";
 export * from "./plugin-session-context.js";
 export { readSessionHistoryPages } from "./session-history-archive.js";
 export * from "./one-shot-complete.js";
+export * from "./plugin-agent-run.js";
 export * from "./prompt-templates.js";
 export * from "./provider-headers.js";
 export {

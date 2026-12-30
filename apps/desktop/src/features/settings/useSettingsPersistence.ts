@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useState } from "react";
-import type { AppSettings } from "@pi-desktop/shared";
 import { api } from "../../lib/api";
 import { useAppStore } from "../../stores/app-store";
 
@@ -11,7 +10,9 @@ import { useAppStore } from "../../stores/app-store";
  */
 export function useSettingsPersistence() {
   const settings = useAppStore((s) => s.settings);
-  const refreshProviders = useAppStore((s) => s.refreshProviders);
+  // Persistence lives in the store's saveSettings action: one shared save
+  // path for every writer instead of a per-hook implementation.
+  const saveSettings = useAppStore((s) => s.saveSettings);
   const [recovering, setRecovering] = useState(!settings);
   const [recoveryFailed, setRecoveryFailed] = useState(false);
 
@@ -32,17 +33,6 @@ export function useSettingsPersistence() {
     if (settings) return;
     void recoverSettings();
   }, [settings, recoverSettings]);
-
-  const saveSettings = useCallback(
-    async (patch: Partial<AppSettings>) => {
-      if (!settings) return;
-      const nextSettings = { ...settings, ...patch };
-      await api.setSettings(nextSettings);
-      useAppStore.setState({ settings: nextSettings });
-      await refreshProviders();
-    },
-    [settings, refreshProviders],
-  );
 
   return {
     settings,

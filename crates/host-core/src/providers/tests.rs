@@ -243,6 +243,7 @@ fn model_bindings_roundtrip_and_legacy_model_migrates_on_read() {
                     id: "reasoning-model".into(),
                     alias: Some("pro".into()),
                     context_window_source: None,
+                    context_window_percent: None,
                     max_tokens_source: None,
                     context_window: 256_000,
                     max_tokens: 16_000,
@@ -261,6 +262,7 @@ fn model_bindings_roundtrip_and_legacy_model_migrates_on_read() {
                     id: "plain-model".into(),
                     alias: None,
                     context_window_source: None,
+                    context_window_percent: None,
                     max_tokens_source: None,
                     context_window: 128_000,
                     max_tokens: 8_192,
@@ -383,6 +385,7 @@ fn binding_with_alias(id: &str, alias: Option<&str>) -> ModelBinding {
         id: id.into(),
         alias: alias.map(str::to_string),
         context_window_source: None,
+        context_window_percent: None,
         max_tokens_source: None,
         context_window: DEFAULT_CONTEXT_WINDOW,
         max_tokens: DEFAULT_MAX_TOKENS,
@@ -1010,6 +1013,7 @@ fn discovered_models_are_cached_without_overwriting_user_rows() {
                 capabilities: vec!["text".into()],
                 context_window: None,
                 reported_context_window: None,
+                reported_credits: None,
             },
             DiscoveredModelInput {
                 model_id: "model-a".into(),
@@ -1017,6 +1021,7 @@ fn discovered_models_are_cached_without_overwriting_user_rows() {
                 capabilities: vec!["text".into()],
                 context_window: Some(128_000),
                 reported_context_window: None,
+                reported_credits: None,
             },
         ],
         true,
@@ -1034,6 +1039,7 @@ fn discovered_models_are_cached_without_overwriting_user_rows() {
                 capabilities: vec!["text".into(), "reasoning".into()],
                 context_window: Some(256_000),
                 reported_context_window: None,
+                reported_credits: None,
             },
             DiscoveredModelInput {
                 model_id: "user-model".into(),
@@ -1041,6 +1047,7 @@ fn discovered_models_are_cached_without_overwriting_user_rows() {
                 capabilities: vec!["text".into()],
                 context_window: None,
                 reported_context_window: None,
+                reported_credits: None,
             },
         ],
         true,
@@ -1112,6 +1119,7 @@ fn deleting_a_binding_and_saving_forgets_its_cached_parameters() {
                 capabilities: vec!["text".into()],
                 context_window: Some(128_000),
                 reported_context_window: None,
+                reported_credits: None,
             },
             // The service spells it differently from the binding that drops it.
             DiscoveredModelInput {
@@ -1120,6 +1128,7 @@ fn deleting_a_binding_and_saving_forgets_its_cached_parameters() {
                 capabilities: vec!["text".into()],
                 context_window: Some(32_000),
                 reported_context_window: None,
+                reported_credits: None,
             },
             DiscoveredModelInput {
                 model_id: "model-c".into(),
@@ -1127,6 +1136,7 @@ fn deleting_a_binding_and_saving_forgets_its_cached_parameters() {
                 capabilities: vec!["text".into()],
                 context_window: Some(64_000),
                 reported_context_window: None,
+                reported_credits: None,
             },
         ],
         true,
@@ -1222,6 +1232,7 @@ fn a_probe_answer_forgets_models_it_no_longer_publishes() {
                 capabilities: vec!["text".into()],
                 context_window: Some(64_000),
                 reported_context_window: None,
+                reported_credits: None,
             })
             .collect()
     };
@@ -1363,6 +1374,7 @@ fn changing_the_endpoint_forgets_the_discovered_answer() {
                 capabilities: vec!["text".into()],
                 context_window: Some(128_000),
                 reported_context_window: Some(128_000),
+                reported_credits: None,
             },
             DiscoveredModelInput {
                 model_id: "model-b".into(),
@@ -1370,6 +1382,7 @@ fn changing_the_endpoint_forgets_the_discovered_answer() {
                 capabilities: vec!["text".into()],
                 context_window: Some(32_000),
                 reported_context_window: Some(32_000),
+                reported_credits: None,
             },
         ],
         true,
@@ -1427,6 +1440,7 @@ fn changing_the_endpoint_forgets_the_discovered_answer() {
             capabilities: vec![],
             context_window: None,
             reported_context_window: None,
+            reported_credits: None,
         }],
         true,
     )
@@ -1735,6 +1749,7 @@ fn binding_with_limits(id: &str, context_window: u32, max_tokens: u32) -> ModelB
         id: id.into(),
         alias: None,
         context_window_source: None,
+        context_window_percent: None,
         max_tokens_source: None,
         context_window,
         max_tokens,

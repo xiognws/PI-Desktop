@@ -85,3 +85,48 @@ test("Electron main defines __dirname from its ESM output location", async () =>
   const config = await readFile(new URL("../electron.vite.config.ts", import.meta.url), "utf8");
   assert.match(config, /"__dirname"\s*:\s*"import\.meta\.dirname"/);
 });
+
+// The desktop package is `type: module`, so without an explicit CJS format
+// electron-vite emits the preloads as ESM and rewrites every entry to .mjs.
+// Main loads them by their .cjs / .js names, so the app would start with no
+// preload bridge at all.
+test("preload entries stay CJS under the names Main loads", async () => {
+  const config = await readFile(new URL("../electron.vite.config.ts", import.meta.url), "utf8");
+  const preloadConfig = config.slice(
+    config.indexOf("  preload: {"),
+    config.indexOf("  renderer: {"),
+  );
+
+  assert.match(preloadConfig, /format:\s*"cjs"/);
+  assert.match(preloadConfig, /\[name\]\.cjs/);
+});
+
+// A sandboxed preload cannot require any file but Electron itself. When two
+// preload entries import the same module Rollup moves it into a shared chunk
+// and every entry that needs it starts with `require("./chunks/…")`, which
+// fails at load time and leaves the renderer without a bridge. Keep every
+// module imported by the preloads owned by exactly one entry.
+test("preload entries share no module between them", async () => {
+  const entries = ["index", "plugin-panel", "autotest"];
+  const owners = new Map();
+
+  for (const entry of entries) {
+    const source = await readFile(
+      new URL(`../electron/preload/${entry}.ts`, import.meta.url),
+      "utf8",
+    );
+    for (const match of source.matchAll(/^import[^;]*?from\s+"([^"]+)";/gm)) {
+      const specifier = match[1];
+      // Electron is provided by the runtime, so it never becomes a chunk.
+      if (specifier === "electron" || specifier.startsWith("electron/")) continue;
+      const previous = owners.get(specifier);
+      assert.equal(
+        previous,
+        undefined,
+        `${specifier} is imported by both ${previous} and ${entry} preloads; ` +
+          "a shared chunk would break the sandboxed preload",
+      );
+      owners.set(specifier, entry);
+    }
+  }
+});

@@ -1,0 +1,9 @@
+# For a description of the file format, see the Users Guide
+# https://cygwin.com/cygwin-ug-net/using.html#mount-table
+
+# DO NOT REMOVE NEXT LINE. It remove cygdrive prefix from path
+none / cygdrive binary,posix=0,noacl,user 0 0
+none /tmp usertemp binary,posix=0,noacl 0 0
+C:/ /c ntfs binary,posix=0,noacl,user 0 0
+D:/ /d ntfs binary,posix=0,noacl,user 0 0
+E:/ /e ntfs binary,posix=0,noacl,user 0 0

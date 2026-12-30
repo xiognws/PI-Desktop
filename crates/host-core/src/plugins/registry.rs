@@ -66,117 +66,123 @@ impl PluginManager {
     /// version and contributions), while the two pieces of state the *user*
     /// owns — whether it is enabled, and its activation scope — are carried
     /// across. A bundled plugin that disappears from a newer build leaves the
-    /// registry with it.
+    /// registry with it. Rows written by older builds may still say
+    /// `source: "preinstalled"`; those are treated as bundled too, so a plugin
+    /// no longer shipped by this build is removed on upgrade instead of
+    /// lingering in the UI with a dead path. User-installed rows
+    /// (`marketplace`, `dev`, etc.) are never removed here.
     ///
     /// The user *may* update a bundled plugin from the marketplace (ADR 0241).
     /// Their copy is not state to discard: it stays registered for as long as
     /// this build does not ship something newer, so an update survives the next
     /// launch while a stale install cannot hold an app update back.
     pub fn sync_builtin(&mut self, dir: Option<&Path>) -> Result<()> {
+        // Without a valid bundled plugins dir there is no authoritative list
+        // of what this build ships; never prune bundled/preinstalled rows.
+        let dir = match dir {
+            Some(dir) => dir,
+            None => return Ok(()),
+        };
         let mut shipped: Vec<PluginSummary> = Vec::new();
-        if let Some(dir) = dir {
-            let entries = match fs::read_dir(dir) {
-                Ok(entries) => entries,
-                // A build without bundled plugins is valid, not an error.
-                Err(_) => {
-                    self.bundled_ids.clear();
-                    for plugin in &mut self.runtime {
-                        plugin.bundled = false;
-                    }
-                    return self.drop_missing_builtin(&shipped);
+        let entries = match fs::read_dir(dir) {
+            Ok(entries) => entries,
+            // A build without bundled plugins is valid, not an error.
+            Err(_) => {
+                self.bundled_ids.clear();
+                for plugin in &mut self.runtime {
+                    plugin.bundled = false;
                 }
-            };
-            for entry in entries.flatten() {
-                let path = entry.path();
-                if !path.join("manifest.json").exists() {
-                    continue;
-                }
-                let manifest = match Self::read_manifest(&path) {
-                    Ok(manifest) => manifest,
-                    // A malformed bundled plugin is a build defect. Skip it
-                    // rather than refusing to start the whole host.
-                    Err(_) => continue,
-                };
-                let previous = self.runtime.iter().find(|p| p.id == manifest.id);
-                let now = Utc::now().to_rfc3339();
-                let enabled = previous
-                    .map(|p| p.enabled)
-                    .unwrap_or(manifest.enabled_by_default.unwrap_or(true));
-                shipped.push(PluginSummary {
-                    id: manifest.id.clone(),
-                    name: manifest.name.clone(),
-                    version: manifest.version.clone(),
-                    enabled,
-                    scope: previous.map(|p| p.scope.clone()).unwrap_or_default(),
-                    source: "builtin".into(),
-                    bundled: true,
-                    status: if enabled {
-                        "ready".into()
-                    } else {
-                        "disabled".into()
-                    },
-                    error_message: None,
-                    permissions: manifest.permissions.clone(),
-                    path: Some(path.to_string_lossy().to_string()),
-                    capabilities: derive_capabilities(&manifest),
-                    description: manifest.description.clone(),
-                    author: manifest.author.clone(),
-                    installed_at: previous
-                        .and_then(|p| p.installed_at.clone())
-                        .or(Some(now.clone())),
-                    updated_at: Some(now),
-                    marketplace: None,
-                    auto_update: None,
-                    update_available: None,
-                    // A bundled plugin has no publisher to yank it; its
-                    // lifecycle is the application's own release cycle.
-                    yanked: None,
-                    ui: manifest.ui.clone(),
-                    fs: manifest.fs.clone(),
-                    settings: derive_settings(&manifest),
-                    context_strategy_ids: manifest.context_strategy_ids(),
-                    provides_session_context: manifest.provides_session_context(),
-                    i18n: manifest.i18n.clone(),
-                });
+                return self.save();
             }
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if !path.join("manifest.json").exists() {
+                continue;
+            }
+            let manifest = match Self::read_manifest(&path) {
+                Ok(manifest) => manifest,
+                // A malformed bundled plugin is a build defect. Skip it
+                // rather than refusing to start the whole host.
+                Err(_) => continue,
+            };
+            let previous = self.runtime.iter().find(|p| p.id == manifest.id);
+            let now = Utc::now().to_rfc3339();
+            let enabled = previous
+                .map(|p| p.enabled)
+                .unwrap_or(manifest.enabled_by_default.unwrap_or(true));
+            shipped.push(PluginSummary {
+                id: manifest.id.clone(),
+                name: manifest.name.clone(),
+                version: manifest.version.clone(),
+                enabled,
+                scope: previous.map(|p| p.scope.clone()).unwrap_or_default(),
+                source: "builtin".into(),
+                bundled: true,
+                status: if enabled {
+                    "ready".into()
+                } else {
+                    "disabled".into()
+                },
+                error_message: None,
+                permissions: manifest.permissions.clone(),
+                path: Some(path.to_string_lossy().to_string()),
+                capabilities: derive_capabilities(&manifest),
+                description: manifest.description.clone(),
+                author: manifest.author.clone(),
+                installed_at: previous
+                    .and_then(|p| p.installed_at.clone())
+                    .or(Some(now.clone())),
+                updated_at: Some(now),
+                marketplace: None,
+                auto_update: None,
+                update_available: None,
+                // A bundled plugin has no publisher to yank it; its
+                // lifecycle is the application's own release cycle.
+                yanked: None,
+                ui: manifest.ui.clone(),
+                fs: manifest.fs.clone(),
+                settings: derive_settings(&manifest),
+                context_strategy_ids: manifest.context_strategy_ids(),
+                provides_session_context: manifest.provides_session_context(),
+                i18n: manifest.i18n.clone(),
+            });
         }
 
         self.bundled_ids = shipped.iter().map(|p| p.id.clone()).collect();
-        self.drop_missing_builtin(&shipped)?;
+        self.drop_missing_builtin(&shipped);
         for summary in shipped {
-            // An install the user made over a bundled plugin is theirs to keep:
-            // it stays registered unless this build ships something newer.
-            let user_copy = self
-                .runtime
-                .iter()
-                .find(|p| p.id == summary.id && p.source != "builtin")
-                .filter(|p| compare_plugin_versions(&p.version, &summary.version) != Ordering::Less)
-                .cloned();
+            // The bundled copy is the single source of truth for a bundled id:
+            // a user install of the same id converges onto the bundled version
+            // instead of shadowing it, so only one copy of the id stays
+            // registered. The plugin's user data lives in the separate
+            // `plugins/data/<id>/` directory, which this never touches, so no
+            // settings or state is lost when the code copy converges.
             self.runtime.retain(|p| p.id != summary.id);
-            self.runtime.push(match user_copy {
-                Some(existing) => PluginSummary {
-                    bundled: true,
-                    ..existing
-                },
-                None => summary,
-            });
+            self.runtime.push(summary);
         }
         // What this build ships decides the flag, not what the row says: a
         // plugin dropped from a newer build stops being bundled on the same
         // launch that drops it.
         let bundled_ids = self.bundled_ids.clone();
         for plugin in &mut self.runtime {
+            if matches!(plugin.source.as_str(), "builtin" | "preinstalled") {
+                plugin.source = "builtin".into();
+            }
             plugin.bundled = bundled_ids.contains(&plugin.id);
         }
         self.save()
     }
 
-    /// Forget bundled rows this build no longer ships.
-    fn drop_missing_builtin(&mut self, shipped: &[PluginSummary]) -> Result<()> {
+    /// Forget bundled rows this build no longer ships, including legacy
+    /// `source: "preinstalled"` rows from older builds. User-installed rows
+    /// are kept regardless of whether this build ships the same id.
+    fn drop_missing_builtin(&mut self, shipped: &[PluginSummary]) {
         let keep: Vec<&str> = shipped.iter().map(|p| p.id.as_str()).collect();
-        self.runtime
-            .retain(|p| p.source != "builtin" || keep.contains(&p.id.as_str()));
-        Ok(())
+        self.runtime.retain(|p| {
+            !matches!(p.source.as_str(), "builtin" | "preinstalled")
+                || keep.contains(&p.id.as_str())
+        });
     }
 
     pub(crate) fn ensure_dirs(&self) -> Result<()> {

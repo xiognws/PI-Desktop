@@ -7,6 +7,7 @@ import type { RuntimeProviderConfig } from "./provider-binding.js";
 import { DesktopAgentRuntime, type AgentRuntimeOptions } from "./runtime.js";
 import { SubagentScheduler } from "./subagent-scheduler.js";
 import type { DelegationRecord } from "./runtime.js";
+import { scopeSafeToolNames } from "./delegation-scope.js";
 
 type Request = {
   model: string;
@@ -659,4 +660,262 @@ describe("Task delegation on the real child loop", () => {
     expect(JSON.stringify(f.requests.at(-1)?.messages)).toContain("Saved exactly once.");
     expect(writes).toBe(1);
   });
+
+  it("keeps post-compaction TaskList retained state invariant to archived child body size across two sessions and loads only the selected chain on resume", async () => {
+    const buildArchive = (sessionTag: string, bodyBytes: number): UiMessage[] => {
+      const padding = "x".repeat(bodyBytes);
+      const readPayload = { content: [{ type: "text", text: `line1\nline2\n${padding}` }] };
+      const rows: UiMessage[] = [
+        {
+          id: `${sessionTag}-task-a`,
+          role: "tool",
+          toolCallId: `${sessionTag}-call-a`,
+          toolName: "Task",
+          toolStatus: "success",
+          content: "",
+          createdAt: "2026-01-01T00:00:01.000Z",
+          toolArgs: { agent: "fixer", task: `Fix ${sessionTag} chain A` },
+          toolResult: {
+            details: {
+              delegationId: `${sessionTag}-del-a`,
+              agent: "fixer",
+              status: "completed",
+              modelId: "child",
+            },
+          },
+        },
+        {
+          id: `${sessionTag}-read-a`,
+          role: "tool",
+          toolCallId: `${sessionTag}-read-call-a`,
+          toolName: "Read",
+          toolStatus: "success",
+          parentToolCallId: `${sessionTag}-call-a`,
+          agentName: "fixer",
+          content: JSON.stringify(readPayload),
+          toolArgs: { path: "src/target.ts" },
+          toolResult: readPayload,
+          createdAt: "2026-01-01T00:00:02.000Z",
+        },
+        {
+          id: `${sessionTag}-asst-a`,
+          role: "assistant",
+          parentToolCallId: `${sessionTag}-call-a`,
+          agentName: "fixer",
+          content: `Chain A finding for ${sessionTag}`,
+          createdAt: "2026-01-01T00:00:03.000Z",
+        },
+        {
+          id: `${sessionTag}-task-b`,
+          role: "tool",
+          toolCallId: `${sessionTag}-call-b`,
+          toolName: "Task",
+          toolStatus: "success",
+          content: "",
+          createdAt: "2026-01-01T00:00:04.000Z",
+          toolArgs: { agent: "fixer", task: `Inspect ${sessionTag} chain B` },
+          toolResult: {
+            details: {
+              delegationId: `${sessionTag}-del-b`,
+              agent: "fixer",
+              status: "completed",
+              modelId: "child",
+            },
+          },
+        },
+      ];
+      for (let i = 0; i < 64; i++) {
+        const payload = { content: [{ type: "text", text: `chain-b-secret-${sessionTag}-${i}-${padding}` }] };
+        rows.push({
+          id: `${sessionTag}-bash-b-${i}`,
+          role: "tool",
+          toolCallId: `${sessionTag}-bash-call-b-${i}`,
+          toolName: "Bash",
+          toolStatus: "success",
+          parentToolCallId: `${sessionTag}-call-b`,
+          agentName: "fixer",
+          content: JSON.stringify(payload),
+          toolArgs: { command: `echo ${i}` },
+          toolResult: payload,
+          createdAt: "2026-01-01T00:00:05.000Z",
+        });
+      }
+      return rows;
+    };
+
+    const pagedHost = (allRows: UiMessage[]) => (method: string, params?: unknown) => {
+      if (method !== "session.get") return undefined;
+      const req = (params ?? {}) as { messageLimit?: number; messageBefore?: number };
+      const end = req.messageBefore ?? allRows.length;
+      const limit = req.messageLimit ?? 32;
+      const start = Math.max(0, end - limit);
+      return {
+        session: {
+          messages: allRows.slice(start, end),
+          messageStart: start,
+          messageEnd: end,
+          hasMoreBefore: start > 0,
+          messageRevision: "rev-1",
+        },
+      };
+    };
+
+    const retainedBytesForBodySize = async (bodyBytes: number) => {
+      const f = await modelServer((req, res) => reply(res, req.model, "Resumed OK."));
+      const rows1 = buildArchive("s1", bodyBytes);
+      const rows2 = buildArchive("s2", bodyBytes);
+      const s1 = session(f.provider("child"), pagedHost(rows1), { history: [], archivedHistory: true });
+      const s2 = session(f.provider("child"), pagedHost(rows2), { history: [], archivedHistory: true });
+
+      const list1 = await tool(s1.runtime, "TaskList").execute("list-1", {});
+      const list2 = await tool(s2.runtime, "TaskList").execute("list-2", {});
+      expect(list1.details).toMatchObject({
+        resumable: [
+          { agent: "fixer", delegationId: "s1-del-b", files: [] },
+          { agent: "fixer", delegationId: "s1-del-a", files: ["src/target.ts"] },
+        ],
+      });
+      expect(list2.details).toMatchObject({
+        resumable: [
+          { agent: "fixer", delegationId: "s2-del-b", files: [] },
+          { agent: "fixer", delegationId: "s2-del-a", files: ["src/target.ts"] },
+        ],
+      });
+
+      const rt1 = s1.runtime as unknown as { transcriptHistory: UiMessage[]; delegationChains: { resumableList: (opts: { runningDelegationIds: Set<string> }) => unknown } };
+      const rt2 = s2.runtime as unknown as { transcriptHistory: UiMessage[]; delegationChains: { resumableList: (opts: { runningDelegationIds: Set<string> }) => unknown } };
+      // Cold post-compaction TaskList must NOT attach archived child rows to transcriptHistory.
+      expect(rt1.transcriptHistory).toHaveLength(0);
+      expect(rt2.transcriptHistory).toHaveLength(0);
+
+      const serializedState =
+        JSON.stringify(rt1.transcriptHistory).length +
+        JSON.stringify(rt1.delegationChains.resumableList({ runningDelegationIds: new Set() })).length +
+        JSON.stringify(rt2.transcriptHistory).length +
+        JSON.stringify(rt2.delegationChains.resumableList({ runningDelegationIds: new Set() })).length;
+
+      // Real selected-chain resume on s1 chain A must load chain A's archived context
+      // (including tool call/result pairing) and never leak chain B's archived bodies.
+      const resumedId = resultId(
+        await tool(s1.runtime, "Task").execute("resume-a", {
+          agent: "fixer",
+          task: "Continue chain A.",
+          resume: "s1-del-a",
+        }),
+      );
+      await waitForTask(s1.runtime, resumedId);
+      const sent = JSON.stringify(f.requests[0]?.messages ?? []);
+      expect(sent).toContain("Fix s1 chain A");
+      expect(sent).toContain("Chain A finding for s1");
+      expect(sent).toContain("src/target.ts");
+      expect(sent).not.toContain("chain-b-secret-s1");
+      // Archived rows from chain B are still absent from transcriptHistory after resuming chain A.
+      expect(rt1.transcriptHistory.some((row) => row.parentToolCallId === "s1-call-b")).toBe(false);
+
+      await s1.runtime.dispose();
+      await s2.runtime.dispose();
+      return serializedState;
+    };
+
+    const smallStateBytes = await retainedBytesForBodySize(256);
+    const largeStateBytes = await retainedBytesForBodySize(16_384);
+    expect(largeStateBytes).toBe(smallStateBytes);
+  });
+  it("resume without a description keeps the resumed run's task name; a new one wins", async () => {
+    const f = await modelServer((req, res) => reply(res, req.model, "Done."));
+    const scheduler = new SubagentScheduler<DelegationRecord>();
+    const { runtime } = session(f.provider("child"), () => undefined, { subagentScheduler: scheduler });
+    const task = tool(runtime, "Task");
+    const named = resultId(await task.execute("one", { agent: "fixer", task: "Check.", description: "Audit retry loop" }));
+    await waitForTask(runtime, named);
+    const plain = resultId(await task.execute("two", { agent: "fixer", task: "Plain." }));
+    await waitForTask(runtime, plain);
+    const inherited = resultId(await task.execute("three", { agent: "fixer", task: "Continue.", resume: named }));
+    await waitForTask(runtime, inherited);
+    const renamed = resultId(await task.execute("four", { agent: "fixer", task: "Continue.", resume: named, description: "Fresh label" }));
+    await waitForTask(runtime, renamed);
+    const summaries = new Map(scheduler.listSummaries("fixture-session").map((summary) => [summary.delegationId, summary]));
+    expect(summaries.get(named)?.taskDescription).toBe("Audit retry loop");
+    expect(summaries.get(inherited)?.taskDescription).toBe("Audit retry loop");
+    expect(summaries.get(renamed)?.taskDescription).toBe("Fresh label");
+    expect(summaries.has(plain)).toBe(true);
+    expect(summaries.get(plain) && "taskDescription" in summaries.get(plain)!).toBe(false);
+  });
+
+  it("names a resumed earlier run after itself once the chain is rebuilt from the transcript", async () => {
+    const f = await modelServer((req, res) => reply(res, req.model, "Done."));
+    // A restart leaves no live delegation record: only the persisted `Task`
+    // rows survive, so the chain's per-run names must come from them.
+    const rows: UiMessage[] = [["a", "Audit retry loop"], ["b", "Second pass"], ["c", undefined]]
+      .flatMap(([id, description], index): UiMessage[] => [{
+        id: id as string, role: "tool", toolCallId: id as string, toolName: "Task", toolStatus: "success",
+        content: "", createdAt: new Date().toISOString(),
+        toolArgs: {
+          agent: "fixer", task: "Check.",
+          ...(index === 1 ? { resume: "a" } : {}),
+          ...(description ? { description } : {}),
+        },
+        toolResult: { details: { delegationId: id as string, status: "completed" } },
+      }, {
+        id: `response-${id}`, role: "assistant", parentToolCallId: id as string, agentName: "fixer",
+        content: "Done.", createdAt: new Date().toISOString(),
+      }]);
+    const scheduler = new SubagentScheduler<DelegationRecord>();
+    const { runtime } = session(f.provider("child"), (method) => method === "session.get" ? { session: {
+      messages: rows, messageStart: 0, messageEnd: rows.length, hasMoreBefore: false, messageRevision: "1",
+    } } : undefined, { subagentScheduler: scheduler, history: [], archivedHistory: true });
+    const task = tool(runtime, "Task");
+    const inherited = resultId(await task.execute("four", { agent: "fixer", task: "Continue.", resume: "a" }));
+    await waitForTask(runtime, inherited);
+    const renamed = resultId(await task.execute("five", { agent: "fixer", task: "Continue.", resume: "a", description: "Fresh label" }));
+    await waitForTask(runtime, renamed);
+    const unnamed = resultId(await task.execute("six", { agent: "fixer", task: "Continue.", resume: "c" }));
+    await waitForTask(runtime, unnamed);
+    const summaries = new Map(scheduler.listSummaries("fixture-session").map((summary) => [summary.delegationId, summary]));
+    expect(summaries.get(inherited)?.taskDescription).toBe("Audit retry loop");
+    expect(summaries.get(renamed)?.taskDescription).toBe("Fresh label");
+    expect(summaries.has(unnamed)).toBe(true);
+    expect(summaries.get(unnamed) && "taskDescription" in summaries.get(unnamed)!).toBe(false);
+  });
+});
+
+describe("scopeSafeToolNames", () => {
+  it("keeps skill_manage when the delegation has no write scope", () => {
+    const tools = ["Read", "Write", "Bash", "skill_manage"];
+    const { kept, withheld } = scopeSafeToolNames(tools, undefined);
+    expect(kept).toEqual(tools);
+    expect(kept).toContain("skill_manage");
+    expect(withheld).toEqual([]);
+  });
+
+  it("keeps skill_manage in a scoped delegation", () => {
+    // `skill_manage` edits the host skill library rather than workspace files,
+    // so a workspace write scope does not withhold it.
+    const { kept, withheld } = scopeSafeToolNames(
+      ["Read", "Write", "Bash", "skill_manage"],
+      ["src/parser"],
+    );
+    expect(kept).toContain("skill_manage");
+    expect(withheld).not.toContain("skill_manage");
+    expect(withheld).toEqual(["Bash"]);
+  });
+});
+
+it("does not withhold skill_manage in a scoped delegation when it is a builtin tool", async () => {
+  // Regression test: skill_manage must survive the instance-provenance gate
+  // even when a write scope is present, because it edits the host skill library
+  // rather than workspace files. This requires it to be registered in the
+  // builtinTools WeakSet alongside subagentTools.
+  const f = await modelServer((req, res) => reply(res, req.model, "Done."));
+  const { runtime } = session(f.provider("fixture"), () => undefined);
+  const task = tool(runtime, "Task");
+  
+  // Verify skill_manage is in the runtime's tool list
+  const state = (runtime as unknown as { agent: { state: { tools: AgentTool[] } } }).agent.state;
+  const skillTool = state.tools.find((t) => t.name === "skill_manage");
+  expect(skillTool).toBeDefined();
+  
+  // The builtinTools WeakSet should contain it
+  const builtins = (runtime as unknown as { builtinTools: WeakSet<AgentTool> }).builtinTools;
+  expect(builtins.has(skillTool!)).toBe(true);
 });

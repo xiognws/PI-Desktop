@@ -1,0 +1,305 @@
+/* Session artifacts reuse the File Manager workbench shell, sidebar and viewer surfaces. */
+
+.art-layout-switch {
+  position: relative;
+  isolation: isolate;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 1px;
+  margin-right: 1px;
+  padding-right: 2px;
+  border-right: 1px solid var(--border);
+}
+
+.art-layout-switch::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 24px;
+  border-radius: 5px;
+  background: var(--surface-active);
+  pointer-events: none;
+  z-index: -1;
+  transition: transform 140ms var(--fm-ease);
+}
+.art-layout-switch:has(.art-layout-list[aria-pressed="true"])::before { transform: translateX(25px); }
+.art-layout-switch .fm-icon-button[aria-pressed="true"] { background: transparent; }
+
+.fm-side-body .art-controls {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px 4px;
+}
+
+.art-recent {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--secondary);
+  font-size: var(--fm-type-sm);
+  white-space: nowrap;
+}
+
+.art-recent input {
+  width: 4.5em;
+  height: 22px;
+  padding: 0 4px;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--fg);
+  font: inherit;
+  text-align: center;
+}
+
+.art-list {
+  display: block;
+  padding: 2px 4px 10px;
+}
+
+.art-tree,
+.art-list-view {
+  position: relative;
+  isolation: isolate;
+  min-width: 0;
+}
+
+.art-window {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.art-window > li,
+.art-window > li > button {
+  box-sizing: border-box;
+  height: var(--art-height);
+  min-width: 0;
+}
+
+.art-selection {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: -1;
+  height: var(--art-height);
+  border-radius: 4px;
+  background: var(--surface-active);
+  box-shadow: inset 2px 0 var(--secondary);
+  pointer-events: none;
+  transition: transform 150ms ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .art-selection,
+  .art-window .art-tree-toggle .art-chevron { transition: none; }
+}
+
+.fm-sidebar .art-tree .art-tree-toggle {
+  padding-left: calc(4px + var(--art-depth, 0) * 12px);
+  padding-right: 4px;
+  color: var(--secondary);
+}
+
+.fm-sidebar .art-tree .art-tree-root > .art-tree-toggle {
+  color: var(--fg);
+}
+
+.art-tree-toggle .art-chevron {
+  flex: none;
+  color: var(--faint);
+  transition: transform 120ms ease-out;
+}
+
+/* GitPanel's group chevron rule targets every SVG; limit it to our own chevron. */
+.fm-sidebar .art-tree .art-tree-toggle[aria-expanded="true"] svg {
+  transform: none;
+}
+
+.fm-sidebar .art-tree .art-tree-toggle[aria-expanded="true"] .art-chevron {
+  transform: rotate(90deg);
+}
+
+.art-tree-toggle .scm-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.art-tree-file {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  width: 100%;
+  height: 26px;
+  min-width: 0;
+  padding: 0 4px 0 calc(4px + var(--art-depth, 0) * 12px);
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--secondary);
+  font-size: var(--fm-type-sm-plus);
+  text-align: left;
+  cursor: pointer;
+}
+
+.art-tree-file:hover,
+.art-tree-file:focus-visible {
+  background: var(--surface-hover);
+  color: var(--fg);
+}
+
+.art-tree-file[data-selected="true"] {
+  background: transparent;
+  color: var(--fg);
+}
+
+.art-tree-file > svg {
+  flex: none;
+}
+
+.art-tree-file .scm-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.art-tree-file .scm-status {
+  flex: none;
+  width: 14px;
+  color: var(--scm-file-color, var(--muted));
+  font: 600 11px/1 var(--mono);
+  text-align: center;
+}
+
+.art-list-file {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  width: 100%;
+  min-width: 0;
+  min-height: 30px;
+  padding: 3px 4px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--secondary);
+  font-size: var(--fm-type-sm-plus);
+  text-align: left;
+  cursor: pointer;
+}
+
+.art-list-file:hover,
+.art-list-file:focus-visible {
+  background: var(--surface-hover);
+  color: var(--fg);
+}
+
+.art-list-file[data-selected="true"] {
+  background: transparent;
+  color: var(--fg);
+}
+
+.art-list-file > svg {
+  flex: none;
+}
+
+.art-list-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.art-list-text .scm-name {
+  min-width: 0;
+}
+
+.art-list-path {
+  overflow: hidden;
+  color: var(--faint);
+  font-size: var(--fm-type-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.art-list-file .scm-status {
+  flex: none;
+  width: 14px;
+  color: var(--scm-file-color, var(--muted));
+  font: 600 11px/1 var(--mono);
+  text-align: center;
+}
+
+.art-more-wrap {
+  display: flex;
+  justify-content: center;
+  padding: 6px 0 2px;
+}
+
+.art-version-select {
+  height: 24px;
+  max-width: 136px;
+  padding: 0 4px;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--fg);
+  font-size: var(--fm-type-sm);
+}
+
+.art-notice {
+  flex: none;
+  padding: 4px 10px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--secondary);
+  font-size: var(--fm-type-sm);
+}
+
+.art-preview-stage {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--bg);
+}
+
+.art-preview-stage > .diff-pane,
+.art-preview-stage > .art-source-host {
+  position: absolute;
+  inset: 0;
+}
+
+.art-source-host {
+  min-width: 0;
+  min-height: 0;
+}
+
+.art-preview-message {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  color: var(--muted);
+  font-size: var(--fm-type-sm-plus);
+  line-height: 1.7;
+  text-align: center;
+}
+
+.art-diff-pane .diff-text {
+  flex: 1;
+  white-space: pre;
+}

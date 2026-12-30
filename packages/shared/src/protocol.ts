@@ -1,9 +1,17 @@
+export type ComposerReferenceRequest = {
+  requestId: string;
+  expiresAt: number;
+  pluginId: string;
+  sessionId: string;
+  label: string;
+  send: string;
+};
+
 export const PROTOCOL_VERSION = 11 as const;
-export const SCHEMA_VERSION = 47 as const;
+export const SCHEMA_VERSION = 52 as const;
 export const APP_ID = "net.aiuo.pi-desktop";
 /** Installation identity used for userData paths and compatibility. */
 export const APP_NAME = "PI-Desktop";
-/** Product name shown in the UI and packaging. */
 export const APP_DISPLAY_NAME = "Pi Workspace";
 
 /**
@@ -14,7 +22,7 @@ export const APP_DISPLAY_NAME = "Pi Workspace";
  * browsers in place (see `pi-home.ts`).
  */
 export const DATA_IDENTIFIER = "PiWorkspace";
-export const APP_VERSION = "0.25.2-beta.3";
+export const APP_VERSION = "0.25.4";
 
 export const APP_MENU_COMMANDS = [
   "newTask",
@@ -125,6 +133,12 @@ export const IPC = {
     browserCookiesImport: "pi-desktop/browserCookies/import",
     browserCookiesClear: "pi-desktop/browserCookies/clear",
     appGetVersion: "pi-desktop/app/getVersion",
+    /**
+     * Which optional surfaces this build carries. The main process decides it
+     * from what is on disk; the renderer only reads it, so an entry for a
+     * surface this build cannot open is never offered.
+     */
+    appGetFeatures: "pi-desktop/app/getFeatures",
     appOpenFeedback: "pi-desktop/app/openFeedback",
     appHealth: "pi-desktop/app/health",
     appGetOnboarding: "pi-desktop/app/getOnboarding",
@@ -295,6 +309,7 @@ export const IPC = {
     memoryForget: "pi-desktop/memory/forget",
     memoryTidy: "pi-desktop/memory/tidy",
     memorySupersede: "pi-desktop/memory/supersede",
+    knowledgeCall: "pi-desktop/knowledge/call",
     projectGroupList: "pi-desktop/project-group/list",
     projectGroupCreateRemote: "pi-desktop/project-group/createRemote",
     projectGroupCreate: "pi-desktop/project-group/create",
@@ -384,6 +399,7 @@ export const IPC = {
     providersReorder: "pi-desktop/providers/reorder",
     providersCreate: "pi-desktop/providers/create",
     providersUpdate: "pi-desktop/providers/update",
+    providersSetModelContextPercent: "pi-desktop/providers/setModelContextPercent",
     providersDelete: "pi-desktop/providers/delete",
     /**
      * Set or clear one provider's API key. Separate from `providersUpdate`
@@ -421,6 +437,7 @@ export const IPC = {
     inAppProvidersList: "pi-desktop/in-app-providers/list",
     inAppProvidersCredits: "pi-desktop/in-app-providers/credits",
     inAppProvidersSetEnabled: "pi-desktop/in-app-providers/set-enabled",
+    inAppProvidersRefresh: "pi-desktop/in-app-providers/refresh",
     providersOauthVendors: "pi-desktop/providers/oauth/vendors",
     providersOauthStart: "pi-desktop/providers/oauth/start",
     providersOauthRespond: "pi-desktop/providers/oauth/respond",
@@ -488,6 +505,7 @@ export const IPC = {
      * The main process waits on this invoke to resolve the plugin's call.
      */
     pluginComposerSuggestionResult: "pi-desktop/plugin/composer/suggestionResult",
+    composerReferenceResult: "pi-desktop/plugin/composer/referenceResult",
     mcpList: "pi-desktop/mcp/list",
     mcpUpsert: "pi-desktop/mcp/upsert",
     mcpRemove: "pi-desktop/mcp/remove",
@@ -519,6 +537,7 @@ export const IPC = {
     skillReveal: "pi-desktop/skill/reveal",
     subagentList: "pi-desktop/subagent/list",
     subagentCatalog: "pi-desktop/subagent/catalog",
+    subagentSkillPreview: "pi-desktop/subagent/skill-preview",
     subagentCreate: "pi-desktop/subagent/create",
     subagentUpdate: "pi-desktop/subagent/update",
     subagentRead: "pi-desktop/subagent/read",
@@ -541,6 +560,12 @@ export const IPC = {
     commandPaletteSearch: "pi-desktop/commandPalette/search",
     commandPaletteExecute: "pi-desktop/commandPalette/execute",
     logOpenFolder: "pi-desktop/log/openFolder",
+    /** Python runtime selection: what the app runs now, what it can run, and the user's pick. */
+    pythonStatus: "pi-desktop/python/status",
+    pythonScan: "pi-desktop/python/scan",
+    pythonChoose: "pi-desktop/python/choose",
+    pythonSetPath: "pi-desktop/python/setPath",
+    pythonCapabilities: "pi-desktop/python/capabilities",
     devtoolsToggle: "pi-desktop/devtools/toggle",
     composerDropPluginFile: "pi-desktop/composer/dropPluginFile",
     composerPickFiles: "pi-desktop/composer/pickFiles",
@@ -597,8 +622,24 @@ export const IPC = {
     taskEnterPlan: "pi-desktop/task/enterPlan",
     taskExitPlan: "pi-desktop/task/exitPlan",
     taskStartGoal: "pi-desktop/task/startGoal",
+    appHardwareAccelerationGet: "pi-desktop/app/hardwareAcceleration/get",
+    appHardwareAccelerationSet: "pi-desktop/app/hardwareAcceleration/set",
+    autotestInsertContext: "pi-desktop/autotest/insertContext",
+    autotestCall: "pi-desktop/autotest/call",
+    autotestWorkbenchAttach: "pi-desktop/autotest/workbench/attach",
+    autotestWorkbenchDetach: "pi-desktop/autotest/workbench/detach",
+    autotestWorkbenchBounds: "pi-desktop/autotest/workbench/bounds",
+    autotestWorkbenchStatus: "pi-desktop/autotest/workbench/status",
+    autotestWorkbenchRestart: "pi-desktop/autotest/workbench/restart",
+    autotestWorkbenchNavigate: "pi-desktop/autotest/workbench/navigate",
+    autotestWorkbenchLocation: "pi-desktop/autotest/workbench/location",
+    autotestWorkbenchFetch: "pi-desktop/autotest/workbench/fetch",
+    autotestWorkbenchOpenWindow: "pi-desktop/autotest/workbench/openWindow",
   },
+
   event: {
+    /** The AutoTest workbench handed a text fragment to the composer. */
+    autotestContextInsert: "pi-desktop/autotest/event/contextInsert",
     lanWebUiCatalogChanged: "pi-desktop/lan-webui/catalogChanged",
     /** LAN WebUI listener, pairing or device list changed; refetch the admin view. */
     lanWebUiChanged: "pi-desktop/lan-webui/changed",
@@ -641,12 +682,14 @@ export const IPC = {
      * which session's panel takes the view.
      */
     pluginViewReveal: "pi-desktop/plugin/view/event/reveal",
+    pluginViewLayout: "pi-desktop/plugin/view/event/layout",
     /**
      * Ask the renderer to probe an empty composer, show a suggestion group,
      * or clear what it shows. The renderer answers probes and offers over
      * `pluginComposerSuggestionResult`.
      */
     pluginComposerSuggestion: "pi-desktop/plugin/composer/event/suggestion",
+    composerReference: "pi-desktop/plugin/composer/event/reference",
     composerFileLines: "pi-desktop/composer/event/fileLines",
     /** Local OCR progress for one image chip that is still in the draft. */
     imageOcrStatus: "pi-desktop/event/imageOcrStatus",

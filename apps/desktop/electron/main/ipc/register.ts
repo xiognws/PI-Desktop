@@ -1,7 +1,7 @@
 import { registerSessionModelIpc } from "./session-model-ipc";
 import { join } from "node:path";
-import { dialog, shell, type BrowserWindow, type IpcMain, type IpcMainInvokeEvent } from "electron";
-import { err, ErrorCodes, IPC, ok, type LifecycleDialogChoice, type ModelInfo, type Result } from "@pi-desktop/shared";
+import { dialog, safeStorage, shell, type BrowserWindow, type IpcMain, type IpcMainInvokeEvent } from "electron";
+import { err, ErrorCodes, IPC, ok, type AppFeatures, type LifecycleDialogChoice, type ModelInfo, type Result } from "@pi-desktop/shared";
 import type { AgentHostBridge } from "../agent-host-bridge";
 import type { AgentSidecar } from "../agent-sidecar";
 import type { HostProcess } from "../host-process";
@@ -9,10 +9,14 @@ import { ROUTE_LOCAL, type BackendRouter } from "../remote/backend-router";
 import { registerAgentExtensionIpc } from "../agent-extensions-ipc";
 import { readNpmPath, writeNpmPath } from "../npm-preferences";
 import type { SessionSkillScopes } from "../runtime/session-skill-scopes";
+import { markComposerReferences } from "../session-references";
 import { registerAgentIpc } from "./agent-ipc";
 import { registerAppIpc } from "./app-ipc";
 import { registerDiagnosticsIpc } from "./diagnostics-ipc";
+import { registerPythonIpc } from "./python-ipc";
+import { hostUnavailable } from "./host-unavailable";
 import { registerMarketIpc } from "./market-ipc";
+import { registerKnowledgeIpc } from "./knowledge-ipc";
 import { registerMcpIpc } from "./mcp-ipc";
 import { registerMemoryIpc } from "./memory-ipc";
 import type { McpOAuthManager } from "../mcp-oauth";
@@ -56,6 +60,7 @@ import { registerComposerIpc } from "./composer-ipc";
 import { registerSpeechIpc } from "./speech-ipc";
 import { registerVoiceIpc } from "./voice-ipc";
 import { registerLiveVoiceIpc } from "./live-voice-ipc";
+import { registerAutotestIpc } from "./autotest-ipc";
 import type { LiveCallService } from "../live-voice/call-service";
 import type { ComposerSuggestionAnswer } from "../services/composer-suggestion";
 import type { LiveVoiceWidget } from "../live-voice/widget-window";
@@ -63,6 +68,7 @@ import type { IpcRegistrar } from "./types";
 import type { createTraySessions } from "../tray-sessions";
 
 import { registerLanWebUiIpc } from "../lan-webui/ipc";
+import { tapInvoke } from "../racp-host/tap";
 
 export type RegisterIpcDependencies = {
   subagentContinuations?: import("../runtime/subagent-handoff").DeliveryView;
@@ -115,6 +121,13 @@ export type RegisterIpcDependencies = {
   markLifecycleDialogRendererReady: (window: BrowserWindow) => boolean;
   respondLifecycleDialog: (senderWindowId: number, requestId: unknown, choice: LifecycleDialogChoice) => boolean;
   [name: string]: any;
+  /** Optional surfaces this build carries, resolved once at startup. */
+  appFeatures: AppFeatures;
+  /**
+   * AutoTest workbench: the local runner service and its window, present only
+   * when this build was packaged `--with-autotest`.
+   */
+  autotest?: import("./autotest-ipc").AutotestWorkbenchBridge;
 };
 
 function wrap<T>(fn: () => Promise<T>): Promise<Result<T>> {
@@ -150,6 +163,7 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     openPluginMarket,
     safeOpenExternal,
     updater,
+    appFeatures,
     dataDir,
     activeTurns,
     completionNoticeTurns,
@@ -238,6 +252,7 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     voiceService,
     liveCallService,
     liveVoiceWidget,
+    autotest,
   } = dependencies;
 
 
@@ -246,6 +261,7 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     const handler = async (...args: any[]) => {
       const result = await fn(...args);
       traySessions.observeInvoke(channel);
+      tapInvoke(channel);
       return result;
     };
     ipcHandlers.set(channel, handler);
@@ -253,12 +269,16 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     // session is owned by a paired remote host is served over RACP-WS; every
     // other call (and every internal invoke, which never reaches this wrapper)
     // runs the existing local handler byte-for-byte unchanged.
-    ipcMain.handle(channel, async (_event, ...args) =>
+    ipcMain.handle(channel, async (event, ...args) =>
       wrap(async () => {
         const router = getBackendRouter?.();
         if (router) {
           const outcome = await router.route(channel, args);
           if (outcome !== ROUTE_LOCAL) return outcome.value;
+        }
+        if ((channel === IPC.invoke.agentPrompt || channel === IPC.invoke.agentSteer || channel === IPC.invoke.agentQueuePush) &&
+            event.sender === getMainWindow()?.webContents && event.senderFrame === event.sender.mainFrame) {
+          markComposerReferences(args[0]);
         }
         return handler(...args);
       }),
@@ -307,6 +327,7 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     togglePluginLauncher,
     safeOpenExternal,
     updater,
+    appFeatures,
   });
   registerStorageIpc({ registrar, getMainWindow, restart: dependencies.restartForStorage });
   registerBrowserCookiesIpc({ registrar, getHost });
@@ -326,6 +347,7 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     enrichSession, plugins, isTurnDispatchable, approvedExecutionIdsBySession,
     getTurnFinalization: dependencies.getTurnFinalization, resolveSessionModel: dependencies.resolveSessionModel });
   registerSessionIpc({
+    requestActivity: () => getAgentHostBridge()?.requests?.activity() ?? {},
     registrar,
     getHost,
     getSidecar,
@@ -352,6 +374,7 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     onSessionDeleted: (sessionId) => {
       pluginViews.closeContext({ sessionId });
       getAgentHostBridge()?.agentHost.forgetSession(sessionId);
+      getAgentHostBridge()?.requests?.forget(sessionId);
       void dependencies.expertServices?.instances.deactivateSession(sessionId).catch(() => undefined);
       void dependencies.expertServices?.confirmations.cancelForSession(sessionId).catch(() => undefined);
       dependencies.continuationCircuitBreaker?.reset(sessionId);
@@ -393,13 +416,14 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
   registerGoalsIpc({
     registrar,
     getHost,
-    continueRun: (sessionId) => dependencies.modeServices.runs.continueResumedGoal(sessionId),
+    continueRun: (sessionId, result) => dependencies.modeServices.runs.continueResumedGoal(sessionId, result),
   });
   registerGitIpc({ registrar, getHost });
   registerMemoryIpc({
     registrar,
     getHost,
   });
+  registerKnowledgeIpc({ registrar, getHost });
   const invalidateCacheWarming = async () => {
     await getSidecar()?.call("agent.invalidateCacheWarming", { all: true }).catch(() => undefined);
   };
@@ -664,6 +688,18 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     registerLiveVoiceIpc({ registrar, service: liveCallService, getMainWindow, widget: liveVoiceWidget });
   }
 
+  // AutoTest is a packaged-build feature: when the build has no workbench
+  // service there is nothing to attach the channels to.
+  if (autotest) {
+    registerAutotestIpc({
+      registrar,
+      service: autotest.service,
+      view: autotest.view,
+      openWindow: autotest.openWindow,
+      getHost,
+    });
+  }
+
   registerRemoteHostIpc({ registrar });
 
   registerMarketIpc({
@@ -685,6 +721,17 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     getMainWindow,
   });
 
+  // Settings → System → Python: which interpreter the app runs.
+  registerPythonIpc({
+    registrar,
+    dataDir,
+    callHost: async (method, params) => {
+      const currentHost = getHost();
+      if (!currentHost) throw hostUnavailable();
+      return await currentHost.call(method, params);
+    },
+  });
+
   const invokeInternal = async (channel: string, args: readonly unknown[] = []) => {
     const handler = ipcHandlers.get(channel);
     if (!handler) {
@@ -698,6 +745,12 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
   registerLanWebUiIpc({
     registrar,
     dataDir,
+    getAgentHost: () => getAgentHostBridge()?.agentHost ?? null,
+    encryption: {
+      isAvailable: () => safeStorage.isEncryptionAvailable(),
+      encryptString: (plain) => safeStorage.encryptString(plain),
+      decryptString: (buffer) => safeStorage.decryptString(buffer),
+    },
     sendToRenderer,
     log: (level, message, data) => logger.app("runtime", level, message, data === undefined ? undefined : { data }),
     workspace: {
@@ -720,12 +773,9 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
           defaultThinkingLevel: bindingForModel(target.provider, target.modelId)?.defaultThinkingLevel };
       },
       channels: {
-        sessionCreate: IPC.invoke.sessionCreate,
         sessionConfigure: IPC.invoke.sessionConfigure,
         sessionRename: IPC.invoke.sessionRename,
         projectGroupRename: IPC.invoke.projectGroupRename,
-        agentAbort: IPC.invoke.agentAbort,
-        toolResolvePermission: IPC.invoke.toolResolvePermission,
       },
       activeTurns,
       isTurnDispatchable,

@@ -364,7 +364,12 @@ impl PluginManager {
             // Resolve mirrors are hosts the platform named, not local catalog
             // fixtures: file:// and bare paths skip the allowlist on the
             // backup path and must not do so here.
-            if let Err(error) = super::package_host_allowed(url, catalog_url) {
+            // GitHub packages fail to connect directly in some networks; wrap
+            // them with gh-proxy after the original URL passed the allowlist.
+            let download_url = super::validation::github_package_url_via_proxy(url);
+            if let Err(error) =
+                super::validation::package_url_allowed_via_proxy(&download_url, catalog_url)
+            {
                 tracing::warn!(
                     source = %mirror.source,
                     %url,
@@ -380,7 +385,13 @@ impl PluginManager {
                 continue;
             }
             report.mirror(Some(&mirror.source), index as u32 + 1, attempts);
-            match self.download_market_package(info, url, &expected, resolved.size_bytes, report) {
+            match self.download_market_package(
+                info,
+                &download_url,
+                &expected,
+                resolved.size_bytes,
+                report,
+            ) {
                 Ok(path) => return Ok((path, expected)),
                 Err(error) => {
                     tracing::warn!(
@@ -431,9 +442,12 @@ impl PluginManager {
         } else if url.starts_with("http://") || url.starts_with("https://") {
             // Refuse an off-allowlist host before any request leaves the
             // machine, then hold the redirect chain to the same rule.
+            // GitHub packages are routed through gh-proxy after the original
+            // URL has passed the allowlist, because direct access can fail.
             let catalog_url = self.market_source_url();
-            package_host_allowed(url, &catalog_url)?;
-            download_url_observed(url, Some(&catalog_url), expected_size, report)?
+            let download_url = super::validation::github_package_url_via_proxy(url);
+            super::validation::package_url_allowed_via_proxy(&download_url, &catalog_url)?;
+            download_url_observed(&download_url, Some(&catalog_url), expected_size, report)?
         } else {
             // Allow bare local paths in catalogs.
             let bytes = fs::read(url).with_context(|| format!("read market package {url}"))?;
@@ -806,7 +820,7 @@ pub(crate) fn download_url_observed(
             let effective = String::from_utf8_lossy(&output.stdout).trim().to_string();
             let guard_result = match package_guard {
                 Some(catalog_url) if !effective.is_empty() => {
-                    package_host_allowed(&effective, catalog_url)
+                    super::validation::package_url_allowed_via_proxy(&effective, catalog_url)
                 }
                 _ => Ok(()),
             };

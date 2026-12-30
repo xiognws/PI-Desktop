@@ -50,7 +50,11 @@ function desktopSectionNames(sections: Record<string, unknown>, instructions = t
   return ["runtime", TOOL_ACTIVATION_SECTION, "skills", ...Object.keys(sections)
     .filter((name) => name.startsWith(SKILL_SECTION_PREFIX))
     .sort((a, b) => a.localeCompare(b)), "context",
-    ...(instructions ? Object.keys(sections).filter(name => name.startsWith(INSTRUCTION_PREFIX)).sort() : [])];
+    ...(instructions ? Object.keys(sections).filter(name => name.startsWith(INSTRUCTION_PREFIX)).sort() : []),
+    // Last, matching the composition order. Registered here because the runtime
+    // adds and withholds the closing summary inside one session, and a section
+    // missing from this list can never be revoked.
+    "turnSummary"];
 }
 
 export function systemPromptContent(messages: readonly AgentMessage[]): string {

@@ -11,7 +11,7 @@ import { useTranslation } from "react-i18next";
 import { SettingsToggle } from "../../../components/ui";
 import { NetworkProxySection } from "../../../components/settings/NetworkProxySection";
 import { LanWebUiSection } from "../../lan-webui/LanWebUiSection";
-import { CloseBehaviorSection } from "../developer-sections";
+import { CloseBehaviorSection, HardwareAccelerationSection } from "../developer-sections";
 import { SettingsCard, SettingsRow } from "../primitives";
 import { StorageSettingsSection } from "../StorageSettingsSection";
 import { BrowserCookiesSection } from "../BrowserCookiesSection";
@@ -62,6 +62,8 @@ export function SystemSettings({
       </SettingsCard>
 
       {platform !== "darwin" && <CloseBehaviorSection />}
+
+      <HardwareAccelerationSection />
     </div>
   );
 }

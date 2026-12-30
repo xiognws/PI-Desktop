@@ -9,6 +9,10 @@
 
 import type { ToolResultMessage } from "@earendil-works/pi-ai";
 import { isRecord } from "./agent-messages.js";
+import {
+  readImagesFirst,
+  type ImageFirstReadingReader,
+} from "./image-first-reading.js";
 
 /**
  * Model-visible text for one host tool content block. Besides plain `text`
@@ -110,4 +114,86 @@ export function restoredToolResultContent(
     }
   }
   return blocks;
+}
+
+/**
+ * Rewrite a persisted tool result's image blocks into their built-in local OCR
+ * reading before the restore rebuilds model content from it. The model gets
+ * the text; a failed or empty reading leaves the image block for vision
+ * exactly as `restoredToolResultContent` would have emitted it.
+ *
+ * Restore is one async boundary (`hydrateAttachmentHistory`), so the engine
+ * call happens here, before the sync `historyToEntries` constructor path reads
+ * the row. Both shapes a persisted image can take are covered: a content-block
+ * array (`raw.content`, or a bare array) and Read's top-level `images` array.
+ */
+export async function ocrRestoredToolResult(
+  raw: unknown,
+  vision: boolean,
+  read: ImageFirstReadingReader,
+): Promise<unknown> {
+  const blocks =
+    isRecord(raw) && Array.isArray(raw.content)
+      ? raw.content
+      : Array.isArray(raw)
+        ? raw
+        : undefined;
+  if (blocks) {
+    const next = await readImagesFirst(
+      blocks.flatMap((block) =>
+        isRecord(block) &&
+        block.type === "image" &&
+        typeof block.data === "string" &&
+        typeof block.mimeType === "string"
+          ? [{ type: "image" as const, data: block.data, mimeType: block.mimeType }]
+          : [],
+      ),
+      vision,
+      (block) => block.mimeType,
+      read,
+    );
+    let index = 0;
+    const rewritten = blocks.map((block) => {
+      if (
+        !isRecord(block) ||
+        block.type !== "image" ||
+        typeof block.data !== "string" ||
+        typeof block.mimeType !== "string"
+      ) {
+        return block;
+      }
+      return next[index++] ?? block;
+    });
+    return isRecord(raw) ? { ...raw, content: rewritten } : rewritten;
+  }
+  if (isRecord(raw) && Array.isArray(raw.images)) {
+    const next = await readImagesFirst(
+      raw.images.flatMap((image) =>
+        isRecord(image) &&
+        typeof image.data === "string" &&
+        typeof image.mimeType === "string"
+          ? [{ type: "image" as const, data: image.data, mimeType: image.mimeType }]
+          : [],
+      ),
+      vision,
+      (block) => block.mimeType,
+      read,
+    );
+    let index = 0;
+    const rewritten = raw.images.map((image) => {
+      if (
+        !isRecord(image) ||
+        typeof image.data !== "string" ||
+        typeof image.mimeType !== "string"
+      ) {
+        return image;
+      }
+      const reading = next[index++];
+      return reading?.type === "text"
+        ? { type: "text", text: reading.text }
+        : image;
+    });
+    return { ...raw, images: rewritten };
+  }
+  return raw;
 }

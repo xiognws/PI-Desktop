@@ -4,7 +4,8 @@ import { api } from "../../lib/api";
 import { useAppStore } from "../../stores/app-store";
 import { refreshInAppProviderSurfaces, type InAppProviderSurface } from "../../lib/in-app-credits";
 import { inAppProviderAdvice } from "../../lib/in-app-provider-advice";
-import { Badge, SettingsToggle } from "../../components/ui";
+import { Badge, SettingsToggle, TooltipButton } from "../../components/ui";
+import { IconRefresh } from "../../components/icons";
 import { SettingsCard, SettingsRow } from "../../features/settings/primitives";
 
 /**
@@ -66,6 +67,30 @@ export function InAppProviderCard() {
     [busy, showToast],
   );
 
+  // Re-probe one row on demand: the gateway throws its cached credential away and
+  // reads the signed-in desktop app again, which is the only way out of a stale
+  // sign-in without switching the provider off and back on. It answers with the
+  // whole list, so this updates the card exactly like the switch does.
+  const checkAgain = useCallback(
+    async (provider: InAppProviderSurface) => {
+      if (busy) return;
+      setBusy(provider.id);
+      try {
+        const result = await api.refreshInAppProvider({ providerId: provider.id });
+        setProviders(result.providers ?? []);
+        refreshInAppProviderSurfaces();
+        void useAppStore.getState().refreshProviderList().catch(() => undefined);
+      } catch (cause) {
+        showToast(cause instanceof Error ? cause.message : String(cause), {
+          variant: "error",
+        });
+      } finally {
+        setBusy(null);
+      }
+    },
+    [busy, showToast],
+  );
+
   if (!loaded || providers.length === 0) return null;
 
   return (
@@ -106,9 +131,11 @@ export function InAppProviderCard() {
                 advice.searched === "complete"
                   ? "settings.inAppProviderDesktopAppMissingSearched"
                   : "settings.inAppProviderDesktopAppMissing",
+                { app: provider.label },
               )
             : advice?.kind === "signed-out"
               ? t("settings.inAppProviderSignedOut", {
+                  app: provider.label,
                   reason: signedOutReason(advice),
                 })
               : advice?.kind === "no-models"
@@ -124,6 +151,7 @@ export function InAppProviderCard() {
             detail={detail === "" ? undefined : detail}
             description={t("settings.inAppProviderToggleDescription", {
               port: provider.port,
+              app: provider.label,
             })}
           >
             <div className="settings-row-actions">
@@ -132,6 +160,17 @@ export function InAppProviderCard() {
                   ? t("settings.inAppProviderRunning")
                   : t("settings.inAppProviderStopped")}
               </Badge>
+              <TooltipButton
+                tooltip={t("settings.inAppProviderCheckAgain")}
+                className="settings-icon-button"
+                disabled={busy !== null}
+                onClick={() => void checkAgain(provider)}
+              >
+                <IconRefresh
+                  size={14}
+                  className={busy === provider.id ? "is-spinning" : undefined}
+                />
+              </TooltipButton>
               <SettingsToggle
                 checked={provider.enabled}
                 busy={busy === provider.id}

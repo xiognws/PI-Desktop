@@ -74,11 +74,10 @@ pub(super) fn reconcile_project_paths(conn: &Connection, target: Option<&str>) -
         for (canonical, rows) in groups {
             let keep = rows[0].0;
             for (id, old_path) in &rows {
-                // Keep both original memory records if they conflict. A missing
-                // canonical record inherits the survivor's memory without loss.
+                // Moving every row onto the canonical path keeps both spellings'
+                // memories instead of dropping the losing project's context.
                 conn.execute(
-                    "INSERT OR IGNORE INTO kv(ns,key,value_json,updated_at)
-                 SELECT ns,?1,value_json,updated_at FROM kv WHERE ns='projectMemory' AND key=?2",
+                    "UPDATE memories SET project_path=?1 WHERE project_path=?2",
                     params![canonical, old_path],
                 )?;
                 if *id == keep {
@@ -148,7 +147,7 @@ pub(super) fn project_path_owns_data(conn: &Connection, path: &str) -> Result<bo
         .any(|(_, task)| task.as_deref().and_then(canonical_project_path).as_deref() == Some(path));
     Ok(bound_task
         || conn.query_row(
-            "SELECT EXISTS(SELECT 1 FROM kv WHERE ns='projectMemory' AND key=?1)
+            "SELECT EXISTS(SELECT 1 FROM memories WHERE scope='project' AND project_path=?1 AND superseded_by IS NULL)
                 OR EXISTS(SELECT 1 FROM sessions WHERE project_id=?2)
                 OR EXISTS(SELECT 1 FROM scheduled_tasks WHERE project_id=?2)",
             params![path, project],
@@ -207,7 +206,7 @@ pub(super) fn relocate_project_path(conn: &Connection, old: &str, new: &str) -> 
             }
         }
         conn.execute(
-            "UPDATE kv SET key=?1 WHERE ns='projectMemory' AND key=?2",
+            "UPDATE memories SET project_path=?1 WHERE scope='project' AND project_path=?2",
             params![new, old],
         )?;
         conn.execute(

@@ -1,0 +1,12 @@
+[
+  {
+    "id": "pi.file-manager",
+    "repo": "Tioit-Wang/pi-desktop-plugin-file-manager",
+    "expectedVersion": "0.17.0"
+  },
+  {
+    "id": "pi.session-orchestrator",
+    "repo": "vastsa/pi-plugin-session-orchestrator",
+    "expectedVersion": "0.9.1"
+  }
+]

@@ -130,7 +130,8 @@ fn relocates_a_real_copied_profile_without_recovery_or_changing_user_content() {
         )
         .unwrap();
     database.conn().execute("INSERT INTO turn_queue(id,session_id,principal,input_hash,content,attachments_json,permission_mode,position,created_at) VALUES ('queued',?1,'user','hash',?2,?3,'ask',0,0)", params![session.id, attachment.to_string_lossy(), json!([{"ref":attachment}]).to_string()]).unwrap();
-    database.conn().execute("INSERT INTO kv(ns,key,value_json,updated_at) VALUES ('projectMemory',?1,?2,0),('projectGroups','group',?3,0)", params![project.to_string_lossy(), json!({"content":attachment.to_string_lossy()}).to_string(), json!({"primaryPath":project,"roots":[{"path":project}],"detachedPaths":[source.join("removed")]}).to_string()]).unwrap();
+    database.conn().execute("INSERT INTO kv(ns,key,value_json,updated_at) VALUES ('projectGroups','group',?1,0)", params![json!({"primaryPath":project,"roots":[{"path":project}],"detachedPaths":[source.join("removed")]}).to_string()]).unwrap();
+    database.conn().execute("INSERT INTO memories(id,scope,project_path,kind,title,body,tags,source,confidence,pinned,content_hash,layer,use_count,created_at,updated_at,valid_from) VALUES ('project-memory-fixture','project',?1,'fact','Attachment',?2,'[]','user',0.7,0,?3,'raw',0,0,0,0)", params![project.to_string_lossy(), attachment.to_string_lossy(), "0".repeat(64)]).unwrap();
     drop(database);
     let secrets = SecretStore::open(&source).unwrap();
     secrets.set("secret:test", "fixture-credential").unwrap();
@@ -267,13 +268,15 @@ fn relocates_a_real_copied_profile_without_recovery_or_changing_user_content() {
         serde_json::from_str::<Value>(&queued).unwrap()[0]["ref"],
         json!(moved_attachment)
     );
-    let memory_key: String = connection
-        .query_row("SELECT key FROM kv WHERE ns='projectMemory'", [], |row| {
-            row.get(0)
-        })
+    let memory_path: String = connection
+        .query_row(
+            "SELECT project_path FROM memories WHERE id='project-memory-fixture'",
+            [],
+            |row| row.get(0),
+        )
         .unwrap();
     assert_eq!(
-        memory_key,
+        memory_path,
         crate::db::canonical_project_path(&destination.join("project").to_string_lossy()).unwrap()
     );
     let group: String = connection

@@ -13,25 +13,26 @@ import { modeContinuationOrigin, type ModeRunCoordinator, type PreparedModeTurn 
 import { toSidecarModeDefinition } from "../runtime/mode-sidecar-definition";
 import { goalPromptMode, goalStartRequested } from "../runtime/goal-start";
 import { expandSlashInvocation, visionFromModelConfig, type ComposerTemplate } from "@pi-desktop/agent-runtime";
-import { appendPromptFallbackPaths, durableUserMessageId, preparePromptAttachments, type PreparedPromptAttachment } from "../prompt-attachments";
+import { appendPromptFallbackPaths, durableUserMessageId, preparePromptAttachments, type PreparedPromptAttachment } from "@pi-desktop/host-runtime";
 import { preparePromptImageAttachments } from "../image-prompt";
 import { ocrImageBytesCached } from "../image-ocr-cache.ts";
-import { resolveSessionReferences } from "../session-references";
+import { composerReferences, resolveSessionReferences, withReferenceStatus } from "../session-references";
 import { resolvePromptAgentMentions } from "../agent-mentions";
 import { PERMISSION_CEILING_UNAVAILABLE, assertTurnCeilingRecorded, executionFromResponse, isPermissionCeiling, resolveSessionMessageInput, sessionMessageIdForPrompt, turnCeilingParams, type TurnClaim } from "@pi-desktop/host-runtime";
 import type { AgentExtensionBridge } from "../agent-extensions";
-import { STEERING_OUTCOME_UNKNOWN, TRUSTED_AGENT_HOST_MESSAGE_ID, TRUSTED_STEERING_DELIVERY, type AgentHostBridge } from "../agent-host-bridge";
+import { PROMOTED_PROMPT, STEERING_OUTCOME_UNKNOWN, TRUSTED_AGENT_HOST_MESSAGE_ID, TRUSTED_STEERING_DELIVERY, type AgentHostBridge } from "../agent-host-bridge";
 import type { AgentSidecar } from "../agent-sidecar";
 import type { HostProcess } from "../host-process";
 import type { Logger } from "../logger";
 import type { PersistenceOutbox } from "../persistence-outbox";
 import { commandMentions, composerProject, expandSteeringSkills, turnSkillCatalog, type ComposerCommandService, type TurnSkillSources } from "./composer-ipc";
 import type { IpcRegistrar } from "./types";
-import { isAutomationRequest } from "../runtime/user-message-provenance";
+import { isAutomationRequest, isInternalPrompt } from "../runtime/user-message-provenance";
 import { bindScheduledRun, soleLegacyRunIdForSession, type ScheduledRunsBySession } from "../runtime/scheduled-runner";
 import type { PluginSessionUserMessagePersisted } from "@pi-desktop/plugin-sdk";
 import type { ExpertServices } from "../experts";
 import { awaitInAppGateways } from "../providers/gateway-readiness.ts";
+import { flushPendingSkillReviews } from "../runtime/skill-review-flush";
 
 export type AgentIpcDependencies = {
   registrar: IpcRegistrar;
@@ -46,7 +47,7 @@ export type AgentIpcDependencies = {
   activeTurns: Map<string, string>;
   completionNoticeTurns: Set<string>;
   recordTurnStart: (sessionId: string, turnId: string) => void;
-  observePersistedUserMessage?: (input: PluginSessionUserMessagePersisted) => void;
+  observePersistedUserMessage?: (input: PluginSessionUserMessagePersisted, content?: string) => void;
   scheduledRunsBySession?: ScheduledRunsBySession;
   /** Whether the named turn can still start or steer host work. */
   isTurnDispatchable: (sessionId: string, turnId: string | null | undefined) => boolean;
@@ -247,10 +248,27 @@ export function registerAgentIpc({
       const turn = { sessionId: req.sessionId, turnId: req.expectedTurnId };
       const skill = mcpExpansion ? null : await expandSteeringSkills(req.content, composerCommandService, session, context.remoteWorkspace, turnSkillSources, turn);
       const steerContent = mcpExpansion?.expanded ?? skill?.expanded ?? req.content;
-      const prepared = await preparePromptAttachments(
+      const preparedAttachments = await preparePromptAttachments(
         dataDir, req.sessionId, localProjectPath, req.attachments ?? [],
         context.supportsVision, steerContent,
       );
+      // Steer is a model context too: every image is read by the built-in
+      // local OCR first, exactly as a prompt is. A failed reading keeps the
+      // picture for vision, so the turn is never lost to the local engine.
+      const preparedImages = await preparePromptImageAttachments(
+        steerContent,
+        preparedAttachments,
+        (data, mimeType) => ocrImageBytesCached(data, mimeType),
+      );
+      const prepared = preparedImages.visibleAttachments;
+      const ocredSteerContent = appendPromptFallbackPaths(
+        preparedImages.content,
+        prepared,
+      );
+      const references = await resolveSessionReferences({
+        host, logger, sessionId: req.sessionId, projectPath: session?.projectPath,
+        content: req.content, ...composerReferences(req),
+      });
       const queuedMessageIds = agentHostBridge?.queue.list(req.sessionId).flatMap(({ userMessageId }) =>
         userMessageId ? [{ id: userMessageId }] : [],
       ) ?? [];
@@ -280,13 +298,13 @@ export function registerAgentIpc({
       const message: UiMessage = {
         id: messageId,
         role: "user",
-        content: steerContent,
+        content: ocredSteerContent,
         ...(skill ? { command: skill.command, skillMentions: skill.skillMentions } : {}),
         ...(mcpExpansion ? { command: mcpExpansion.command } : {}),
         status: "complete",
         createdAt: new Date().toISOString(),
         steering: true,
-        ...(prepared.length ? { attachments: prepared.map((attachment) => attachment.message) } : {}),
+        ...(prepared.length || references.length ? { attachments: [...prepared.map((attachment) => attachment.message), ...references] } : {}),
         ...(voiceOrigin ? { voiceOrigin } : {}),
       };
       // Revalidate inside the runtime after all file/host IO. A stale target must
@@ -295,14 +313,14 @@ export function registerAgentIpc({
       try {
         result = await sidecar.call<{ accepted: boolean; turnId: string }>("agent.steer", {
           sessionId: req.sessionId, expectedTurnId: req.expectedTurnId, message,
-          content: appendPromptFallbackPaths(steerContent, prepared),
+          content: withReferenceStatus(ocredSteerContent, req, references),
           ...(mcpExpansion ? { mcpServerIds: mcpExpansion.mcpServerIds, mcpToolNames: mcpExpansion.mcpToolNames } : {}),
-          attachments: prepared.filter((attachment) => attachment.inlineData || attachment.message.lineRange).map((attachment) => ({
+          attachments: [...prepared.filter((attachment) => attachment.inlineData || attachment.message.lineRange).map((attachment) => ({
             path: attachment.message.ref, name: attachment.message.name, kind: attachment.message.kind,
             mimeType: attachment.message.mimeType, size: attachment.message.size, data: attachment.inlineData,
             ...(attachment.message.lineRange ? { lineRange: attachment.message.lineRange } : {}),
             ...(attachment.message.inlinePath ? { inlinePath: attachment.message.inlinePath } : {}),
-          })),
+          })), ...references.map(({ ref, name, kind, text }) => ({ path: ref, name, kind, text }))],
         });
       } catch (error) {
         const code = error && typeof error === "object"
@@ -320,7 +338,7 @@ export function registerAgentIpc({
       }
       if (!result.accepted) releaseMessageId?.();
       else expertServices?.instances.cancelChecks(req.sessionId);
-      return result;
+      return result.accepted && req.messageId && messageId !== req.messageId ? { ...result, messageId } : result;
     } catch (error) {
       // After an uncertain steer RPC the runtime may still persist this id.
       // Keep the reservation until message_start or turn close releases it.
@@ -340,18 +358,15 @@ export function registerAgentIpc({
     });
   }
 
-  handle(IPC.invoke.agentPrompt, async (req: AgentPromptRequest) => {
+  handle(IPC.invoke.agentPrompt, async (req: AgentPromptRequest & { [PROMOTED_PROMPT]?: boolean }) => {
     // Pin the admission generation across awaits, independent of other IPC calls.
     const host = getHost(), sidecar = getSidecar();
+    const agentHostBridge = getAgentHostBridge();
     const modeOrigin = modeContinuationOrigin(req);
     const background = backgroundContinuationOrigin(req);
-    const trustedMessageId = (req as AgentPromptRequest & { [TRUSTED_AGENT_HOST_MESSAGE_ID]?: unknown })[
-      TRUSTED_AGENT_HOST_MESSAGE_ID
-    ];
-    const agentHostMessageId =
-      typeof trustedMessageId === "string" && trustedMessageId === req.messageId
-        ? trustedMessageId
-        : undefined;
+    const trustedMessageId = (req as AgentPromptRequest & { [TRUSTED_AGENT_HOST_MESSAGE_ID]?: unknown })[TRUSTED_AGENT_HOST_MESSAGE_ID];
+    const agentHostMessageId = typeof trustedMessageId === "string" && trustedMessageId === req.messageId
+      ? trustedMessageId : undefined;
     const sessionMessageId = sessionMessageIdForPrompt(req);
     const startGoal = goalStartRequested(req);
     if (!sidecar) throw new Error("sidecar unavailable");
@@ -402,6 +417,7 @@ export function registerAgentIpc({
     const releaseSessionOperation = await acquireSessionOperation(req.sessionId);
     try {
     if (background?.kind === "subagent") assertReportCurrent(background, sidecar, req.sessionId);
+    agentHostBridge?.requests?.assertAdmission(req.sessionId, background);
     // The mark is added while the compaction still holds the operation and
     // cleared only when the sidecar call settles, so a prompt that acquires
     // the operation after a compaction started always sees it here — checking
@@ -415,13 +431,10 @@ export function registerAgentIpc({
     // setup. This closes the gap where a fast completion could beat the
     // effect that reports the active chat session. Missing or mismatched
     // context is deliberately fail-safe.
-    const requestedViewingSessionId =
-      typeof req.viewingSessionId === "string" ? req.viewingSessionId.trim() : "";
-    setNotificationViewingSessionId(
-      requestedViewingSessionId && requestedViewingSessionId === req.sessionId
-        ? requestedViewingSessionId
-        : null,
-    );
+    if (!background && !isInternalPrompt(req) && !isAutomationRequest(req)) {
+      const viewing = typeof req.viewingSessionId === "string" ? req.viewingSessionId.trim() : "";
+      setNotificationViewingSessionId(viewing === req.sessionId ? viewing : null);
+    }
     if (modeOrigin && !(await modeRuns.canContinue(req.sessionId))) {
       // The run was paused, stopped or claimed meanwhile: open no durable turn.
       throw Object.assign(new Error("mode run cannot continue"), { errorCode: "MODE_CONTINUATION_SKIPPED" });
@@ -558,18 +571,19 @@ export function registerAgentIpc({
     sidecar.setProjectInstructionRoot(req.sessionId, launch.workspaceRoot ?? launch.projectPath);
 
     // beginTurn atomically claims the stable queue key and freezes its surviving receipts.
+    const continuationRequestId = agentHostBridge?.requests?.continuationRoot(req.sessionId, background);
     const turn = await host.call<TurnClaim>("session.beginTurn", {
       sessionId: req.sessionId,
+      ...(continuationRequestId ? { continuationRequestId } : {}),
       providerId: launch.providerId,
       modelId: launch.modelId,
       ...(sessionMessageId ? { sessionMessageId } : {}),
       ...turnCeilingParams(permissionCeiling),
     });
     const durableTurnId = String(turn?.turnId ?? "").trim();
-    if (!durableTurnId) {
-      throw new Error("session.beginTurn returned no turn");
-    }
+    if (!durableTurnId) throw new Error("session.beginTurn returned no turn");
     activeTurns.set(req.sessionId, durableTurnId);
+    const requestId = agentHostBridge?.requests?.bind(req.sessionId, durableTurnId, background, continuationRequestId);
     expertServices?.instances.markTurnStarted(req.sessionId, durableTurnId);
     // A scheduled runner claims its run before sending this prompt. Bind that
     // claim to the host-created turn now, so a turn ending before the prompt
@@ -718,6 +732,7 @@ export function registerAgentIpc({
     // that travels with this message from now on (issue #1324). A skipped link
     // stays plain text; nothing else about the prompt changes.
     const sessionReferences = sessionMessage ? [] : await resolveSessionReferences({
+      ...composerReferences(req),
       host,
       logger,
       sessionId: req.sessionId,
@@ -793,7 +808,6 @@ export function registerAgentIpc({
     // and echoing under the same id lets the echo replace it in place.
     const userMessage = {
       id: userMessageId,
-
       role: "user" as const,
       turnId: durableTurnId,
       content: ocredContent,
@@ -816,6 +830,12 @@ export function registerAgentIpc({
     // A Host-started continuation is not user input and is never recorded as one.
     let insertedUserMessageId: string | null | undefined;
     if (!modeOrigin && !background) try {
+      await flushPendingSkillReviews({
+        sessionId: req.sessionId,
+        turnId: durableTurnId,
+        persistenceOutbox,
+        getHost: () => host,
+      });
       const persisted = await host.call<{ insertedUserMessageId?: string | null }>("session.appendMessage", {
         sessionId: req.sessionId,
         message: userMessage,
@@ -840,7 +860,7 @@ export function registerAgentIpc({
     if (insertedUserMessageId && !sessionMessage && !truncateFromMessageId && truncateBefore === undefined &&
         !scheduledRunsBySession?.has(req.sessionId) && !isAutomationRequest(req)) {
       try {
-        observePersistedUserMessage?.({ sessionId: req.sessionId, turnId: durableTurnId, messageId: insertedUserMessageId });
+        observePersistedUserMessage?.({ sessionId: req.sessionId, turnId: durableTurnId, messageId: insertedUserMessageId }, req.content);
       } catch (error) {
         logger.app("plugin", "warn", "persisted user message observation failed", {
           sessionId: req.sessionId, data: String(error),
@@ -879,7 +899,7 @@ export function registerAgentIpc({
       if (background) {
         if (background.kind === "subagent") {
           completion = await persistTaskReport(background, req.sessionId, durableTurnId, host, sidecar,
-            () => getHost() === host && getSidecar() === sidecar && isTurnDispatchable(req.sessionId, durableTurnId), emitAgentEvent);
+            () => getHost() === host && getSidecar() === sidecar && isTurnDispatchable(req.sessionId, durableTurnId), emitAgentEvent, requestId);
         } else {
           if (getHost() !== host || getSidecar() !== sidecar || launch.sidecarParams.remoteWorkspace || !isTurnDispatchable(req.sessionId, durableTurnId)) {
             throw new Error("Background continuation admission expired");
@@ -908,6 +928,8 @@ export function registerAgentIpc({
             claimedIds.length > 0 ? claimedIds : batchIds,
             durableTurnId,
             snapshots,
+            background.sourceTurnId,
+            requestId,
           );
           await host.call("session.appendMessage", { sessionId: req.sessionId, message: completion, turnId: durableTurnId });
           emitAgentEvent({ sessionId: req.sessionId, turnId: durableTurnId, ts: Date.now(), event: { type: "message_end", message: completion } });
@@ -920,6 +942,7 @@ export function registerAgentIpc({
         "agent.prompt",
         {
           ...launch.sidecarParams,
+          ...(req[PROMOTED_PROMPT] ? { immediateSend: true } : {}),
           mode: preparedMode?.modeTurn ? preparedMode.definition.id : promptMode,
           baseMode: launch.sidecarParams.baseMode ?? (launch.sidecarParams.mode === "ptc" ? "ptc" : "agent"),
           ...(modeDefinition ? { modeDefinition: toSidecarModeDefinition(modeDefinition) } : {}),
@@ -929,7 +952,7 @@ export function registerAgentIpc({
           turnId: durableTurnId,
           cacheWarmingEligible: !background && !voiceOrigin && !launch.sidecarParams.remoteWorkspace &&
             !scheduledRunsBySession?.has(req.sessionId) && !isAutomationRequest(req),
-          content: background ? "" : ocredContent,
+          content: background ? "" : sessionMessage ? ocredContent : withReferenceStatus(ocredContent, req, sessionReferences),
           ...(completion ? { backgroundCompletion: completion } : {}),
           ...(mcpExpansion ? { mcpServerIds: mcpExpansion.mcpServerIds, mcpToolNames: mcpExpansion.mcpToolNames } : {}),
           ...(sessionMessage ? { sessionMessage: sessionMessage.origin } : {}),
@@ -1085,7 +1108,10 @@ export function registerAgentIpc({
 
   handle(IPC.invoke.agentAbort, async (req: { sessionId: string; turnId?: string; scope?: "turn" | "all" }) => {
     const scope = req.scope === "all" ? "all" : "turn";
-    if (scope === "all") subagentContinuations?.cancel(req.sessionId);
+    if (scope === "all") {
+      getAgentHostBridge()?.requests?.cancel(req.sessionId);
+      subagentContinuations?.cancel(req.sessionId);
+    }
     if (!sidecar && scope !== "all") throw new Error("sidecar unavailable");
     // Prompt admission holds this same session operation until the sidecar has
     // accepted the turn. Waiting here closes the startup window where the
@@ -1128,18 +1154,11 @@ export function registerAgentIpc({
           abortError = error;
         }
       }
-      if (scope === "all" && host) {
-        await host
-          .call("backgroundTasks.stopSession", {
-            sessionId: req.sessionId,
-            suppressDelivery: true,
-          })
-          .catch((error: unknown) =>
-            logger.app("session", "warn", "backgroundTasks.stopSession failed during Stop All", {
-              sessionId: req.sessionId,
-              data: String(error),
-            }),
-          );
+      if (scope === "all") {
+        getAgentHostBridge()?.requests?.cancel(req.sessionId);
+        if (!host) throw new Error("Background task host unavailable");
+        const stopped = await host.call<{ ok?: boolean }>("backgroundTasks.stopSession", { sessionId: req.sessionId, suppressDelivery: true });
+        if (stopped?.ok === false) throw new Error("Background task stop rejected");
       }
       if (abortError) throw abortError;
     } finally {
@@ -1160,7 +1179,8 @@ export function registerAgentIpc({
         );
       }
     }
-    return result;
+    return scope === "turn" && getAgentHostBridge()?.requests?.waiting(req.sessionId)
+      ? { ...(typeof result === "object" ? result : {}), requestPending: true } : result;
     } finally {
       releaseSessionOperation?.();
     }
@@ -1204,7 +1224,14 @@ export function registerAgentIpc({
 
   handle(IPC.invoke.agentGetStatus, async (sessionId: string) => {
     if (!sidecar) throw new Error("sidecar unavailable");
-    return sidecar.call("agent.getStatus", { sessionId });
+    const result = await sidecar.call<{ status?: { isRunning?: boolean; currentTurnId?: string } }>("agent.getStatus", { sessionId });
+    if (result?.status && !result.status.isRunning && activeTurns.has(sessionId)) {
+      return {
+        ...result,
+        status: { ...result.status, isRunning: true, currentTurnId: result.status.currentTurnId ?? activeTurns.get(sessionId) },
+      };
+    }
+    return result;
   });
 
   // The Host-owned turn queue (D375 / D386). The renderer mirrors it; the

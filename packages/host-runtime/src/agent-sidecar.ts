@@ -2,6 +2,7 @@ import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { COMPUTER_CALL_TIMEOUT_MS, DEFAULT_RPC_TIMEOUT_MS, IMAGE_BATCH_TIMEOUT_MS, imageGenerationPrompts, readNdjsonLines, rpcTimeoutMs, rpcErrorFromWire, rpcErrorToWire } from "@pi-desktop/shared";
 import type { ProcessExitHandler, StderrHandler } from "./host-process.js";
+import { localToolInput, type LocalToolHandler, type LocalToolResult } from "./local-tool-input.js";
 
 // stderr lines kept per sidecar so an unexpected exit can be reported with the
 // process's last words instead of a bare "agent sidecar exited".
@@ -9,21 +10,7 @@ const SIDECAR_STDERR_TAIL_LINES = 40;
 
 export type SidecarNotificationHandler = (method: string, params: unknown) => void;
 
-/** Result shape the sidecar's tool executor expects from tools.execute. */
-export type LocalToolResult = {
-  ok: boolean;
-  content: unknown;
-  isError?: boolean;
-  errorCode?: string;
-};
-
-export type LocalToolHandler = (input: {
-  sessionId: string;
-  toolCallId: string;
-  args: unknown;
-  expertRole?: string;
-  signal: AbortSignal;
-}) => Promise<LocalToolResult>;
+export type { LocalToolHandler, LocalToolResult } from "./local-tool-input.js";
 
 export type ProjectInstructionResolver = (input: {
   sessionId: string;
@@ -68,6 +55,7 @@ const HOST_PROXY_ALLOWED = new Set([
   "tools.fileBatchAbandon",
   "tools.fileBatchClose",
   "tools.abort",
+  "tools.skipPending",
   "tools.list",
   // The agent's own skill-library writes (`skill_manage`) and the review
   // fork's reads/writes go through the same validated host paths as the UI.
@@ -123,7 +111,19 @@ const HOST_PROXY_ALLOWED = new Set([
   "session.fork",
   "session.queuePush",
   "session.queuePrioritize",
+  // Durable memory: the agent-runtime memory tool and the per-turn recall
+  // injection both route through these. host-core already implements them, so
+  // omitting them here rejected every memory read and write with
+  // "host method not allowed from sidecar".
+  "memory.remember",
+  "memory.recall",
+  "memory.update",
+  "memory.forget",
+  "memory.mark_used",
 ]);
+
+/** Read-only view of the sidecar host-method allowlist, for regression tests. */
+export const HOST_PROXY_ALLOWED_METHODS: ReadonlySet<string> = HOST_PROXY_ALLOWED;
 
 /** Host-side answers for Session Expert reverse-RPC methods from the sidecar. */
 export type ExpertSidecarBridge = {
@@ -718,12 +718,7 @@ export class AgentSidecar {
                   errorCode: "TOOL_DISABLED_IN_PLAN",
                   content: `${toolName} is unavailable in Plan mode.`,
                 }
-              : await this.runLocalTool(localTool, {
-                  sessionId: String(params.sessionId ?? ""),
-                  toolCallId: String(params.toolCallId ?? ""),
-                  args: params.args,
-                  ...(typeof params.expertRole === "string" ? { expertRole: params.expertRole } : {}),
-                }, params);
+              : await this.runLocalTool(localTool, localToolInput(params), params);
           this.writeToChild(
             JSON.stringify({ jsonrpc: "2.0", id: msg.id, result }) + "\n",
           );

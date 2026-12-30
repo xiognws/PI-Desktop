@@ -65,12 +65,14 @@ export const TOOL_RESULT_BOUNDING_MAX_MARKER_CHARS = 200;
 export const TOOL_RESULT_BOUNDING_REPEAT_RUN = 3;
 
 /**
- * Rollback switch for the shipped build: `NUBO_TOOL_RESULT_BOUNDING=0`
- * turns bounding off for the session and subagent runtimes alike. Read per
- * request, so a test can flip it without rebuilding the runtime.
+ * Rollback switch for the shipped build: `PI_DESKTOP_TOOL_RESULT_BOUNDING=0`
+ * turns bounding off for the session and subagent runtimes alike. The older
+ * `NUBO_TOOL_RESULT_BOUNDING` name is still accepted as a fallback when the
+ * new name is unset. Read per request, so a test can flip it without
+ * rebuilding the runtime.
  */
 export function toolResultBoundingEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
-  return env.NUBO_TOOL_RESULT_BOUNDING !== "0";
+  return (env.PI_DESKTOP_TOOL_RESULT_BOUNDING ?? env.NUBO_TOOL_RESULT_BOUNDING) !== "0";
 }
 
 export interface ToolResultBoundingOptions {

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { fork } from "node:child_process";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, writeFileSync } from "node:fs";
 import test from "node:test";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -152,52 +152,102 @@ test("transform invocation requires a grant and rejects undeclared action ids", 
   );
 });
 
-test("prompt-enhancement plugin installation migrates legacy host preferences before onLoad", async (t) => {
-  const legacy = {
-    promptEnhancementProviderId: "provider-a",
-    promptEnhancementModelId: "model-b",
-    promptEnhancementThinkingLevel: "high",
-    promptEnhancementCustomTemplate: true,
-    promptEnhancementUserTemplate: "Rewrite: {{draft}}",
-  };
-  const { runtime, toasts } = makeRuntime(t, {
-    getLegacyPromptEnhancementSettings: async () => legacy,
+test("collapses a duplicate transform id registered by a second plugin", async (t) => {
+  // pi.official-enhancements ships id "enhance" with exactly this title pair
+  // (apps/desktop/resources/plugins/pi.official-enhancements/manifest.json).
+  // A manually installed plugin can still register the same id plus title
+  // after it. The host dedupes on the resolved localized title, so the
+  // Composer must receive exactly one action.
+  const official = writePlugin({
+    id: "pi.official-enhancements",
+    permissions: ["composer.transform"],
+    contributes: { composerTransforms: transformContrib },
+    main: "module.exports = { onComposerTransform: (input) => 'official:' + input.text };",
   });
-  const settings = [
-    { key: "modelKey", title: "Model", type: "string", default: "" },
+  const duplicate = writePlugin({
+    id: "demo.duplicate-transform",
+    permissions: ["composer.transform"],
+    contributes: { composerTransforms: transformContrib },
+    main: "module.exports = { onComposerTransform: (input) => 'duplicate:' + input.text };",
+  });
+  const { runtime } = makeRuntime(t);
+
+  await runtime.loadFromPath(official);
+  await runtime.loadFromPath(duplicate);
+
+  const transforms = runtime.getComposerTransforms();
+  assert.equal(transforms.length, 1);
+  assert.deepEqual(transforms, [{
+    pluginId: "pi.official-enhancements",
+    pluginName: "pi.official-enhancements",
+    id: "enhance",
+    title: "增强提示词",
+    undoTitle: "撤销",
+  }]);
+  assert.equal(
+    await runtime.runComposerTransform({
+      pluginId: "pi.official-enhancements",
+      id: "enhance",
+      text: "draft",
+      modelKey: "provider/model",
+    }),
+    "official:draft",
+  );
+});
+
+test("keeps a different plugin's same-id transform when the resolved title differs", async (t) => {
+  const rewriteContrib = [
     {
-      key: "thinkingLevel",
-      title: "Thinking",
-      type: "select",
-      default: "off",
-      enum: ["off", "minimal", "low", "medium", "high", "max"].map((value) => ({
-        label: value,
-        value,
-      })),
+      id: "enhance",
+      title: { en: "Rewrite prompt", "zh-CN": "重写提示词" },
+      undoTitle: { en: "Undo", "zh-CN": "撤销" },
     },
-    { key: "userTemplate", title: "Template", type: "string", default: "" },
   ];
-  const dir = writePlugin({
-    id: "pi.prompt-enhancement",
-    permissions: ["composer.transform", "agent.complete"],
-    contributes: { composerTransforms: transformContrib, settings },
-    main: `module.exports = {
-      onLoad: async () => { await pi.ui.showToast(JSON.stringify(await pi.plugin.getSettings())); },
-      onComposerTransform: (input) => input.text,
-    };`,
+  const official = writePlugin({
+    id: "pi.official-enhancements",
+    permissions: ["composer.transform"],
+    contributes: { composerTransforms: transformContrib },
+    main: "module.exports = { onComposerTransform: (input) => 'official:' + input.text };",
   });
+  const rewrite = writePlugin({
+    id: "pi.custom-rewrite",
+    permissions: ["composer.transform"],
+    contributes: { composerTransforms: rewriteContrib },
+    main: "module.exports = { onComposerTransform: (input) => 'rewrite:' + input.text };",
+  });
+  const { runtime } = makeRuntime(t);
 
-  await runtime.loadFromPath(dir);
+  await runtime.loadFromPath(official);
+  await runtime.loadFromPath(rewrite);
 
-  assert.deepEqual(JSON.parse(toasts.at(-1)), {
-    modelKey: "provider-a/model-b",
-    thinkingLevel: "high",
-    userTemplate: "Rewrite: {{draft}}",
-  });
-  const stored = join(dataDir, "plugins", "data", "pi.prompt-enhancement", "settings.json");
-  assert.deepEqual(JSON.parse(readFileSync(stored, "utf8")), {
-    modelKey: "provider-a/model-b",
-    thinkingLevel: "high",
-    userTemplate: "Rewrite: {{draft}}",
-  });
+  const transforms = runtime.getComposerTransforms();
+  // Both actions share the short id "enhance". The renderer identifies an
+  // action by pluginId + "/" + id (useComposerTransforms.ts), so an id-only
+  // collapse in the host would silently drop the second plugin's distinct
+  // action.
+  assert.deepEqual(
+    transforms.map((transform) => [transform.pluginId, transform.id, transform.title]),
+    [
+      ["pi.official-enhancements", "enhance", "增强提示词"],
+      ["pi.custom-rewrite", "enhance", "重写提示词"],
+    ],
+  );
+  assert.equal(
+    await runtime.runComposerTransform({
+      pluginId: "pi.official-enhancements",
+      id: "enhance",
+      text: "draft",
+      modelKey: "provider/model",
+    }),
+    "official:draft",
+  );
+  assert.equal(
+    await runtime.runComposerTransform({
+      pluginId: "pi.custom-rewrite",
+      id: "enhance",
+      text: "draft",
+      modelKey: "provider/model",
+    }),
+    "rewrite:draft",
+  );
 });

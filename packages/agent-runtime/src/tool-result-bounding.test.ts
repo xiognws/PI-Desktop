@@ -309,6 +309,8 @@ describe("elision and bounding together", () => {
       out.push(...pair(`call_${index}`, [text(`result ${index} `.repeat(50))]));
     }
     out.push(...pair("call_big", [text(numberedLines(2_000))]));
+    // One later user message closes the turn: an open turn keeps every result.
+    out.push(user("next"));
     return out;
   }
 
@@ -335,10 +337,30 @@ describe("toolResultBoundingEnabled", () => {
     expect(toolResultBoundingEnabled({})).toBe(true);
   });
 
-  it("is off only for the documented value", () => {
+  it("is off only for the documented value of the new name", () => {
+    expect(toolResultBoundingEnabled({ PI_DESKTOP_TOOL_RESULT_BOUNDING: "0" })).toBe(false);
+    expect(toolResultBoundingEnabled({ PI_DESKTOP_TOOL_RESULT_BOUNDING: "1" })).toBe(true);
+    expect(toolResultBoundingEnabled({ PI_DESKTOP_TOOL_RESULT_BOUNDING: "" })).toBe(true);
+  });
+
+  it("keeps reading the old NUBO_TOOL_RESULT_BOUNDING name", () => {
     expect(toolResultBoundingEnabled({ NUBO_TOOL_RESULT_BOUNDING: "0" })).toBe(false);
     expect(toolResultBoundingEnabled({ NUBO_TOOL_RESULT_BOUNDING: "1" })).toBe(true);
-    expect(toolResultBoundingEnabled({ NUBO_TOOL_RESULT_BOUNDING: "" })).toBe(true);
+  });
+
+  it("prefers the new name when both are set", () => {
+    expect(
+      toolResultBoundingEnabled({
+        PI_DESKTOP_TOOL_RESULT_BOUNDING: "0",
+        NUBO_TOOL_RESULT_BOUNDING: "1",
+      }),
+    ).toBe(false);
+    expect(
+      toolResultBoundingEnabled({
+        PI_DESKTOP_TOOL_RESULT_BOUNDING: "1",
+        NUBO_TOOL_RESULT_BOUNDING: "0",
+      }),
+    ).toBe(true);
   });
 });
 

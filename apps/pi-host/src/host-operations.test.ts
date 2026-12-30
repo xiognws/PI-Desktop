@@ -1,11 +1,12 @@
 import { mkdir, mkdtemp, realpath, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { RacpError } from "@pi-desktop/agent-host";
 
 import { createHostOperations } from "./host-operations.js";
+import { canCreateSymlinks } from "./test-support.js";
 
 const dirs: string[] = [];
 afterEach(async () => {
@@ -60,7 +61,7 @@ describe("pi-host operations over host-core", () => {
       browseRoot: root,
     });
     const listed = await operations.sessions.list();
-    expect(listed[0]).toMatchObject({ id: "s1", workspaceLabel: root.split("/").pop() });
+    expect(listed[0]).toMatchObject({ id: "s1", workspaceLabel: basename(root) });
     const created = await operations.sessions.create({ title: "T", projectId: "7", permissionMode: "auto" }, { subject: "d", roles: ["owner"] });
     expect(created.permissionMode).toBe("auto");
     expect(calls.find((call) => call.method === "session.create")?.params).toMatchObject({ projectPath: root });
@@ -91,7 +92,7 @@ describe("pi-host operations over host-core", () => {
     await expect(operations.projects.browse("/")).rejects.toMatchObject({ code: "REMOTE_PATH_FORBIDDEN" });
   });
 
-  it("canonicalizes a symlink browse root without allowing symlink escapes", async () => {
+  it.skipIf(!canCreateSymlinks())("canonicalizes a symlink browse root without allowing symlink escapes", async () => {
     const scratch = await realpath(await mkdtemp(join(tmpdir(), "pi-host-browse-root-")));
     dirs.push(scratch);
     const root = join(scratch, "root");

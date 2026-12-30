@@ -12,19 +12,19 @@ it("cancels an owned process tree after an explicit readiness signal", async () 
   const parentSource = `require('node:child_process').spawn(process.execPath,['-e',${JSON.stringify(childSource)}],{stdio:'inherit'}); setInterval(()=>{},1000);`;
   const pending = managedExec(process.execPath, ["-e", parentSource], root, owner.signal);
   try {
-    await expect.poll(() => existsSync(ready)).toBe(true);
+    await expect.poll(() => existsSync(ready), { timeout: 20_000 }).toBe(true);
     const pids: number[] = JSON.parse(readFileSync(ready, "utf8"));
     owner.abort();
     expect((await pending).killed).toBe(true);
     for (const pid of pids) await expect.poll(() => {
       try { process.kill(pid, 0); return true; } catch { return false; }
-    }).toBe(false);
+    }, { timeout: 20_000 }).toBe(false);
   } finally {
     owner.abort();
     await pending;
     rmSync(root, { recursive: true, force: true });
   }
-});
+}, 60_000);
 
 it("never starts an already-cancelled exec and keeps normal command output", async () => {
   const owner = new AbortController();

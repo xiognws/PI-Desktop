@@ -12,7 +12,7 @@ const ipcSkill = {
   id: "add-desktop-ipc-channel",
   name: "Add a Desktop IPC Channel",
   description:
-    "Use when adding a new frontend IPC channel in Nubo: protocol.ts channel, electron/main/ipc handler, api.ts wrapper, test.",
+    "Use when adding a new frontend IPC channel in Pi Workspace: protocol.ts channel, electron/main/ipc handler, api.ts wrapper, test.",
 };
 
 describe("looksLikeProcedure", () => {

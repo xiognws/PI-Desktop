@@ -1,4 +1,4 @@
-//! Schema v47: the durable agent memory store (ADR 0371, ported from the
+//! Schema v48: the durable agent memory store (ADR 0371, ported from the
 //! PiWorkspace generation).
 //!
 //! Fresh databases get `memories` and `memories_fts` from `SCHEMA_LATEST`
@@ -20,7 +20,7 @@ use anyhow::{Context as _, Result};
 use std::path::Path;
 
 pub(super) fn migrate(conn: &rusqlite::Connection, path: &Path) -> Result<()> {
-    let backup = create_migration_backup(conn, path, 46)?;
+    let backup = create_migration_backup(conn, path, 47)?;
     let tx = conn.unchecked_transaction()?;
 
     // Converge the table and its indexes on the fresh shape. The rebuild below
@@ -33,10 +33,10 @@ pub(super) fn migrate(conn: &rusqlite::Connection, path: &Path) -> Result<()> {
     tx.execute_batch(super::schema::memories_schema())?;
     crate::memory::rebuild_memories_fts(&tx)?;
 
-    tx.pragma_update(None, "user_version", 47i64)?;
+    tx.pragma_update(None, "user_version", 48i64)?;
     tx.commit().with_context(|| {
         format!(
-            "commit schema v46 to v47 memory store migration; backup {} remains",
+            "commit schema v47 to v48 memory store migration; backup {} remains",
             backup.display()
         )
     })
@@ -52,14 +52,14 @@ mod tests {
             .unwrap()
     }
 
-    /// A v46 database upgrades to v47 and gains a searchable memory store.
+    /// A v47 database upgrades to v48 and gains a searchable memory store.
     #[test]
-    fn v46_upgrade_creates_the_memory_store() {
+    fn v47_upgrade_creates_the_memory_store() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("pi.sqlite");
         let db = Database::open(&path).unwrap();
         db.conn()
-            .pragma_update(None, "user_version", 46i64)
+            .pragma_update(None, "user_version", 47i64)
             .unwrap();
         // Drop the fresh-schema tables so the migration is the only writer.
         db.conn()
@@ -67,7 +67,7 @@ mod tests {
             .unwrap();
         drop(db);
 
-        let db = Database::open(&path).expect("a v46 database upgrades to the memory store");
+        let db = Database::open(&path).expect("a v47 database upgrades to the memory store");
         assert_eq!(version(db.conn()), SCHEMA_VERSION);
         let count: i64 = db
             .conn()
@@ -80,7 +80,7 @@ mod tests {
             .query_row("SELECT COUNT(*) FROM memories_fts", [], |row| row.get(0))
             .unwrap();
         assert_eq!(fts, 0);
-        assert!(migration_backup_path(&path, 46).exists());
+        assert!(migration_backup_path(&path, 47).exists());
     }
 
     /// A database that already holds the store keeps every row byte-for-byte:
@@ -91,7 +91,7 @@ mod tests {
         let path = dir.path().join("pi.sqlite");
         let db = Database::open(&path).unwrap();
         db.conn()
-            .pragma_update(None, "user_version", 46i64)
+            .pragma_update(None, "user_version", 47i64)
             .unwrap();
         db.conn()
             .execute_batch(

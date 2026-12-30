@@ -3,6 +3,8 @@ import {
   SESSION_THINKING_LEVELS,
   defaultCommandShellForPlatform,
   isCommandShellId,
+  isValidProviderRetryRules,
+  normalizeProviderRetryRules,
   normalizeSidebarModulePreferences,
   sidebarModulesWriteError,
   validateNetworkProxy,
@@ -13,6 +15,7 @@ import {
 } from "@pi-desktop/shared";
 import {
   capabilitiesFromModelConfig,
+  modelConfigWithContextPercent,
   modelConfigWithBinding,
   type ModelConfig,
   visionFromModelConfig,
@@ -139,9 +142,9 @@ export function createProviderCatalogRuntime({
     const resolvedLimits = storedModel
       ? resolveBindingLimits(modelConfig, storedModel)
       : { catalogConfig: modelConfig, binding: storedModel };
-    const effectiveModelConfig = modelConfigWithBinding(
-      resolvedLimits.catalogConfig,
-      resolvedLimits.binding,
+    const effectiveModelConfig = modelConfigWithContextPercent(
+      modelConfigWithBinding(resolvedLimits.catalogConfig, resolvedLimits.binding),
+      storedModel?.contextWindowPercent,
     );
     return {
       modelConfig: effectiveModelConfig,
@@ -211,10 +214,12 @@ export function createProviderCatalogRuntime({
   ): T & { defaultCommandShell: CommandShellId } => {
     const value = (
       settings && typeof settings === "object" ? settings : {}
-    ) as T & { defaultCommandShell?: unknown; transcriptDisplayMode?: unknown };
+    ) as T & { defaultCommandShell?: unknown; transcriptDisplayMode?: unknown; providerRetryRules?: unknown };
     return {
       ...withoutRetiredSettings(value),
       backgroundJobContinuationEnabled: (value as T & { backgroundJobContinuationEnabled?: unknown }).backgroundJobContinuationEnabled !== false,
+      backgroundJobAutoResumeEnabled: (value as T & { backgroundJobAutoResumeEnabled?: unknown }).backgroundJobAutoResumeEnabled !== false,
+      providerRetryRules: normalizeProviderRetryRules(value.providerRetryRules),
       infiniteProviderRetry: (value as T & { infiniteProviderRetry?: unknown })
         .infiniteProviderRetry === true,
       keepAwakeWhileRunning: (value as T & { keepAwakeWhileRunning?: unknown })
@@ -251,8 +256,10 @@ export function createProviderCatalogRuntime({
     rejectRetiredSettings(settings);
     const value = settings as T & {
       defaultCommandShell?: unknown;
+      providerRetryRules?: unknown;
       infiniteProviderRetry?: unknown;
       backgroundJobContinuationEnabled?: unknown;
+      backgroundJobAutoResumeEnabled?: unknown;
       keepAwakeWhileRunning?: unknown;
       jevEnabled?: unknown;
       codemodeEnabled?: unknown;
@@ -278,12 +285,23 @@ export function createProviderCatalogRuntime({
     if (Object.prototype.hasOwnProperty.call(value, "backgroundJobContinuationEnabled") && typeof value.backgroundJobContinuationEnabled !== "boolean") {
       throw Object.assign(new Error("backgroundJobContinuationEnabled is invalid"), { errorCode: "INVALID_ARGUMENT" });
     }
+    if (Object.prototype.hasOwnProperty.call(value, "backgroundJobAutoResumeEnabled") && typeof value.backgroundJobAutoResumeEnabled !== "boolean") {
+      throw Object.assign(new Error("backgroundJobAutoResumeEnabled is invalid"), { errorCode: "INVALID_ARGUMENT" });
+    }
     if (
       Object.prototype.hasOwnProperty.call(value, "codeFontFamily") &&
       value.codeFontFamily !== undefined &&
       typeof value.codeFontFamily !== "string"
     ) {
       throw Object.assign(new Error("codeFontFamily is invalid"), {
+        errorCode: ErrorCodes.INVALID_PARAMS,
+      });
+    }
+    if (
+      Object.prototype.hasOwnProperty.call(value, "providerRetryRules") &&
+      !isValidProviderRetryRules(value.providerRetryRules)
+    ) {
+      throw Object.assign(new Error("providerRetryRules is invalid"), {
         errorCode: ErrorCodes.INVALID_PARAMS,
       });
     }

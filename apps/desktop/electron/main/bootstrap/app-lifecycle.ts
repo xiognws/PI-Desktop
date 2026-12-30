@@ -27,6 +27,7 @@ import { createWindow, type WindowLifecycleState } from "./window";
 import { windowToggleAction } from "./window-visibility";
 import type { BrowserHost } from "../browser-host";
 import type { Logger } from "../logger";
+import type { WorkbenchThemeSource } from "../../autotest/workbench-theme";
 import type { PluginRuntime } from "../plugin-runtime";
 import type { PluginViewHost } from "../plugin-view-host";
 import type { HostProcess } from "../host-process";
@@ -72,6 +73,8 @@ export type ApplicationLifecycleDependencies = {
   showPluginLauncher: () => Promise<void>;
   askCloseBehavior: (window: BrowserWindow) => Promise<CloseBehavior | null>;
   applyCloseBehavior: (behavior: CloseBehavior) => void;
+  /** Push the live client theme into the embedded AutoTest surface, when present. */
+  applyAutotestSurfaceTheme?: (source: WorkbenchThemeSource) => void;
   browserHost: BrowserHost;
   pluginViews: PluginViewHost;
   plugins: PluginRuntime;
@@ -102,6 +105,7 @@ export function createApplicationLifecycle({
   classifyDisplayTransition,
   sendToRenderer,
   safeOpenExternal,
+  applyAutotestSurfaceTheme,
   showPluginLauncher,
   askCloseBehavior,
   applyCloseBehavior,
@@ -722,9 +726,8 @@ export function createApplicationLifecycle({
    * partial settings object.
    */
   function applyAppThemePreference(preference: unknown) {
-    appearanceState.appThemePreference = isThemeColorScheme(preference)
-      ? preference
-      : typeof preference === "string" && preference.startsWith("plugin:")
+    appearanceState.appThemePreference =
+      isThemeColorScheme(preference) || (typeof preference === "string" && preference.startsWith("plugin:"))
         ? preference
         : "system";
     applyNativeThemeSource({ theme: preference });
@@ -739,6 +742,11 @@ export function createApplicationLifecycle({
     }
     // Panels mirror the app's palette/language live; push any change now.
     broadcastAppearance();
+    applyAutotestSurfaceTheme?.({
+      preference: appearanceState.appThemePreference,
+      systemDark: nativeTheme.shouldUseDarkColors,
+      pluginThemes: plugins.getThemes(),
+    });
   }
 
   /** Keep native labels and accelerators aligned with persisted app settings. */
@@ -834,14 +842,34 @@ export function createApplicationLifecycle({
     const signature = JSON.stringify(appearance);
     if (signature === appearanceState.broadcastAppearanceSignature) return;
     appearanceState.broadcastAppearanceSignature = signature;
-    broadcastPluginPanelEvent("appearance:changed", appearance);
-    plugins.broadcastEvent("appearance:changed", [appearance]);
+    // The broadcast is a notification, not part of the settings write that
+    // triggered it. A crashed or unresponsive plugin host must not fail that
+    // write, or a setting rolls back in the renderer while the host keeps it.
+    try {
+      broadcastPluginPanelEvent("appearance:changed", appearance);
+    } catch (error) {
+      logger.app("diagnostics", "error", "appearance broadcast to plugin panels failed", {
+        data: { error: error instanceof Error ? error.message : String(error) },
+      });
+    }
+    try {
+      plugins.broadcastEvent("appearance:changed", [appearance]);
+    } catch (error) {
+      logger.app("diagnostics", "error", "appearance broadcast to plugins failed", {
+        data: { error: error instanceof Error ? error.message : String(error) },
+      });
+    }
   }
 
   function refreshSystemAppearance(): void {
     if (nativeTheme.themeSource !== "system") return;
     appearanceState.pluginPanelTheme = nativeTheme.shouldUseDarkColors ? "dark" : "light";
     broadcastAppearance();
+    applyAutotestSurfaceTheme?.({
+      preference: appearanceState.appThemePreference,
+      systemDark: nativeTheme.shouldUseDarkColors,
+      pluginThemes: plugins.getThemes(),
+    });
   }
   nativeTheme.on("updated", refreshSystemAppearance);
   app.once("will-quit", () => nativeTheme.removeListener("updated", refreshSystemAppearance));

@@ -13,7 +13,7 @@ import { currentSystemProxyRelayUrl } from "../network-proxy";
 
 const CACHE_WARMING_SETTINGS = [
   "codemodeEnabled", "computerUse", "inlineVisualizations",
-  "backgroundJobContinuationEnabled", "defaultCommandShell", "jevEnabled",
+  "backgroundJobContinuationEnabled", "backgroundJobAutoResumeEnabled", "defaultCommandShell", "jevEnabled",
   "defaultProviderId", "defaultModelId", "defaultMode", "language",
   "imageGeneration", "imageGenerationModels", "contextStrategy",
 ] as const satisfies readonly (keyof AppSettings)[];

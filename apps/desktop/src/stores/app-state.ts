@@ -163,11 +163,49 @@ export type SkillReviewNotice = {
   afterMessageId?: string;
 };
 
+/**
+ * Where the embedded AutoTest workbench page is, as last read from it.
+ *
+ * The page runs in its own process and owns its router; the workbench window
+ * polls the route and publishes it here so the window's status band can name
+ * the project and the pipeline step without reaching into that page.
+ */
+export type AutotestRoute = {
+  projectId: string;
+  view: string;
+  projectName: string;
+};
+
+/**
+ * Liveness of the AutoTest runner service, owned by the window rather than the
+ * surface: the status band and the workbench window both read this row, so
+ * opening a second view cannot leave two versions of "is the service up".
+ * `idle` means nothing has asked the service anything yet.
+ */
+export type AutotestServiceState = {
+  status: "idle" | "starting" | "ready" | "failed";
+  port?: number;
+  error?: string;
+};
+
 export type AppState = {
   ready: boolean;
   version?: AppVersionInfo;
   healthOk: boolean;
   settings?: AppSettings;
+  /**
+   * Merge a patch into the hydrated settings, persist the result and refresh
+   * derived provider state. A no-op while settings have not hydrated.
+   */
+  saveSettings: (patch: Partial<AppSettings>) => Promise<void>;
+  /**
+   * AutoTest runner liveness and the project the workbench last opened. Absent
+   * when this build has no AutoTest workbench (`AppFeatures.autotest` false).
+   */
+  autotestService: AutotestServiceState;
+  autotestRoute: AutotestRoute | null;
+  /** Whether the AutoTest surface's own sidebar is collapsed. */
+  autotestSidebarCollapsed: boolean;
   sessions: SessionSummary[];
   /** Renderer-owned conversation presentation metadata. */
   sessionMeta: Record<string, SessionMeta>;
@@ -214,6 +252,7 @@ export type AppState = {
   isRunning: boolean;
   /** Run state per session id — sessions run independent agents. */
   runningSessions: Record<string, boolean>;
+  requestTurnIds: Record<string, string[] | undefined>;
   /** Runtime-owned phase for explaining quiet intervals in active turns. */
   agentStatuses: Record<string, AgentStatus>;
   /** Latest in-memory result for each session, used by the active transcript. */
@@ -262,7 +301,7 @@ export type AppState = {
   toasts: ToastItem[];
   notifications: AppNotification[];
   unreadNotificationCount: number;
-  page: "chat" | "scheduled" | "plugins" | "pluginView";
+  page: "chat" | "scheduled" | "plugins" | "pluginView" | "knowledge" | "autotest";
   /**
    * `<pluginId>/<viewId>` of the sidebar plugin view the `pluginView` route
    * shows; null on every other route.
@@ -321,6 +360,8 @@ export type AppState = {
     draft?: ComposerDraftSnapshot,
     targetSessionId?: string,
     onAccepted?: (sessionId: string) => void,
+    /** Alt+Enter on an idle draft promotes ahead of waiting rows after normal checks. */
+    immediateSend?: boolean,
   ) => Promise<boolean>;
   sendPlanRevision: (proposal: PlanProposal, content: string, draft?: ComposerDraftSnapshot) => Promise<boolean>;
   steerPrompt: (content: string, draft?: ComposerDraftSnapshot) => Promise<boolean>;
@@ -328,6 +369,7 @@ export type AppState = {
     content: string,
     draft?: ComposerDraftSnapshot,
     sessionId?: string,
+    immediateSend?: boolean,
   ) => Promise<boolean>;
   removeQueuedPrompt: (promptId: string) => void;
   /** Move one waiting row past its neighbour; promoted rows stay locked. */
@@ -432,6 +474,8 @@ export type AppState = {
   refreshProviders: () => Promise<void>;
   /** Re-read only the provider rows (in-app gateway rows can change at runtime). */
   refreshProviderList: () => Promise<void>;
+  setModelContextPercent: (providerId: string, modelId: string, percent: number) => Promise<boolean>;
+  pendingModelContextSave: (sessionId: string) => Promise<boolean> | undefined;
   /** Load a provider's model list into the cache (no-op when cached). */
   loadProviderModels: (providerId: string) => Promise<void>;
   refreshPlugins: () => Promise<void>;
@@ -467,6 +511,18 @@ export type AppState = {
   closeSettings: () => void;
   /** Open the Settings dialog on `tab`, even when that tab is already shown. */
   setSettingsTab: (tab: AppState["settingsTab"]) => void;
+  /**
+   * Collapse or expand the AutoTest surface's own sidebar.
+   *
+   * The preference is persisted because the surface is re-mounted on every
+   * surface switch, and an un-persisted flag would pop the sidebar back open
+   * each time the user came back.
+   */
+  setAutotestSidebarCollapsed: (collapsed: boolean) => void;
+  /** Publish the AutoTest runner's liveness to the window. */
+  setAutotestService: (service: AutotestServiceState) => void;
+  /** Publish where the AutoTest workbench page currently is. */
+  setAutotestRoute: (route: Partial<AutotestRoute>) => void;
   setSettingsAnchor: (key: string | null) => void;
   navBack: () => void;
   navForward: () => void;
@@ -500,6 +556,8 @@ export type AppState = {
   fileManagerTabReceipts: Record<string, string>;
   /** The user's preferred panel width; persisted, never below the regular minimum. */
   workPanelWidth: number;
+  /** A live editor owns the shared width, never the ordinary panel preference. */
+  workPanelEditor?: { ref: string; trial: boolean };
   /**
    * Runtime-only width a manual sidebar reopen lends to the sidebar. It ends
    * when the sidebar collapses or the user resizes the panel.

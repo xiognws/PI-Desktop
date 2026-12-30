@@ -11,6 +11,22 @@ import {
 import { TurnTokenLedger } from "./turn-token-ledger.js";
 
 /**
+ * Cooldown ladder aligned with the host's three-consecutive-failure circuit
+ * breaker (#3099): the first three automatic failures are handled by the host's
+ * pause diagnostics, so the time-based hold (60s -> 300s -> 900s) only starts
+ * once that circuit breaker has already tripped. A successful compression
+ * clears the streak.
+ */
+export const AUTOMATIC_FAILURE_COOLDOWN_LADDER_MS: readonly number[] = [
+  0,
+  0,
+  0,
+  60_000,
+  300_000,
+  900_000,
+];
+
+/**
  * Turn-scoped compaction control: the per-turn token ledger, the automatic
  * trigger gate, and the failure cooldown. Kept out of the session runtime so
  * the runtime only owns when a turn begins and when an attempt is recorded.
@@ -78,6 +94,7 @@ export class RuntimeCompactionControl {
     if (input.reason === "manual" || input.aborted) return;
     const cooldown = this.cooldowns.recordFailure(sessionId, {
       at: input.at,
+      ladder: AUTOMATIC_FAILURE_COOLDOWN_LADDER_MS,
       ...(input.message ? { error: input.message } : {}),
     });
     this.diagnosticCooldown = compressionCooldownDiagnostic(cooldown);

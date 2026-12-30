@@ -13,6 +13,7 @@ import {
 } from "@pi-desktop/shared";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { openChatFind } from "../../components/ChatFind";
 import { installRendererApi } from "../../capture/renderer-api";
 import { api } from "../../lib/api";
 import { applyRendererPalette } from "../../lib/renderer-palette";
@@ -49,6 +50,7 @@ import { requestToggleSessionContext, setContextWorkPanelMaximized } from "../ch
 import { useAppStore } from "../../stores/app-store";
 import { subscribeLanCatalogSync } from "../lan-webui/lan-catalog-sync";
 import { useSidebarTransition } from "./useSidebarTransition";
+import { useDockLayout } from "./useDockLayout";
 import { useStartupWatchdog } from "./useStartupWatchdog";
 import { useTraySessions } from "./useTraySessions";
 import { usePluginPageGuard } from "../plugin-pages/use-plugin-page-guard";
@@ -80,8 +82,6 @@ export function useAppShellRuntime() {
   const settings = useAppStore((s) => s.settings);
   usePluginPageGuard();
   const workPanelOpen = useAppStore((s) => s.workPanelOpen);
-  const workPanelWidth = useAppStore((s) => s.workPanelWidth);
-  const workPanelYieldedWidth = useAppStore((s) => s.workPanelYieldedWidth);
   const pluginThemes = useAppStore((s) => s.pluginThemes);
   const refreshPluginThemes = useAppStore((s) => s.refreshPluginThemes);
   const plugins = useAppStore((s) => s.plugins);
@@ -120,28 +120,25 @@ export function useAppShellRuntime() {
   }, [ready, activeSessionId, workPanelOpen]);
 
   const [searchOpen, setSearchOpen] = useState(false);
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [shellWidth, setShellWidth] = useState(0);
   const [sidebarWidth, setSidebarWidth] = useState(() => loadSidebarWidth());
+  // A drag preview must never replace the last committed sidebar width.
+  const sidebarPreferredWidthRef = useRef(sidebarWidth);
+  const { sidebarCollapsed, setSidebarCollapsed, workPanelMaximized, setWorkPanelMaximized,
+    autoCollapsedSidebarRef, workPanelWidth, workPanelYieldedWidth, setYielded, commitWidth,
+    toggleLayout } = useDockLayout(shellWidth, sidebarPreferredWidthRef, setSidebarWidth);
   const { sidebarEntering, sidebarExiting, handleSidebarAnimationEnd } = useSidebarTransition(
     sidebarCollapsed,
     ready,
   );
-  const [shellWidth, setShellWidth] = useState(0);
   const appShellRef = useRef<HTMLDivElement>(null);
   const sidebarCollapsedRef = useRef(sidebarCollapsed);
   const sidebarWidthRef = useRef(sidebarWidth);
-  /**
-   * The last width the user actually committed. A drag preview never writes
-   * it, so a drag that collapses the sidebar and a later reopen return the
-   * preferred column instead of the narrow preview the gesture stopped at.
-   */
-  const sidebarPreferredWidthRef = useRef(sidebarWidth);
   const shellWidthRef = useRef(shellWidth);
   const workPanelWidthRef = useRef(workPanelWidth);
   const workPanelYieldedWidthRef = useRef(workPanelYieldedWidth);
   const workPanelOpenRef = useRef(workPanelVisible);
   const workPanelMaximizedRef = useRef(false);
-  const autoCollapsedSidebarRef = useRef(false);
   sidebarCollapsedRef.current = sidebarCollapsed;
   sidebarWidthRef.current = sidebarWidth;
   shellWidthRef.current = shellWidth;
@@ -213,11 +210,7 @@ export function useAppShellRuntime() {
         sidebarWidth: preferredWidth,
         currentPanelWidth,
       });
-      useAppStore
-        .getState()
-        .setWorkPanelYieldedWidth(
-          nextPanelWidth < currentPanelWidth ? nextPanelWidth : null,
-        );
+      setYielded(nextPanelWidth < currentPanelWidth ? nextPanelWidth : null);
     }
     autoCollapsedSidebarRef.current = false;
     setSidebarWidth(preferredWidth);
@@ -246,11 +239,10 @@ export function useAppShellRuntime() {
   // finished collapsing, whichever path collapsed it.
   useEffect(() => {
     if (sidebarCollapsed && !sidebarExiting) {
-      useAppStore.getState().setWorkPanelYieldedWidth(null);
+      setYielded(null);
     }
   }, [sidebarCollapsed, sidebarExiting]);
   const [presentedWorkPanelOpen, setPresentedWorkPanelOpen] = useState(false);
-  const [workPanelMaximized, setWorkPanelMaximized] = useState(false);
   const [workPanelExiting, setWorkPanelExiting] = useState(false);
   workPanelMaximizedRef.current = workPanelMaximized;
   useLayoutEffect(() => {
@@ -300,8 +292,8 @@ export function useAppShellRuntime() {
   // well, so the user can read a wide plugin view or preview. Transient: it is
   // never persisted and it ends with the panel.
   const toggleWorkPanelMaximize = useCallback(() => {
-    setWorkPanelMaximized((current) => !current);
-  }, []);
+    toggleLayout(workPanelMaximizedRef.current);
+  }, [toggleLayout]);
 
   const togglePresentedWorkPanel = useCallback(() => {
     const store = useAppStore.getState();
@@ -442,8 +434,6 @@ export function useAppShellRuntime() {
             store.setSettingsTab(DEFAULT_SETTINGS_TAB);
             break;
           case "openSearch":
-            setSearchOpen(true);
-            break;
           case "openCommandPalette":
             setSearchOpen(true);
             break;
@@ -955,6 +945,7 @@ export function useAppShellRuntime() {
       ) {
         return;
       }
+      if (shortcut.id === "findInChat") return openChatFind(e);
       if (shortcut.id === "voiceToggle" || shortcut.id === "voiceCancel") {
         if (runLiveVoiceShortcut(shortcut.id)) e.preventDefault();
         return;
@@ -975,8 +966,6 @@ export function useAppShellRuntime() {
             void runMenuCommand(id);
             break;
           case "openSearch":
-            setSearchOpen(true);
-            break;
           case "openCommandPalette":
             setSearchOpen(true);
             break;
@@ -1147,6 +1136,7 @@ export function useAppShellRuntime() {
     appShellRef,
     shellWidth,
     requestedWorkPanelWidth,
+    commitWidth,
     runMenuCommand,
     handleSidebarAnimationEnd,
     presentedWorkPanelOpen,

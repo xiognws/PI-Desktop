@@ -131,7 +131,7 @@ Let the agent get things done, but stay under control by default.
 | `Read` | low | Read files within the workspace; returns line-numbered content and a `[path#TAG]` header |
 | `new_context` | low | Start a new context window at the next turn boundary; takes no parameters and changes no environment state |
 | `Glob` | low | List files by pattern |
-| `Grep` | low | Content search; uses system `rg` when installed, else in-process; mints a per-file `tag` |
+| `Grep` | low | Content search; runs in-process with no external `rg` binary; mints a per-file `tag` |
 | `BrowserPreview` | low | Open a workspace-relative preview in the bundled Browser plugin (fails if `pi.browser` is disabled) |
 | `EnterPlanMode` | low | Move the same Agent from Agent or PTC to Plan after host validation |
 | `SubmitPlan` | low | Preserve exact Markdown bytes in a new `.pi/plan/*.md` artifact and request approval |
@@ -365,6 +365,42 @@ under the newest transcript message observed at arrival. Turning off
 `AppSettings.skillReviewVisible` hides that row only; the log remains the
 durable record.
 
+### 2.5 Python runtime (ADR 0382)
+
+The installation ships its own CPython runtime and a pinned wheel set, so Python
+work does not depend on what happens to be installed, and nothing is downloaded
+at run time.
+
+- **Where the libraries come from.** `scripts/bundle-python-runtime.mjs` builds
+  `<resources>/python` (`runtime/`, `site-packages/`, `tools/`, `MANIFEST.json`)
+  from `scripts/python-runtime.lock.json`, for the self-versioned
+  `@pi-desktop/python-runtime` package. A tree whose `inputHash` already matches
+  is reused, and its files are verified against the manifest.
+  `PYTHONNOUSERSITE` keeps the customer's per-user `site-packages` out of the
+  bundled interpreter's import path.
+- **Which interpreter runs.** In order: an explicit `PI_DESKTOP_PYTHON` /
+  `PI_AUTOTEST_PYTHON`, `<data>/python/venv`, a CPython on `PATH`, then the
+  bundled tree. `pythonEnv` sets `PYTHONHOME` and `PYTHONNOUSERSITE` for the
+  bundled interpreter only; a customer's own interpreter keeps its libraries.
+- **Where the optional extras live.** `scripts/bundle-python-extras.mjs`
+  assembles the engineering stack into `<app dir>/python-extras/site-packages`,
+  beside the image rather than inside the installer. It joins `PYTHONPATH` only
+  when that folder exists and only for the bundled interpreter, whose CPython
+  version its wheels were built for; removing it disables the extras.
+- **Import layer order.** `PYTHONPATH` carries the user layer
+  (`<data>/python-site`) first, then `framework-deps`, then the extras, then the
+  interpreter's own `site-packages`, so a library the customer upgrades survives
+  an app update.
+- **IPC surface.** `pi-desktop/python/status` (the interpreter in use),
+  `pi-desktop/python/scan` (candidates on this machine, bundled tree included),
+  `pi-desktop/python/choose` (file dialog), `pi-desktop/python/setPath` (stores
+  the choice; `""` returns to automatic), `pi-desktop/python/capabilities`
+  (version and library probe for a path).
+- **Preference file.** The choice is mirrored to
+  `<data>/python-preferences.json` (`interpreterPath`), read synchronously at
+  launch before host-core answers; `settings.pythonInterpreterPath` stays the
+  durable copy.
+
 ## 3. Common Tool Constraints
 
 Every non-interactive workspace execution tool must have:
@@ -381,6 +417,10 @@ the renderer response without an expiry, and returns a bounded structured tool
 result. Options may be plain strings or `{ label, description? }` objects; the
 selected label remains the answer value. Stopping the turn resolves outstanding
 questions as skipped.
+
+Steering is not Stop. An invalidated pending approval is withdrawn, and a
+late decision cannot dispatch the skipped operation. Even after approval the
+Host checks admission before dispatch. Once claimed, tools settle normally.
 
 A stop sends a typed `tools.abort` request for each in-flight call (ADR
 tool-abort-abandons-host-call). Host-core registers cancellation before
@@ -491,6 +531,15 @@ replace the working directory, `PI_SCRATCH_DIR`, or any tool grant. Use it for
 final non-project deliveries when the user did not request another path.
 Remote workspaces, setup commands and mode gates do not receive this binding.
 Failure to prepare storage does not prevent the command from running.
+
+`<turn>` is the owning user round's runtime turn. For an automatic Bash or
+TaskReport continuation, use the original request, not the physical turn or
+the latest prompt. Pin the owner before execution. A successful process exit
+or native write is not proof of archival: `artifactError` with code
+`ARTIFACT_UNAVAILABLE` signals missing ownership or incomplete capture on an
+otherwise successful result. Do not claim delivery from that result. A
+settled background job exposes the same diagnostic in its snapshot; its
+process state, exit code and output streams are unchanged.
 
 Collect regular, single-link files at actual process settlement, not when a
 job ID is returned. The same owner follows an explicit background job or a
@@ -845,7 +894,8 @@ Host execution baseline:
   output queued when the process exits or is stopped. UTF-8 characters split
   across pipe reads remain intact. Shutdown signals do not acquire output locks.
 - **Todo, Subagents, and Background tasks share one flat 3-tab TaskDock** in
-  the Composer, above the Plan/Ask decision surfaces and the input. The dock
+  the Composer, above the Goal and mode-run bars, Plan/Ask decision surfaces
+  and the input. An open Goal run does not hide or reset the dock. The dock
   has a single header carrying progress summary, aggregated running count, the
   inline tab list (`Todo`, `Subagents`, `Tasks`), and the disclosure control;
   collapsing hides the panels (`hidden={collapsed}`) while keeping the tabs
@@ -857,10 +907,18 @@ Host execution baseline:
   without triggering `hasNewContext` auto-reveal), a flush progress bar, and a
   Hide completed toggle. `Subagents` lists live and settled subagents from the
   sidecar `SubagentScheduler`, opens/focuses the right-side WorkPanel tab on
-  click, and offers Stop only for running items. `Tasks` expands one inline
+  click, and offers Stop only for running items. Each `Subagents` row prints the
+  delegate's type name and its task name as `type name · task name`, where the
+  task name is the `description` argument of the `Task` call that dispatched
+  it. A `Task(resume)` that omits `description` inherits the task name of the
+  run it resumed; a row with no known task name prints the type name alone,
+  with no separator. `Tasks` expands one inline
   `184px` auto-scrolling output viewport (`role="log"`, pause-on-scroll-up with
   floating `Follow latest` button) reading incremental `stdoutOffset` /
   `stderrOffset` deltas with independent `stdoutReset` / `stderrReset` tracking.
+  Log polling does not focus the preview, reopen a disclosure or move a reader
+  back to the bottom. Same-job progress patches the owning row without walking
+  unrelated history; a delivered terminal snapshot wins over late progress.
   No manual handoff ("send to AI") or "cancel continuation" controls exist;
   users only stop items or stop everything. Existing approval and Ask input
   gating is unchanged.
@@ -911,12 +969,18 @@ Host execution baseline:
   refreshes incremental offsets at 500ms intervals (`OUTPUT_REFRESH_MS`) after
   the previous read settles; settling to a terminal state triggers one final
   incremental read without clearing or flashing accumulated output. Each stream
-  retains up to 128 KiB locally; collapsed outputs are not fetched. Late reads
+  retains up to 128 KiB locally, including initial and reset reads. Legacy
+  snapshots without offsets keep the last 6,000 characters per stream.
+  Collapsed outputs are not fetched. Late reads
   from a previous selection are ignored. Read/stop/remove failures are visible
   and stopping can be retried.
 
 Shell catalog (D190) exposes the stable IDs `windows-powershell`, `windows-pwsh`,
-`cmd`, `git-bash`, and `bash` where supported by the platform. The host persists
+`cmd`, `git-bash`, and `bash` where supported by the platform. Windows defaults
+to `git-bash` (ADR 0406); other platforms default to `bash`. A persisted
+`windows-powershell` default inherited from older builds is rewritten to the
+platform default by the v48→v49 migration (ADR 0456); other persisted choices
+survive. The host persists
 `defaultCommandShell`; if that persisted choice later becomes unavailable, the
 effective catalog selection intentionally falls back to the first available
 platform shell. A turn pins the effective shell ID and dialect. `Bash` remains
@@ -927,8 +991,9 @@ wrong-platform IDs with `COMMAND_SHELL_INVALID`. No arbitrary executable path
 or executable path hash is accepted as shell identity.
 
 1. `PI_DESKTOP_BASH` env override (path to a bash executable)
-2. Unix: well-known locations (`/bin/bash`, `/usr/bin/bash`, `/usr/local/bin/bash`, Homebrew), then PATH
-3. Windows: `bash.exe` from Git for Windows — derived from the `git` on PATH, then standard install dirs, then PATH excluding the WSL launcher in `System32`
+2. The bundled MinGit `bash.exe`, when the main process exports `PI_DESKTOP_BUNDLED_BASH` (ADR 0458)
+3. Unix: well-known locations (`/bin/bash`, `/usr/bin/bash`, `/usr/local/bin/bash`, Homebrew), then PATH
+4. Windows: `bash.exe` from Git for Windows — derived from the `git` on PATH, then standard install dirs, then PATH excluding the WSL launcher in `System32`
 
 - Unix invokes `bash -lc` (login shell keeps profile PATH for Finder/Dock launches); Windows invokes `bash -c` with `CREATE_NO_WINDOW`. The hidden host-core runner that owns the command tree is created with `CREATE_NO_WINDOW` and, only when the job that contains the host grants `JOB_OBJECT_LIMIT_BREAKAWAY_OK`, with `CREATE_BREAKAWAY_FROM_JOB`; it is then assigned to its own kill-on-close Job Object. Requesting the breakaway from the host's own job keeps a launcher or policy Job around the Desktop process from becoming the runner's termination scope. When that job withholds `JOB_OBJECT_LIMIT_BREAKAWAY_OK`, the flag is omitted and the runner joins the host-owned job as a nested job, because `CreateProcess` fails with `ERROR_ACCESS_DENIED` for a breakaway the job forbids; the shell itself stays inside the host-owned job either way, so timeout and abort still terminate the complete command tree.
 - On Unix, the Bash tool additionally probes the user's login shell for its
@@ -1069,6 +1134,23 @@ Permission confirmation:
 - Failure result: given to the model (with error info)
 - User denial: give the model an explicit "user denied permission"
 - Sensitive info: redact before persisting/displaying
+
+### 8.1 Same-request duplicate read-only calls
+
+Inside one user request, a `Read` / `Grep` / `Glob` call whose name and
+arguments match a call that already *completed* in that request is refused
+before execution. The model receives an explicit refusal naming the completed
+step, because the earlier result is still in its own context.
+
+- Only completed calls are recorded; a call blocked by a gate, a permission
+  check, or a user denial never counts as delivered.
+- Any other tool clears the record, since a write, a shell command, or a
+  delegated task can change what a file read returns.
+- A new user request starts with an empty record: a call refused in the
+  previous request runs normally when the user asks for the same thing again.
+- Duplicate calls emitted inside a single assistant message are not caught:
+  their pre-execution checks run before the first call completes.
+- `PI_TURN_CALL_REPEAT_GUARD=0` disables the guard.
 
 ## 9. Auditing
 

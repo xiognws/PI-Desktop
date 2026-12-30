@@ -1,6 +1,11 @@
 import { app, BrowserWindow } from "electron";
 import { APP_DISPLAY_NAME } from "@pi-desktop/shared";
-import { defaultDataDir, explicitDataDir, hasSingleInstanceLock } from "./installation";
+import {
+  defaultDataDir,
+  explicitDataDir,
+  hasDataDirLock,
+  hasSingleInstanceLock,
+} from "./installation";
 import { registerPluginSchemes } from "./plugin-schemes";
 import { prepareStorage } from "./storage/bootstrap";
 import { showStartupSplashOnce } from "./startup-splash";
@@ -20,7 +25,10 @@ const launchMark = app.whenReady().then(() =>
 
 // Do not top-level-await Electron readiness: module evaluation gates the ready event.
 // The full composition root is imported only after offline maintenance has finished.
-if (hasSingleInstanceLock) {
+// `hasDataDirLock` is decided during the import above: a launch that found a
+// live owner for the data directory has already been told and is exiting, and
+// must not run storage preparation against a database it does not own.
+if (hasSingleInstanceLock && hasDataDirLock) {
   let booted = false;
   app.on("second-instance", () => {
     if (booted) return;

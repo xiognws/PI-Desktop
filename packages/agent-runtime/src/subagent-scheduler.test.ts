@@ -664,6 +664,25 @@ describe("SubagentScheduler", () => {
     ]);
   });
 
+  it("summary carries the task description only when the delegation has one", () => {
+    const scheduler = new SubagentScheduler();
+    const described = makeDelegation({
+      delegationId: "d-described",
+      startedAt: 2000,
+      taskDescription: "Audit RPC error mapping",
+    });
+    const plain = makeDelegation({ delegationId: "d-plain", startedAt: 1000 });
+
+    scheduler.sessionDelegations("sess-d").set("d-described", described.record);
+    scheduler.sessionDelegations("sess-d").set("d-plain", plain.record);
+
+    const [withTask, withoutTask] = scheduler.listSummaries("sess-d");
+    expect(withTask.delegationId).toBe("d-described");
+    expect(withTask.taskDescription).toBe("Audit RPC error mapping");
+    expect(withoutTask.delegationId).toBe("d-plain");
+    expect("taskDescription" in withoutTask).toBe(false);
+  });
+
   it("Stop All suppresses in-flight claimed deliveries against late requeueDeliveries and requeue preserves arrival order", async () => {
     const scheduler = new SubagentScheduler();
     const d1 = makeDelegation({ delegationId: "d1", status: "completed", result: { status: "completed", report: "r1" } });
@@ -773,6 +792,7 @@ describe("SubagentScheduler", () => {
     const scheduler = new SubagentScheduler();
     const { record } = makeDelegation({
       delegationId: "d-rpc",
+      taskTurnId: "origin",
       status: "completed",
       completedAt: 2_000,
       result: { status: "completed", report: "rpc report" },
@@ -795,8 +815,13 @@ describe("SubagentScheduler", () => {
     );
     expect(list).toMatchObject({
       handled: true,
-      result: { pendingDeliveryCount: 1, hasActiveOrPending: true },
+      result: { pendingDeliveryCount: 1, hasActiveOrPending: true, pendingTurnIds: ["origin"] },
     });
+    const accepted = await dispatchSubagentSchedulerRpc("agent.listSubagents", {
+      sessionId: "sess-rpc", acceptedDeliveryIds: ["d-rpc"],
+    }, scheduler);
+    expect(accepted).toMatchObject({ result: { pendingDeliveryCount: 1, hasActiveOrPending: false, pendingTurnIds: [] } });
+    expect(scheduler.hasActiveOrPending("sess-rpc", new Set(["other"]))).toBe(true);
     expect(scheduler.hasActiveOrPending("sess-rpc")).toBe(true);
     const ack = await dispatchSubagentSchedulerRpc(
       "agent.ackSubagentDeliveries",

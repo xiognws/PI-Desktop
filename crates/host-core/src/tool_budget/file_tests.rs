@@ -60,17 +60,25 @@ async fn conservative_waiter_drains_coordinated_writes_before_refilling() {
     for legacy in [true, false] {
         let dir = tempfile::tempdir().unwrap();
         let budget = ToolBudget::new();
-        let (_a, ra, ta) = coordinated_write(&budget, dir.path(), 0);
-        let (_b, rb, tb) = coordinated_write(&budget, dir.path(), 1);
-        let (_c, rc, tc) = coordinated_write(&budget, dir.path(), 2);
-        let (_l, rl, _) = coordinated_write(&budget, dir.path(), 3);
-        let a = budget
-            .acquire_files("s", "Write", false, ra, Some(ta))
-            .await
-            .unwrap();
-        let b = ready(Box::pin(budget.acquire_files("s", "Write", false, rb, Some(tb))).as_mut())
-            .await
-            .unwrap();
+        let mut guards = Vec::new();
+        let mut running = Vec::new();
+        for index in 0..MAX_IN_FLIGHT_MUTATIONS_PER_SESSION {
+            let (guard, resources, ticket) = coordinated_write(&budget, dir.path(), index as u32);
+            guards.push(guard);
+            running.push(
+                ready(
+                    Box::pin(budget.acquire_files("s", "Write", false, resources, Some(ticket)))
+                        .as_mut(),
+                )
+                .await
+                .unwrap(),
+            );
+        }
+        assert_eq!(
+            budget.snapshot().mutations,
+            MAX_IN_FLIGHT_MUTATIONS_PER_SESSION
+        );
+        let (_l, rl, _) = coordinated_write(&budget, dir.path(), 4);
         let mut conservative = Box::pin(async {
             if legacy {
                 budget.acquire("s", "Write").await
@@ -79,14 +87,18 @@ async fn conservative_waiter_drains_coordinated_writes_before_refilling() {
             }
         });
         pending(conservative.as_mut()).await;
-        drop(a);
+        let (_c, rc, tc) = coordinated_write(&budget, dir.path(), 5);
         let mut later = Box::pin(budget.acquire_files("s", "Write", false, rc, Some(tc)));
-        pending(later.as_mut()).await; // immediate admission must respect the waiter
-        drop(b); // dispatch must grant L, not C
+        // A coordinated request cannot overtake the conservative waiter ahead of it.
+        pending(later.as_mut()).await;
+        drop(running.pop()); // dispatch must grant the waiter, not the later request
         let l = ready(conservative.as_mut()).await.unwrap();
+        // The granted conservative permit still fences coordinated requests.
         pending(later.as_mut()).await;
         drop(l);
         drop(ready(later.as_mut()).await.unwrap());
+        drop(running);
+        drop(guards);
         assert_eq!(budget.snapshot().active, 0);
         assert_eq!(budget.snapshot().queued, 0);
     }
@@ -111,21 +123,43 @@ async fn conservative_active_write_blocks_coordinated_write_and_cancel_cleans_up
 async fn cancelling_conservative_waiter_restores_second_slot_immediately() {
     let dir = tempfile::tempdir().unwrap();
     let budget = ToolBudget::new();
-    let (_a, ra, ta) = coordinated_write(&budget, dir.path(), 0);
-    let (_b, rb, tb) = coordinated_write(&budget, dir.path(), 1);
-    let a = budget
-        .acquire_files("s", "Write", false, ra, Some(ta))
-        .await
-        .unwrap();
+    let mut guards = Vec::new();
+    let mut running = Vec::new();
+    for index in 0..MAX_IN_FLIGHT_MUTATIONS_PER_SESSION {
+        let (guard, resources, ticket) = coordinated_write(&budget, dir.path(), index as u32);
+        guards.push(guard);
+        running.push(
+            ready(
+                Box::pin(budget.acquire_files("s", "Write", false, resources, Some(ticket)))
+                    .as_mut(),
+            )
+            .await
+            .unwrap(),
+        );
+    }
+    assert_eq!(
+        budget.snapshot().mutations,
+        MAX_IN_FLIGHT_MUTATIONS_PER_SESSION
+    );
     let mut legacy = Box::pin(budget.acquire("s", "Write"));
     pending(legacy.as_mut()).await;
-    let mut b = Box::pin(budget.acquire_files("s", "Write", false, rb, Some(tb)));
+    let (_c, rc, tc) = coordinated_write(&budget, dir.path(), 9);
+    let mut b = Box::pin(budget.acquire_files("s", "Write", false, rc, Some(tc)));
     pending(b.as_mut()).await;
     drop(legacy);
     let b = ready(b.as_mut()).await.unwrap();
-    assert_eq!(budget.snapshot().mutations, 2);
-    drop((a, b));
+    // The coordinated request that waited behind a conservative one still fits the
+    // wider coordinated allowance, even though the conservative slot was returned.
+    assert_eq!(
+        budget.snapshot().mutations,
+        MAX_IN_FLIGHT_MUTATIONS_PER_SESSION + 1
+    );
+    drop(running.pop());
+    drop(b);
+    drop(running);
+    drop(guards);
     assert_eq!(budget.snapshot().active, 0);
+    assert_eq!(budget.snapshot().queued, 0);
 }
 
 #[tokio::test]
@@ -134,22 +168,52 @@ async fn coordinated_writes_preserve_global_limit_and_close_does_not_release_the
     let budget = ToolBudget::new();
     let (_a, ra, ta) = coordinated_write(&budget, dir.path(), 0);
     let (_b, rb, tb) = coordinated_write(&budget, dir.path(), 1);
-    let a = budget
-        .acquire_files("s", "Write", false, ra, Some(ta))
-        .await
-        .unwrap();
-    let b = ready(Box::pin(budget.acquire_files("s", "Write", false, rb, Some(tb))).as_mut())
-        .await
-        .unwrap();
+    let mut running = vec![
+        ready(Box::pin(budget.acquire_files("s", "Write", false, ra, Some(ta))).as_mut())
+            .await
+            .unwrap(),
+        ready(Box::pin(budget.acquire_files("s", "Write", false, rb, Some(tb))).as_mut())
+            .await
+            .unwrap(),
+    ];
     budget.close_file_batch("batch-0", "s").unwrap();
     budget.close_file_batch("batch-1", "s").unwrap();
-    let mut other = Box::pin(budget.acquire("other", "Write"));
+    // Closing a batch only finalises unsubmitted slots; it never returns capacity,
+    // so the coordinated session budget stays occupied until every permit drops.
+    let mut guards = Vec::new();
+    for index in 2..MAX_IN_FLIGHT_COORDINATED_MUTATIONS_PER_SESSION {
+        let (guard, resources, ticket) = coordinated_write(&budget, dir.path(), index as u32);
+        guards.push(guard);
+        running.push(
+            ready(
+                Box::pin(budget.acquire_files("s", "Write", false, resources, Some(ticket)))
+                    .as_mut(),
+            )
+            .await
+            .unwrap(),
+        );
+    }
+    assert_eq!(
+        budget.snapshot().mutations,
+        MAX_IN_FLIGHT_COORDINATED_MUTATIONS_PER_SESSION
+    );
+    // Independent sessions fill the remaining global mutation slots.
+    while budget.snapshot().mutations < MAX_IN_FLIGHT_MUTATIONS {
+        running.push(budget.acquire("filler", "Write").await.unwrap());
+    }
+    let mut other = Box::pin(budget.acquire("third", "Write"));
     pending(other.as_mut()).await;
-    drop(a);
+    drop(running.pop());
     drop(ready(other.as_mut()).await.unwrap());
-    drop(b);
+    drop(running);
+    drop(guards);
     assert_eq!(budget.snapshot().active, 0);
-    drop(budget.acquire("s", "Write").await.unwrap());
+    assert_eq!(budget.snapshot().queued, 0);
+    drop(
+        ready(Box::pin(budget.acquire("s", "Write")).as_mut())
+            .await
+            .unwrap(),
+    );
 }
 
 #[tokio::test]

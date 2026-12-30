@@ -90,9 +90,27 @@ function buildHarness({ hostCall, sidecarCall, subagentContinuations }) {
       durableUserMessageId: () => "user-message",
       preparePromptAttachments: async () => [],
     },
+    // The fork's prompt path also runs the local image policy; stubbing it as
+    // a pass-through keeps these compaction guards focused on their own work.
+    "../image-prompt": {
+      preparePromptImageAttachments: async (content, attachments) => ({
+        content,
+        visibleAttachments: attachments ?? [],
+        ocrCount: 0,
+        failedCount: 0,
+        visionRetry: false,
+      }),
+    },
+    "../image-ocr-cache.ts": { ocrImageBytesCached: async () => null },
+    "../providers/gateway-readiness.ts": {
+      awaitInAppGateways: async () => ({ ready: true, waited: 0, timedOut: false }),
+    },
+    "../runtime/skill-review-flush": {
+      flushPendingSkillReviews: async () => undefined,
+    },
     "../session-references": { resolveSessionReferences: async () => [] },
     "../agent-mentions": { resolvePromptAgentMentions: async () => [] },
-    "../runtime/user-message-provenance": { isAutomationRequest: () => false },
+    "../runtime/user-message-provenance": { isAutomationRequest: () => false, isInternalPrompt: () => false },
     "../runtime/scheduled-runner": { bindScheduledRun: () => undefined, soleLegacyRunIdForSession: () => undefined },
     "@pi-desktop/host-runtime": hostRuntime,
   });
@@ -140,6 +158,29 @@ function buildHarness({ hostCall, sidecarCall, subagentContinuations }) {
 const compact = (h, req) => h.handlers.get(IPC.invoke.agentCompact)(req);
 const prompt = (h, req) => h.handlers.get(IPC.invoke.agentPrompt)(req);
 const abort = (h, req) => h.handlers.get(IPC.invoke.agentAbort)(req);
+const getStatus = (h, sessionId) => h.handlers.get(IPC.invoke.agentGetStatus)(sessionId);
+
+test("agentGetStatus reports running until Main clears activeTurns after turn finalization", async () => {
+  const h = buildHarness({
+    hostCall: async () => ({ ok: true }),
+    sidecarCall: async (method) => {
+      assert.equal(method, "agent.getStatus");
+      return { status: { sessionId: "s1", isRunning: false, pendingToolConfirmations: 0 } };
+    },
+  });
+  h.activeTurns.set("s1", "turn-finalizing");
+  const whileFinalizing = await getStatus(h, "s1");
+  assert.equal(whileFinalizing.status.isRunning, true);
+  assert.equal(whileFinalizing.status.currentTurnId, "turn-finalizing");
+  h.activeTurns.delete("s1");
+  const afterRelease = await getStatus(h, "s1");
+  assert.equal(afterRelease.status.isRunning, false);
+});
+
+test("Stop All reports host cancellation failure rather than acknowledging success", async () => {
+  const harness = buildHarness({ hostCall: async () => { throw new Error("stop failed"); }, sidecarCall: async () => ({ ok: true }) });
+  await assert.rejects(abort(harness, { sessionId: "s1", scope: "all" }), /stop failed/);
+});
 
 test("Stop All revokes reports claimed while the session is stopping, unlike a turn-only abort", async () => {
   const pending = new Set(["before-stop"]);

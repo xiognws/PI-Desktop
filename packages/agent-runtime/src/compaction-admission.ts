@@ -114,10 +114,33 @@ export const COMPACTION_RAPID_REFILL_MAX_ROUNDS = 3;
 export const COMPACTION_RAPID_REFILL_STREAK_LIMIT = 3;
 /** Consecutive automatic failures after which automatic compaction pauses. */
 export const COMPACTION_FAILURE_STREAK_LIMIT = 3;
+/**
+ * How long a failure streak stays paused before the next automatic attempt is
+ * allowed through as a probe. An outage is not a property of the transcript, so
+ * the breaker has to clear itself instead of waiting for a manual run.
+ */
+export const COMPACTION_FAILURE_PROBE_MS = 5 * 60_000;
+/**
+ * How long a provider failure holds the next summary request back. Shorter than
+ * the probe window: the provider usually recovers on its own, and repeating one
+ * summary request is cheap.
+ */
+export const COMPACTION_PROVIDER_RETRY_MS = 60_000;
+/**
+ * What a failed attempt says about compaction itself.
+ *
+ * `provider` means the summary request never reached a model (outage, exhausted
+ * key pool, network), which says nothing about whether this transcript can be
+ * compacted. `content` means a model ran and the attempt still failed, which is
+ * what the failure streak is counting.
+ */
+export type CompactionFailureKind = "provider" | "content";
 
 export const COMPACTION_PAUSED_MESSAGES = {
   failures:
     `Automatic context compaction is paused after ${COMPACTION_FAILURE_STREAK_LIMIT} consecutive failures. Run /compact to retry, or switch models.`,
+  provider:
+    "Automatic context compaction is waiting for the model provider to come back. It retries on its own; run /compact to retry now, or switch models.",
   rapid_refill:
     `Automatic context compaction is paused because the context refilled within ${COMPACTION_RAPID_REFILL_MAX_ROUNDS} model requests after each of the last ${COMPACTION_RAPID_REFILL_STREAK_LIMIT} compactions. Send a new message to continue, or run /compact.`,
 } as const;
@@ -153,14 +176,25 @@ export function checkpointRapidRefillStreak(details: unknown): number {
  *   automatic compaction after each user prompt is allowed; a checkpoint that
  *   again refills at once re-opens the breaker for the rest of the turn.
  * - Failures: consecutive automatic failures for one model binding, kept for
- *   the runtime's lifetime. A manual compaction or a different model resets
- *   it; a new prompt does not, since each failure already ended its turn.
+ *   the runtime's lifetime. A manual compaction or a different model resets it;
+ *   a new prompt does not, since each failure already ended its turn. Only
+ *   attempts that say something about whether this transcript can be compacted
+ *   count here, and the streak lets one probe through every
+ *   COMPACTION_FAILURE_PROBE_MS, so a run of them cannot disable compaction for
+ *   the rest of the process.
+ * - Provider: a summary request that never reached a model holds the next
+ *   automatic attempt back for COMPACTION_PROVIDER_RETRY_MS and nothing more.
+ *   It is not a failure of this transcript, so it never feeds the streak.
  *
  * A user's Stop is not a failure, and manual `/compact` is never blocked.
  */
 export class CompactionCircuitBreaker {
   private failureStreak = 0;
   private failureBinding: string | undefined;
+  /** When the failure streak last grew; anchors its probe window. */
+  private lastFailureAt = 0;
+  /** When a summary request last failed at the provider; anchors its retry hold. */
+  private providerFailedAt = 0;
   private probe = false;
 
   noteUserPrompt(): void {
@@ -173,13 +207,25 @@ export class CompactionCircuitBreaker {
     hasCheckpoint: boolean;
     rapidRefillStreak: number;
     roundsSinceCheckpoint: number;
+    /** Injectable clock, so the windows are testable. */
+    now?: number;
   }): { ok: true } | { ok: false; kind: CompactionPauseKind; message: string } {
     if (input.reason === "manual") return { ok: true };
+    const now = input.now ?? Date.now();
+    if (this.providerFailedAt !== 0 && now - this.providerFailedAt < COMPACTION_PROVIDER_RETRY_MS) {
+      return { ok: false, kind: "provider", message: COMPACTION_PAUSED_MESSAGES.provider };
+    }
     if (
       this.failureStreak >= COMPACTION_FAILURE_STREAK_LIMIT &&
       this.failureBinding === input.bindingKey
     ) {
-      return { ok: false, kind: "failures", message: COMPACTION_PAUSED_MESSAGES.failures };
+      if (now - this.lastFailureAt < COMPACTION_FAILURE_PROBE_MS) {
+        return { ok: false, kind: "failures", message: COMPACTION_PAUSED_MESSAGES.failures };
+      }
+      // The window elapsed, so let one attempt through and restart the window:
+      // a transcript that still cannot be compacted pauses again instead of
+      // retrying on every request.
+      this.lastFailureAt = now;
     }
     // The first automatic compaction after a user prompt is always allowed.
     const probe = this.probe;
@@ -197,14 +243,28 @@ export class CompactionCircuitBreaker {
   recordSuccess(): void {
     this.failureStreak = 0;
     this.failureBinding = undefined;
+    this.lastFailureAt = 0;
+    this.providerFailedAt = 0;
   }
 
-  recordFailure(reason: ContextCompactionReason, bindingKey: string): void {
+  recordFailure(
+    reason: ContextCompactionReason,
+    bindingKey: string,
+    kind: CompactionFailureKind = "content",
+    now = Date.now(),
+  ): void {
     if (reason === "manual") return;
+    // A provider outage is waited out, not counted: three attempts aborted by
+    // one outage must not leave automatic compaction disabled afterwards.
+    if (kind === "provider") {
+      this.providerFailedAt = now;
+      return;
+    }
     if (this.failureBinding !== bindingKey) {
       this.failureBinding = bindingKey;
       this.failureStreak = 0;
     }
     this.failureStreak += 1;
+    this.lastFailureAt = now;
   }
 }

@@ -42,7 +42,7 @@ const failures = [];
 const fail = (relPath, message) => failures.push(`${relPath}: ${message}`);
 
 const requested = process.argv[2];
-if (requested && !/^\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?$/.test(requested)) {
+if (requested && !/^\d+\.\d+\.\d+(\.\d+)?(-[0-9A-Za-z.]+)?$/.test(requested)) {
   console.error("Usage: node scripts/check-release-docs.mjs [version]   e.g. 0.11.0");
   process.exit(1);
 }
@@ -58,12 +58,24 @@ if (requested && !isPrereleasePreview && currentVersion !== requested) {
   fail("package.json", `version is ${currentVersion}, expected ${requested}`);
 }
 
+// Packages that version themselves, not with the product. Their artifacts
+// carry their own manifest and integrity checks, so the product release
+// surface says nothing about them. scripts/release.mjs applies the same
+// list; keep the two in sync.
+const VERSION_INDEPENDENT_PACKAGES = new Set([
+  "@pi-desktop/python-runtime",
+  "@pi-desktop/autotest-framework",
+]);
+
 // 1. Version surfaces.
 const packageFiles = ["package.json", "docs/package.json"];
 for (const group of ["apps", "packages"]) {
   for (const dir of readdirSync(path.join(root, group), { withFileTypes: true })) {
     const relPath = path.join(group, dir.name, "package.json");
-    if (dir.isDirectory() && existsSync(path.join(root, relPath))) packageFiles.push(relPath);
+    if (!dir.isDirectory() || !existsSync(path.join(root, relPath))) continue;
+    const packageName = JSON.parse(read(relPath)).name;
+    if (VERSION_INDEPENDENT_PACKAGES.has(packageName)) continue;
+    packageFiles.push(relPath);
   }
 }
 for (const relPath of packageFiles) {

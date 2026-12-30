@@ -42,14 +42,16 @@ enhancement action. Its implementation and settings live in the plugin
 repository; the host provides only the generic Composer transform contract.
 Installing and granting the plugin is required before the action appears.
 
-On the first load of this plugin, Electron copies valid legacy host preferences
-to the plugin's private settings before the plugin's `onLoad` callback. Existing
-plugin values win. The one-time migration maps the former model, thinking level,
-and enabled custom template. Invalid or inactive templates are skipped. A
-private migration marker prevents re-import after a user later clears a plugin
-setting. The host leaves legacy values intact for rollback and downgrade
-compatibility; they are not used by Composer or Settings after migration.
+The app ships no copy of `pi.prompt-enhancement`: its transform registered the same
+`enhance` id and the same `增强提示词` label as the bundled
+`pi.official-enhancements` plugin, which would have given the Composer a duplicate
+action.
 
-The migration does not run for other plugins and does not make the plugin
-available by default. If the plugin is not installed, the host has no prompt
-enhancement action or related settings UI.
+The former first-load migration that copied legacy host preferences into this
+plugin's private settings is removed. Electron neither seeds nor rewrites those
+settings. The legacy model, thinking level, and enabled custom template keys stay in
+the host settings record for rollback and downgrade compatibility only; they are not
+read by Composer or Settings.
+
+When the user installs the plugin from its own repository or a configured catalog,
+the plugin is the only owner of its model, thinking level, and template settings.

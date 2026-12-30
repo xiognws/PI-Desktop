@@ -33,6 +33,13 @@ impl Database {
         );
         super::epoch_migration::ensure_boot_schema(&self.conn);
 
+        // Turns whose provider never reported usage (some relays omit usage
+        // entirely in streaming responses) would otherwise stay invisible in
+        // every stats view. Give them a transcript-based estimate once —
+        // idempotent, and real usage always replaces the estimate later
+        // (see sessions::usage).
+        backfill_estimated_turn_usage(self)?;
+
         // The write path asks one question about a message over and over: does
         // the last copy of this id still sit in the transcript as a provisional,
         // streaming assistant row? The index row already mirrors that copy — it
@@ -69,6 +76,49 @@ impl Database {
             self.conn
                 .execute_batch("ALTER TABLE task_runs ADD COLUMN owns_session INTEGER")?;
         }
+        // Background tasks launched with a resume intent survive the host only
+        // as this table: the registry itself is in-memory and its processes die
+        // with the host. Rows that remain here at the next boot are exactly the
+        // tasks that were still running when the previous session ended, so
+        // restart recovery can report them and (when the setting allows) spawn
+        // them again. Rows are deleted when a task reaches a terminal state, so
+        // the table stays empty on a clean shutdown.
+        self.conn.execute_batch(
+            "CREATE TABLE IF NOT EXISTS background_task_resume (
+                id TEXT PRIMARY KEY,
+                session_id TEXT NOT NULL,
+                command TEXT NOT NULL,
+                command_shell_id TEXT NOT NULL,
+                workspace TEXT,
+                scratch_dir TEXT,
+                source_turn TEXT,
+                daemon INTEGER NOT NULL DEFAULT 0,
+                created_at INTEGER NOT NULL
+            )",
+        )?;
+        self.conn.execute_batch(
+            "CREATE INDEX IF NOT EXISTS idx_background_task_resume_session
+                ON background_task_resume(session_id)",
+        )?;
+        // Subagent delegations interrupted by a restart are recorded here after
+        // their Task tool row is repaired, and stay until the desktop resumes
+        // or dismisses them — a resume refused by a busy session retries on the
+        // next boot instead of dropping the work.
+        self.conn.execute_batch(
+            "CREATE TABLE IF NOT EXISTS subagent_task_restart (
+                tool_call_id TEXT PRIMARY KEY,
+                session_id TEXT NOT NULL,
+                turn_id TEXT,
+                delegation_id TEXT,
+                agent_name TEXT,
+                tool_args TEXT,
+                created_at INTEGER NOT NULL
+            )",
+        )?;
+        self.conn.execute_batch(
+            "CREATE INDEX IF NOT EXISTS idx_subagent_task_restart_session
+                ON subagent_task_restart(session_id)",
+        )?;
         let tx = self.conn.unchecked_transaction()?;
         let running_turn_ids: Vec<String> = {
             let mut stmt = tx.prepare("SELECT id FROM turns WHERE status = 'running'")?;
@@ -973,5 +1023,50 @@ pub(crate) fn migrate_v21_to_v22(conn: &Connection, path: &Path) -> Result<()> {
             backup.display()
         )
     })?;
+    Ok(())
+}
+
+/// Turns whose provider never reported usage carry no token accounting at
+/// all (some OpenAI-compatible relays omit usage in streaming responses),
+/// which blinds every stats view for exactly those providers. Estimate the
+/// missing usage once from the persisted transcript — flagged
+/// `usageOrigin: "estimated"` (see `sessions::usage`) — so real usage always
+/// replaces it later. Idempotent: estimated turns no longer qualify.
+pub(crate) fn backfill_estimated_turn_usage(db: &super::Database) -> Result<()> {
+    let _ = db.conn().execute(
+        "CREATE INDEX IF NOT EXISTS idx_messages_turn
+           ON messages(turn_id) WHERE turn_id IS NOT NULL",
+        [],
+    );
+    let rows: Vec<(String, String)> = db
+        .conn()
+        .prepare(
+            "SELECT t.id, t.session_id FROM turns t
+             WHERE t.usage_json IS NULL
+               AND t.status IN ('completed', 'aborted', 'error', 'interrupted')
+               AND EXISTS (
+                   SELECT 1 FROM messages m
+                    WHERE m.turn_id = t.id
+                      AND m.role = 'assistant'
+                      AND m.text IS NOT NULL AND LENGTH(m.text) > 0
+               )",
+        )?
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .collect::<std::result::Result<_, _>>()?;
+    for (turn_id, session_id) in rows {
+        match crate::sessions::usage::estimate_turn_usage(db, &session_id, &turn_id) {
+            Ok(Some(usage)) => {
+                if let Err(error) =
+                    crate::sessions::usage::record_usage(db, &session_id, &turn_id, &usage)
+                {
+                    tracing::warn!(?error, turn = %turn_id, "usage estimate backfill failed");
+                }
+            }
+            Ok(None) => {}
+            Err(error) => {
+                tracing::warn!(?error, turn = %turn_id, "usage estimate backfill failed");
+            }
+        }
+    }
     Ok(())
 }

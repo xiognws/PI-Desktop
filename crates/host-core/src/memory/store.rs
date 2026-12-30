@@ -203,17 +203,31 @@ impl Database {
         let project_at = scope_at + 1;
         let session_at = scope_at + 2;
         let mut next = session_at + 1;
-        let mut match_filter = String::new();
+        // Two groups joined by AND, each group internally OR-ed: a row must
+        // satisfy the FTS expression (if any) and contain at least one term that
+        // only a substring scan can find. AND-ing every term — the old shape —
+        // demanded that one memory repeat the user's entire message, which no
+        // CJK sentence can satisfy because it arrives as a single token.
+        let mut conditions: Vec<String> = Vec::new();
         if indexed {
-            match_filter.push_str("memories_fts MATCH ?1 AND ");
+            conditions.push("memories_fts MATCH ?1".to_string());
         }
+        let mut short_conditions: Vec<String> = Vec::new();
         for _ in &plan.short {
-            match_filter.push_str(&format!(
+            short_conditions.push(format!(
                 "(instr(lower(m.title), lower(?{next})) > 0
-                  OR instr(lower(m.body), lower(?{next})) > 0) AND "
+                  OR instr(lower(m.body), lower(?{next})) > 0)"
             ));
             next += 1;
         }
+        if !short_conditions.is_empty() {
+            conditions.push(format!("({})", short_conditions.join(" OR ")));
+        }
+        let match_filter = if conditions.is_empty() {
+            String::new()
+        } else {
+            format!("{} AND ", conditions.join(" AND "))
+        };
         let limit_at = next;
         // Walk layers top-down (ADR 0426): a mental model that matches outranks
         // any number of matching raw facts. The char budget ends the walk early

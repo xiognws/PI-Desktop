@@ -36,7 +36,7 @@ const RING_MAX_BYTES: usize = 256 * 1024;
 /// Upper bound on concurrently running background tasks **per session**. Each
 /// task holds a process tree and two pipe readers, so a session that loops on
 /// spawning servers must fail fast instead of exhausting the host.
-pub(crate) const MAX_RUNNING_TASKS_PER_SESSION: usize = 10;
+pub(crate) const MAX_RUNNING_TASKS_PER_SESSION: usize = 30;
 /// Process-wide ceiling across every session. It exists only to keep many
 /// sessions from adding up to an exhausted host; it is not a per-session
 /// limit and its refusal is reported separately so the cause stays readable.
@@ -58,6 +58,7 @@ pub enum BackgroundTaskState {
 #[derive(Debug)]
 pub(crate) struct TaskShared {
     pub(crate) state: BackgroundTaskState,
+    pub(crate) artifact_failed: bool,
     pub(crate) exit_code: Option<i32>,
     pub(crate) stdout: VecDeque<String>,
     pub(crate) stderr: VecDeque<String>,
@@ -107,10 +108,6 @@ impl TaskShared {
             &mut self.stderr_total,
             text,
         )
-    }
-
-    pub(crate) fn render(ring: &VecDeque<String>) -> String {
-        ring.iter().map(String::as_str).collect()
     }
 }
 
@@ -205,6 +202,15 @@ impl BackgroundTaskRegistry {
             .count()
     }
 
+    /// Task ids that reached a terminal state — the resume intents to prune.
+    pub(crate) fn settled_task_ids(&self) -> Vec<String> {
+        self.tasks
+            .iter()
+            .filter(|(_, task)| !Self::is_running(task))
+            .map(|(id, _)| id.clone())
+            .collect()
+    }
+
     /// Stop signals for every running task of one session. Signal-only on
     /// purpose: the supervisor kills and reaps, and no output lock is taken
     /// here, so a caller holding the state mutex cannot deadlock against a
@@ -286,10 +292,33 @@ pub(crate) async fn spawn_background_task_with_continuation(
     scratch: Option<&std::path::Path>,
     launch: Launch<'_>,
 ) -> Result<String, (String, String)> {
+    let mut st = state.lock().await;
+    spawn_background_task_locked(
+        &mut st,
+        session_id,
+        command,
+        command_shell_id,
+        workspace,
+        scratch,
+        launch,
+    )
+    .await
+}
+
+/// Variant for callers that already hold the state lock: restart recovery
+/// re-spawning several interrupted tasks in one pass.
+pub(crate) async fn spawn_background_task_locked(
+    st: &mut crate::state::AppState,
+    session_id: &str,
+    command: &str,
+    command_shell_id: &str,
+    workspace: &std::path::Path,
+    scratch: Option<&std::path::Path>,
+    launch: Launch<'_>,
+) -> Result<String, (String, String)> {
     let on_changed: Arc<dyn Fn() + Send + Sync> = Arc::new(bump_change_counter);
     let config = resolve_runner_config(command_shell_id, command, workspace, scratch)?;
     let runner = tools::spawn_bash_runner(config, command_shell_id, launch.capture).await?;
-    let mut st = state.lock().await;
     // A task started for a session that no longer exists would belong to no
     // visible container and outlive the thing it was started from, so refuse it
     let session_alive = crate::sessions::session_exists(&st.db, session_id)
@@ -335,23 +364,79 @@ pub(crate) async fn spawn_background_task_with_continuation(
         runner,
         on_changed,
     );
-    if let Some(turn_id) = launch.source_turn {
-        if continuations::can_auto_register(&st, session_id, turn_id) {
-            st.background_tasks.continuations.insert(
-                task.id.clone(),
-                continuations::Continuation {
-                    source_turn_id: turn_id.to_owned(),
-                    state: continuations::ContinuationState::Pending,
-                    on_abnormal_exit_only: true,
-                },
-            );
-        }
-    }
+    continuations::register(st, &task, launch.source_turn);
     // A start is a state change too. Without this bump the renderer would only
     // learn about the task once it finished, so the running-tasks bar would stay
     // empty for exactly as long as the process was alive.
     bump_change_counter();
+    record_resume_intent(
+        st,
+        &task.id,
+        session_id,
+        command,
+        command_shell_id,
+        workspace,
+        scratch,
+        launch.source_turn,
+    );
+    prune_settled_resume_intents(st);
     Ok(task.id)
+}
+
+/// Persist the launch spec so a host restart can report — and, when
+/// `backgroundJobAutoResumeEnabled` allows, re-spawn — a task that was still
+/// running when the previous session ended. The row is deleted when the task
+/// reaches a terminal state (`prune_settled_resume_intents`), so a clean
+/// shutdown leaves the table empty.
+#[allow(clippy::too_many_arguments)]
+fn record_resume_intent(
+    st: &crate::state::AppState,
+    task_id: &str,
+    session_id: &str,
+    command: &str,
+    command_shell_id: &str,
+    workspace: &std::path::Path,
+    scratch: Option<&std::path::Path>,
+    source_turn: Option<&str>,
+) {
+    let result = st.db.conn().execute(
+        "INSERT OR REPLACE INTO background_task_resume
+            (id, session_id, command, command_shell_id, workspace, scratch_dir,
+             source_turn, daemon, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+        rusqlite::params![
+            task_id,
+            session_id,
+            command,
+            command_shell_id,
+            workspace.to_string_lossy(),
+            scratch.map(|path| path.to_string_lossy()),
+            source_turn,
+            1, // every spawned task is a daemon today; kept for forward kinds
+            crate::db::now_ms(),
+        ],
+    );
+    if let Err(error) = result {
+        tracing::warn!(
+            task_id,
+            %error,
+            "failed to record background task resume intent"
+        );
+    }
+}
+
+/// Drop resume intents for tasks that reached a terminal state, so only tasks
+/// still running at shutdown survive into the next boot. Called from spawn and
+/// from the `backgroundTasks.list` read path, whose change-feed refresh sees
+/// every terminal transition shortly after it happens.
+pub(crate) fn prune_settled_resume_intents(st: &mut crate::state::AppState) {
+    let settled = st.background_tasks.settled_task_ids();
+    for id in settled {
+        let _ = st
+            .db
+            .conn()
+            .execute("DELETE FROM background_task_resume WHERE id = ?1", [&id]);
+    }
 }
 
 fn register_spawned_task(
@@ -392,6 +477,7 @@ fn register_task(
         started_at,
         shared: Arc::new(Mutex::new(TaskShared {
             state: BackgroundTaskState::Running,
+            artifact_failed: false,
             exit_code: None,
             stdout: VecDeque::new(),
             stderr: VecDeque::new(),
@@ -577,7 +663,13 @@ async fn supervise(
             BackgroundTaskState::Stopped => Outcome::Stopped,
             _ => Outcome::Failed,
         };
-        capture.finish(Some(task.id.clone()), outcome).await;
+        if capture
+            .finish(Some(task.id.clone()), outcome)
+            .await
+            .is_err()
+        {
+            task.shared.lock().await.artifact_failed = true;
+        }
     }
     {
         let mut shared = task.shared.lock().await;
@@ -605,7 +697,10 @@ pub async fn task_output(
     registry: &BackgroundTaskRegistry,
     id: &str,
 ) -> Result<Option<serde_json::Value>, String> {
-    output::task_output_incremental(registry, id, None, None).await
+    let Some(task) = registry.tasks.get(id) else {
+        return Ok(None);
+    };
+    Ok(Some(output::read_output(task, None, None).await))
 }
 
 /// Best-effort stop used by `AppState::shutdown`, which cannot await. The
@@ -640,11 +735,10 @@ mod tests {
     async fn retains_output_when_the_process_exits_before_supervision_starts() {
         let dir = tempfile::tempdir().unwrap();
         let shell = crate::tools::shell::default_shell_id();
-        let command = if cfg!(windows) {
-            "[Console]::Out.Write('final-stdout'); [Console]::Error.Write('final-stderr')"
-        } else {
-            "printf final-stdout; printf final-stderr >&2"
-        };
+        let command = crate::tools::shell::test_command_for_default_shell(
+            "[Console]::Out.Write('final-stdout'); [Console]::Error.Write('final-stderr')",
+            "printf final-stdout; printf final-stderr >&2",
+        );
         let config = resolve_runner_config(shell, command, dir.path(), None).unwrap();
         let runner = tools::spawn_tool_runner(&config).await.unwrap();
         tokio::time::timeout(Duration::from_secs(10), async {

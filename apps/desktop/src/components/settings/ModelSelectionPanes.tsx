@@ -15,6 +15,7 @@ import {
   bindingForCustomModelInfo,
   bindingFromModelInfo,
   fastModeBillingOn,
+  formatCreditMultiplier,
   formatTokenCount,
   nativeWebSearchSupportedOn,
   publishedThinkingLevels,
@@ -26,7 +27,7 @@ import {
 } from "@pi-desktop/shared";
 import { api } from "../../lib/api";
 import { Badge, Button, Field, HelpIcon, Input, TooltipButton, cx } from "../ui";
-import { IconClose, IconGripVertical, IconPlus, IconRefresh, IconSearch } from "../icons";
+import { IconChevronRight, IconClose, IconGripVertical, IconPlus, IconRefresh, IconSearch } from "../icons";
 import { ModelAdvancedSettings } from "./ModelAdvancedSettings";
 import { filterChosenModels, hidesAddedBinding } from "./model-chosen-filter";
 import {
@@ -44,6 +45,8 @@ export type ModelRow = {
   displayName: string;
   contextWindow?: number;
   maxTokens?: number;
+  /** Price multiplier the provider published, verbatim (`x0.03 credits`). */
+  credits?: string;
   /** Published record when the service (or models.dev) described the model. */
   info?: ModelInfo;
   binding?: ModelBinding;
@@ -99,6 +102,7 @@ export function useModelSelection(
         displayName: model.displayName,
         contextWindow: model.contextWindow ?? model.limit?.context,
         maxTokens: model.maxTokens ?? model.limit?.output,
+        credits: model.credits ?? model.reportedCredits,
         info: model,
       });
     }
@@ -491,6 +495,18 @@ export function ModelSelectionPanes({
                 {formatTokenCount(publishedModelLimit(row.info, "contextWindow"))} ·{" "}
                 {formatTokenCount(publishedModelLimit(row.info, "maxTokens"))}
               </span>
+              {formatCreditMultiplier(row.credits) ? (
+                <span
+                  className="provider-models-row-credits"
+                  title={t("chat.modelCreditsTitle", {
+                    multiplier: formatCreditMultiplier(row.credits),
+                  })}
+                >
+                  {t("chat.modelCreditsBadge", {
+                    multiplier: formatCreditMultiplier(row.credits),
+                  })}
+                </span>
+              ) : null}
             </label>
           </li>
         ))}
@@ -659,9 +675,11 @@ export function ModelSelectionPanes({
                       {formatTokenCount(displayedContextWindow)} ·{" "}
                       {formatTokenCount(displayedMaxTokens)}
                     </span>
-                    <button
+                    <TooltipButton
                       type="button"
                       className="provider-chosen-advanced-toggle"
+                      ariaLabel={t("settings.advanced")}
+                      tooltip={t("settings.advanced")}
                       aria-expanded={expanded}
                       aria-controls={advancedId}
                       onClick={() =>
@@ -670,8 +688,8 @@ export function ModelSelectionPanes({
                         )
                       }
                     >
-                      {t("settings.advanced")}
-                    </button>
+                      <IconChevronRight size={13} aria-hidden />
+                    </TooltipButton>
                     <TooltipButton
                       type="button"
                       className="provider-chosen-remove"
@@ -712,7 +730,7 @@ export function ModelSelectionPanes({
         <div className="provider-custom-model">
           <Field
             label={t("settings.customModel")}
-            hint={customModelError || t("settings.customModelHint")}
+            hint={customModelError || undefined}
           >
             <div className="provider-custom-model-row">
               <Input

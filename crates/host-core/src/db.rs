@@ -8,11 +8,14 @@ pub(crate) use std::path::{Path, PathBuf};
 
 // v43 shipped as a stable release while Epoch 2 entered at v41 on the
 // development branch, so v44 upgrades existing v43 databases to Epoch 2 and
-// v45 records that shared project roots may exist (ADR 0249). v46 adds the
-// optional per-session Smart-mode snapshot column; v47 adds the durable
-// agent memory store (ADR 0371).
+// v45 records that shared project roots may exist (ADR 0249). Upstream v46
+// adds durable Goal checkpoint identity; the fork's Smart-mode snapshot
+// column moved to v47 and the durable agent memory store (ADR 0371) to v48
+// so both parallel histories converge in one chain. v49 retires the
+// inherited Windows PowerShell default (ADR 0456), which the fork had
+// numbered v48 before sharing the range with upstream.
 /// Current SQLite schema version.
-pub const SCHEMA_VERSION: i64 = 47;
+pub const SCHEMA_VERSION: i64 = 52;
 
 /// Absolute approval deadline for a newly submitted Plan or Goal proposal.
 pub const PLAN_APPROVAL_TIMEOUT_MS: i64 = 30 * 60 * 1000;
@@ -24,15 +27,19 @@ mod backup;
 mod completion_report_migration;
 mod context_strategy_migration;
 mod epoch_migration;
+mod knowledge_migration;
+mod legacy_database_file;
 mod legacy_goal_migration;
 mod memory_store_migration;
 mod migrations;
 mod mode_run_elapsed_migration;
 mod mode_runs_migration;
 mod model;
+mod model_credits_migration;
 mod model_discovery_migration;
 mod plugin_providers_migration;
 mod project_groups;
+mod project_memory_migration;
 mod project_ownership;
 mod project_path_migration;
 mod ptc_migration;
@@ -47,6 +54,7 @@ mod session_mode_migration;
 mod session_smart_mode_migration;
 mod session_title_source_migration;
 mod shared_root_migration;
+mod shell_default_migration;
 mod tool_image_storage_migration;
 mod turn_permission_ceiling_migration;
 mod turn_steering_migration;
@@ -77,7 +85,7 @@ pub(crate) use schema::MEMORIES_FTS_DDL;
 pub(crate) use schema::{PLAN_APPROVALS_SCHEMA, SCHEMA_LATEST, SESSION_TODO_DDL};
 pub(crate) use session_fast_mode_migration::migrate_v26_to_v27;
 pub(crate) use session_goal_migration::SESSION_GOAL_SCHEMA;
-pub(crate) use session_smart_mode_migration::migrate_v45_to_v46;
+pub(crate) use session_smart_mode_migration::migrate_v46_to_v47;
 pub(crate) use session_title_source_migration::migrate_v22_to_v23;
 pub(crate) use worktree_migration::{migrate_v23_to_v24, WORKTREE_DDL};
 
@@ -85,6 +93,13 @@ pub fn now_ms() -> i64 {
     chrono::Utc::now().timestamp_millis()
 }
 
+/// Canonical path of the host's single SQLite database inside `data_dir`.
+///
+/// Callers that only need the file (not a `Database` handle) use this so the
+/// name stays defined in one place.
+pub fn database_file_path(data_dir: &std::path::Path) -> std::path::PathBuf {
+    data_dir.join(legacy_database_file::DATABASE_FILE)
+}
 /// Parse an RFC3339 timestamp into epoch ms, falling back to `now`.
 pub fn ts_to_ms(value: &str) -> i64 {
     chrono::DateTime::parse_from_rfc3339(value)

@@ -393,8 +393,14 @@ const MAX_RECALL_TERMS: usize = 16;
 ///
 /// FTS5 has no term shorter than a trigram, so `压缩` (two characters) cannot be
 /// a MATCH expression at all — it returns nothing rather than failing. Those
-/// terms are kept here and narrowed with `instr()` over the rows the MATCH
-/// produced, which keeps the AND semantics of a mixed query like `压缩 20000`.
+/// terms are kept here and narrowed with `instr()`.
+///
+/// Terms are OR-ed, never AND-ed. A recall query is the user's whole message, so
+/// AND-ing every token demands that a single memory repeat that entire message.
+/// With CJK there is no whitespace to split on, which makes the whole sentence
+/// one term that no memory contains verbatim — recall then degrades to "pinned
+/// rows only" and every written memory stays invisible. Ranking (BM25, then
+/// decayed confidence) picks the best partial match instead.
 #[derive(Debug, Default, PartialEq, Eq)]
 struct RecallPlan {
     /// Terms of at least `TRIGRAM_MIN_CHARS` characters.
@@ -416,7 +422,30 @@ impl RecallPlan {
             if term.is_empty() {
                 continue;
             }
-            let bucket = if term.chars().count() >= TRIGRAM_MIN_CHARS {
+            let chars: Vec<char> = term.chars().collect();
+            let has_cjk = chars.iter().any(|c| is_cjk(*c));
+            // A whitespace-delimited token holding CJK is a whole sentence, not
+            // a word. The string itself is a phrase no memory repeats verbatim,
+            // so contribute its overlapping trigrams: those are exactly the
+            // units the trigram index answers.
+            if has_cjk && chars.len() > TRIGRAM_MIN_CHARS {
+                for window in chars.windows(TRIGRAM_MIN_CHARS) {
+                    let gram: String = window.iter().collect();
+                    if !plan.indexed.contains(&gram) {
+                        plan.indexed.push(gram);
+                    }
+                    if plan.len() >= MAX_RECALL_TERMS {
+                        return plan;
+                    }
+                }
+                continue;
+            }
+            // Function words add an OR branch that matches almost everything
+            // while narrowing relevance to nothing.
+            if !has_cjk && is_recall_stopword(&term) {
+                continue;
+            }
+            let bucket = if chars.len() >= TRIGRAM_MIN_CHARS {
                 &mut plan.indexed
             } else {
                 &mut plan.short
@@ -424,27 +453,53 @@ impl RecallPlan {
             if !bucket.contains(&term) {
                 bucket.push(term);
             }
-            if plan.indexed.len() + plan.short.len() >= MAX_RECALL_TERMS {
+            if plan.len() >= MAX_RECALL_TERMS {
                 break;
             }
         }
         plan
     }
 
+    fn len(&self) -> usize {
+        self.indexed.len() + self.short.len()
+    }
+
     fn is_empty(&self) -> bool {
         self.indexed.is_empty() && self.short.is_empty()
     }
 
-    /// The MATCH expression for the indexable terms: each quoted, AND-ed, so a
-    /// memory has to contain all of them. FTS5 operators a user types (`*`, `-`,
-    /// `:`, `OR`) are inert inside the quotes.
+    /// The MATCH expression for the indexable terms: each quoted and OR-ed, so a
+    /// memory matching any part of the message is a candidate and ranking
+    /// decides the order. FTS5 operators a user types (`*`, `-`, `:`, `OR`) are
+    /// inert inside the quotes.
     fn match_expression(&self) -> String {
         self.indexed
             .iter()
             .map(|term| format!("\"{term}\""))
             .collect::<Vec<_>>()
-            .join(" AND ")
+            .join(" OR ")
     }
+}
+
+/// Function words that would only widen a recall query without narrowing it to
+/// anything relevant. CJK tokens are never tested: they carry no such list and
+/// are already reduced to trigrams.
+fn is_recall_stopword(term: &str) -> bool {
+    const STOPWORDS: &[&str] = &[
+        "about", "after", "again", "all", "also", "and", "any", "are", "because", "been", "before",
+        "being", "but", "can", "could", "did", "does", "doing", "done", "for", "from", "get",
+        "got", "had", "has", "have", "help", "her", "here", "him", "his", "how", "into", "its",
+        "just", "like", "make", "may", "need", "not", "now", "our", "out", "please", "should",
+        "some", "than", "that", "the", "their", "them", "then", "there", "these", "they", "this",
+        "those", "use", "used", "using", "want", "was", "were", "what", "when", "where", "which",
+        "who", "why", "will", "with", "would", "you", "your",
+        // Two-letter words never reach the index, so dropping them only removes
+        // `instr()` branches that would match almost every row.
+        "an", "as", "at", "be", "by", "do", "he", "if", "in", "is", "it", "me", "my", "no", "of",
+        "on", "or", "so", "to", "up", "us", "we",
+    ];
+    let lower = term.to_ascii_lowercase();
+    STOPWORDS.contains(&lower.as_str())
 }
 
 /// Dedupe key: identical title+body writes the same hash regardless of scope.

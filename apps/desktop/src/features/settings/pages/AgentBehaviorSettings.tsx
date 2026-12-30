@@ -14,7 +14,9 @@ import { SettingsMenuSelect } from "../../../components/settings/SettingsMenuSel
 import { useAppStore } from "../../../stores/app-store";
 import { resolveSessionAutoArchiveDays, SESSION_AUTO_ARCHIVE_DAYS } from "../../../lib/session-auto-archive";
 import { ComputerUseSettings } from "../computer-use/ComputerUseSettings";
+import { ToolResultLimitsSettings } from "./ToolResultLimitsSettings";
 import { CommandShellRow, SettingsCard, SettingsRow } from "../primitives";
+import { ProviderRetrySettings } from "./ProviderRetrySettings";
 
 export function AgentBehaviorSettings({
   settings,
@@ -27,11 +29,8 @@ export function AgentBehaviorSettings({
   const providers = useAppStore((state) => state.providers);
   return (
     <div className="settings-stack">
-      <SettingsCard
-        title={t("settings.sessionDefaults")}
-        caption={t("settings.sessionDefaultsCaption")}
-      >
-        <SettingsRow title={t("settings.mode")} description={t("settings.modeDesc")}>
+      <SettingsCard title={t("settings.sessionDefaults")}>
+        <SettingsRow title={t("settings.mode")}>
           <SegmentedControl
             value={settings.defaultMode === "ptc" ? "ptc" : "agent"}
             onChange={(value) => void saveSettings({ defaultMode: value })}
@@ -168,6 +167,16 @@ export function AgentBehaviorSettings({
           />
         </SettingsRow>
         <SettingsRow
+          title={t("settings.backgroundJobAutoResume")}
+          description={t("settings.backgroundJobAutoResumeDesc")}
+        >
+          <SettingsToggle
+            checked={settings.backgroundJobAutoResumeEnabled !== false}
+            label={t("settings.backgroundJobAutoResume")}
+            onChange={() => void saveSettings({ backgroundJobAutoResumeEnabled: settings.backgroundJobAutoResumeEnabled === false })}
+          />
+        </SettingsRow>
+        <SettingsRow
           title={t("settings.infiniteProviderRetry")}
           description={t("settings.infiniteProviderRetryDesc")}
         >
@@ -179,7 +188,11 @@ export function AgentBehaviorSettings({
         </SettingsRow>
       </SettingsCard>
 
+      <ProviderRetrySettings rules={settings.providerRetryRules ?? []} saveSettings={saveSettings} />
+
       <ComputerUseSettings t={t} settings={settings} saveSettings={saveSettings} />
+
+      <ToolResultLimitsSettings />
     </div>
   );
 }

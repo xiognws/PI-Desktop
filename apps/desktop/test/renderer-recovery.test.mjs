@@ -15,7 +15,7 @@ function recovery(overrides = {}) {
     windowDestroyed: false,
     webContentsDestroyed: false,
     reload: () => calls.reload++,
-    log: (details, reloaded) => calls.logs.push({ details, reloaded }),
+    log: (details, reloaded, breaker) => calls.logs.push({ details, reloaded, breaker }),
     ...overrides,
   };
   return { calls, dependencies };
@@ -36,7 +36,7 @@ describe("recoverRendererAfterGone", () => {
 
     assert.equal(recoverRendererAfterGone(details, dependencies), true);
     assert.equal(calls.reload, 1);
-    assert.deepEqual(calls.logs, [{ details, reloaded: true }]);
+    assert.deepEqual(calls.logs, [{ details, reloaded: true, breaker: undefined }]);
   });
 
   it("clean exits and windows outside the live main lifecycle are not reloaded", () => {
@@ -58,7 +58,7 @@ describe("recoverRendererAfterGone", () => {
       const { calls, dependencies } = recovery(overrides);
       assert.equal(recoverRendererAfterGone(details, dependencies), false);
       assert.equal(calls.reload, 0);
-      assert.deepEqual(calls.logs, [{ details, reloaded: false }]);
+      assert.deepEqual(calls.logs, [{ details, reloaded: false, breaker: undefined }]);
     }
   });
 
@@ -136,23 +136,52 @@ describe("recoverRendererAfterGone", () => {
     assert.equal(trips, 1, "the escalation fires exactly once");
   });
 
-  it("a successful load resets the crash streak, so scattered crashes never trip it", () => {
+  it("a slow crash loop trips the breaker even though every reload succeeds", () => {
     mock.timers.enable({ apis: ["Date", "setTimeout"] });
     mock.timers.tick(10_000);
 
-    const details = { reason: "crashed", exitCode: 1 };
+    const details = { reason: "crashed", exitCode: -2147483645 };
+    const trips = [];
+    let reloads = 0;
+
+    // Crashes minutes apart, each one recovered by a successful load: the
+    // startup streak resets every time, so CRASH_LOOP_THRESHOLD never trips.
+    // Only the frequent-crash window can catch this — the pattern behind
+    // "the app crashes every few minutes" reports.
+    for (let i = 0; i < 3; i += 1) {
+      const attempt = recovery({
+        onCrashLoopDetected: () => trips.push(i),
+        reload: () => {
+          reloads += 1;
+        },
+      });
+      recoverRendererAfterGone(details, attempt.dependencies);
+      mock.timers.tick(3_000);
+      noteRendererLoaded();
+      mock.timers.tick(4 * 60_000);
+    }
+
+    assert.equal(trips.length, 1, "the window escalates once");
+    assert.equal(reloads, 3, "every crash still reloads the window");
+  });
+
+  it("crashes spread wider than the window never trip the breaker", () => {
+    mock.timers.enable({ apis: ["Date", "setTimeout"] });
+    mock.timers.tick(10_000);
+
+    const details = { reason: "crashed", exitCode: -1 };
     let trips = 0;
 
-    for (let cycle = 0; cycle < 6; cycle += 1) {
+    for (let i = 0; i < 3; i += 1) {
       const attempt = recovery({
         onCrashLoopDetected: () => {
           trips += 1;
         },
       });
-      mock.timers.tick(3_000);
       recoverRendererAfterGone(details, attempt.dependencies);
-      // The renderer came back up between crashes.
+      mock.timers.tick(3_000);
       noteRendererLoaded();
+      mock.timers.tick(20 * 60_000);
     }
 
     assert.equal(trips, 0);

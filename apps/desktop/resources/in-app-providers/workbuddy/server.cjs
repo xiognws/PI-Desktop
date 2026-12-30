@@ -63,7 +63,13 @@ function readBody(req, limit) {
 function modelRows(models, variant) {
   return models.map(m => ({ id: m.id, object: 'model', created: 0, owned_by: variant,
     name: m.name, context_window: m.contextWindow, max_tokens: m.maxTokens,
-    supports_images: m.supportsImages, reasoning: m.reasoning }));
+    supports_images: m.supportsImages, reasoning: m.reasoning,
+    // Credit multiplier the upstream reports for this model, verbatim. A row
+    // without one is not the same as a zero-rated row, so it stays absent
+    // rather than defaulting to a value.
+    ...(m.billing?.credits === undefined ? {} : { credits: m.billing.credits }),
+    ...(m.billing?.free === true ? { free: true } : {}),
+    ...(m.billing?.rateUnknown === true ? { rate_unknown: true } : {}) }));
 }
 function createRuntime(variant, dependencies = {}) {
   const client = dependencies.client || new core.WorkBuddyUpstreamClient();
@@ -400,4 +406,4 @@ async function startBridge({ key, port = 18765, runtimes, maxBodyBytes = 32 * 10
   }
   return { port: server.address().port, products, close: closeBridge, isRunning: () => !closing && server.listening };
 }
-module.exports = { startBridge, createRuntime, bearerMatches, collectCompletion };
+module.exports = { startBridge, createRuntime, bearerMatches, collectCompletion, modelRows };

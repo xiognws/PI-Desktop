@@ -41,7 +41,7 @@ const doTag = process.argv.includes("--tag");
 const skipDocsCheck = process.argv.includes("--skip-docs-check");
 const isPrerelease = version?.includes("-") ?? false;
 
-if (!version || !/^\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?$/.test(version)) {
+if (!version || !/^\d+\.\d+\.\d+(\.\d+)?(-[0-9A-Za-z.]+)?$/.test(version)) {
   console.error(
     "Usage: node scripts/release.mjs <version> [--tag] [--skip-docs-check]   e.g. 0.11.0 or 0.11.0-beta.1",
   );
@@ -49,10 +49,22 @@ if (!version || !/^\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?$/.test(version)) {
 }
 
 const changed = [];
+
+// Self-versioned packages that must not be rewritten to the product version.
+// Keep this list in sync with scripts/check-release-docs.mjs:
+// @pi-desktop/python-runtime names a CPython tree with a pinned wheel set.
+// @pi-desktop/autotest-framework ships a Python test framework that is
+// released on its own schedule.
+const VERSION_INDEPENDENT_PACKAGES = new Set([
+  "@pi-desktop/python-runtime",
+  "@pi-desktop/autotest-framework",
+]);
+
 function bumpPackageJson(relPath) {
   const file = path.join(root, relPath);
   if (!existsSync(file)) return;
   const pkg = JSON.parse(readFileSync(file, "utf8"));
+  if (VERSION_INDEPENDENT_PACKAGES.has(pkg.name)) return;
   if (pkg.version === version) return;
   pkg.version = version;
   writeFileSync(file, JSON.stringify(pkg, null, 2) + "\n");

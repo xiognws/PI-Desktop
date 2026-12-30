@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { HostRpc } from "@pi-desktop/host-runtime";
+import { canCreateSymlinks } from "./test-support.js";
 import { createWorkspaceTools } from "./workspace-tools.js";
 
 const dirs: string[] = [];
@@ -12,7 +13,7 @@ const input = (path: string) => ({ path, sessionId: "local-session", turnId: "lo
 const directory = async () => { const dir = await mkdtemp(join(tmpdir(), "remote-tools-")); dirs.push(dir); return dir; };
 
 describe("owner workspace tools", () => {
-  it("canonicalizes root and dispatches only the pure runner, without project/session/provider writes", async () => {
+  it.skipIf(!canCreateSymlinks())("canonicalizes root and dispatches only the pure runner, without project/session/provider writes", async () => {
     const dir = await directory();
     const link = `${dir}-link`; dirs.push(link); await symlink(dir, link);
     const calls: Array<{ method: string; params: Record<string, unknown> }> = [];

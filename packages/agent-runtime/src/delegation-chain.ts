@@ -97,6 +97,9 @@ export class DelegationChainRegistry {
     agentName: string;
     originalTask: string;
     objective: string;
+    /** `description` this run's call carried; a resume without one inherits
+     * the chain's previous name instead of dropping the panel label. */
+    taskDescription?: string;
     latestModelId?: string;
     /** `providerId/modelId` key that resolved, so a resume can re-resolve it. */
     latestModelKey?: string;
@@ -107,6 +110,16 @@ export class DelegationChainRegistry {
     const existing = options.resumedFrom
       ? this.chains.get(options.resumedFrom.delegateSessionId)
       : undefined;
+    const latestTaskDescription =
+      options.taskDescription || existing?.latestTaskDescription;
+    // One name per run, keyed by that run's `delegationId`, so resuming an
+    // earlier run after a restart still finds its own name. A run that named
+    // no `description` records the name it inherited, the same value the panel
+    // shows for it today.
+    const previousTaskDescriptions = existing?.taskDescriptions;
+    const taskDescriptions = latestTaskDescription
+      ? { ...previousTaskDescriptions, [options.delegationId]: latestTaskDescription }
+      : previousTaskDescriptions;
     const chain: DelegationChain = existing
       ? {
           ...existing,
@@ -114,6 +127,8 @@ export class DelegationChainRegistry {
           delegationIds: [...existing.delegationIds, options.delegationId],
           latestDelegationId: options.delegationId,
           latestObjective: options.objective || existing.latestObjective,
+          ...(latestTaskDescription ? { latestTaskDescription } : {}),
+          ...(taskDescriptions ? { taskDescriptions } : {}),
           latestModelId: options.latestModelId ?? existing.latestModelId,
           latestModelKey: options.latestModelKey ?? existing.latestModelKey,
           policy: options.policy ?? existing.policy,
@@ -131,6 +146,8 @@ export class DelegationChainRegistry {
           originalTask: options.originalTask,
           latestDelegationId: options.delegationId,
           latestObjective: options.objective,
+          ...(latestTaskDescription ? { latestTaskDescription } : {}),
+          ...(taskDescriptions ? { taskDescriptions } : {}),
           latestModelId: options.latestModelId,
           latestModelKey: options.latestModelKey,
           policy: options.policy,
@@ -215,7 +232,7 @@ export class DelegationChainRegistry {
         latestObjective: chain.latestObjective ?? "",
       });
     }
-    return listed.sort((left, right) => right.lastActivityAt - left.lastActivityAt);
+    return listed.sort(byMostRecentActivity);
   }
 
   /**
@@ -271,7 +288,7 @@ export class DelegationChainRegistry {
       // because `settle` runs this again (ADR 0279 §7).
       const settled = group
         .filter((chain) => chain.latestStatus !== "running")
-        .sort((left, right) => right.lastActivityAt - left.lastActivityAt);
+        .sort(byMostRecentActivity);
       for (const stale of settled.slice(MAX_RESUMABLE_CHAINS_PER_AGENT)) {
         this.drop(stale.delegateSessionId);
       }
@@ -284,4 +301,22 @@ function resumableSummary(list: readonly ResumableChain[]): string {
   return list
     .map((chain) => `${chain.agentName} / ${chain.latestDelegationId}`)
     .join(", ");
+}
+
+/**
+ * Most-recently-active first, with `delegateSessionId` breaking ties.
+ *
+ * `lastActivityAt` is a millisecond wall clock, so two chains routinely share a
+ * timestamp — a whole batch hydrated from the archive carries the archive's
+ * own stamps. Left at that, `Array#sort` stability would leak the `Map`'s
+ * insertion order into which chain an LRU eviction drops, making the bounded
+ * set depend on iteration order rather than on the chains themselves. The
+ * session id is unique per chain and stable across hydrate / settle, so it
+ * orders the tie without inventing recency the data does not have.
+ */
+function byMostRecentActivity(left: DelegationChain, right: DelegationChain): number {
+  const recency = right.lastActivityAt - left.lastActivityAt;
+  if (recency !== 0) return recency;
+  if (left.delegateSessionId === right.delegateSessionId) return 0;
+  return left.delegateSessionId < right.delegateSessionId ? -1 : 1;
 }
