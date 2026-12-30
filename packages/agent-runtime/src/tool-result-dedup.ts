@@ -21,10 +21,11 @@
  * A result whose call cannot be found is never folded, because without the
  * arguments there is no evidence of sameness.
  *
- * The marker is a **re-run** instruction, not a reference, matching the elision
- * marker's contract: this module keeps no store of full text, so a pointer at
- * an earlier result could name one that elision already cleared. Naming the
- * tool instead is always actionable.
+ * The marker is a **do-not-repeat** instruction: it names the tool and states
+ * that the earlier copy is still current, because the failure mode here is the
+ * model re-issuing the same read to recover text it believes is missing. The
+ * elision marker's contract still holds: this module keeps no store of full
+ * text, so pointing at an earlier result could name one elision already cleared.
  *
  * Order matters: this runs after call-id dedupe and after elision, so it never
  * sees a message whose id was rewritten, and it never overwrites an elision
@@ -230,7 +231,7 @@ function collapseMarker(toolName: string, chars: number): string {
   const name = toolName || "tool";
   const size = chars < 1000 ? `${chars} chars` : `${(chars / 1000).toFixed(1)}k chars`;
   const subject = toolName ? ` from ${toolName}` : "";
-  return `${TOOL_RESULT_DEDUPE_PREFIX} ${size}${subject}; ${name} was called with the same arguments and returned this text again; call ${name} again if you need it]`;
+  return `${TOOL_RESULT_DEDUPE_PREFIX} ${size}${subject}; identical to the earlier ${name} call in this conversation, which is still current — do not repeat it unless the arguments changed]`;
 }
 
 /**
