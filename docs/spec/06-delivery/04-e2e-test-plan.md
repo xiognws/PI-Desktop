@@ -206,9 +206,11 @@ The minimum selection is:
   `pnpm test:e2e:plugin-ui-slots` and `pnpm test:e2e:plugin-slot-history --base origin/main`
   (both parts of `E2E-PLUGIN-ui-slots-demand`). The latter writes two PNGs
   and raw samples for three synthetic million-token conversations.
-- The closing summary's 下一步建议 section becoming the next-step card, and a real
-  click sending that step as the user's message: `pnpm test:e2e:next-reply-card`
-  (`E2E-NEXT-REPLY-card-takeover`).
+- Bundled plugin suggestion behaviour (next-reply options, drop reasons, manifest
+  surface): `node --test apps/desktop/test/next-reply-plugin.test.mjs` and
+  `apps/desktop/test/next-reply-next-steps.test.mjs`. No real-window E2E remains:
+  the closing-summary card takeover (`E2E-NEXT-REPLY-card-takeover`) was removed
+  with the six-section summary.
 - Every plugin this build ships loading in a real app instance, from the
   data-directory mirror rather than the source checkout (which cannot run their
   CommonJS mains): `pnpm test:e2e:bundled-plugins` (`E2E-PLUGIN-bundled-boot`).

@@ -315,7 +315,6 @@ import {
 import {
   composeModeSystemPrompt,
   DEFAULT_RUNTIME_SYSTEM_PROMPT,
-  TURN_SUMMARY_FORMAT_PROMPT,
 } from "./mode-prompts.js";
 import { RuntimeModeState, type ModeTurnNoticeParams } from "./modes/mode-state.js";
 import {
@@ -2152,8 +2151,6 @@ export class DesktopAgentRuntime {
   private readonly uniqueToolCalls: ReturnType<typeof createToolCallIdentity>;
   private readonly systemJournal = new SystemTranscriptJournal();
   private composedSections: Record<string, string> = {};
-  /** Whether the applied prompt carries the closing-summary section. */
-  private closingSummarySection = true;
   private activeCompaction?: ContextCompactionRecord;
   private readonly restoredCheckpointAnchor?: { checkpointId: string; entryId: string };
   private compactionEnabled: boolean;
@@ -2889,7 +2886,6 @@ export class DesktopAgentRuntime {
   }
 
   private prepareBoundModelRequest(binding: RequestModelBinding, context: AgentContext, signal?: AbortSignal): AgentLoopTurnUpdate {
-    this.refreshClosingSummary();
     const project = reprojectCheckpointContext(this.reasoningReplayIdentity(binding.model));
     this.agent.state.messages = project(this.agent.state.messages);
     this.provider = binding.provider;
@@ -3456,40 +3452,11 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
       ...(this.smartOrchestratorTurn()
         ? { [SMART_ORCHESTRATOR_SECTION]: SMART_ORCHESTRATOR }
         : {}),
-      // One closing shape for every mode, builtin or user-defined, so a settled
-      // request reads the same wherever the session runs. Withheld while this
-      // session still owns running work: that message is a progress note, and
-      // the section returns by itself once the work lands.
-      ...(this.closingSummaryDue() ? { turnSummary: TURN_SUMMARY_FORMAT_PROMPT } : {}),
     };
     const composed = Object.values(this.composedSections).filter(Boolean).join("\n\n");
     this.composedSystemPrompt = composed;
     return composed;
   }
-  /**
-   * Whether the next message closes the user's request. A yield point — a
-   * detached command, a background job or a subagent still running — is not
-   * that moment, so the closing-summary section is left out of the composed
-   * prompt and the model writes a progress note instead. When is the runtime's
-   * decision; the prompt text only describes the shape.
-   */
-  private closingSummaryDue(): boolean {
-    return this.backgroundHandoff.pendingDeliveries() === 0 && this.runningDelegations().length === 0;
-  }
-
-  /**
-   * Outstanding work can start or finish inside one run, so the section is
-   * re-applied at each provider request. `composeSystemPrompt` also runs on
-   * unrelated paths such as budget previews, so the applied state is tracked
-   * here rather than inferred from `composedSections`.
-   */
-  private refreshClosingSummary(): void {
-    const due = this.closingSummaryDue();
-    if (this.closingSummarySection === due) return;
-    this.closingSummarySection = due;
-    this.setAgentSystemPrompt(this.composeSystemPrompt());
-  }
-
   /** Host failures and mutation-failure termination reach pi's tool-error channel here. */
   private resolveOwnToolOutcome({ toolCall, assistantMessage }: AfterToolCallContext): SubagentToolOutcome | undefined {
     const terminate = this.terminatingToolCalls.delete(toolCall.id);
