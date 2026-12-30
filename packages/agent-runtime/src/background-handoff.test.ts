@@ -1,5 +1,7 @@
 import { describe, it, expect } from "vitest";
 
+import { BackgroundHandoff } from "./background-handoff.js";
+
 /**
  * L1-a: BACKGROUND_WORKFLOW conditional injection.
  *
@@ -71,5 +73,81 @@ describe("L1-b: delegation gate ordering", () => {
     //   "Do not delegate anything that needs the user — a subagent cannot ask a
     //    question or propose a plan on your behalf."
     expect(true).toBe(true);
+  });
+});
+
+/** A Bash result that detached a job with automatic delivery. */
+function bashLaunch(id: string) {
+  return {
+    toolName: "Bash",
+    isError: false,
+    details: { state: "running", delivery: "on_settle", job: { kind: "bash", id } },
+  } as any;
+}
+
+function bashList(tasks: { id: string; state: string }[]) {
+  return {
+    toolName: "BashList",
+    isError: false,
+    details: {
+      backgroundJobs: {
+        tasks: tasks.map(task => ({ job: { kind: "bash", id: task.id }, state: task.state, delivery: "on_settle" })),
+      },
+    },
+  } as any;
+}
+
+describe("BackgroundHandoff pending deliveries", () => {
+  it("keeps counting until every job started in any batch has delivered", () => {
+    const handoff = new BackgroundHandoff();
+
+    handoff.shouldEnd([bashLaunch("job-1")]);
+    expect(handoff.pendingDeliveries()).toBe(1);
+
+    // A second batch in the same session starts another job.
+    handoff.shouldEnd([bashLaunch("job-2")]);
+    expect(handoff.pendingDeliveries()).toBe(2);
+
+    handoff.recordDelivery({ toolName: "BashOutput", toolArgs: { id: "job-1" } });
+    expect(handoff.pendingDeliveries()).toBe(1);
+
+    handoff.recordDelivery({ toolName: "BashOutput", toolArgs: { id: "job-2" } });
+    expect(handoff.pendingDeliveries()).toBe(0);
+  });
+
+  it("clears only the jobs a status query reports as finished", () => {
+    const handoff = new BackgroundHandoff();
+    handoff.shouldEnd([bashLaunch("job-1")]);
+    handoff.shouldEnd([bashLaunch("job-2")]);
+
+    handoff.shouldEnd([bashList([{ id: "job-1", state: "exited" }, { id: "job-2", state: "running" }])]);
+
+    expect(handoff.pendingDeliveries()).toBe(1);
+  });
+
+  it("counts subagent deliveries the same way", () => {
+    const handoff = new BackgroundHandoff();
+    handoff.shouldEnd([
+      { toolName: "Task", isError: false, details: { status: "running", delegationId: "delegation-1" } } as any,
+      bashLaunch("job-1"),
+    ]);
+
+    expect(handoff.pendingDeliveries()).toBe(2);
+    handoff.recordDelivery({ toolName: "TaskReport", toolArgs: { delegationIds: ["delegation-1"] } });
+    expect(handoff.pendingDeliveries()).toBe(1);
+  });
+
+  it("allows a silent end after a launch batch and never at run start", () => {
+    const handoff = new BackgroundHandoff();
+    handoff.shouldEnd([bashLaunch("job-1")]);
+    expect(handoff.canEndSilently()).toBe(true);
+
+    // A run start resets the batch flag but keeps the outstanding job.
+    handoff.reset();
+    expect(handoff.canEndSilently()).toBe(false);
+    expect(handoff.pendingDeliveries()).toBe(1);
+
+    handoff.recordDelivery({ toolName: "BashOutput", toolArgs: { id: "job-1" } });
+    expect(handoff.canEndSilently()).toBe(false);
   });
 });

@@ -7,14 +7,46 @@ const POLL_DELAYS_MS = [1500, 3000, 6000, 10000, 16000, 25000, 40000, 60000];
 function labels() {
   const zh = /^zh/i.test((typeof navigator !== 'undefined' && navigator.language) || '');
   return zh
-    ? { title: '建议下一句', send: '点一下直接发送', dismiss: '忽略', busy: '发送中…', failed: '没发出去' }
+    ? {
+        title: '建议下一句',
+        steps: '下一步建议',
+        send: '点一下直接发送',
+        stepsSend: '点一下执行这一步',
+        dismiss: '忽略',
+        busy: '发送中…',
+        failed: '没发出去'
+      }
     : {
         title: 'Suggested next reply',
+        steps: 'Next steps',
         send: 'Click to send',
+        stepsSend: 'Click to run this step',
         dismiss: 'Dismiss',
         busy: 'Sending…',
         failed: "Couldn't send"
       };
+}
+
+/**
+ * The closing summary's last section: the steps that come next. Reading them
+ * from the reply the slot already hands over keeps this plugin a renderer of the
+ * transcript — no host call and no model call is needed to show them.
+ */
+function nextSteps(content) {
+  if (typeof content !== 'string' || !content) return [];
+  const lines = content.split(/\r?\n/);
+  const start = lines.findIndex(line => /^#{1,6}\s*(下一步建议|next steps)/i.test(line.trim()));
+  if (start < 0) return [];
+  const steps = [];
+  for (let index = start + 1; index < lines.length; index += 1) {
+    const line = lines[index].trim();
+    if (/^#{1,6}\s+/.test(line)) break;
+    if (!line) continue;
+    const item = /^(?:[-*+]|\d+[.)])\s+(.*)$/.exec(line);
+    if (item && item[1].trim()) steps.push(item[1].trim());
+    else if (steps.length === 0) steps.push(line);
+  }
+  return steps.slice(0, 4);
 }
 
 const cardStyle = {
@@ -90,11 +122,15 @@ export function onLoad(pi) {
     const [hidden, setHidden] = React.useState(false);
     const messageId = message?.id ?? null;
     const text = labels();
+    const steps = nextSteps(message?.content);
     const [sending, setSending] = React.useState(null);
     const [failed, setFailed] = React.useState(false);
 
     React.useEffect(() => {
       if (message?.role && message.role !== 'assistant') return undefined;
+      // The summary's own last section is already the model's proposal, so it
+      // replaces the predicted reply and needs no model call at all.
+      if (steps.length > 0) return undefined;
       let cancelled = false;
       let index = 0;
       let timer;
@@ -128,10 +164,10 @@ export function onLoad(pi) {
         cancelled = true;
         clearTimeout(timer);
       };
-    }, [sessionId, messageId, message?.role]);
+    }, [sessionId, messageId, message?.role, steps.length]);
 
-    if (!entry || hidden) return null;
-    const options = (entry.texts || []).slice(0, 2);
+    const options = steps.length > 0 ? steps : (entry?.texts || []).slice(0, 2);
+    if (options.length === 0 || hidden) return null;
 
     const send = (option, index) => {
       if (sending !== null) return;
@@ -155,7 +191,7 @@ export function onLoad(pi) {
     return React.createElement(
       'div',
       { style: cardStyle, 'data-plugin': 'local.next-reply' },
-      React.createElement('span', { style: titleStyle }, text.title),
+      React.createElement('span', { style: titleStyle }, steps.length > 0 ? text.steps : text.title),
       React.createElement(
         'div',
         { style: listStyle },
@@ -167,7 +203,7 @@ export function onLoad(pi) {
               type: 'button',
               style: buttonStyle(true),
               disabled: sending !== null,
-              title: text.send,
+              title: steps.length > 0 ? text.stepsSend : text.send,
               onClick: () => send(option, index)
             },
             sending === index ? text.busy : option

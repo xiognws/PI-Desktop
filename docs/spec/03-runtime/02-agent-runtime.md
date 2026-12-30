@@ -1961,6 +1961,18 @@ describes the shape only; how it is worded never changes when a summary appears.
 The renderer does not verify the shape or add missing sections; the summary is the
 model's alone.
 
+Outstanding work is counted by id rather than inferred from the last batch: every
+`Bash` job with `delivery: on_settle` and every running `Task` delegation enters a
+pending set when it launches, and a delivered completion or a status query removes
+exactly the ids it names. Two jobs started in different turns therefore stay
+outstanding independently, and the closing summary waits for the last of them.
+
+The summary's `下一步建议` section is also where the prose ends: the bundled
+`local.next-reply` plugin reads that section from the finished reply and renders
+its items as clickable next-step options below it, where one click submits that
+item as the user's message. Since the runtime withholds the section at a yield
+point, those options appear only once the request is settled.
+
 ### 7.0.0 Chronological system state (issue #1285)
 
 The Pi agent loop owns `toolsAdded` / `toolsRemoved` declarations, including
