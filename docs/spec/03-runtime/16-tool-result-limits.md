@@ -151,12 +151,19 @@ the full messages and before `convertToLlm`:
   the `callId` and next offset. Results at or below 3,000 characters are left
   alone, and a result with no `callId` is never bounded because it could not be
   read back.
-- **Elision (stale output):** conversations shorter than 16 messages are left
-  alone; the newest 4 tool results stay intact; `isError` results are never
-  elided; only text blocks are replaced, keeping role, `toolCallId`, position,
-  `details`, and non-text blocks. A marker opens with
-  `[stale tool output cleared: ...]` and is only used when shorter than the text
-  it replaces.
+- **Elision (stale output):** only results that belong to a **finished turn**
+  are candidates: the live turn starts at the last `user` message, and every
+  result from there on keeps its full text because the model is still working
+  from it. A view with no `user` message (a delegate or a replay beginning at an
+  assistant message) is one live turn and is left alone. Within the finished
+  turns, conversations shorter than 16 messages are left alone, the newest 4
+  tool results stay intact, `isError` results are never elided, and only text
+  blocks are replaced, keeping role, `toolCallId`, position, `details`, and
+  non-text blocks. A marker opens with `[stale tool output cleared: ...]` and is
+  only used when shorter than the text it replaces. Clearing a result the model
+  read two steps ago in the same turn makes it re-run the command instead of
+  reasoning on the evidence, so the live turn is exempt; unbounded growth inside
+  one turn is compaction's job, not elision's.
 - **Readback:** the canonical transcript keeps the full body. `ReadToolResult`
   takes `{ callId, offset?, limit? }` and calls host RPC
   `session.readToolResult` (`docs/spec/03-runtime/06-host-rpc-protocol.md`).

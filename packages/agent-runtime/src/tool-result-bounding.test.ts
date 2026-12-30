@@ -309,6 +309,8 @@ describe("elision and bounding together", () => {
       out.push(...pair(`call_${index}`, [text(`result ${index} `.repeat(50))]));
     }
     out.push(...pair("call_big", [text(numberedLines(2_000))]));
+    // One later user message closes the turn: an open turn keeps every result.
+    out.push(user("next"));
     return out;
   }
 

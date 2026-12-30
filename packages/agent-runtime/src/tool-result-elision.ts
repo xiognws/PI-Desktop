@@ -17,7 +17,12 @@
  * Rules:
  *
  *  - a short conversation is left completely alone (`minMessages`);
- *  - the newest `keepRecent` tool results are always sent unchanged;
+ *  - the current turn — every result after the last user message — is never
+ *    elided: the model is still working from it, and clearing a result it read
+ *    two steps ago makes it run the same command again instead of reasoning
+ *    with what it already found;
+ *  - across completed turns, the newest `keepRecent` tool results are always
+ *    sent unchanged;
  *  - an `isError` result is never elided: error text is short and it explains
  *    why a step failed;
  *  - only text blocks are replaced. Images and other attachment blocks stay
@@ -64,6 +69,17 @@ export function toolResultElisionEnabled(env: NodeJS.ProcessEnv = process.env): 
   return (env.PI_DESKTOP_TOOL_RESULT_ELISION ?? env.NUBO_TOOL_RESULT_ELISION) !== "0";
 }
 
+/**
+ * Index of the last user message, or the message count when the view holds
+ * none: everything then belongs to the live turn and stays unsliced.
+ */
+function lastUserIndex(messages: AgentMessage[]): number {
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    if (messages[index].role === "user") return index;
+  }
+  return messages.length;
+}
+
 /** Shortest first-line preview worth quoting; below it the line says nothing. */
 const MIN_PREVIEW_CHARS = 8;
 
@@ -99,13 +115,21 @@ export function elideStaleToolResults(
   for (let index = 0; index < messages.length; index += 1) {
     if (messages[index].role === "toolResult") resultIndexes.push(index);
   }
-  // Every result is inside the live window: nothing is stale yet.
-  const elidable = resultIndexes.length - keepRecent;
+  // The live turn starts at the last user message: the model is still working
+  // from those results, so they keep their full text. Clearing one it read two
+  // steps ago makes it re-run the same command instead of reasoning on it.
+  const turnStart = lastUserIndex(messages);
+  // No user message means no turn has been handed back yet: the whole view is
+  // the live turn, so every result keeps its text.
+  if (turnStart >= messages.length) return messages;
+  const completed = resultIndexes.filter((index) => index < turnStart);
+  // Every completed-turn result still fits the recent window: nothing is stale.
+  const elidable = completed.length - keepRecent;
   if (elidable <= 0) return messages;
 
   let next: AgentMessage[] | undefined;
   for (let position = 0; position < elidable; position += 1) {
-    const index = resultIndexes[position];
+    const index = completed[position];
     const original = messages[index];
     const replaced = elidedToolResult(original);
     if (!replaced) continue;

@@ -61,6 +61,14 @@ function conversation(count: number): AgentMessage[] {
   return messages;
 }
 
+/**
+ * The same conversation, plus one later user message: every pair now belongs
+ * to a finished turn, which is where elision is allowed to work.
+ */
+function completedConversation(count: number): AgentMessage[] {
+  return [...conversation(count), user("next")];
+}
+
 function resultIndex(messages: AgentMessage[], toolCallId: string): number {
   const index = messages.findIndex(
     (message) =>
@@ -134,7 +142,7 @@ describe("elideStaleToolResults", () => {
   });
 
   it("replaces only the stale results and keeps the newest four verbatim", () => {
-    const messages = conversation(12);
+    const messages = completedConversation(12);
     const before = resultTexts(messages);
     const elided = elideStaleToolResults(messages);
 
@@ -182,7 +190,7 @@ describe("elideStaleToolResults", () => {
   });
 
   it("keeps the fields the provider and the transcript rely on", () => {
-    const messages = conversation(12);
+    const messages = completedConversation(12);
     const elided = elideStaleToolResults(messages);
     const index = resultIndex(messages, "call_0");
     const original = messages[index] as Record<string, unknown>;
@@ -196,7 +204,7 @@ describe("elideStaleToolResults", () => {
   });
 
   it("is idempotent: a second pass changes nothing", () => {
-    const once = elideStaleToolResults(conversation(12));
+    const once = elideStaleToolResults(completedConversation(12));
     const twice = elideStaleToolResults(once);
     expect(twice).toBe(once);
     expect(resultTexts(twice)).toEqual(resultTexts(once));
@@ -204,14 +212,14 @@ describe("elideStaleToolResults", () => {
 
   it("does not rewrite a marker that is already there", () => {
     const marker = `${TOOL_RESULT_ELISION_PREFIX} 400 bytes; call Read again if you need it]`;
-    const messages = conversation(12);
+    const messages = completedConversation(12);
     setResult(messages, "call_0", [text(marker)]);
     const elided = elideStaleToolResults(messages);
     expect(blockText(elided[resultIndex(elided, "call_0")])).toBe(marker);
   });
 
   it("leaves image and attachment blocks in place", () => {
-    const messages = conversation(12);
+    const messages = completedConversation(12);
     setResult(messages, "call_0", [text("x".repeat(400)), image("AAA")]);
     const elided = elideStaleToolResults(messages);
     const content = (
@@ -226,7 +234,7 @@ describe("elideStaleToolResults", () => {
   });
 
   it("leaves a result that carries only an image untouched", () => {
-    const messages = conversation(12);
+    const messages = completedConversation(12);
     setResult(messages, "call_0", [image("AAA")]);
     const elided = elideStaleToolResults(messages);
     expect(
@@ -235,7 +243,7 @@ describe("elideStaleToolResults", () => {
   });
 
   it("never elides an error result", () => {
-    const messages = conversation(12);
+    const messages = completedConversation(12);
     setResult(messages, "call_0", [text("ENOENT: ".repeat(50))], { isError: true });
     const elided = elideStaleToolResults(messages);
     expect(blockText(elided[resultIndex(elided, "call_0")])).toBe(
@@ -244,7 +252,7 @@ describe("elideStaleToolResults", () => {
   });
 
   it("never grows a result: a short one keeps its text", () => {
-    const messages = conversation(12);
+    const messages = completedConversation(12);
     setResult(messages, "call_0", [text("ok")]);
     const elided = elideStaleToolResults(messages);
     expect(blockText(elided[resultIndex(elided, "call_0")])).toBe("ok");
@@ -253,7 +261,7 @@ describe("elideStaleToolResults", () => {
   it("names the tool, the byte count and the first line, within the cap", () => {
     // Long enough that the marker is the shorter of the two.
     const source = `${"export function a() {\n  return 1;\n}\n".repeat(20)}`;
-    const messages = conversation(12);
+    const messages = completedConversation(12);
     setResult(messages, "call_0", [text(source)]);
     const marker = blockText(
       elideStaleToolResults(messages)[resultIndex(messages, "call_0")],
@@ -267,7 +275,7 @@ describe("elideStaleToolResults", () => {
   });
 
   it("names the call id in the marker, because that is the only way back", () => {
-    const messages = conversation(12);
+    const messages = completedConversation(12);
     setResult(messages, "call_0", [text("x".repeat(400))]);
     const marker = blockText(
       elideStaleToolResults(messages)[resultIndex(messages, "call_0")],
@@ -278,7 +286,7 @@ describe("elideStaleToolResults", () => {
   });
 
   it("shortens the preview rather than exceed the cap, and keeps the sentence", () => {
-    const messages = conversation(12);
+    const messages = completedConversation(12);
     const index = resultIndex(messages, "call_0");
     setResult(messages, "call_0", [text(`${"a".repeat(500)}\nsecond line`)]);
     // No id: this test is about the preview path, where the first line is all a
@@ -293,13 +301,13 @@ describe("elideStaleToolResults", () => {
   });
 
   it("honours a caller-supplied window", () => {
-    const messages = conversation(12);
+    const messages = completedConversation(12);
     const elided = elideStaleToolResults(messages, { keepRecent: 10, minMessages: 4 });
     expect(markers(elided)).toHaveLength(2);
   });
 
   it("keeps user text and every assistant message byte-identical", () => {
-    const messages = conversation(12);
+    const messages = completedConversation(12);
     const elided = elideStaleToolResults(messages);
     expect(elided[0]).toBe(messages[0]);
     for (let index = 1; index < messages.length; index += 1) {
@@ -309,7 +317,7 @@ describe("elideStaleToolResults", () => {
   });
 
   it("treats the call id as opaque and never rewrites it", () => {
-    const messages = conversation(12);
+    const messages = completedConversation(12);
     setResult(messages, "call_0", [text("y".repeat(400))]);
     (messages[resultIndex(messages, "call_0")] as { toolCallId: string }).toolCallId =
       "weird id /+=";
@@ -320,7 +328,7 @@ describe("elideStaleToolResults", () => {
   });
 
   it("does not mutate its input", () => {
-    const messages = conversation(12);
+    const messages = completedConversation(12);
     const snapshot = JSON.stringify(messages);
     elideStaleToolResults(messages);
     expect(JSON.stringify(messages)).toBe(snapshot);
@@ -334,17 +342,30 @@ describe("elideStaleToolResults", () => {
     expect(elideStaleToolResults(messages)).toBe(messages);
   });
 
-  it("reaches a long single-turn run: 20 results leave the newest 4 intact", () => {
+  it("leaves a long single-turn run alone: the live turn keeps every result", () => {
     const messages = conversation(20);
-    const elided = elideStaleToolResults(messages);
-    expect(markers(elided)).toHaveLength(16);
+    expect(elideStaleToolResults(messages)).toBe(messages);
+  });
+
+  it("elides the earlier turns of the same run, not the live one", () => {
+    const messages = conversation(20);
+    // A second user message closes the 20-pair turn; only then can a result go.
+    const elided = elideStaleToolResults([...messages, user("next")]);
+    expect(markers(elided)).toHaveLength(20 - TOOL_RESULT_ELISION_KEEP_RECENT);
     expect(elided.filter((message) => message.role === "toolResult")).toHaveLength(20);
+  });
+
+  it("treats a view with no user message as one live turn", () => {
+    // A delegate or a replay can start at an assistant message; nothing in it
+    // has been handed back to the user, so nothing is stale.
+    const messages = conversation(20).slice(1);
+    expect(elideStaleToolResults(messages)).toBe(messages);
   });
 
   it("keeps the pairing through the request path's composition with dedupe", () => {
     // What `runtime.ts convertToLlm` actually does: dedupe the wire ids, then
     // elide. Dedupe can renumber ids; elision must not disturb that result.
-    const messages = conversation(12);
+    const messages = completedConversation(12);
     const deduped = dedupeToolCallMessages(messages);
     const elided = elideStaleToolResults(deduped.messages);
 
