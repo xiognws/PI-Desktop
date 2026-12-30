@@ -2606,6 +2606,31 @@ describe("DesktopAgentRuntime configuration matching", () => {
     await runtime.dispose();
     expect(runtimeFirstMismatch(runtime)).toBe("disposed");
   });
+
+  it("smart-mode delegation inputs hot-apply without counting as a mismatch", async () => {
+    // A smart session carries the worker model and escalation policy through
+    // `setSmartMode`, which the sidecar calls on a reusable runtime after the
+    // match decision. Comparing them in `firstMismatch` retired and rebuilt
+    // the runtime on every smart-mode turn.
+    const runtime = createRuntime();
+    (runtime as any).setSmartMode({
+      smartTurn: { tier: "main", reason: "first-turn" },
+      delegationDefaultModel: "fixture/worker",
+      delegationEscalationPolicy: { afterToolErrors: 3, afterTotalToolErrors: 6, afterSteps: 24, afterBudgetUsed: 0.6 },
+    });
+    expect((runtime as any).delegationDefaultModel).toBe("fixture/worker");
+    expect(runtimeFirstMismatch(runtime)).toBeNull();
+
+    // A different worker assignment on the next turn still matches: the new
+    // values land through setSmartMode, not a rebuild.
+    (runtime as any).setSmartMode({
+      smartTurn: { tier: "sub", reason: "follow-up" },
+      delegationDefaultModel: "fixture/orchestrator",
+    });
+    expect((runtime as any).delegationDefaultModel).toBe("fixture/orchestrator");
+    expect(runtimeFirstMismatch(runtime)).toBeNull();
+    await runtime.dispose();
+  });
 });
 
 describe("DesktopAgentRuntime configuration matching", () => {
@@ -13960,6 +13985,69 @@ describe("DesktopAgentRuntime subagents", () => {
           objective: "find the bug",
         }),
       );
+      subagentRuns.deferred = false;
+      await runtime.dispose();
+    });
+
+    it("reads a finished delegation's work back through TaskList", async () => {
+      const runtime = createRuntime({ subagents: [explorer] });
+      const internals = runtime as any;
+      subagentRuns.calls.length = 0;
+      subagentRuns.instances.length = 0;
+      subagentRuns.result = undefined;
+      subagentRuns.deferred = true;
+      const started = await startTask(runtime, "task-1", {
+        agent: "explorer",
+        task: "Find it.",
+        description: "find the bug",
+      });
+      const delegationId = (started.details as any).delegationId as string;
+      const onEvent = subagentRuns.calls[0].onEvent as (
+        envelope: AgentEventEnvelope,
+      ) => void;
+      onEvent(
+        delegateEnvelope("task-1", {
+          type: "tool_start",
+          toolCallId: "read-1",
+          toolName: "Read",
+          args: { path: "src/deep.ts" },
+        }),
+      );
+      onEvent(
+        delegateEnvelope("task-1", {
+          type: "tool_end",
+          toolCallId: "read-1",
+          result: { content: [{ type: "text", text: "line one\nline two" }] },
+          isError: false,
+        }),
+      );
+      subagentRuns.resolveRun?.({
+        agentName: "explorer",
+        status: "completed",
+        report: "done",
+        turns: 1,
+        toolCalls: 1,
+      });
+      await vi.waitFor(() => {
+        expect(internals.delegations.get(delegationId)?.status).toBe("completed");
+      });
+
+      const listTool = internals.agent.state.tools.find(
+        (tool: any) => tool.name === "TaskList",
+      );
+      // The read-back path answers in prose only; it must still satisfy the
+      // tool-result contract and describe what the subagent actually did.
+      const readBack = await listTool.execute("list-2", { delegationId });
+      expect(readBack.content[0].text).toContain("Subagent record — explorer");
+      expect(readBack.content[0].text).toContain("Recorded status: completed");
+      expect(readBack.content[0].text).toContain("src/deep.ts");
+      expect(readBack.details).toBeUndefined();
+
+      // An id this session never saw must not fabricate a transcript.
+      const unknown = await listTool.execute("list-3", { delegationId: "del-missing" });
+      expect(unknown.content[0].text).toContain("No delegation 'del-missing'");
+      expect(unknown.content[0].text).toContain("TaskList without arguments");
+
       subagentRuns.deferred = false;
       await runtime.dispose();
     });
