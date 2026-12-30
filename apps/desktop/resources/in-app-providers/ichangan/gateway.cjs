@@ -410,11 +410,13 @@ function openUpstream({ eac, identity, query, conversationId }) {
 /**
  * 读上游 SSE，每拿到一段正文回调一次。
  * 正文只在 type_name === 'LLM_answer' 的 content 里；其余是 run_timing / token_usage 等元数据。
+ * token_usage 的 content 原样带回，交给调用方转成 OpenAI 的 usage。
  */
 function pumpAnswer(upstream, onDelta) {
   return new Promise((resolve, reject) => {
     let buffer = "";
     let conversationId = "";
+    let usage = "";
     upstream.setEncoding("utf8");
     upstream.on("data", (chunk) => {
       buffer += chunk;
@@ -435,11 +437,40 @@ function pumpAnswer(upstream, onDelta) {
         if (event.type_name === "LLM_answer" && typeof event.content === "string" && event.content) {
           onDelta(event.content);
         }
+        if (event.type_name === "token_usage" && typeof event.content === "string") {
+          usage = event.content;
+        }
       }
     });
-    upstream.on("end", () => resolve({ conversationId }));
+    upstream.on("end", () => resolve({ conversationId, usage }));
     upstream.on("error", reject);
   });
+}
+
+/**
+ * token_usage 的 content 是 JSON 字符串，形如 {"delta":{...},"cumulative":{...}}，
+ * 里面只有 token 数没有模型名。取 cumulative（缺失时退回 delta）转成 OpenAI usage。
+ */
+function toOpenAiUsage(raw) {
+  if (!raw) return null;
+  let parsed = null;
+  try {
+    parsed = typeof raw === "string" ? JSON.parse(raw) : raw;
+  } catch {
+    return null;
+  }
+  const box = (parsed && (parsed.cumulative || parsed.delta)) || {};
+  const prompt = Number(box.inputTokens);
+  const completion = Number(box.outputTokens);
+  if (!Number.isFinite(prompt) && !Number.isFinite(completion)) return null;
+  const promptTokens = Number.isFinite(prompt) ? prompt : 0;
+  const completionTokens = Number.isFinite(completion) ? completion : 0;
+  const total = Number(box.totalTokens);
+  return {
+    prompt_tokens: promptTokens,
+    completion_tokens: completionTokens,
+    total_tokens: Number.isFinite(total) ? total : promptTokens + completionTokens,
+  };
 }
 
 // ---------------------------------------------------------------- 路由
@@ -563,8 +594,10 @@ async function handleChat(req, res) {
 
   if (!wantsStream) {
     let answer = "";
+    let usage = null;
     try {
-      await pumpAnswer(upstream, (delta) => (answer += delta));
+      const result = await pumpAnswer(upstream, (delta) => (answer += delta));
+      usage = toOpenAiUsage(result.usage);
     } catch (error) {
       openAiError(res, 502, error.message, "stream_error");
       return;
@@ -581,10 +614,11 @@ async function handleChat(req, res) {
           finish_reason: "stop",
         },
       ],
-      usage: { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 },
+      usage: usage || { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 },
     });
     return;
   }
+
 
   res.writeHead(200, {
     "Content-Type": "text/event-stream; charset=utf-8",
@@ -600,8 +634,9 @@ async function handleChat(req, res) {
     model,
     choices: [{ index: 0, delta: { role: "assistant" }, finish_reason: null }],
   });
+  let usage = null;
   try {
-    await pumpAnswer(upstream, (delta) => {
+    const result = await pumpAnswer(upstream, (delta) => {
       write({
         id,
         object: "chat.completion.chunk",
@@ -610,6 +645,7 @@ async function handleChat(req, res) {
         choices: [{ index: 0, delta: { content: delta }, finish_reason: null }],
       });
     });
+    usage = toOpenAiUsage(result.usage);
   } catch (error) {
     write({ id, object: "chat.completion.chunk", created, model, choices: [{ index: 0, delta: {}, finish_reason: "stop" }] });
     res.write("data: [DONE]\n\n");
@@ -617,6 +653,8 @@ async function handleChat(req, res) {
     return;
   }
   write({ id, object: "chat.completion.chunk", created, model, choices: [{ index: 0, delta: {}, finish_reason: "stop" }] });
+  // OpenAI 流式约定：finish_reason 之后、[DONE] 之前补一个只带 usage 的 chunk。
+  if (usage) write({ id, object: "chat.completion.chunk", created, model, choices: [], usage });
   res.write("data: [DONE]\n\n");
   res.end();
 }
