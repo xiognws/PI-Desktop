@@ -4,7 +4,6 @@ import {
   CONTRACT_MODE_POLICY_PROMPT,
   GOAL_MODE_SYSTEM_PROMPT,
   PLAN_MODE_SYSTEM_PROMPT,
-  TURN_SUMMARY_FORMAT_PROMPT,
 } from "./mode-prompts.js";
 
 describe("mode-specific system prompts", () => {
@@ -65,25 +64,5 @@ describe("mode-specific system prompts", () => {
     expect(prompt).toContain("operating in Agent mode");
     expect(prompt).not.toContain("Do not use Write, Edit");
     expect(prompt).not.toContain("SubmitGoal");
-  });
-
-  it("defines the fixed six-section summary the runtime appends", () => {
-    expect(TURN_SUMMARY_FORMAT_PROMPT).toContain("问题是什么/What was asked");
-    expect(TURN_SUMMARY_FORMAT_PROMPT).toContain("结论/Result");
-    expect(TURN_SUMMARY_FORMAT_PROMPT).toContain("改动/Changes");
-    expect(TURN_SUMMARY_FORMAT_PROMPT).toContain("验证/Verification");
-    expect(TURN_SUMMARY_FORMAT_PROMPT).toContain("风险与待定/Risks and open decisions");
-    expect(TURN_SUMMARY_FORMAT_PROMPT).toContain("下一步建议/Next steps");
-    // The when — request settled versus a yield point — is runtime state, not
-    // wording, so the text carries the shape only.
-    expect(TURN_SUMMARY_FORMAT_PROMPT).not.toMatch(/\byield\b|\bturn\b/i);
-  });
-
-  it("keeps the summary out of every per-mode prompt so it lands exactly once", () => {
-    for (const mode of ["agent", "ptc", "plan", "goal", "builder"] as const) {
-      expect(composeModeSystemPrompt(mode, "base instructions")).not.toContain(
-        TURN_SUMMARY_FORMAT_PROMPT,
-      );
-    }
   });
 });

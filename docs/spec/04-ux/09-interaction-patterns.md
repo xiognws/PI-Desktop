@@ -1133,19 +1133,10 @@ of their own targets.
   mode selects the layout: `command-first` lifts
   commands into standalone rows, and `fully-folded` (the default) keeps commands
   inside their groups.
-- The trailing answer of a settled request carries the fixed six-section
-  summary, in the same order and with the headings every operating mode receives
-  (`问题是什么`/`What was asked`, `结论`/`Result`, `改动`/`Changes`,
-  `验证`/`Verification`, `风险与待定`/`Risks and open decisions`,
-  `下一步建议`/`Next steps`). A finished turn keeps those sections readable in
-  full; folding never reaches them. The runtime withholds the summary from the
-  prompt while background work or a subagent is still running, so a yield point
-  produces no heading block — the summary appears once, when the request settles.
-  The renderer renders the answer as written: it neither checks the shape nor
-  appends a note about sections the model left out. The trailing `下一步建议`
-  section is also the next-step entry point: the bundled `local.next-reply`
-  plugin renders its items as one-click options below the reply and falls back to
-  its predicted next reply only when the reply carries no such section.
+- A finished turn keeps the trailing answer readable in full; folding never
+  reaches it. The renderer renders the answer as written. The bundled
+  `local.next-reply` plugin renders 1–2 predicted next-reply options below the
+  reply; clicking one submits that text as the user's message.
 - A contiguous activity segment receives a group disclosure only when it has at
   least two visible items under the current thinking preference, and only in
   `command-first` or `fully-folded`. In `fully-folded`, ordinary assistant
