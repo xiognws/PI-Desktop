@@ -174,3 +174,30 @@ test("bundledGitDiagnostic stays silent on a complete bundle", async () => {
     await rm(root, { recursive: true, force: true });
   }
 });
+
+/**
+ * The bundle ships the whole MinGit tree, including editor payloads the shell
+ * tool never invokes (ADR 0458 says they are "not reachable from a tool
+ * command"). Excluding them at package time keeps the installer ~24 MB smaller
+ * without touching the repository copy.
+ */
+test("win packaging excludes the bundled editor payload", async () => {
+  const { readFileSync } = await import("node:fs");
+  const desktopRoot = join(here, "..", "..");
+  const manifest = JSON.parse(readFileSync(join(desktopRoot, "package.json"), "utf8"));
+  const entry = manifest.build.win.extraResources.find((item) => item.to === "minigit");
+  assert.ok(entry, "win packaging must ship the minigit bundle");
+  assert.ok(Array.isArray(entry.filter), "the minigit extraResource must carry a filter");
+
+  const excluded = new Set(
+    entry.filter.filter((pattern) => pattern.startsWith("!")).map((pattern) => pattern.slice(1)),
+  );
+  for (const name of ["vim.exe", "vimdiff.exe", "view.exe", "rvim.exe", "rview.exe", "ex.exe"]) {
+    assert.ok(excluded.has(`usr/bin/${name}`), `${name} must be excluded from the installer`);
+    assert.ok(
+      existsSync(join(desktopRoot, "resources", "minigit", "usr", "bin", name)),
+      `${name} must still exist in resources so the exclusion is doing real work`,
+    );
+  }
+  assert.ok(excluded.has("usr/bin/mintty.exe"), "mintty must be excluded from the installer");
+});
