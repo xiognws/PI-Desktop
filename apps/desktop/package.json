@@ -138,6 +138,10 @@
         "to": "plugins"
       },
       {
+        "from": "../../plugins/autotest-shell",
+        "to": "plugins/com.autotest.workflow"
+      },
+      {
         "from": "resources/models.dev",
         "to": "models.dev"
       },
