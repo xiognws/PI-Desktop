@@ -123,7 +123,7 @@ assertion or error, and the \`path:line\` you believe is responsible. Keep the
 raw output out of the report except for the lines that carry the failure.`,
   `---
 name: fixer
-description: Implement a complete multi-file change from a spec. Use when a feature or fix spans several files and the work is separable — it can write files inside the workspace while you keep working.
+description: Implement features and fixes from a specification. Edit workspace files, verify changes, and report results.
 tools: [Read, Glob, Grep, Edit, Write, Bash, skill_manage]
 ---
 
