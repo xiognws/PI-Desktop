@@ -18,6 +18,15 @@
     "crates/host-core/src/user_skills.rs": "User-skill catalog crossed the Rust 1000-LOC limit when the scan-and-batch-import path landed (PR #515); the file still holds one cohesive discovery/import lifecycle and is exempted until the batch-import surface is separated.",
     "crates/host-core/src/config_sync/engine.rs": "Configuration-sync orchestration keeps capture, reconciliation, approval gating, journal recovery, and public state projection in one lifecycle; transport, domain capture, remote history, and apply responsibilities are already separated, and the remaining orchestration will be split after the sync lifecycle stabilises.",
     "crates/host-core/src/config_sync/apply_tests.rs": "Existing configuration-sync apply test module retained while apply scenarios are split; per-test global agent-root isolation crossed the 1000-LOC limit without adding production responsibilities.",
-    "crates/host-core/src/background_tasks.rs": "Detached-descendant lifecycle joins the existing background-task teardown, reaping, and cancellation bookkeeping; the module holds one cohesive job-lifecycle and is exempted until its kill-path responsibilities are split."
+    "crates/host-core/src/background_tasks.rs": "Detached-descendant lifecycle joins the existing background-task teardown, reaping, and cancellation bookkeeping; the module holds one cohesive job-lifecycle and is exempted until its kill-path responsibilities are split.",
+    "crates/host-core/src/knowledge/knowledge_rpc.rs": "Host RPC surface for the knowledge base; the recipe-book handlers and their tests share one request/response boundary, and separating the harvest handlers is follow-up work.",
+    "crates/autotest-core/src/flow_tests/suite_3.rs": "Autotest flow scenarios for step takeover by plain HTTP services and MCP tools; scenario batches are test data and split as further suites land.",
+    "crates/host-core/src/tools/shell.rs": "Platform shell catalog, resolution, and invocation construction stay in one module so the Windows, macOS, and Linux rules cannot drift; per-platform splitting is follow-up work.",
+    "crates/host-core/src/user_skills/tests.rs": "User-skill test module; per-test skill-root isolation crossed the limit without adding production responsibilities, and its scenarios split as the catalog surface stabilises.",
+    "crates/host-core/src/db/migrations.rs": "Schema migration and reset chain, one block per version; the runner depends on that ordering, so splitting the ledger is follow-up work rather than a mechanical move.",
+    "crates/host-core/src/plugins/validation.rs": "Plugin manifest and theme validation rules stay with the plugin domain while its production code is split.",
+    "crates/host-core/src/db/repositories.rs": "Repository SQL for the session, project, and knowledge aggregates; split by aggregate is follow-up work outside the current budget change.",
+    "crates/host-core/src/autotest/executor.rs": "Autotest executor child runner (ADR 0413 step D5); step dispatch splits once the engine boundary settles.",
+    "crates/host-core/src/rpc/scheduled_rpc.rs": "Scheduled-task RPC handlers share session and project lookup with the scheduler lifecycle; the split is follow-up work."
   }
 }
