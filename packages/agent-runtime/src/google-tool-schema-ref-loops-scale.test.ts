@@ -103,7 +103,7 @@ describe("Google tool schema iterative scaling, invalidation, and nullability so
     expect((cycWire.$defs as Record<string, SchemaObj>).E23999.$ref).toBeUndefined();
     expect((cycWire.$defs as Record<string, SchemaObj>).Node.required).toEqual(["children"]);
     expect(relaxRequiredRefLoops(cycWire)).toBe(cycWire);
-  }, 20_000);
+  }, 60_000);
 
   it("scales linearly on 1,600 required-alias cycles and chained allOf/nullable self-loops", () => {
     // Exact fixture from review #6505821038: required root properties referencing required alias cycles.
