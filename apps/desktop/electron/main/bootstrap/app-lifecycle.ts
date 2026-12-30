@@ -842,8 +842,23 @@ export function createApplicationLifecycle({
     const signature = JSON.stringify(appearance);
     if (signature === appearanceState.broadcastAppearanceSignature) return;
     appearanceState.broadcastAppearanceSignature = signature;
-    broadcastPluginPanelEvent("appearance:changed", appearance);
-    plugins.broadcastEvent("appearance:changed", [appearance]);
+    // The broadcast is a notification, not part of the settings write that
+    // triggered it. A crashed or unresponsive plugin host must not fail that
+    // write, or a setting rolls back in the renderer while the host keeps it.
+    try {
+      broadcastPluginPanelEvent("appearance:changed", appearance);
+    } catch (error) {
+      logger.app("diagnostics", "error", "appearance broadcast to plugin panels failed", {
+        data: { error: error instanceof Error ? error.message : String(error) },
+      });
+    }
+    try {
+      plugins.broadcastEvent("appearance:changed", [appearance]);
+    } catch (error) {
+      logger.app("diagnostics", "error", "appearance broadcast to plugins failed", {
+        data: { error: error instanceof Error ? error.message : String(error) },
+      });
+    }
   }
 
   function refreshSystemAppearance(): void {

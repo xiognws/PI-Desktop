@@ -68,9 +68,29 @@ export function createCatalogSlice({
       const settings = get().settings;
       if (!settings) return;
       const nextSettings = { ...settings, ...patch };
-      await api.setSettings(nextSettings);
+      // A rejected write must be visible: the host can refuse or time out on a
+      // value a control just produced (a plugin theme, a keybinding), and a
+      // silent rollback reads as an unresponsive control rather than a failure.
+      try {
+        await api.setSettings(nextSettings);
+      } catch (error) {
+        set({ settings });
+        get().showToast(error instanceof Error ? error.message : String(error), {
+          variant: "error",
+        });
+        return;
+      }
       set({ settings: nextSettings });
-      await get().refreshProviders();
+      // Provider rows are re-read after every write so in-app gateways stay
+      // current; a failed refresh means the write landed but the snapshot is
+      // stale, which is worth reporting without pretending the save failed.
+      try {
+        await get().refreshProviders();
+      } catch (error) {
+        get().showToast(error instanceof Error ? error.message : String(error), {
+          variant: "error",
+        });
+      }
     },
 
     refreshProviders: async () => {
