@@ -1,7 +1,10 @@
 # AutoTest 升级：吸收顶级开源测试框架的调研、重构与测试计划
 
 状态：P1–P6 已落地（2026-12-15）｜落地于 2026-12-15
-上游：`docs/project/autotest-agent-native-tools.md`（现形态）、ADR 0411、ADR 0413（演进方向）
+上游：`docs/project/autotest-agent-native-tools.md`（现形态）、方案 0411、方案 0413（演进方向）
+
+注：文中的「方案 0411 / 0413 / 0482 / 0483」是上游方案编号，本仓库没有为它们落成 ADR
+记录，`docs/adr/` 里查不到，别按 ADR 去检索。
 
 落地记录见 §10；§9 的 5 个待拍板项已全部按推荐执行，唯一改动是第 5 条：
 **开放了外部命令通道**（用户要求「第五点要可以支持命令执行」）。
@@ -30,7 +33,7 @@ AutoTest 已经有一条**纵向**闭环：资料入库 → 解析 → 用例 �
    GPL / AGPL / LGPL 项目的代码（Kiwi GPL-2.0、Squash LGPL-3.0、labgrid LGPL-2.1、
    tbot GPL-3.0、k6 / Artillery AGPL-3.0），可安全复用的 Apache-2.0 / MIT 项目
    （Playwright、Midscene、Karate、Allure2）的形态又与我们的进程模型不匹配。
-3. **与 ADR 0413 对齐。** 0413 已定：持久化与读侧归 `host-core`，执行留在
+3. **与方案 0413 对齐。** 0413 已定：持久化与读侧归 `host-core`，执行留在
    `autotest-core` 且退成 stdio 执行器。本方案每个阶段都写「0413 前 / 后」两处落点，
    不新增常驻进程、不新增监听端口、不给渲染层开直连。
 
@@ -251,7 +254,7 @@ const CHANNELS: &[Channel] = &[python_channel, e2e_channel, agent_browser_channe
 （把 `routes_report.rs:254` 那段归档挪进来）。每个 listener 单独 `catch_unwind`，
 一个失败只记 warning，不影响 run 终态。新增消费者只加一项，不改路由。
 
-### 4.8 与 ADR 0413 的落点
+### 4.8 与方案 0413 的落点
 
 | 本方案的改动 | 0413 前（现状：常驻 HTTP） | 0413 后（host-core 持有持久化） |
 |---|---|---|
@@ -496,7 +499,7 @@ ALL STEPS OK
   `browser_exec` 的 CDP 握手仍不可用（`WinError 1225`），改走 `playwright-core` +
   本机 Edge。页面截图没有经过人眼复核（视觉工具连续超时），布局靠 DOM 断言
   （导航高亮、计数、无溢出）代替。
-* **ADR 0413 的 host-core 持久化搬迁尚未发生**：新表/新列仍住在 `autotest-core`
+* **方案 0413 的 host-core 持久化搬迁尚未发生**：新表/新列仍住在 `autotest-core`
   （`schema.rs` + `db::migrate_project`），0413 落地时按 §4.8 右列迁读侧。
 * **设备租约没在真台架上验**：并发冲突只在真 HTTP 上验过（409 + 持有者可见）。
 * `pnpm --filter @nubo/desktop typecheck` 未跑：本次没改 `apps/desktop`。
@@ -504,7 +507,7 @@ ALL STEPS OK
 
 ---
 
-## 11. 步骤接入（2026-12-15 追加，ADR 0482）
+## 11. 步骤接入（2026-12-15 追加，方案 0482）
 
 需求原话：「整个测试流程开放性要大大增加，有些地方觉得不适合当前测试项时，能直接接入该步骤」。
 落地两档：**手工接管** 与 **命令适配器**，都是项目级 opt-in，默认 `builtin`（无记录＝内置）。
@@ -562,7 +565,7 @@ ALL STEPS OK
 
 ---
 
-## 12. 人工介入：提示词 / 用例 / 脚本（2026-12-15 追加，ADR 0483）
+## 12. 人工介入：提示词 / 用例 / 脚本（2026-12-15 追加，方案 0483）
 
 需求原话：「生成用例的 prompt 可以人为修改；用例哪里不合适人为修改；生成脚本的依据可以人为介入修改；
 就算脚本已经生成，人为也可主动修改脚本逻辑而不是修改代码」。落成三条规则，都是「存下来的人工修改
@@ -644,7 +647,7 @@ P5 只给计划触发按 `resource_requirements` 占了台架；「单条脚本�
 
 ## 14. http / mcp 步骤适配器 + UI 走查补全（2026-12-15 追加）
 
-### 14.1 适配器多两种接法（ADR 0482 修订）
+### 14.1 适配器多两种接法（方案 0482 修订）
 
 * `kind = "http"`：`target` 是 `http://` 地址；步骤输入 POST 成 JSON，2xx 的响应体就是步骤结果。
   客户端是 `TcpStream` 上手写的最小 HTTP/1.1（不引新依赖、不带 TLS）：`https://` 在保存时就被拒
@@ -806,7 +809,7 @@ A5 落地时 `workflow::retry` 已经把「第几次尝试」写进 `execution_c
   执行不存在 404、`kind: ""` 撤销）。读：`verdicts::attach` 挂在引擎列表 / 详情与 host
   `autotest.executions.list` / `.get` 上，桌面壳与引擎自托管页拿到同一个 `verdict` 对象（无结论 `null`）。
 * 写的边界：仍是引擎路由，和取消执行 / 计划触发同一阶段；搬到 host 写通道属于
-  ADR 0413 step D 的后续批次，本轮不动 Electron main 的写 keep-list。
+  方案 0413 step D 的后续批次，本轮不动 Electron main 的写 keep-list。
 * 界面：执行详情「失败归因」卡片（四个单选 + 备注 + 保存/撤销，头部徽标）、执行列表「归因」列 +
   「未归因 N」按钮与「归因」筛选（`?verdict=`）、概览「· 未归因 N」直达该筛选。
 * 未做（如实记录）：「归因 → 缺陷单」的关联（`bugs` 表仍在），以及把归因回写到通过率 / flaky
