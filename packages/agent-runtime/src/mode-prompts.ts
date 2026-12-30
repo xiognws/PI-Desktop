@@ -50,7 +50,7 @@ export const GOAL_WORK_STAGE_PROMPT = [
  * away.
  */
 export const TURN_SUMMARY_FORMAT_PROMPT =
-  "Close with one summary: six `##` headings in the user's language, in order: 问题是什么/What was asked, 结论/Result, 改动/Changes, 验证/Verification, 风险与待定/Risks and open decisions, 下一步建议/Next steps — saying what happened, even if nothing changed or ran; invent nothing. Once per turn only: when you are about to call a tool or keep working, write a sentence or two of progress instead — never a `##` heading block between tool calls.";
+  "Close with one summary: six `##` headings in the user's language, in order: 问题是什么/What was asked, 结论/Result, 改动/Changes, 验证/Verification, 风险与待定/Risks and open decisions, 下一步建议/Next steps — saying what happened, even if nothing changed or ran; invent nothing.";
 
 export const PTC_MODE_SYSTEM_PROMPT = [
   "You are in PTC (Programmatic Tool Calling) mode. Use codemode for ALL ordinary tasks, never call task tools directly. The session's Agent permissions and approvals still apply to each call.",
