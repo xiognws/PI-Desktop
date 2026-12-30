@@ -14,7 +14,7 @@
  */
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -30,6 +30,9 @@ const runRoot = configuredRoot ? resolve(configuredRoot) : mkdtempSync(join(real
 const dataRoot = join(runRoot, "root");
 const dataDir = join(dataRoot, "data");
 const homeDir = join(runRoot, "home");
+
+/** The plugins this build ships; host-core reconciles bundled rows against it. */
+const builtinPluginsDir = join(root, "apps", "desktop", "resources", "plugins");
 const keepArtifacts = process.env.E2E_KEEP_ARTIFACTS === "1";
 const debug = process.env.DEBUG_E2E === "1";
 const configuredTimeout = Number(process.env.E2E_TIMEOUT_MS || 240_000);
@@ -164,7 +167,10 @@ async function seed({ hostBin, stubPort }) {
   const project = join(runRoot, "project");
   mkdirSync(project, { recursive: true });
   writeFileSync(join(project, "README.md"), "next-step card E2E project\n");
-  const host = new Host(hostBin, dataDir);
+  // host-core only knows the bundled plugins a launch tells it about.
+  const host = new Host(hostBin, dataDir, {
+    env: { PI_DESKTOP_BUILTIN_PLUGINS_DIR: builtinPluginsDir },
+  });
   await host.start();
   try {
     const created = await host.call("providers.create", {
@@ -179,23 +185,15 @@ async function seed({ hostBin, stubPort }) {
     });
     const providerId = created.provider?.id ?? created.id;
     await host.call("settings.set", { defaultProviderId: providerId, defaultModelId: "stub-1", defaultMode: "agent" });
-    // A source checkout hands host-core `apps/desktop/resources/plugins`, which
-    // sits inside the desktop package's `"type": "module"` scope, so a CommonJS
-    // plugin main fails to load there — every bundled plugin with one does, not
-    // just this plugin. Load a copy from this run's root instead: the package
-    // scope a packaged build gives it, and what a dev load exists for.
-    const pluginDir = join(runRoot, "plugins", "local.next-reply");
-    cpSync(join(root, "apps", "desktop", "resources", "plugins", "local.next-reply"), pluginDir, {
-      recursive: true,
+    // A bundled plugin is turned on through the registry row host-core
+    // reconciles against the directory this build ships — the same row a user
+    // enables in Settings. Granting the manifest's permissions and enabling it
+    // lets the card load through the ordinary bundled path, with no dev copy.
+    await host.call("plugins.grantPermissions", {
+      id: "local.next-reply",
+      permissions: ["agent.complete", "composer.suggest", "models.list", "renderer.extension"],
     });
-    try {
-      await host.call("plugins.disable", { id: "local.next-reply" });
-    } catch (error) {
-      if (debug) console.error(`plugins.disable: ${error.message}`);
-    }
-    // A dev load enables the plugin with the permissions its manifest declares;
-    // a failure here is a real setup failure, not something to carry on from.
-    await host.call("plugins.loadDev", { path: pluginDir });
+    await host.call("plugins.enable", { id: "local.next-reply" });
     return { project: realpathSync(project) };
   } finally {
     await host.stop();
