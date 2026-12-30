@@ -165,3 +165,28 @@ test("the client's live theme preference, including plugin themes, reaches the p
   assert.match(darkScript, /classList\.toggle\("dark", true\)/);
   assert.match(darkScript, /--surface: #212121;/);
 });
+
+test("the theme push into the workbench is a single hop", () => {
+  // The lifecycle owns the appearance state and calls one injected function.
+  // An entry file that also forwarded that value back to the lifecycle made the
+  // two call each other on every theme switch until the main process ran out of
+  // stack ("Maximum call stack size exceeded"), so both directions are pinned.
+  const main = read(root, "apps", "desktop", "electron", "main", "index.ts");
+  assert.doesNotMatch(
+    main,
+    /applyAutotestSurfaceThemeFromLifecycle/,
+    "the entry file must not bridge the theme push back into the lifecycle",
+  );
+  const push = main.match(
+    /function applyAutotestSurfaceTheme\([^)]*\): void \{([\s\S]*?)\n\}/,
+  );
+  assert.ok(push, "main/index.ts must declare the theme push as a hoisted function");
+  assert.doesNotMatch(
+    push[1],
+    /applyAutotestSurfaceTheme\(/,
+    "the theme push must not call itself",
+  );
+  // It still has to reach the workbench view, otherwise the surface silently
+  // keeps the previous palette.
+  assert.match(push[1], /applyThemeDescriptor\(/);
+});
