@@ -580,7 +580,7 @@ applicationLifecycle = createApplicationLifecycle({
   applyPluginLauncherShortcut: applyPluginLauncherShortcutForLifecycle,
   applyToggleWindowShortcut: applyToggleWindowShortcutForLifecycle,
   broadcastPluginPanelEvent,
-  applyAutotestSurfaceTheme: (source) => applyAutotestSurfaceTheme?.(source),
+  applyAutotestSurfaceTheme,
   getHost,
 });
 const {
@@ -1143,16 +1143,22 @@ const autotestService = appFeatures.autotest
     })
   : null;
 let autotestSurfaceThemeSource: WorkbenchThemeSource | undefined;
-let applyAutotestSurfaceThemeFromLifecycle: ((source: WorkbenchThemeSource) => void) | undefined;
-let applyAutotestSurfaceTheme: ((source?: WorkbenchThemeSource) => void) | undefined;
-applyAutotestSurfaceTheme = (source) => {
+
+/**
+ * Push the live client theme into the embedded AutoTest surface.
+ *
+ * The lifecycle owns the appearance state and calls this on every theme change,
+ * so the source arrives from the caller: this function never hands the value
+ * back to the lifecycle, which would make the two call each other forever. It
+ * is a module-level function because the workbench only exists after boot.
+ */
+function applyAutotestSurfaceTheme(source?: WorkbenchThemeSource): void {
   if (source) autotestSurfaceThemeSource = source;
   const current = autotestSurfaceThemeSource;
   if (!current) return;
-  applyAutotestSurfaceThemeFromLifecycle?.(current);
   const descriptor = resolveWorkbenchThemeDescriptor(current);
   autotestWorkbench?.view.applyThemeDescriptor(resolveWorkbenchTheme(current), descriptor);
-};
+}
 
 const autotestWorkbench = autotestService
   ? createAutotestWorkbench({
@@ -1161,7 +1167,6 @@ const autotestWorkbench = autotestService
       log: (message) => logger.app("runtime", "info", `[autotest-workbench] ${message}`),
     })
   : null;
-applyAutotestSurfaceThemeFromLifecycle = applyAutotestSurfaceTheme;
 function registerIpc() {
   return registerIpcHandlers({
     modeServices,

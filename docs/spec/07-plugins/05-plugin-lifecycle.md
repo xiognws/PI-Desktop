@@ -198,7 +198,9 @@ On app startup:
 
 1. Scan installed plugins
 2. Read the enabled state
-3. Load only enabled plugins
+3. Load only enabled plugins; loads overlap in a bounded pool (claimed in
+   list order, at most 8 in flight), so startup does not pay one utility
+   process spawn per plugin in sequence
 4. Skip a single failed plugin without affecting other plugins or the main app
 5. Emit `pluginChanged` (`reason: "restore"`) once the pass is done, so the
    renderer re-reads a plugin list it may have fetched before the restore

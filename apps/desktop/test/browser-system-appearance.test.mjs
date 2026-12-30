@@ -37,6 +37,7 @@ function harness() {
     "../electron/main/plugin-appearance.ts",
     new Set(["resolvePluginAppearance"]),
   );
+  const autotestPushes = [];
   const nativeTheme = new EventEmitter();
   nativeTheme.themeSource = "system";
   nativeTheme.systemDark = false;
@@ -61,11 +62,15 @@ function harness() {
     isThemeColorScheme: value => value === "light" || value === "dark",
     plugins: { getThemes: () => [], broadcastEvent() {} },
     broadcastPluginPanelEvent: (name, value) => { events.push({ name, value }); callbacks.get(name)?.(value); },
+    // The lifecycle pushes the resolved theme into the AutoTest surface through
+    // this one injected callback. Supply it explicitly, so an appearance change
+    // records the push instead of failing on an undefined binding.
+    applyAutotestSurfaceTheme: (source) => { autotestPushes.push(source); },
     process: { platform: "linux" }, windowState: {}, state: {}, logger: { app() {} },
   };
   const code = ts.transpileModule(payloadSource + "\n" + fragments.join("\n") + "\nglobalThis.apply=applyAppThemePreference;", { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
   runInNewContext(code, context);
-  return { nativeTheme, app, root, apply: context.apply, state, events };
+  return { nativeTheme, app, root, apply: context.apply, state, events, autotestPushes };
 }
 
 test("open Browser chrome follows OS light/dark changes without another settings write", async () => {
@@ -91,6 +96,34 @@ test("OS appearance changes preserve an explicit app palette", async () => {
   h.apply("dark");
   h.nativeTheme.emit("updated");
   assert.equal(h.root.dataset.base, "dark");
+});
+
+test("every appearance change pushes the resolved theme to the AutoTest surface once", async () => {
+  const h = harness();
+  await new Promise(setImmediate);
+  h.apply("dark");
+  // One push per appearance change, carrying what the surface needs to resolve
+  // the palette: the preference, the OS scheme behind `system`, and the plugin
+  // themes. A push that fires twice, or drops a field, desynchronises the two
+  // surfaces from the client.
+  assert.equal(h.autotestPushes.length, 1);
+  assert.equal(h.autotestPushes[0].preference, "dark");
+  assert.equal(typeof h.autotestPushes[0].systemDark, "boolean");
+  assert.ok(Array.isArray(h.autotestPushes[0].pluginThemes));
+});
+
+test("a system appearance change pushes the OS-derived scheme once", async () => {
+  const h = harness();
+  await new Promise(setImmediate);
+  h.apply("system");
+  assert.equal(h.autotestPushes.length, 1);
+  // Under `system` the surface resolves the palette from the OS scheme, so an
+  // OS change has to reach it too -- and exactly once.
+  h.nativeTheme.systemDark = true;
+  h.nativeTheme.emit("updated");
+  assert.equal(h.autotestPushes.length, 2);
+  assert.equal(h.autotestPushes.at(-1).preference, "system");
+  assert.equal(h.autotestPushes.at(-1).systemDark, true);
 });
 
 test("application shutdown removes its native appearance listener", () => {

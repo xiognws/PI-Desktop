@@ -1,22 +1,18 @@
-import { constants, copyFile, mkdir, rename, rm, stat } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { createReadStream } from "node:fs";
+import { cp, mkdir, rename, rm, stat } from "node:fs/promises";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
-import {
-  LOCAL_WINDOWS_OUTPUT_DIR,
-  checkPathWritable,
-} from "./build-desktop-release-paths.mjs";
+import { LOCAL_WINDOWS_OUTPUT_DIR } from "./build-desktop-release-paths.mjs";
 
 export const DEFAULT_DEPLOY_DIR = "D:\\PiExe";
 export const WINDOWS_EXECUTABLE_NAME = "PI-Workspace.exe";
+/** electron-builder's `--win` output tree; the deployable application itself. */
+export const UNPACKED_DIR_NAME = "win-unpacked";
+/** Deployed folders are timestamped so a running instance never locks a deploy. */
+export const DEPLOY_DIR_PREFIX = "PI-Workspace-";
 export const DEFAULT_SOURCE_DIR = LOCAL_WINDOWS_OUTPUT_DIR;
-
-/** Windows error codes that mean "another process holds this file open". */
-const OCCUPIED_CODES = new Set(["EBUSY", "EPERM", "EACCES", "ENOTEMPTY"]);
-
-function isOccupied(error) {
-  return OCCUPIED_CODES.has(error?.code);
-}
 
 async function pathExists(target) {
   try {
@@ -28,102 +24,82 @@ async function pathExists(target) {
   }
 }
 
-async function removeIfPresent(target) {
-  await rm(target, { force: true }).catch(() => undefined);
+/** `YYYYMMDD-HHmmss` in local time, the deploy folder suffix. */
+export function formatDeployStamp(date = new Date()) {
+  const pad = (value) => String(value).padStart(2, "0");
+  return [
+    `${date.getFullYear()}${pad(date.getMonth() + 1)}${pad(date.getDate())}`,
+    `${pad(date.getHours())}${pad(date.getMinutes())}${pad(date.getSeconds())}`,
+  ].join("-");
 }
 
-function logOccupied(target, log) {
-  log(`[deploy] ${target} is occupied; skipping deployment.`);
+/** SHA256 of a file, streamed so a 200 MB+ executable is never buffered. */
+async function sha256File(filePath) {
+  const hash = createHash("sha256");
+  for await (const chunk of createReadStream(filePath)) {
+    hash.update(chunk);
+  }
+  return hash.digest("hex");
 }
 
 /**
- * Deploy the single PI-Workspace.exe Windows package to D:\PiExe by default.
+ * Deploy the whole `win-unpacked` tree to `D:\PiExe\PI-Workspace-<stamp>`.
  *
- * Only `<destDir>/PI-Workspace.exe` is written. Every other file in the
- * destination belongs to the user and is left untouched: the new binary is
- * copied to a temporary sibling and moved into place with a same-directory
- * rename, so the existing executable either is fully replaced or stays intact.
- * A locked target is reported and skipped, never forced.
+ * The portable single-file executable re-extracts ~300 MB into `%TEMP%` on
+ * every launch, which costs tens of seconds with no progress UI; deploying the
+ * unpacked tree instead makes start-up a plain Electron cold start. Each deploy
+ * writes a fresh timestamped folder, so a running instance never holds a lock
+ * on the folder being written: `<destDir>` itself is only read, never rewritten.
+ * The new tree is copied to a hidden staging folder and renamed into place, so a
+ * failed copy never leaves a half-written application behind. A missing source
+ * or an already-taken folder name is reported and skipped, never forced.
  */
 export async function deployWindowsOutput({
   sourceDir = process.env.PI_DESKTOP_BUILD_OUTPUT_DIR || DEFAULT_SOURCE_DIR,
   destDir = process.env.PI_DESKTOP_DEPLOY_DIR || DEFAULT_DEPLOY_DIR,
+  stamp = formatDeployStamp(new Date()),
   log = console.log,
 } = {}) {
-  const artifactPath = path.join(sourceDir, WINDOWS_EXECUTABLE_NAME);
-  if (!(await pathExists(artifactPath))) {
+  const unpackedDir = path.join(sourceDir, UNPACKED_DIR_NAME);
+  if (!(await pathExists(path.join(unpackedDir, WINDOWS_EXECUTABLE_NAME)))) {
     log(
-      `[deploy] No ${WINDOWS_EXECUTABLE_NAME} build output found in ${sourceDir}; skipping deployment.`,
+      `[deploy] No ${UNPACKED_DIR_NAME}/${WINDOWS_EXECUTABLE_NAME} build output found in ${sourceDir}; skipping deployment.`,
     );
     return { status: "skipped", reason: "no-output" };
   }
 
-  const destPath = path.join(destDir, WINDOWS_EXECUTABLE_NAME);
-  const stagingPath = path.join(destDir, `.${WINDOWS_EXECUTABLE_NAME}.tmp`);
+  const artifactName = `${DEPLOY_DIR_PREFIX}${stamp}`;
+  const deployDir = path.join(destDir, artifactName);
+  const stagingDir = path.join(destDir, `.${artifactName}.tmp`);
 
-  if (await pathExists(destDir)) {
-    const info = await stat(destDir);
-    if (!info.isDirectory()) {
-      logOccupied(destDir, log);
-      return { status: "skipped", reason: "occupied" };
-    }
-  } else {
-    await mkdir(destDir, { recursive: true });
+  if (await pathExists(deployDir)) {
+    log(`[deploy] ${deployDir} already exists; skipping deployment to keep it intact.`);
+    return { status: "skipped", reason: "exists" };
   }
 
-  if (await pathExists(destPath)) {
-    const { writable, code } = await checkPathWritable(destPath);
-    if (!writable) {
-      log(
-        `[deploy] ${destPath} is in use (${code}): Close all running PI Workspace instances and retry.`,
-      );
-      logOccupied(destPath, log);
-      return { status: "skipped", reason: "occupied" };
-    }
-  }
-
+  await mkdir(destDir, { recursive: true });
+  await rm(stagingDir, { recursive: true, force: true });
   try {
-    await copyFile(artifactPath, stagingPath, constants.COPYFILE_FICLONE);
+    await cp(unpackedDir, stagingDir, { recursive: true, force: true });
+    // Same-directory rename publishes the folder atomically.
+    await rename(stagingDir, deployDir);
   } catch (error) {
-    await removeIfPresent(stagingPath);
-    if (isOccupied(error)) {
-      logOccupied(destPath, log);
-      return { status: "skipped", reason: "occupied" };
-    }
+    await rm(stagingDir, { recursive: true, force: true }).catch(() => undefined);
     throw error;
   }
 
-  try {
-    // Same-directory rename replaces the target atomically; when the target is
-    // locked by a running instance the rename fails and the old file survives.
-    await rename(stagingPath, destPath);
-  } catch (error) {
-    if (isOccupied(error)) {
-      await removeIfPresent(stagingPath);
-      logOccupied(destPath, log);
-      return { status: "skipped", reason: "occupied" };
-    }
-    // Filesystems that reject rename-over-existing: copy in place instead. A
-    // failed copy still leaves the previous executable valid.
-    try {
-      await copyFile(artifactPath, destPath);
-    } catch (copyError) {
-      await removeIfPresent(stagingPath);
-      if (isOccupied(copyError)) {
-        logOccupied(destPath, log);
-        return { status: "skipped", reason: "occupied" };
-      }
-      throw copyError;
-    }
-  } finally {
-    await removeIfPresent(stagingPath);
-  }
-
-  log(`[deploy] Deployed ${WINDOWS_EXECUTABLE_NAME} to ${destDir}`);
+  const executablePath = path.join(deployDir, WINDOWS_EXECUTABLE_NAME);
+  const sha256 = await sha256File(executablePath);
+  log(`[deploy] Deployed ${UNPACKED_DIR_NAME} to ${deployDir}`);
+  log(`[deploy] Launch ${executablePath}`);
+  log(`[deploy] sha256 ${sha256}  ${WINDOWS_EXECUTABLE_NAME}`);
   return {
     status: "deployed",
     destDir,
-    artifact: WINDOWS_EXECUTABLE_NAME,
+    artifact: artifactName,
+    deployDir,
+    executablePath,
+    sha256,
   };
 }
 

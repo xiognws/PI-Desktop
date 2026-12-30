@@ -21,6 +21,62 @@ import type { RuntimeState } from "./context";
 import { syncPluginDisplayLocale } from "../plugin-display-locale";
 import { RuntimeSupervisor } from "@pi-desktop/host-runtime";
 
+/**
+ * How many plugin restore loads may overlap. Each load forks a utility
+ * process and waits on that child's init handshake, so a cold start pays the
+ * spawn cost once per plugin; a small pool overlaps those waits without an
+ * unbounded spawn burst.
+ */
+const PLUGIN_RESTORE_CONCURRENCY = 8;
+
+type RestorablePlugin = {
+  id: string;
+  path: string;
+  permissions?: string[];
+  source?: string;
+};
+
+/**
+ * Restore enabled plugins with a bounded worker pool: work is claimed in list
+ * order and at most `limit` loads run at once. Error isolation matches the
+ * old serial loop — one failing plugin is logged and skipped, never fatal to
+ * the pass — so the caller still sends its single post-restore event after
+ * every task settles. Only completion order follows load speed.
+ */
+async function restorePluginsInPool(
+  restorable: RestorablePlugin[],
+  runtime: Pick<PluginRuntime, "loadFromPath" | "watchDevPlugin">,
+  logger: Logger,
+  limit = PLUGIN_RESTORE_CONCURRENCY,
+): Promise<void> {
+  let next = 0;
+  const claimNext = (): RestorablePlugin | undefined =>
+    next < restorable.length ? restorable[next++] : undefined;
+  const worker = async (): Promise<void> => {
+    for (let plugin = claimNext(); plugin; plugin = claimNext()) {
+      try {
+        await runtime.loadFromPath(plugin.path, plugin.permissions ?? [], {
+          development: plugin.source === "dev",
+        });
+        // Dev plugins keep hot reload across restarts: the folder was picked
+        // once, and the edit loop should not have to pick it again.
+        if (plugin.source === "dev") runtime.watchDevPlugin(plugin.id);
+        logger.app("plugin", "info", "plugin restored", {
+          pluginId: plugin.id,
+        });
+      } catch (error) {
+        logger.app("plugin", "error", "plugin restore failed", {
+          pluginId: plugin.id,
+          data: String(error),
+        });
+      }
+    }
+  };
+  await Promise.all(
+    Array.from({ length: Math.min(limit, restorable.length) }, () => worker()),
+  );
+}
+
 type RestartKind = "host" | "sidecar";
 export type RuntimeLifecycleDependencies = {
   runtimeState: RuntimeState;
@@ -265,26 +321,10 @@ export function createRuntimeLifecycle({
     try {
       const listed = await runtimeState.host!.call<{ plugins: any[] }>("plugins.list");
       rememberPluginScopes(listed.plugins ?? []);
-      for (const plugin of listed.plugins ?? []) {
-        if (plugin.enabled && plugin.path) {
-          try {
-            await plugins.loadFromPath(plugin.path, plugin.permissions ?? [], {
-              development: plugin.source === "dev",
-            });
-            // Dev plugins keep hot reload across restarts: the folder was picked
-            // once, and the edit loop should not have to pick it again.
-            if (plugin.source === "dev") plugins.watchDevPlugin(plugin.id);
-            logger.app("plugin", "info", "plugin restored", {
-              pluginId: plugin.id,
-            });
-          } catch (error) {
-            logger.app("plugin", "error", "plugin restore failed", {
-              pluginId: plugin.id,
-              data: String(error),
-            });
-          }
-        }
-      }
+      const restorable = (listed.plugins ?? []).filter(
+        (plugin) => plugin.enabled && plugin.path,
+      );
+      await restorePluginsInPool(restorable, plugins, logger);
       // Renderer-side plugin surfaces — the Extensions page and every plugin
       // `renderer` module — re-read the plugin list only when this event
       // arrives, and the window has already fetched the list by now. Without it
