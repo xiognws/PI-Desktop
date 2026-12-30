@@ -1,4 +1,4 @@
-# 04. Data Storage (Schema v46)
+# 04. Data Storage (Schema v52)
 
 The Shared TypeScript schema version mirrors the current Rust storage version.
 Changing the storage schema does not by itself change the IPC protocol version.
@@ -2155,6 +2155,11 @@ limit, may exceed the targets. No cache eviction changes durable history.
   `session_goal_state`. The v45 backup precedes the additive migration,
   which assigns an ID to each existing timed Goal without changing its
   deadline, revision or carrying run. Older binaries reject v46.
+- **Schema v47–v52 are not itemized here.** Recent migrations live as their own
+  modules under `crates/host-core/src/db/` (context strategy, knowledge,
+  project memory, session collaboration, and others); `db.rs` holds the current
+  `SCHEMA_VERSION`. The title above tracks that constant, so this list is
+  behind it until each migration is written up.
 - **Schema v14 is additive.** It adds nullable `sessions.deleted_at`, the
   partial deletion index, and `session_import_origins`. Existing sessions stay
   active and have no origin rows. The migration runs in the same guarded
