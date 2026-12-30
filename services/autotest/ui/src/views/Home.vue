@@ -149,6 +149,18 @@ async function submitDelete() {
   }
 }
 
+// 新建接口返回的项目本体。有的实现把项目包在 project / data 里，有的直接返回
+// 扁平对象；取错了层级就会得到一个没有 id 的列表项，点进去路由变成
+// /project/undefined，ProjectLayout 在列表里找不到它就渲染「项目不存在」。
+function createdProject(payload: any): any | null {
+  const raw = payload?.project ?? payload?.data ?? payload
+  const p = Array.isArray(raw) ? raw[0] : raw
+  if (!p || typeof p !== 'object') return null
+  const id = p.id ?? p.projectId ?? p.project_id
+  if (typeof id !== 'string' || !id) return null
+  return { ...p, id }
+}
+
 async function createProject() {
   if (!newProject.value.name) return
   try {
@@ -166,11 +178,21 @@ async function createProject() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(newProject.value),
       })
+      if (!res.ok) throw new Error(`HTTP ${res.status}`)
       data = await res.json()
     }
-    projects.value.unshift(data)
+    const created = createdProject(data)
+    // 没有可用 id 就不能塞进列表：否则列表项点进去是 /project/undefined。
+    if (!created) {
+      inlineMessage.value = '创建失败：后端未返回有效的项目 id'
+      return
+    }
+    projects.value.unshift(created)
+    stats.value.totalProjects = projects.value.length
     createDialogOpen.value = false
     newProject.value = { name: '', description: '', type: 'ECU' }
+    // 列表与统计以后端为准，与改名、删除保持一致。
+    await loadProjects()
   } catch (e) {
     console.error('创建项目失败', e)
     toast.error(`创建项目失败：${(e as Error).message || '请检查后端服务是否在运行'}`)

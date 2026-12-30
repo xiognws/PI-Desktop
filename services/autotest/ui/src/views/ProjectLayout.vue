@@ -349,7 +349,7 @@ function backToHome() {
       <main class="flex-1 flex flex-col overflow-hidden bg-surface-2">
         <div v-if="projectMissing" class="flex-1 flex items-center justify-center">
           <div class="text-center">
-            <p class="text-sm text-fg-2">这个项目（<span class="font-mono text-xs">{{ projectId }}</span>）当前数据目录里不存在。</p>
+            <p class="text-sm text-fg-2">这个项目（<span class="font-mono text-xs">{{ projectId || '未指定' }}</span>）当前数据目录里不存在。</p>
             <p class="mt-1 text-xs text-muted-2">可能是换了数据目录，或者项目已被删除。</p>
             <router-link to="/" class="mt-4 inline-block px-4 py-2 text-sm bg-accent-solid text-white rounded-lg hover:bg-accent">
               返回项目列表
