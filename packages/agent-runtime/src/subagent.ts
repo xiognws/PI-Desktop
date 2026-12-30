@@ -29,6 +29,7 @@ import { composeDelegateInstruction } from "./delegation-brief.js";
 import type { QueuedInstruction } from "./delegation-instructions.js";
 import {
   resolveSubagentBudget,
+  BUDGET_WRAPUP_STEPS,
   SUBAGENT_MAX_TOOL_CALLS,
   SUBAGENT_MAX_TOOL_CALLS_CEILING,
   SUBAGENT_MAX_WALL_CLOCK_MS,
@@ -406,6 +407,8 @@ export class SubagentRun {
   private consecutiveToolErrors = 0;
   private totalToolErrors = 0;
   private escalationUsed = false;
+  /** True once the near-budget wrap-up instruction has been queued (ADR 0480). */
+  private budgetWrapupQueued = false;
 
   constructor(opts: SubagentRunOptions) {
     this.opts = opts;
@@ -896,7 +899,9 @@ export class SubagentRun {
     const degradationNote = this.contextDegraded
       ? "Note: this subagent's context exceeded its model's window and older working history was discarded without a summary, so this report may be incomplete."
       : undefined;
-    const scratchReportPath = status === "completed" ? this.saveScratchReport(text) : undefined;
+    const scratchReportPath = status === "completed" || text.trim()
+      ? this.saveScratchReport(text)
+      : undefined;
     const body = scratchReportPath
       ? `Complete subagent report (${text.length} characters) was saved to: ${scratchReportPath}`
       : text;
@@ -1060,6 +1065,32 @@ export class SubagentRun {
     this.runAbortController.abort();
     this.agent.abort();
     return true;
+  }
+
+  /**
+   * Near-budget wrap-up (ADR 0480): once a delegation is within
+   * `BUDGET_WRAPUP_STEPS` tool calls of its ceiling, tell it to stop
+   * exploring and write its report from what it already found, so a run that
+   * still trips the hard ceiling settles with a partial report instead of an
+   * empty one. Queued at most once per run; the hard abort is unchanged.
+   */
+  private queueBudgetWrapup(): void {
+    if (
+      this.budgetWrapupQueued
+      || !this.acceptingInstructions
+      || this.runSignal().aborted
+      || this.watchdogTimeout
+    ) return;
+    if (this.maxToolCalls <= 0) return;
+    const remaining = this.maxToolCalls - this.toolCalls;
+    if (remaining > BUDGET_WRAPUP_STEPS) return;
+    this.budgetWrapupQueued = true;
+    this.appendInstruction({
+      id: randomUUID(),
+      text: `Tool budget nearly spent (${Math.max(remaining, 0)} calls left). Stop exploring now and write your final report from what you have already found; list explicitly what remains unverified.`,
+      status: "queued",
+      queuedAt: Date.now(),
+    });
   }
 
   private disarmWatchdog(): void {
@@ -1286,7 +1317,7 @@ export class SubagentRun {
         });
         // Enforce the tool-call budget at the increment, not only on the
         // watchdog tick: a hot tool loop must stop immediately (ADR 0480).
-        this.checkBudget();
+        if (!this.checkBudget()) this.queueBudgetWrapup();
         break;
       case "tool_execution_update":
         this.emit({

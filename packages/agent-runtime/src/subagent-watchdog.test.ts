@@ -131,6 +131,27 @@ describe("subagent total-budget watchdog", () => {
     expect(result.error).toBeUndefined();
   });
 
+  it("queues a wrap-up instruction once the delegate nears its tool-call ceiling", async () => {
+    const f = await fixture({ toolRounds: { primary: 8 } });
+    const delivered: string[] = [];
+    const result = await f.run({
+      maxToolCalls: 6,
+      maxWallClockMs: 60_000,
+      onInstructionDelivered: (_id, content) => delivered.push(content),
+    });
+    expect(result.error?.code).toBe("SUBAGENT_BUDGET_EXCEEDED");
+    const wrapups = delivered.filter((content) => content.includes("Tool budget nearly spent"));
+    expect(wrapups).toHaveLength(1);
+    expect(wrapups[0]).toContain("Stop exploring now");
+  });
+
+  it("still aborts a delegate that exceeds its tool-call budget after the wrap-up", async () => {
+    const f = await fixture({ toolRounds: { primary: 8 } });
+    const result = await f.run({ maxToolCalls: 6, maxWallClockMs: 60_000 });
+    expect(result.status).toBe("failed");
+    expect(result.error?.code).toBe("SUBAGENT_BUDGET_EXCEEDED");
+  });
+
 });
 
 describe("subagent escalation fallback", () => {
