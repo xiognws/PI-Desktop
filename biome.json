@@ -19,7 +19,8 @@
 			"packages/agent-runtime/src/smart-turn-recovery.ts",
 			"packages/agent-runtime/src/smart-turn-recovery.test.ts",
 			"scripts/check-architecture.mjs",
-			"scripts/e2e/*.mjs"
+			"scripts/e2e/*.mjs",
+			"services/autotest/ui/src/**/*.ts"
 		]
 	},
 	"formatter": {

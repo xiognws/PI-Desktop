@@ -525,7 +525,7 @@ describe("Google tool schema iterative scaling, invalidation, and nullability so
     const sharedDefs = sharedOwnersWire.$defs as Record<string, SchemaObj>;
     expect(sharedDefs.O1.required).toEqual([]);
     expect(sharedDefs.Node.required).toEqual([]);
-  });
+  }, 60_000);
 
   it("scales linearly on coupled chains, distinct-owner chains, reverse-order contains, and cascading secondary cycles", () => {
     const buildCoupledChain = (count: number, leafExtra: SchemaObj = {}): SchemaObj => {

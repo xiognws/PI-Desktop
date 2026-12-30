@@ -1776,6 +1776,24 @@ turn via steering, and do not trigger another callback. This path does not resto
 the withdrawn `A2A` or `Peer` tools and does not change `Task`,
 `TaskList`, or `TaskStop` semantics.
 
+### 5f.4 Subagent budget and parent sweep (ADR 0480, amends ADR 0253 / D328 / ADR 0166)
+
+A delegate runs under two total budgets, independent of its idle watchdog: at
+most `250` tool calls and `30 min` of wall-clock time by default. A call site
+may raise either per delegation, but the request is clamped to the hard ceiling
+of `800` tool calls and `90 min`; a missing, non-positive or non-finite request
+falls back to the default. Crossing either budget aborts the run and fails it as
+`SUBAGENT_BUDGET_EXCEEDED` (see `08-error-codes.md`), keeping the partial report
+so the work already done is not lost and the parent can re-dispatch smaller
+packages. A delegate inside its budget is left untouched.
+
+The parent additionally audits its running delegations once every `60 s`. The
+sweep reports each running delegation (`delegationId`, `agentName`, `toolCalls`,
+`elapsedMs`, `overBudget`, `overHardCeiling`, `stoppedBySweep`) and aborts any
+delegation past the hard ceiling. Only one timer exists per runtime regardless of
+how many delegations start; the sweep disarms itself once nothing is running and
+is cleared on dispose.
+
 ## 6. Providers & models
 
 > Full policy: `11-provider-model-system.md`, `12-provider-config-schema.md`, `13-model-catalog-and-selection.md`.

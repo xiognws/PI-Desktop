@@ -2658,6 +2658,10 @@ sklm: {
     createAction: "Create project",
     createSaving: "Creating…",
     createFolderRequired: "Add at least one folder.",
+    projectCreateResultIncomplete:
+      "Incomplete project data; the project could not be created. Please try again.",
+    projectActivateResultIncomplete:
+      "Incomplete project data; the project could not be opened. Please try again.",
     active: "Active",
     switchProject: "Switch project",
     noProject: "Temporary chat",

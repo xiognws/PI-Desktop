@@ -103,6 +103,32 @@ describe("subagent idle watchdog", () => {
   });
 });
 
+describe("subagent total-budget watchdog", () => {
+  it("stops a delegate that exceeds its tool-call budget", async () => {
+    const f = await fixture({ toolRounds: { primary: 8 } });
+    const result = await f.run({ maxToolCalls: 2, maxWallClockMs: 60_000 });
+    expect(result.status).toBe("failed");
+    expect(result.error?.code).toBe("SUBAGENT_BUDGET_EXCEEDED");
+    expect(result.error?.message).toContain("budget");
+    expect(result.reportKind).toBe("diagnostic");
+  });
+
+  it("stops a delegate that exceeds its wall-clock budget", async () => {
+    const f = await fixture({ toolRounds: { primary: 8 } });
+    const result = await f.run({ maxToolCalls: 500, maxWallClockMs: 1 });
+    expect(result.status).toBe("failed");
+    expect(result.error?.code).toBe("SUBAGENT_BUDGET_EXCEEDED");
+  });
+
+  it("leaves a delegate inside its budget alone", async () => {
+    const f = await fixture({ toolRounds: { primary: 2 } });
+    const result = await f.run({ maxToolCalls: 50, maxWallClockMs: 60_000 });
+    expect(result.status).toBe("completed");
+    expect(result.error).toBeUndefined();
+  });
+
+});
+
 describe("subagent escalation fallback", () => {
   const policy = { afterToolErrors: 3, afterTotalToolErrors: 3, afterSteps: 0, afterBudgetUsed: 0 };
 

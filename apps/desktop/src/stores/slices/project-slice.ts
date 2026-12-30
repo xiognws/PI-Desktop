@@ -53,6 +53,57 @@ export type ProjectSliceDependencies = StoreAccess & {
 };
 
 /**
+ * `api.createProjectGroup` is typed as `{ group: ProjectGroupRecord }`, but that
+ * type is only a compile-time assertion over `invoke`. A host or transport
+ * answering with another shape must surface a readable, retryable failure
+ * instead of crashing on a property read, so the group is validated here.
+ */
+function projectFlowError(key: string): Error {
+  // Readable through i18n, but the key stays in the message so a truncated
+  // catalog can never hide which failure happened. `i18n.t` itself throws when
+  // the instance has not been initialized (unit tests, early boot), and this
+  // helper exists precisely to keep such failures a plain readable Error.
+  let message = key;
+  try {
+    const translated = i18n.t(key);
+    if (typeof translated === "string" && translated.trim().length > 0) {
+      message = translated.includes(key) ? translated : `${key}: ${translated}`;
+    }
+  } catch {
+    // Fall back to the bare key; never let translation failure mask the cause.
+  }
+  return new Error(message);
+}
+
+function readCreatedProjectGroup(payload: unknown): { primaryPath?: unknown } {
+  const record =
+    payload && typeof payload === "object"
+      ? (payload as { group?: unknown; data?: unknown; primaryPath?: unknown })
+      : null;
+  // A create result must carry the group; an empty object is not a project,
+  // even though it is truthy enough to look like one at a glance.
+  const candidate = record?.group ?? record?.data;
+  const group =
+    candidate && typeof candidate === "object"
+      ? (candidate as { primaryPath?: unknown })
+      : record && typeof record.primaryPath === "string"
+        ? (record as { primaryPath?: unknown })
+        : null;
+  if (!group) {
+    throw projectFlowError("project.projectCreateResultIncomplete");
+  }
+  return group;
+}
+
+/**
+ * An empty or whitespace-only host primary path falls back to the folder the
+ * user picked, so no blank path ever reaches activation.
+ */
+function groupPrimaryPath(group: { primaryPath?: unknown }, fallback: string): string {
+  const candidate = typeof group.primaryPath === "string" ? group.primaryPath.trim() : "";
+  return candidate || fallback;
+}
+/**
  * Create one logical project group from already-resolved folders and activate
  * its primary root. The Create project dialog reaches this through a local
  * folder pick and through a git checkout, so both sources share one project
@@ -119,7 +170,7 @@ async function createNamedProjectGroup(
   }
   const created = await api.createProjectGroup(normalizedName, orderedFolders);
   if (!runtime.navigationIntentIsCurrent(intent)) return;
-  const groupPrimary = created.group.primaryPath || primary;
+  const groupPrimary = groupPrimaryPath(readCreatedProjectGroup(created), primary);
   const workspace = await get().activateProject(groupPrimary, {
     navigationIntent: intent,
   });
@@ -192,6 +243,14 @@ export function createProjectSlice({
       if (!requestedPath) return null;
       const result = await api.setProject(requestedPath);
       if (!runtime.navigationIntentIsCurrent(intent)) return null;
+      // `activateProject` runs right after a successful create, so a host that
+      // answers without a usable workspace path must fail loudly instead of
+      // reporting success while the new project silently never opens.
+      if (!result || typeof result !== "object" || !result.workspace?.path) {
+        if (get().createProjectDialogOpen) {
+          throw projectFlowError("project.projectActivateResultIncomplete");
+        }
+      }
       const workspace = result.workspace
         ? withProjectDisplayName(result.workspace, get().projectMeta)
         : null;
