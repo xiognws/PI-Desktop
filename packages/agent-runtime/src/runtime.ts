@@ -371,6 +371,7 @@ import { generateChunkedSummary, planCompactionSummary } from "./compaction-summ
 import { joinSummariesWithinCap } from "./compaction-summary-text.js";
 import {
   admitWithRetainedTailLadder, checkpointRapidRefillStreak, CompactionCircuitBreaker, nextRapidRefillStreak,
+  type CompactionFailureKind,
 } from "./compaction-admission.js";
 import {
   mergeProviderHeaders,
@@ -2183,6 +2184,8 @@ export class DesktopAgentRuntime {
   /** Why the latest checkpoint attempt failed, for the turn error it causes. */
   private lastCompactionFailure?: string;
   private readonly compactionBreaker = new CompactionCircuitBreaker();
+  /** What the latest failed attempt says about compaction itself. */
+  private lastCompactionFailureKind: CompactionFailureKind = "content";
   /** Per-turn ledger, automatic-compaction trigger gate, and failure cooldown. */
   private readonly compactionControl = new RuntimeCompactionControl();
   /** Message of the last failed checkpoint, so arming the cooldown can name it. */
@@ -8356,6 +8359,10 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     extra: Record<string, unknown> = {},
     binding: RequestModelBinding = this.currentModelBinding(),
   ): void {
+    // A summary request that never reached a model says nothing about whether
+    // this transcript can be compacted, so the breaker waits it out instead of
+    // counting it toward the failure streak.
+    this.lastCompactionFailureKind = reason === "summary_provider" ? "provider" : "content";
     if (!this.compactionShapeLogged) {
       this.emitCompactionDiagnostic("compaction_shape", requestId, {
         requestShape: extra.requestShape ?? "unobserved",
@@ -8903,8 +8910,12 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     if (!build.ok) {
       this.emitCompactionFailure(reason, build.tokensBefore, reason === "manual" ? build.manualMessage ?? build.message : build.message);
     }
-    if (persisted) this.compactionBreaker.recordSuccess();
-    else if (!this.compactionAborted) this.compactionBreaker.recordFailure(reason, bindingKey);
+    if (persisted) {
+      this.compactionBreaker.recordSuccess();
+      this.lastCompactionFailureKind = "content";
+    } else if (!this.compactionAborted) {
+      this.compactionBreaker.recordFailure(reason, bindingKey, this.lastCompactionFailureKind);
+    }
     return persisted;
   }
 
