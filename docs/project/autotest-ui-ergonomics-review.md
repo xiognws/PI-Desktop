@@ -6,6 +6,8 @@
 `docs/project/autotest-agent-native-tools.md`（Agent 侧）。
 界面代码：`services/autotest/ui/src`（Vue 3 + Tailwind，17 个页面，7,097 行 views）。
 
+注：文中的「方案 0413」是上游方案编号，本仓库没有为它落成 ADR 记录。
+
 ---
 
 ## 1. 证据怎么来的（可复跑）
@@ -750,7 +752,7 @@
 * 起因：§3 第 8 行那条「失败归因」（ReportPortal `Make decision`）是本文件吸收的模式里唯一没有落地的产品能力 —— 一次失败只说得清「红了」，「为什么红」（产品缺陷 / 自动化缺陷 / 环境问题 / 非缺陷）只留在对话和脑子里，第二天就没了；计划页的 flaky 名单与重试账本都建立在这个判断之上，却没有地方记它。
 * **数据**：`crates/autotest-db/src/verdicts.rs`（新）+ `schema.rs::VERDICT_SCHEMA`，表 `execution_verdicts`（`UNIQUE(execution_id)`，每单位置一条：本引擎一次执行就是一条用例的一次脚本运行）。`SCHEMA_VERSION` 2 → 3，`ensure_project` 加 v3 步（只加表，比 v2 老的文件只跑 v3）；路由另调 `verdicts::ensure`，所以老库不用等迁移也能写。词汇表 `KINDS = ["product_bug","automation_bug","environment","not_a_defect"]` 只在这里写一份。
 * **读**：`verdicts::attach` 与 `attempts::attach` 并排，挂在四条读路径 —— 引擎 `GET …/executions`、`exec::execution_with_events`（详情）、host `autotest.executions.list` / `.get`（桌面壳）——所以桌面与引擎自托管页看到同一个 `verdict` 字段（无结论是 `null`）。无表的旧库返回空表而不是报错。
-* **写**：`PUT /api/projects/:id/executions/:eid/verdict`（`api/verdicts.rs`）——`kind` 不在词表内 400（消息里列可选值）、`note` 超 500 字 400、执行不存在 404、`kind: ""` 表示撤销归因（同一路由，不另开一个）。写仍留在引擎路由，和取消执行 / 计划触发同一阶段（ADR 0413 step D 之后再说）。
+* **写**：`PUT /api/projects/:id/executions/:eid/verdict`（`api/verdicts.rs`）——`kind` 不在词表内 400（消息里列可选值）、`note` 超 500 字 400、执行不存在 404、`kind: ""` 表示撤销归因（同一路由，不另开一个）。写仍留在引擎路由，和取消执行 / 计划触发同一阶段（方案 0413 step D 之后再说）。
 * **界面**：执行详情在读数行下方加「失败归因」卡片（只有真失败 / 异常 / 无法执行，或已经归因过的执行才出现）：四个单选 + 备注框 + 「保存归因」/「撤销归因」，头部加归因徽标；执行列表加「归因」列（有结论给徽标，失败且无结论写「未归因」，通过的写「—」）、工具条「未归因 N」按钮与「归因」下拉（`?verdict=` 进 URL，`unattributed` 只看未归因的失败）；概览的通过率读数补一个「· 未归因 N」直达该筛选。中文只在 `lib/status.ts` 的 `FAILURE_VERDICT` 写一份，选项由 `Object.keys(FAILURE_VERDICT)` 出，页面不再抄一份 id 列表。
 * 覆盖：`autotest-db` 5 条（词表、二次保存保留首次时间、撤销有无行、attach null、无表不报错）+ schema 2 条（新库带表、v2 文件只跑 v3）；引擎 flow 1 条（400/404、写入→详情→列表、替换只留一条、撤销回 null）；host 1 条（桌面读路径同形状）；`autotest-workbench-verdict.test.mjs` 8 条（词表与后端 `KINDS` 逐项对齐、只对失败的执行算未归因、筛选口径、三页接线）；走查 4 条（`failure_verdict_card_offers_the_four_answers` / `failure_verdict_is_recorded` / `failure_verdict_shows_on_the_list_and_filters` / `failure_verdict_can_be_cleared`，用的是前一段真造出来的 flaky 失败执行）。
 * 验收：`UI CHECK OK (120 checks)`（116 → 120）；`node --test` autotest 全组 **191**（183 → 191，含 electron/test）；`cargo-dev test -p autotest-db --locked` 37 passed；`cargo-dev test -p autotest-core --locked a_failed_execution_can_be_triaged` 1 passed；`cargo-dev test -p host-core --locked autotest::executions` 2 passed；`vue-tsc -b` + `vite build` rc=0；`rustfmt --edition 2021 --check` 十份改过的 `.rs` 干净。

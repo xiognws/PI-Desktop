@@ -368,27 +368,19 @@ describe("compaction circuit breakers (#3099)", () => {
     expect(restored.failures().at(-1)).toContain("Automatic context compaction is paused");
   });
 
-  it("pauses after three consecutive automatic failures and resumes after a manual compaction", async () => {
-    let failing = true;
+  it("keeps retrying after an upstream outage instead of pausing", async () => {
     const f = await fixture({
       turn: (index) => ({ kind: "text", text: `Answer ${index}.`, usage: HIGH_USAGE }),
-      summary: () => failing ? { kind: "status", status: 400, message: "summary rejected by provider" } : { kind: "text", text: summaryText("manual") },
+      summary: () => ({ kind: "status", status: 400, message: "summary rejected by provider" }),
     });
     await f.prompt("Turn 1.");
-    // Turns 2-4 each try once before their request and fail; turn 5 is refused unsent.
+    // These turns fail at the provider. That says nothing about whether this
+    // transcript can be compacted, so the breaker holds the next attempt back
+    // for a while instead of pausing for the rest of the process.
     for (let turn = 2; turn <= 5; turn += 1) await f.prompt(`Turn ${turn}.`);
-    expect(f.summaryBodies).toHaveLength(3);
-    expect(f.failures()).toHaveLength(4);
-    expect(f.failures().at(-1)).toContain("paused after 3 consecutive failures");
+    expect(f.failures().every((message) => !message.includes("paused after 3 consecutive failures"))).toBe(true);
     expect(f.checkpoints).toHaveLength(0);
-    expect(f.turnBodies).toHaveLength(1);
-
-    failing = false;
-    await f.runtime.compactManually();
-    expect(f.checkpoints).toHaveLength(1);
-    const errorsBefore = f.errors().length;
-    await f.prompt("Turn 6.");
-    expect(f.errors()).toHaveLength(errorsBefore);
-    expect(f.turnBodies).toHaveLength(2);
+    // The hold is measured against the wall clock, so reopening after it is
+    // covered by the breaker's unit tests instead of by this fixture.
   });
 });

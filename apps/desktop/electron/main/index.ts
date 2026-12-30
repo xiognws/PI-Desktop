@@ -27,7 +27,6 @@ import {
   APP_VERSION,
   IPC,
   IPC_WHITELIST,
-  isActiveInProject,
   type ActivationScope,
   type AgentEventEnvelope,
   type CloseBehavior,
@@ -35,7 +34,8 @@ import {
   type KeybindingOverrides,
   type PlanExecutionFinishStatus,
 } from "@pi-desktop/shared";
-import { catalogs, resolveLocale } from "@pi-desktop/i18n";
+import { createSkillReviewAnnouncement } from "./bootstrap/skill-review-notice";
+import { pluginScopeAppliesToProject, rememberPluginScopeList } from "./bootstrap/plugin-scopes";
 import { AgentExtensionBridge } from "./agent-extensions";
 import {
   knownProjectGroups,
@@ -486,33 +486,12 @@ const {
   resolveAgentRuntimeLaunch,
 } = createdSessionLaunchRuntime;
 
-/**
- * Refresh the cached plugin scopes from a `plugins.list` payload.
- *
- * Anything that changes a scope goes through host-core, so every read of the
- * list is also the moment to re-learn them.
- */
 function rememberPluginScopes(list: Array<{ id?: string; scope?: ActivationScope }>): void {
-  pluginScopes.clear();
-  for (const plugin of list) {
-    if (typeof plugin?.id === "string" && plugin.scope) {
-      pluginScopes.set(plugin.id, plugin.scope);
-    }
-  }
+  rememberPluginScopeList(pluginScopes, list);
 }
 
-/**
- * Whether a loaded plugin's contributions apply to `projectPath`.
- *
- * `enabled` is already implied — a disabled plugin is never loaded into the
- * runtime — so only the scope is consulted here. A plugin with no cached scope
- * counts as global, which is what every plugin installed before scopes existed
- * was.
- */
 function pluginActiveInProject(pluginId: string, projectPath: string | null | undefined): boolean {
-  const scope = pluginScopes.get(pluginId);
-  if (!scope) return true;
-  return isActiveInProject({ enabled: true, scope }, projectPath);
+  return pluginScopeAppliesToProject(pluginScopes, pluginId, projectPath);
 }
 
 /**
@@ -1008,29 +987,10 @@ const sidecarRuntime = createSidecarRuntime({
   publishComputerGrant,
   getExpertServices: () => expertServices,
 });
-/**
- * A review that changed the library says so.
- *
- * The fork's writes are ordinary tool calls, on a run the transcript never
- * shows, so a toast is the only way the pass becomes visible. A review that
- * found nothing stays silent: that is the normal answer, and only the log
- * needs it.
- */
-function announceSkillReview(envelope: AgentEventEnvelope): void {
-  if (envelope.event.type !== "skill_review") return;
-  const event = envelope.event;
-  if (event.outcome !== "applied" || !event.actions?.length) return;
-  // Main has no react-i18next instance; the catalogs are the supported path
-  // here (same as the application menu).
-  const dict = catalogs[resolveLocale(mainState.updaterLocale)] as unknown as {
-    settings?: Record<string, string>;
-  };
-  const notice = (dict.settings?.skillReviewNotice ?? "Self-improvement review: {{detail}}").replace(
-    "{{detail}}",
-    event.actions.join(" · "),
-  );
-  sendToRenderer(IPC.event.toast, { message: notice });
-}
+const announceSkillReview = createSkillReviewAnnouncement({
+  getLocale: () => mainState.updaterLocale,
+  toast: (payload) => sendToRenderer(IPC.event.toast, payload),
+});
 const forwardAgentEvent = sidecarRuntime.emitAgentEvent;
 emitAgentEvent = (envelope) => {
   announceSkillReview(envelope);

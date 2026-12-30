@@ -904,8 +904,17 @@ sending a request, after three consecutive checkpoints that each followed the
 previous one within three model rounds (the streak is stored in checkpoint
 details, so it survives a restart; the first automatic compaction after a new
 user prompt still runs) and after three consecutive automatic failures on one
-model binding (reset by a manual compaction or another model). A long turn may
-otherwise compact as often as it needs; manual compaction is never paused.
+model binding (reset by a manual compaction or another model). Only failures
+that say something about whether the transcript can be compacted count toward
+that streak: a summary request that produced no summary at all (provider
+outage, exhausted key pool, network, refusal) holds the next automatic attempt
+back for 60s and never feeds it, so a burst of such attempts during one outage
+cannot disable automatic compaction.
+A paused streak lets one probe attempt through every five minutes, which re-arms
+the window when it fails and clears the streak when it succeeds; no prompt,
+restart, or manual run is required for automatic compaction to resume. A long
+turn may otherwise compact as often as it needs; manual compaction is never
+paused.
 
 The native summary prompt (`SUMMARY_FORMAT` and `handoffRules` in
 `packages/agent-runtime/src/pi-runtime-compaction-summary.ts`) reserves a

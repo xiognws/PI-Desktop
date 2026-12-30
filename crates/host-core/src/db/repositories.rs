@@ -720,7 +720,11 @@ impl Database {
             // derived value again on the way out, otherwise the rendered content
             // repeats the first body line under a heading it never had.
             let derived = project_memory_row_title("", &body);
-            let title = if title == derived { String::new() } else { title };
+            let title = if title == derived {
+                String::new()
+            } else {
+                title
+            };
             entries.push(ProjectMemoryEntryRecord {
                 id,
                 title,
@@ -827,8 +831,7 @@ impl Database {
                 "SELECT id FROM memories
                   WHERE scope = 'project' AND project_path = ?1 AND source = 'user'",
             )?;
-            let rows =
-                statement.query_map(params![project_path], |row| row.get::<_, String>(0))?;
+            let rows = statement.query_map(params![project_path], |row| row.get::<_, String>(0))?;
             rows.collect::<rusqlite::Result<Vec<_>>>()?
         };
         let mut kept = Vec::new();
@@ -852,7 +855,14 @@ impl Database {
                         last_used_at, valid_from, valid_until, superseded_by
                      ) VALUES (?1, 'project', ?2, NULL, 'fact', ?3, ?4, '[]', 'user',
                         0.7, 0, ?5, 0, ?6, ?6, NULL, ?6, NULL, NULL)",
-                    params![entry.id, project_path, title, body, content_hash(&title, &body), now],
+                    params![
+                        entry.id,
+                        project_path,
+                        title,
+                        body,
+                        content_hash(&title, &body),
+                        now
+                    ],
                 )?;
                 entry.id
             } else {
@@ -864,7 +874,14 @@ impl Database {
                         last_used_at, valid_from, valid_until, superseded_by)
                      VALUES (?1, 'project', ?2, NULL, 'fact', ?3, ?4, '[]', 'user',
                         0.7, 0, ?5, 0, ?6, ?6, NULL, ?6, NULL, NULL)",
-                    params![id, project_path, title, body, content_hash(&title, &body), now],
+                    params![
+                        id,
+                        project_path,
+                        title,
+                        body,
+                        content_hash(&title, &body),
+                        now
+                    ],
                 )?;
                 id
             };

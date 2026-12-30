@@ -191,9 +191,17 @@ test("the host registers the autotest scheme as privileged before ready", async 
   // `null`, and the workbench document renders blank.
   const { readFile } = await import("node:fs/promises");
   const source = await readFile(join(here, "..", "main", "plugin-schemes.ts"), "utf8");
-  assert.match(source, /registerSchemesAsPrivileged\(\[/);
-  assert.match(
-    source,
-    /registerSchemesAsPrivileged\(\[\s*AUTOTEST_UI_SCHEME_PRIVILEGES,\s*PLUGIN_ASSET_SCHEME_PRIVILEGES,\s*PLUGIN_RENDERER_SCHEME_PRIVILEGES,\s*GEN_UI_SCHEME_PRIVILEGES,\s*\]\)/,
-  );
+  const registration = source.match(/registerSchemesAsPrivileged\(\[([\s\S]*?)\]\)/);
+  assert.ok(registration, "the privileged schemes are registered in one call");
+  // Membership, not order: every protocol module owns its privileges and any of
+  // them may be inserted before the autotest scheme without unprivileging it.
+  const listed = registration[1].split(",").map((entry) => entry.trim()).filter(Boolean);
+  for (const scheme of [
+    "AUTOTEST_UI_SCHEME_PRIVILEGES",
+    "PLUGIN_ASSET_SCHEME_PRIVILEGES",
+    "PLUGIN_RENDERER_SCHEME_PRIVILEGES",
+    "GEN_UI_SCHEME_PRIVILEGES",
+  ]) {
+    assert.ok(listed.includes(scheme), `${scheme} must be registered as privileged`);
+  }
 });

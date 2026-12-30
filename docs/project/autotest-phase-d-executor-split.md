@@ -2,12 +2,14 @@
 
 状态：D1–D4 已落地；**D5 已完成**（执行器 stdio、单脚本/用例/计划/工作流运行执行、重试、租约、JUnit、locator 回迁）；**D6 已完成**（D6-1 env-status 迁 host；D6-2 拆常驻引擎、探活、runtime.json 与 `/api/` 转发）｜2026-12-16｜基线 main @ `6c7473e88`
 
-上游：ADR 0413（引擎成为执行器、host-core 拥有持久化）、ADR 0495（schema 归
+上游：方案 0413（引擎成为执行器、host-core 拥有持久化）、方案 0495（schema 归
 `crates/autotest-db`）。相关：`docs/project/autotest-agent-native-tools.md`（插件
 工具现形态）、`docs/project/autotest-framework-adoption.md`（P1–P6 已落地）。
 
+注：文中的「方案 0413 / 0495」是上游方案编号，本仓库没有为它们落成 ADR 记录。
+
 数据口径：本文所有计数都取自基线下的一次检索，命令与结果写在各节；「已迁移」
-的读侧不含在本方案内（它已完成，见 ADR 0413 的 2026-12-16 注记）。
+的读侧不含在本方案内（它已完成，见方案 0413 的 2026-12-16 注记）。
 
 ---
 
@@ -24,7 +26,7 @@
 
 （口径：对三个文件 `grep -c '"/api/'` 求和，基线 `6c7473e88`。）
 
-读侧已迁完（ADR 0413 注记）；**仍在引擎上的读**只剩 `env-status`
+读侧已迁完（方案 0413 注记）；**仍在引擎上的读**只剩 `env-status`
 （`ProjectLayout.vue` 2 处轮询）与 `DutContract.vue`/`Pipeline.vue` 里通用
 `api()` 混着读写的调用。
 
@@ -85,7 +87,7 @@ script-author,log-analyze}`、`workflow/runs/{id}/execute|report|pending…`、
 
 ---
 
-## 2. 目标形态（对齐 ADR 0413 第 2、3 条）
+## 2. 目标形态（对齐 方案 0413 第 2、3 条）
 
 ```text
 UI / 插件（工具） ── host RPC（autotestCall / knowledgeCall）──▶ host-core
@@ -117,11 +119,11 @@ UI / 插件（工具） ── host RPC（autotestCall / knowledgeCall）──�
 
 | 能力 | 归属 | 理由 |
 | --- | --- | --- |
-| 起子进程、跑 pytest / command / e2e-node / agent-browser / 适配器 | **executor** | 需要进程与工作目录；崩溃隔离（ADR 0413 后果 2） |
+| 起子进程、跑 pytest / command / e2e-node / agent-browser / 适配器 | **executor** | 需要进程与工作目录；崩溃隔离（方案 0413 后果 2） |
 | pytest 输出解析、四栏计数（pass/fail/skip/unavailable）、失败摘录 | **executor**（产出结构化结果事件） | 与解释器/输出格式强耦合；已测试的 `exec/` 代码整体保留 |
-| `executions`/`execution_cases`/`execution_events` 写 | **host** | 单写者；ADR 0413 后果 4 |
+| `executions`/`execution_cases`/`execution_events` 写 | **host** | 单写者；方案 0413 后果 4 |
 | 资源租约（`resources`/`resource_leases`）、计划 fire 幂等（`plan_fires`） | **host** | 都是表状态和事务；租约冲突要在 spawn 前判定 |
-| 生成类步骤（prd-parse / case-design / script-author / log-analyze / report） | **待定（见 D4 的两个选项）** | 它们调模型/工具，不是执行脚本；ADR 0413 没规定归属 |
+| 生成类步骤（prd-parse / case-design / script-author / log-analyze / report） | **待定（见 D4 的两个选项）** | 它们调模型/工具，不是执行脚本；方案 0413 没规定归属 |
 | 知识检索/保存 | host（已有 `knowledge.*` 与 `autotest-db` 共享读） | 读已迁完；写（importText/delete）剩 CRUD |
 | `env-status` 探活（MCP 三路 HTTP、basedpyright、python 路径） | 暂留引擎（dev-only 模式） | 探的是引擎运行时事实；真搬需先决定是否由 host 做网络探测 |
 
@@ -178,9 +180,9 @@ script-author/log-analyze/report、仓 merge）今天都是引擎 HTTP 路由、
   stdout 回一条 `{ ok, data, summary }`（与现有路由响应同形），进程退出。
   插件工具和 UI 的生成按钮都变为 host RPC（`autotest.workflow.*`），host 转发给
   这个子进程。代价：每个生成调用一次冷启动（实测引擎冷启动 ~0.6 s，模型调用
-  秒级，可接受）；收益：与 ADR 0413「无常驻进程」完全一致，且复用现有路由代码。
+  秒级，可接受）；收益：与方案 0413「无常驻进程」完全一致，且复用现有路由代码。
 - **选项 B：生成类留在常驻引擎（阶段 D 只搬执行与 CRUD）**。代价：常驻进程
-  与端口留到 D6 之后，ADR 0413 的收益兑现一半。
+  与端口留到 D6 之后，方案 0413 的收益兑现一半。
 
 按选项 A，D4 拆两半：
 1. `--stdio-call` 与 `autotest.workflow.*` 转发（host 侧薄壳，超时/错误映射）；
@@ -273,7 +275,7 @@ script-author/log-analyze/report、仓 merge）今天都是引擎 HTTP 路由、
 | D5 | 2 | 执行器 stdio、事件落库、取消、租约 |
 | D6 | 1 | 删常驻路径 + 验收「无进程/无端口」 |
 
-总计 8–9 次交付。D5 之前产品仍保留常驻引擎，可随时回退（ADR 0413 后果 6：在
+总计 8–9 次交付。D5 之前产品仍保留常驻引擎，可随时回退（方案 0413 后果 6：在
 schema 迁移之前可逆；schema 已迁，但 HTTP 模式与 stdio 模式可并存一个 release，
 由环境变量 `PI_AUTOTEST_HTTP=1` 选择）。
 
@@ -404,7 +406,7 @@ schema 迁移之前可逆；schema 已迁，但 HTTP 模式与 stdio 模式可�
     不跑路径迁移（`Paths::load_exec`）、不写任何表；`db::open_read_only` 仅用于读
     配置（`adapters::exec_spec` 读装配规格、`adapters::manual` 读手工判定）；
     `execute_script` 在 stdio 模式下跳过租约门（租约在 host）；browser 通道的
-    「已验证 locator」写入在 stdio 模式暂不落（待 host 接管，见 ADR 0413）。
+    「已验证 locator」写入在 stdio 模式暂不落（待 host 接管，见方案 0413）。
   - 测试：新增 `exec_tests::a_stdio_exec_run_writes_no_table_and_keeps_the_verdict`
     （不写 `executions`/`execution_events`/`execution_cases`，六步事件不变，协议
     8 行：header + 6 event + done，断言 done 的字段；不注册取消旗标）；

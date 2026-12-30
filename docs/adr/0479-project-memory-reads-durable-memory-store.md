@@ -8,7 +8,7 @@
 
 ADR 0234 gave each canonical project path one user-authored memory collection in
 the `kv` table under the `projectMemory` namespace. The durable memory store
-(`memories` table, ADR 0382-era builtin memory) then grew its own scope model:
+(`memories` table, the built-in memory store) then grew its own scope model:
 `global`, `project` (keyed by `project_path`), and `session` (keyed by
 `session_id`), plus keyword recall, pinning, and supersede semantics.
 

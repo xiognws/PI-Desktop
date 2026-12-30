@@ -104,4 +104,14 @@ describe("TurnCallRepeatGuard", () => {
     expect(guard.refuse(read("file-299.ts"))?.block).toBe(true);
     expect(guard.refuse(read("file-0.ts"))).toBeUndefined();
   });
+
+  it("forgets the previous request once the next one starts", () => {
+    const guard = new TurnCallRepeatGuard();
+    executed(guard, read("a.ts"));
+    expect(guard.refuse(read("a.ts"))?.block).toBe(true);
+    guard.reset();
+    expect(guard.refuse(read("a.ts"))).toBeUndefined();
+    executed(guard, read("a.ts"));
+    expect(guard.refuse(read("a.ts"))?.reason).toContain("completed step 1 of this request");
+  });
 });

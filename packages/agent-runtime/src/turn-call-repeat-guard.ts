@@ -51,6 +51,16 @@ export class TurnCallRepeatGuard {
   private step = 0;
 
   /**
+   * Starts a new request: nothing recorded for an earlier request survives, so
+   * a call the model repeated after the user replied is served again.
+   */
+  reset(): void {
+    this.seen.clear();
+    this.refused.clear();
+    this.step = 0;
+  }
+
+  /**
    * Reports whether `call` duplicates a completed call in this request.
    *
    * Returns `undefined` when the call should run normally.

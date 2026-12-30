@@ -495,6 +495,9 @@ git history.
 | 0470 | [Grep runs in process](0470-grep-runs-in-process.md) | Accepted |
 | 0475 | [Prefer the bundled git](0475-prefer-the-bundled-git.md) | Accepted |
 | 0476 | [Adopt the previous product line’s database file on first open](0476-adopt-the-legacy-database-file.md) | Accepted |
+| 0477 | [Auto-resume background work interrupted by a host restart](0477-auto-resume-background-work-after-restart.md) | Accepted |
+| 0478 | [Knowledge base lives in the host database, scoped by a column](0478-knowledge-base-in-host-database.md) | Accepted |
+| 0479 | [Project memory reads and writes the durable memory store](0479-project-memory-reads-durable-memory-store.md) | Accepted |
 | 0480 | [Subagent tool-call and wall-clock budgets plus a parent delegation sweep](0480-subagent-budget-and-parent-sweep.md) | Accepted (amends 0253, D328, 0166) |
 | theme-authoring-preview | [Isolated theme authoring and time-limited trials](theme-authoring-preview.md) | Proposed |
 | plugin-composer-reference | [Append references in the live composer](plugin-composer-reference.md) | Proposed |

@@ -53,7 +53,12 @@ const changed = [];
 // Self-versioned packages that must not be rewritten to the product version.
 // Keep this list in sync with scripts/check-release-docs.mjs:
 // @pi-desktop/python-runtime names a CPython tree with a pinned wheel set.
-const VERSION_INDEPENDENT_PACKAGES = new Set(["@pi-desktop/python-runtime"]);
+// @pi-desktop/autotest-framework ships a Python test framework that is
+// released on its own schedule.
+const VERSION_INDEPENDENT_PACKAGES = new Set([
+  "@pi-desktop/python-runtime",
+  "@pi-desktop/autotest-framework",
+]);
 
 function bumpPackageJson(relPath) {
   const file = path.join(root, relPath);

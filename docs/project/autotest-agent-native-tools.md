@@ -3,6 +3,8 @@
 状态：方案（未开工）。上游文档：`docs/project/autotest-plugin.md`（现有 P0–P4 实现记录）。
 后续升级（吸收顶级开源测试框架的计划）见 `docs/project/autotest-framework-adoption.md`。
 
+注：文中的「方案 0413」是上游方案编号，本仓库没有为它落成 ADR 记录。
+
 ## 1. 结论
 
 你的构想有 90% 能落地，但有三个假设必须按本仓库的进程模型改写，否则做出来仍然
@@ -538,7 +540,7 @@ Agent 侧不做自动注入——这一点和你原方案完全一致，不需�
 
 > 历史计划，勿照做：2026-12-02 起 Python 引擎（`services/autotest/src`、`tests`、
 > `pyproject.toml`）已删除，服务本体是 Rust 的 `pi-autotest`
-> （`crates/autotest-core`，见 ADR 0413）。下文出现的 `pytest` 命令与
+> （`crates/autotest-core`，见方案 0413）。下文出现的 `pytest` 命令与
 > `PYTHONPATH=services/autotest/src` 已不存在，保留原文仅作迁移记录。
 
 ### P0 服务迁出 + 独立启动（1–1.5 天）

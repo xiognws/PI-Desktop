@@ -1,6 +1,6 @@
 import { readdir, realpath, stat } from "node:fs/promises";
 import { homedir } from "node:os";
-import { dirname, isAbsolute, join } from "node:path";
+import { dirname, isAbsolute, join, sep } from "node:path";
 
 import { RacpError } from "@pi-desktop/agent-host";
 
@@ -39,10 +39,8 @@ export async function browseDirectories(
 ): Promise<{ path: string; parent?: string; entries: Array<{ name: string; path: string }> }> {
   const target = await canonicalDirectory(path ?? root);
   const rootReal = await realpath(root).catch(() => root);
-  if (
-    target !== rootReal &&
-    !target.startsWith(rootReal.endsWith("/") ? rootReal : `${rootReal}/`)
-  ) {
+  const rootPrefix = rootReal.endsWith(sep) ? rootReal : `${rootReal}${sep}`;
+  if (target !== rootReal && !target.startsWith(rootPrefix)) {
     throw new RacpError(
       "REMOTE_PATH_FORBIDDEN",
       "path is outside the browsable root",

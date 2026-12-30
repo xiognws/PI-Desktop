@@ -20,7 +20,7 @@ export const SUBAGENT_MAX_WALL_CLOCK_MS_CEILING = 90 * 60 * 1000;
  * outlived the hard ceiling is stopped even if its own watchdog timer never
  * fired.
  */
-export const DELEGATION_SWEEP_INTERVAL_MS = 60_000;
+export const DELEGATION_SWEEP_INTERVAL_MS = 30_000;
 
 /** Clamp a requested budget to the hard ceiling; non-positive means "default". */
 export function resolveSubagentBudget(
