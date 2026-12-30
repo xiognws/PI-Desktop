@@ -13989,6 +13989,69 @@ describe("DesktopAgentRuntime subagents", () => {
       await runtime.dispose();
     });
 
+    it("reads a finished delegation's work back through TaskList", async () => {
+      const runtime = createRuntime({ subagents: [explorer] });
+      const internals = runtime as any;
+      subagentRuns.calls.length = 0;
+      subagentRuns.instances.length = 0;
+      subagentRuns.result = undefined;
+      subagentRuns.deferred = true;
+      const started = await startTask(runtime, "task-1", {
+        agent: "explorer",
+        task: "Find it.",
+        description: "find the bug",
+      });
+      const delegationId = (started.details as any).delegationId as string;
+      const onEvent = subagentRuns.calls[0].onEvent as (
+        envelope: AgentEventEnvelope,
+      ) => void;
+      onEvent(
+        delegateEnvelope("task-1", {
+          type: "tool_start",
+          toolCallId: "read-1",
+          toolName: "Read",
+          args: { path: "src/deep.ts" },
+        }),
+      );
+      onEvent(
+        delegateEnvelope("task-1", {
+          type: "tool_end",
+          toolCallId: "read-1",
+          result: { content: [{ type: "text", text: "line one\nline two" }] },
+          isError: false,
+        }),
+      );
+      subagentRuns.resolveRun?.({
+        agentName: "explorer",
+        status: "completed",
+        report: "done",
+        turns: 1,
+        toolCalls: 1,
+      });
+      await vi.waitFor(() => {
+        expect(internals.delegations.get(delegationId)?.status).toBe("completed");
+      });
+
+      const listTool = internals.agent.state.tools.find(
+        (tool: any) => tool.name === "TaskList",
+      );
+      // The read-back path answers in prose only; it must still satisfy the
+      // tool-result contract and describe what the subagent actually did.
+      const readBack = await listTool.execute("list-2", { delegationId });
+      expect(readBack.content[0].text).toContain("Subagent record — explorer");
+      expect(readBack.content[0].text).toContain("Recorded status: completed");
+      expect(readBack.content[0].text).toContain("src/deep.ts");
+      expect(readBack.details).toBeUndefined();
+
+      // An id this session never saw must not fabricate a transcript.
+      const unknown = await listTool.execute("list-3", { delegationId: "del-missing" });
+      expect(unknown.content[0].text).toContain("No delegation 'del-missing'");
+      expect(unknown.content[0].text).toContain("TaskList without arguments");
+
+      subagentRuns.deferred = false;
+      await runtime.dispose();
+    });
+
     /** A `Task` row a restart rebuilds its chains from. */
     function restartedTaskRow(
       taskCallId: string,

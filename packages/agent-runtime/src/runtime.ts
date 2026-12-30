@@ -7031,7 +7031,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
    * for a full re-run when the delivered report degraded (ADR 0337 follow-up).
    */
   private async readDelegationRecord(delegationId: string): Promise<AgentToolResult<unknown>> {
-    const textResult = (text: string): AgentToolResult<unknown> => ({ content: [{ type: "text", text }] });
+    const textResult = (text: string): AgentToolResult<unknown> => ({ content: [{ type: "text", text }], details: undefined });
     const chain = this.delegationChains.lookup(delegationId);
     if (!chain) {
       return textResult(`No delegation '${delegationId}' in this session. Use TaskList without arguments to list delegation IDs.`);
