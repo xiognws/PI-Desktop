@@ -74,9 +74,12 @@ describe("mode-specific system prompts", () => {
     expect(TURN_SUMMARY_FORMAT_PROMPT).toContain("验证/Verification");
     expect(TURN_SUMMARY_FORMAT_PROMPT).toContain("风险与待定/Risks and open decisions");
     expect(TURN_SUMMARY_FORMAT_PROMPT).toContain("下一步建议/Next steps");
-    // The when — request settled versus a yield point — is runtime state, not
-    // wording, so the text carries the shape only.
-    expect(TURN_SUMMARY_FORMAT_PROMPT).not.toMatch(/\byield\b|\bturn\b/i);
+    // The when — request settled versus a yield point — is runtime state, so
+    // the text carries the shape plus the once-per-turn guard: the section is
+    // present on every request of a run, and without this rule the model emits
+    // a full six-section block after every tool call instead of once.
+    expect(TURN_SUMMARY_FORMAT_PROMPT).toContain("Once per turn only");
+    expect(TURN_SUMMARY_FORMAT_PROMPT).toMatch(/never a `##` heading block between tool calls/i);
   });
 
   it("keeps the summary out of every per-mode prompt so it lands exactly once", () => {
