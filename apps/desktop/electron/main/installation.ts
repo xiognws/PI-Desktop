@@ -1,8 +1,7 @@
-import { app, dialog } from "electron";
+import { app } from "electron";
 import { join } from "node:path";
 import { homedir } from "node:os";
 import { APP_ID, APP_NAME } from "@pi-desktop/shared";
-import { catalogs, resolveLocale } from "@pi-desktop/i18n";
 import {
   adoptLegacyHomeProfile,
   applyDevelopmentUserData,
@@ -67,11 +66,11 @@ if (!hasSingleInstanceLock) app.quit();
 // The Electron single-instance lock above only separates installations
 // (`userData`), and is skipped entirely when the caller names a data
 // directory, so it cannot tell whether this launch is joining a directory
-// another copy already owns. host-core keeps a single-writer SQLite database
-// in that directory, so the per-directory lock below runs before host-core is
-// spawned and before any writer resolves a path. A launch that finds a live
-// owner is told and exits; it never runs storage preparation on a database it
-// does not own (`entry.ts` boots only when both locks are held).
+// another copy already owns. Two windows may legitimately share one data
+// directory (a second installation, or an explicit data directory), so the
+// per-directory lock below records ownership instead of excluding: the
+// leader keeps the machine-wide resources, and host-core keeps every window
+// consistent by publishing each settings write through a shared sync row.
 export const instanceLockRoot = dataRoot ?? defaultDataDir;
 export const hasDataDirLock = (() => {
   if (!hasSingleInstanceLock) return false; // quitting via the lock above
@@ -81,19 +80,9 @@ export const hasDataDirLock = (() => {
   });
   if (claim.leader) return true;
   console.warn(
-    `[instance-guard] data directory already owned by pid ${claim.lock?.pid ?? "unknown"}: ${claim.path}`,
+    `[instance-guard] data directory already owned by pid ${claim.lock?.pid ?? "unknown"}: ${claim.path}; continuing as a follower`,
   );
-  const copy = catalogs[resolveLocale(app.getLocale())].instanceGuard;
-  dialog.showMessageBoxSync({
-    type: "error",
-    title: copy.title,
-    message: copy.message,
-    detail: copy.detail.replace("{{path}}", instanceLockRoot),
-    buttons: [copy.ok],
-    noLink: true,
-  });
-  app.exit(1);
-  return false;
+  return true;
 })();
 
 // Preserve the existing Chromium accessibility crash workaround before ready.
