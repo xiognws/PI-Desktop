@@ -1,4 +1,4 @@
-﻿use super::*;
+use super::*;
 
 #[test]
 fn recall_plan_quotes_indexable_terms_and_keeps_short_ones() {
@@ -40,7 +40,10 @@ fn recall_plan_splits_a_cjk_sentence_into_trigrams() {
     assert_eq!(plan.indexed[0], "上下文");
     assert_eq!(plan.indexed[1], "下文压");
     let expression = plan.match_expression();
-    assert!(expression.contains("\"上下文\" OR \"下文压\""), "{expression}");
+    assert!(
+        expression.contains("\"上下文\" OR \"下文压\""),
+        "{expression}"
+    );
     assert!(!expression.contains("AND"), "{expression}");
 }
 
@@ -516,6 +519,8 @@ fn recall_matches_a_cjk_sentence_against_a_stored_memory() {
     assert!(
         hits.iter().any(|hit| hit.memory.title == "上下文压缩策略"),
         "a CJK sentence that shares 上下文压缩 must recall the stored memory: {:?}",
-        hits.iter().map(|hit| hit.memory.title.as_str()).collect::<Vec<_>>()
+        hits.iter()
+            .map(|hit| hit.memory.title.as_str())
+            .collect::<Vec<_>>()
     );
 }

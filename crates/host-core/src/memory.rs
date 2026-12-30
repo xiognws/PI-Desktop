@@ -486,18 +486,17 @@ impl RecallPlan {
 /// are already reduced to trigrams.
 fn is_recall_stopword(term: &str) -> bool {
     const STOPWORDS: &[&str] = &[
-        "about", "after", "again", "all", "also", "and", "any", "are", "because", "been",
-        "before", "being", "but", "can", "could", "did", "does", "doing", "done", "for",
-        "from", "get", "got", "had", "has", "have", "help", "her", "here", "him", "his",
-        "how", "into", "its", "just", "like", "make", "may", "need", "not", "now", "our",
-        "out", "please", "should", "some", "than", "that", "the", "their", "them", "then",
-        "there", "these", "they", "this", "those", "use", "used", "using", "want", "was",
-        "were", "what", "when", "where", "which", "who", "why", "will", "with", "would",
-        "you", "your",
+        "about", "after", "again", "all", "also", "and", "any", "are", "because", "been", "before",
+        "being", "but", "can", "could", "did", "does", "doing", "done", "for", "from", "get",
+        "got", "had", "has", "have", "help", "her", "here", "him", "his", "how", "into", "its",
+        "just", "like", "make", "may", "need", "not", "now", "our", "out", "please", "should",
+        "some", "than", "that", "the", "their", "them", "then", "there", "these", "they", "this",
+        "those", "use", "used", "using", "want", "was", "were", "what", "when", "where", "which",
+        "who", "why", "will", "with", "would", "you", "your",
         // Two-letter words never reach the index, so dropping them only removes
         // `instr()` branches that would match almost every row.
-        "an", "as", "at", "be", "by", "do", "he", "if", "in", "is", "it", "me", "my",
-        "no", "of", "on", "or", "so", "to", "up", "us", "we",
+        "an", "as", "at", "be", "by", "do", "he", "if", "in", "is", "it", "me", "my", "no", "of",
+        "on", "or", "so", "to", "up", "us", "we",
     ];
     let lower = term.to_ascii_lowercase();
     STOPWORDS.contains(&lower.as_str())
