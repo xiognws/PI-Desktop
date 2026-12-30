@@ -6,6 +6,7 @@ import {
   BUILTIN_MIRROR_MARKER,
   builtinMirrorName,
   ensureStableBuiltinPluginsDir,
+  inheritsForeignEsmScope,
   isInsideTempDir,
 } from "./builtin-plugins";
 
@@ -51,6 +52,60 @@ describe("bundled plugin mirror", () => {
     });
 
     expect(result).toEqual({ dir: source, mirrored: false });
+  });
+
+  it("reports the ESM package scope a checkout's plugins inherit", () => {
+    const root = scratch("builtin-scope-");
+    const source = join(root, "apps", "desktop", "resources", "plugins");
+    mkdirSync(source, { recursive: true });
+    writeFileSync(join(root, "apps", "desktop", "package.json"), '{ "type": "module" }', "utf8");
+
+    expect(inheritsForeignEsmScope(source)).toBe(true);
+    expect(inheritsForeignEsmScope(join(root, "install", "resources", "plugins"))).toBe(false);
+  });
+
+  it("mirrors a checkout source so its plugins get a package scope of their own", () => {
+    const root = scratch("builtin-checkout-");
+    const source = join(root, "apps", "desktop", "resources", "plugins");
+    mkdirSync(join(source, "local.demo"), { recursive: true });
+    writeFileSync(join(root, "apps", "desktop", "package.json"), '{ "type": "module" }', "utf8");
+    writeFileSync(join(source, "local.demo", "main.js"), "module.exports = {};", "utf8");
+    const dataDir = join(root, "data");
+
+    const result = ensureStableBuiltinPluginsDir({
+      source,
+      dataDir,
+      version: "1.2.0",
+      temp: join(root, "temp"),
+    });
+
+    const expected = join(dataDir, "plugins", "builtin", "1.2.0");
+    expect(result).toEqual({ dir: expected, mirrored: true });
+    expect(readFileSync(join(expected, "local.demo", "main.js"), "utf8")).toBe("module.exports = {};");
+  });
+
+  it("re-mirrors a checkout once a plugin file changes", () => {
+    const root = scratch("builtin-checkout-edit-");
+    const source = join(root, "apps", "desktop", "resources", "plugins");
+    mkdirSync(join(source, "local.demo"), { recursive: true });
+    writeFileSync(join(root, "apps", "desktop", "package.json"), '{ "type": "module" }', "utf8");
+    const main = join(source, "local.demo", "main.js");
+    writeFileSync(main, "module.exports = { version: 1 };", "utf8");
+    const dataDir = join(root, "data");
+    const options = { source, dataDir, version: "1.2.0", temp: join(root, "temp") };
+    const mirrored = join(dataDir, "plugins", "builtin", "1.2.0");
+
+    ensureStableBuiltinPluginsDir(options);
+    expect(readFileSync(join(mirrored, "local.demo", "main.js"), "utf8")).toBe(
+      "module.exports = { version: 1 };",
+    );
+
+    // A checkout is edited in place; the mirror must not keep serving old code.
+    writeFileSync(main, "module.exports = { version: 2 };", "utf8");
+    ensureStableBuiltinPluginsDir(options);
+    expect(readFileSync(join(mirrored, "local.demo", "main.js"), "utf8")).toBe(
+      "module.exports = { version: 2 };",
+    );
   });
 
   it("mirrors a temporary source into the data directory and reuses it", () => {

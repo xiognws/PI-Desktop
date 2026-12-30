@@ -400,6 +400,16 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     applyForegroundCacheWarming,
     applyUpdatePreference: (preference) => updater.setPreference(preference),
     applyUpdateChannel: (channel) => void updater.setChannel(channel),
+    // A failure after the value is stored is reported, never thrown: rolling
+    // the write back in the renderer is what made a saved setting look like it
+    // needed a restart.
+    logWriteSideEffectFailure: (step, error) =>
+      logger.app("settings", "warn", "settings write side effect failed", {
+        data: {
+          step,
+          error: error instanceof Error ? error.message : String(error),
+        },
+      }),
     resolveEffectiveCommandShell,
     liveCallService,
   });

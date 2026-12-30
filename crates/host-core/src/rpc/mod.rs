@@ -414,6 +414,17 @@ pub async fn serve(state: Arc<Mutex<AppState>>) -> Result<()> {
             }
         })
     };
+    // Another window may own the same data directory; a settings write it makes
+    // is announced through the shared sync row so this window repaints from it.
+    let _settings_sync_task = crate::settings_sync::spawn_watcher(tx.clone(), {
+        let state = state.clone();
+        move || {
+            state
+                .try_lock()
+                .ok()
+                .and_then(|st| crate::settings_sync::read(&st.db))
+        }
+    });
     let (input_tx, mut input_rx) = mpsc::unbounded_channel::<StdinEvent>();
     let _stdin_reader = match spawn_stdin_reader(input_tx) {
         Ok(handle) => handle,
@@ -2470,6 +2481,12 @@ pub(crate) async fn handle_request(
             st.db
                 .set_setting("app", &settings)
                 .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?;
+            // Another window may own this data directory and its own host
+            // process; announcing the stored settings is what lets it repaint
+            // from the same value instead of the one it booted with.
+            if let Err(error) = crate::settings_sync::record(&st.db, &settings) {
+                tracing::warn!(error = %error, "settings sync record failed");
+            }
             if settings
                 .get("backgroundJobContinuationEnabled")
                 .and_then(Value::as_bool)

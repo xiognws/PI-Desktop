@@ -76,6 +76,7 @@ mod session_goals;
 mod session_search;
 mod session_worktrees;
 mod sessions;
+mod settings_sync;
 #[cfg(any(windows, test))]
 mod ssh_askpass;
 mod state;
