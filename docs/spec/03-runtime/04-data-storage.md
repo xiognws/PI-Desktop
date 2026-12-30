@@ -770,7 +770,7 @@ satisfy the index match and contain at least one of the short terms.
 
 Ranking, not filtering, decides relevance — `ORDER BY pinned DESC,
 bm25(memories_fts) ASC, use_count DESC, created_at DESC`, walking
-`mental_model → observation → raw` (ADR 0426) while the injected character
+`mental_model → observation → raw` while the injected character
 budget lasts. A row sharing one trigram with the message is therefore a
 candidate ranked below one sharing many. A scan path with no indexable term has
 no ranking signal and orders by recency and `use_count` alone.
@@ -2163,7 +2163,7 @@ limit, may exceed the targets. No cache eviction changes durable history.
   single-model behaviour with no backfill. Older binaries reject v47; restore
   the v46 backup to downgrade.
 - **Schema v48** adds the durable agent memory store (`memories` and its
-  `memories_fts` trigram index; ADR 0371) after a verified `pi.sqlite.v47.bak`.
+  `memories_fts` trigram index) after a verified `pi.sqlite.v47.bak`.
   Every statement is `IF NOT EXISTS`: a fresh database converges to the same
   shape, an adopted PiWorkspace profile keeps its live rows untouched, and the
   FTS index is rebuilt from the table so it stays consistent with the trigram
