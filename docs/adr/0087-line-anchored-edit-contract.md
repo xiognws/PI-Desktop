@@ -1,6 +1,6 @@
 # ADR 0087: Replace textual Edit matching with a line-anchored, tag-verified contract
 
-- Status: Implemented (phases 1–2; block ops, drift recovery, and boundary repair remain phased)
+- Status: Implemented (phases 1–2; block ops, drift recovery, and boundary repair remain phased); amended 2026-12-31 to record the legacy compatibility input
 - Date: 2026-08-15
 - Amends: D186, ADR 0069 §2 (`Read` output shape), ADR 0043 §1 (review keying)
 - Supersedes: the `old_string` / `new_string` `Edit` contract in
@@ -89,3 +89,17 @@ warning, and a no-op apply is an error.
   provenance but still leaves the model retyping code, the larger cost.
 - **Block resolution by brace counting or indentation.** Silently wrong on
   strings, comments, macros, JSX, and Markdown; declining beats usually right.
+## Amendment (2026-12-31): legacy compatibility input
+
+The "no compatibility shim" decision above was later narrowed in one place: a
+legacy `old_string` / `new_string` call without `tag` and `ops` is accepted as a
+compatibility input for older models that still send the textual shape
+(changelog: "Accept the legacy old_string/new_string tool shape that older
+models still send to Edit"). Host core lowers it to one line-anchored op via
+`legacy_replace_ops` (`crates/host-core/src/tools/mod.rs`), requires the text to
+match exactly once (`EDIT_LEGACY_MATCH_FAILED` otherwise), and runs the same
+tag, snapshot, review, and audit path as any other `Edit`. It is not a second
+contract and there is no mode switch; line-anchored `ops` remain the only
+first-class shape, matching the frozen policy summary and the legacy-input
+section of
+[18-line-anchored-edit-contract](../spec/03-runtime/18-line-anchored-edit-contract.md).
