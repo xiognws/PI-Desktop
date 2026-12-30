@@ -498,6 +498,7 @@ git history.
 | 0477 | [Auto-resume background work interrupted by a host restart](0477-auto-resume-background-work-after-restart.md) | Accepted |
 | 0478 | [Knowledge base lives in the host database, scoped by a column](0478-knowledge-base-in-host-database.md) | Accepted |
 | 0479 | [Project memory reads and writes the durable memory store](0479-project-memory-reads-durable-memory-store.md) | Accepted |
+| 0480 | [Parent-side delegation budget audit](0480-parent-side-delegation-budget-audit.md) | Accepted |
 | theme-authoring-preview | [Isolated theme authoring and time-limited trials](theme-authoring-preview.md) | Proposed |
 | plugin-composer-reference | [Append references in the live composer](plugin-composer-reference.md) | Proposed |
 | plugin-panel-capture | [Capture a plugin surface](plugin-panel-capture.md) | Proposed |
