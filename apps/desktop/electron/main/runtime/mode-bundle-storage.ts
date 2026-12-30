@@ -424,14 +424,6 @@ export async function writeModeBundle(
   await unlinkChecked(legacy);
 }
 
-export async function writeLegacyMode(modeDir: string, source: string, allowExisting: boolean): Promise<void> {
-  const manifest = await inspectTarget(modeDir, MODE_BUNDLE_FILE);
-  if (manifest.before) throw invalid("mode.yaml already defines this mode; edit the bundle instead");
-  const legacy = await inspectTarget(modeDir, MODE_DOCUMENT_FILE);
-  if (legacy.before && !allowExisting) throw invalid("the directory already has a mode document");
-  await writeModeFile(legacy, source);
-}
-
 async function requiredFile(modeDir: string, reference: string, maxBytes: number): Promise<{ bytes: Buffer; info: Stats }> {
   const path = referencePath(modeDir, reference);
   try {

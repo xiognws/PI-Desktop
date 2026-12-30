@@ -19,6 +19,8 @@ const {
   wantsVisionRetry,
 } = await import("../main/image-prompt.ts");
 
+const { localOcrBlock } = await import("@pi-desktop/agent-runtime");
+
 const image = (extra = {}) => ({
   path: "C:/tmp/shot.png",
   name: "shot.png",
@@ -42,7 +44,8 @@ test("image bytes become OCR text and the image block is removed", async () => {
   assert.equal(result.visionRetry, false);
   assert.equal(result.params.supportsVision, false);
   assert.deepEqual(result.params.attachments, []);
-  assert.match(result.params.content, /Local OCR: shot\.png/);
+  assert.match(result.params.content, /\[Local OCR BEGIN shot\.png\]/);
+  assert.match(result.params.content, /\[Local OCR END shot\.png\]/);
   assert.match(result.params.content, /PI-Desktop-main/);
   assert.doesNotMatch(result.params.content, /@C:\/tmp\/shot\.png/);
 });
@@ -56,7 +59,10 @@ test("an inline @path token is replaced in place", async () => {
     },
     async () => ({ text: "按钮文字" }),
   );
-  assert.equal(result.params.content, "看 [Local OCR: shot.png]\n按钮文字 这里");
+  assert.equal(
+    result.params.content,
+    "看 [Local OCR BEGIN shot.png]\n按钮文字\n[Local OCR END shot.png] 这里",
+  );
   assert.equal(result.params.supportsVision, false);
 });
 
@@ -65,7 +71,25 @@ test("a trailing image is appended after the user's words", async () => {
     { content: "这是什么", attachments: [image()] },
     async () => ({ text: "允许编辑" }),
   );
-  assert.equal(result.params.content, "这是什么\n\n[Local OCR: shot.png]\n允许编辑");
+  assert.equal(
+    result.params.content,
+    "这是什么\n\n[Local OCR BEGIN shot.png]\n允许编辑\n[Local OCR END shot.png]",
+  );
+});
+
+test("the prompt path emits the runtime block marker verbatim", async () => {
+  // The BEGIN/END wording belongs to one producer, localOcrBlock; the prompt
+  // path must carry it through unchanged instead of restating a second format.
+  const result = await prepareImagePrompt(
+    { content: "看图", attachments: [image()] },
+    async () => ({ text: "允许编辑" }),
+  );
+  assert.equal(
+    result.params.content,
+    `看图
+
+${localOcrBlock("shot.png", "允许编辑")}`,
+  );
 });
 
 test("an engine failure keeps the original image attachment", async () => {
@@ -136,7 +160,7 @@ test("a non-vision image is still read locally and its chip is dropped", async (
   assert.equal(result.failedCount, 0);
   assert.equal(
     result.content,
-    "是这个错\n\n[Local OCR: shot.png]\nTypeError: x is undefined",
+    "是这个错\n\n[Local OCR BEGIN shot.png]\nTypeError: x is undefined\n[Local OCR END shot.png]",
   );
   assert.deepEqual(result.visibleAttachments, [fileAttachment]);
 });

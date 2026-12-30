@@ -42,7 +42,6 @@ import {
   type ModeDocumentValidation,
 } from "@pi-desktop/shared";
 import {
-  copyModeBundle,
   inspectModeDirectory,
   modeSkillsDirectory,
   readLegacyModeTemplates,
@@ -50,8 +49,6 @@ import {
   readModeBundleFile,
   readUserModeBundle,
   removeModeFiles,
-  writeLegacyMode,
-  writeModeBundle,
 } from "./mode-bundle-storage";
 
 export const MODE_DOCUMENT_NAME = MODE_DOCUMENT_FILE;
@@ -320,13 +317,7 @@ export function createModeCatalogService(options: {
     },
     validate,
     readBundle,
-    /**
-     * Write a document.
-     *
-     * A YAML source is written as a bundle through `writeBundle`, so a caller
-     * that only edits `mode.yaml` cannot accidentally erase the documents it
-     * references. A Markdown source keeps the legacy behaviour exactly.
-     */
+    /** Retired with `~/.pi/modes/`; the channel fails closed (D4). */
     async write(_id: string, _source: string): Promise<ModeCatalog> {
       throw modeError("MODES_RETIRED", "Custom modes and ~/.pi/modes/ overrides are retired. Use Session Expert plugins instead.");
     },
@@ -344,48 +335,6 @@ export function createModeCatalogService(options: {
       throw modeError("MODES_RETIRED", "Custom modes and ~/.pi/modes/ overrides are retired.");
     },
   };
-
-  /**
-   * Write a whole bundle: `mode.yaml` plus the prompt and the private agent
-   * documents it references. Nothing is written unless every reference stays
-   * inside the mode directory and every document the map names is supplied;
-   * `writeModeBundle` enforces both before it touches the disk.
-   */
-  async function writeBundle(
-    id: string,
-    contents: { source: string; prompt: string; agents: Record<string, string> },
-  ): Promise<ModeCatalog> {
-    assertWritableId(id);
-    const { modeDir, occupiedBy, known } = await locate(id, true);
-    if (occupiedBy !== undefined) {
-      throw modeError(
-        "MODE_DEFINITION_INVALID",
-        `the directory "${basename(modeDir)}" already holds the mode "${occupiedBy}"`,
-      );
-    }
-    await writeModeBundle(modeDir, contents, known);
-    options.logger?.app("settings", "info", "mode bundle saved", { data: { id } });
-    return refresh();
-  }
-
-  /** Duplicate the bundle and its scoped skills, leaving unrelated files in place. */
-  async function copy(fromId: string, toId: string): Promise<ModeCatalog> {
-    assertWritableId(fromId);
-    assertWritableId(toId);
-    if (fromId === toId) throw modeError("MODE_ID_INVALID", "a mode cannot be copied onto itself");
-    if (isBuiltinId(toId)) {
-      throw modeError("MODE_ID_INVALID", `"${toId}" is a builtin mode id; choose another name`);
-    }
-    const from = await locate(fromId, true);
-    if (!from.known) throw modeError("MODE_NOT_FOUND", `Mode "${fromId}" does not exist`);
-    const to = await locate(toId, false);
-    if (to.occupiedBy !== undefined) {
-      throw modeError("MODE_DEFINITION_INVALID", `the directory "${basename(to.modeDir)}" already holds the mode "${to.occupiedBy}"`);
-    }
-    await copyModeBundle(from.modeDir, to.modeDir);
-    options.logger?.app("settings", "info", "mode bundle copied", { data: { from: fromId, to: toId } });
-    return refresh();
-  }
 
   /** `skills/` of a mode, so settings can open it in the file manager. */
   async function skillsDirectory(id: string, create = false): Promise<string> {
