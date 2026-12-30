@@ -4,7 +4,9 @@ import {
   admitWithRetainedTailLadder,
   checkpointRapidRefillStreak,
   CompactionCircuitBreaker,
+  COMPACTION_FAILURE_PROBE_MS,
   COMPACTION_PAUSED_MESSAGES,
+  COMPACTION_PROVIDER_RETRY_MS,
   nextRapidRefillStreak,
   retainedTailBudgetLadder,
 } from "./compaction-admission.js";
@@ -142,5 +144,64 @@ describe("CompactionCircuitBreaker", () => {
     breaker.recordFailure("manual", "B");
     expect(breaker.check({ ...refill, rapidRefillStreak: 0, bindingKey: "B" })).toEqual({ ok: true });
     expect(breaker.check({ ...refill, rapidRefillStreak: 0, bindingKey: "A" })).toEqual({ ok: true });
+  });
+
+  it("waits out provider failures instead of counting them as compaction failures", () => {
+    const breaker = new CompactionCircuitBreaker();
+    const first = { ...refill, rapidRefillStreak: 0 };
+    // One outage produced these three attempts; none of them says the
+    // transcript cannot be compacted.
+    for (let i = 0; i < 5; i += 1) breaker.recordFailure("threshold", "A", "provider", 1_000);
+    expect(breaker.check({ ...first, now: 1_000 + 30_000 })).toEqual({
+      ok: false,
+      kind: "provider",
+      message: COMPACTION_PAUSED_MESSAGES.provider,
+    });
+    // The hold expires on its own: no prompt and no manual run needed.
+    expect(breaker.check({ ...first, now: 1_000 + COMPACTION_PROVIDER_RETRY_MS })).toEqual({ ok: true });
+    // The streak was never armed, so a later content failure does not pause it.
+    breaker.recordFailure("threshold", "A", "content", 2_000_000);
+    expect(breaker.check({ ...first, now: 2_000_000 })).toEqual({ ok: true });
+  });
+
+  it("lets one probe through per failure probe window", () => {
+    const breaker = new CompactionCircuitBreaker();
+    const first = { ...refill, rapidRefillStreak: 0 };
+    for (let i = 0; i < 3; i += 1) breaker.recordFailure("threshold", "A", "content", 1_000);
+    expect(breaker.check({ ...first, now: 1_000 + COMPACTION_FAILURE_PROBE_MS - 1 })).toMatchObject({
+      ok: false,
+      kind: "failures",
+    });
+    // One attempt per window, so a still-broken transcript does not retry on
+    // every model request.
+    const probeAt = 1_000 + COMPACTION_FAILURE_PROBE_MS;
+    expect(breaker.check({ ...first, now: probeAt })).toEqual({ ok: true });
+    expect(breaker.check({ ...first, now: probeAt })).toMatchObject({ ok: false, kind: "failures" });
+    // A failing probe re-arms the window; a succeeding one clears the streak.
+    breaker.recordFailure("threshold", "A", "content", probeAt);
+    expect(breaker.check({ ...first, now: probeAt + COMPACTION_FAILURE_PROBE_MS - 1 })).toMatchObject({
+      ok: false,
+      kind: "failures",
+    });
+    breaker.recordSuccess();
+    expect(breaker.check({ ...first, now: probeAt })).toEqual({ ok: true });
+  });
+
+  it("keeps automatic compaction usable after an upstream outage ends", () => {
+    // Replays the reported incident: one exhausted provider pool aborted every
+    // attempt. The first failure holds the rest of that burst back instead of
+    // counting it, so the breaker reopens on its own once the provider is back.
+    const breaker = new CompactionCircuitBreaker();
+    const first = { ...refill, rapidRefillStreak: 0 };
+    let now = 1_000;
+    expect(breaker.check({ ...first, now })).toEqual({ ok: true });
+    breaker.recordFailure("threshold", "A", "provider", now);
+    for (let i = 0; i < 2; i += 1) {
+      now += 400;
+      expect(breaker.check({ ...first, now })).toMatchObject({ ok: false, kind: "provider" });
+    }
+    // No manual run and no restart: the first attempt after the hold goes through.
+    now += COMPACTION_PROVIDER_RETRY_MS;
+    expect(breaker.check({ ...first, now })).toEqual({ ok: true });
   });
 });
