@@ -75,8 +75,8 @@ describe("mode-specific system prompts", () => {
     expect(TURN_SUMMARY_FORMAT_PROMPT).toContain("风险与待定/Risks and open decisions");
     expect(TURN_SUMMARY_FORMAT_PROMPT).toContain("下一步建议/Next steps");
     expect(TURN_SUMMARY_FORMAT_PROMPT).toContain("Once per turn, after the last tool call");
-    expect(TURN_SUMMARY_FORMAT_PROMPT).toContain("a progress note is one plain sentence");
-    expect(TURN_SUMMARY_FORMAT_PROMPT).toContain("not the turn's end");
+    expect(TURN_SUMMARY_FORMAT_PROMPT).toContain("between tool calls use one plain sentence");
+    expect(TURN_SUMMARY_FORMAT_PROMPT).toContain("still runs the turn has not ended");
   });
 
   it("keeps the summary out of every per-mode prompt so it lands exactly once", () => {

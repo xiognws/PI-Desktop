@@ -48,7 +48,7 @@ export const GOAL_WORK_STAGE_PROMPT = [
  * folds away.
  */
 export const TURN_SUMMARY_FORMAT_PROMPT =
-  "Once per turn, after the last tool call, close with one summary: six `##` headings in the user's language, in order: 问题是什么/What was asked, 结论/Result, 改动/Changes, 验证/Verification, 风险与待定/Risks and open decisions, 下一步建议/Next steps — saying what happened, even if nothing changed or ran; invent no result; between tool calls a progress note is one plain sentence, no heading, list or emphasis — that is for this closing summary only; a background wait is not the turn's end.";
+  "Once per turn, after the last tool call, close with one summary: six `##` headings in the user's language, in order: 问题是什么/What was asked, 结论/Result, 改动/Changes, 验证/Verification, 风险与待定/Risks and open decisions, 下一步建议/Next steps — saying what happened, even if nothing changed or ran; invent nothing; between tool calls use one plain sentence, no heading, list or emphasis (those belong here); while a background job or subagent still runs the turn has not ended — wait for it, then summarise once.";
 
 export const PTC_MODE_SYSTEM_PROMPT = [
   "You are in PTC (Programmatic Tool Calling) mode. Use codemode for ALL ordinary tasks, never call task tools directly. The session's Agent permissions and approvals still apply to each call.",

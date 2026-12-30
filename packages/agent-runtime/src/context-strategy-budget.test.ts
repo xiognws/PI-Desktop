@@ -110,7 +110,7 @@ describe("maxTokens invariance and dynamic output budget (#3114 AC §4)", () => 
     // 64K window, 32K maxTokens: send ~38K tokens of real text (+ ~5K system/tools = ~43K < 48K PI-Desktop trigger).
     // Remaining context is ~21K, so wire max_tokens must dynamically shrink below 32K and
     // keep input + output safely under 64K across retry and tool continuation.
-    const largeUserPrompt = "module specification details ".repeat(4_500);
+    const largeUserPrompt = "module specification details ".repeat(4_300);
     let turnAttempt = 0;
     const f = await createRuntimeFixture({
       contextWindow: 64_000,

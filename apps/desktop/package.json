@@ -252,7 +252,18 @@
         },
         {
           "from": "resources/minigit",
-          "to": "minigit"
+          "to": "minigit",
+          "filter": [
+            "**/*",
+            "!usr/bin/vim.exe",
+            "!usr/bin/vimdiff.exe",
+            "!usr/bin/view.exe",
+            "!usr/bin/rvim.exe",
+            "!usr/bin/rview.exe",
+            "!usr/bin/ex.exe",
+            "!usr/bin/vimtutor",
+            "!usr/bin/mintty.exe"
+          ]
         },
         {
           "from": "../../target/release/pi-autotest.exe",

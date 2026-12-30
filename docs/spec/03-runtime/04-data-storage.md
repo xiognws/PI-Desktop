@@ -1,4 +1,4 @@
-# 04. Data Storage (Schema v46)
+# 04. Data Storage (Schema v52)
 
 The Shared TypeScript schema version mirrors the current Rust storage version.
 Changing the storage schema does not by itself change the IPC protocol version.
@@ -741,6 +741,41 @@ CREATE TABLE projects (
   these rows are never pinned so they cannot consume the global pinned budget.
   The runtime labels the text as user-provided context so it cannot become a
   replacement for safety, tool, or collaboration rules.
+
+
+### 4.2a memories recall matching
+
+`memories_fts` is an FTS5 index over `(title, body, tags)` using the `trigram`
+tokenizer. The tokenizer is what makes CJK searchable at all: `unicode61` treats
+a whitespace-free CJK run as a single token. Recall (`memory/store.rs`) builds
+its `MATCH` expression from the turn's query through `RecallPlan::parse`
+(`memory.rs`).
+
+That query is the user's whole message, so the plan must tolerate partial
+overlap. Its terms are OR-ed, never AND-ed:
+
+- **CJK** — a whitespace-delimited token containing CJK is a sentence, not a
+  word, and the sentence itself is a phrase no memory repeats verbatim. It
+  contributes its overlapping `TRIGRAM_MIN_CHARS`-character windows
+  (`上下文压缩` → `上下文`, `下文压`, `文压缩`), capped at `MAX_RECALL_TERMS`.
+- **Latin** — whitespace-delimited words of at least `TRIGRAM_MIN_CHARS`
+  characters, minus `is_recall_stopword` entries, so `how`, `the`, and `use`
+  never consume the term budget.
+- **Below the trigram floor** — such a term cannot be a `MATCH` term at all;
+  FTS5 answers with an empty result rather than an error. These terms narrow
+  with `instr()` on `title` and `body` instead.
+
+The groups combine as `(FTS expression) AND (short OR short …)`: a row must
+satisfy the index match and contain at least one of the short terms.
+
+Ranking, not filtering, decides relevance — `ORDER BY pinned DESC,
+bm25(memories_fts) ASC, use_count DESC, created_at DESC`, walking
+`mental_model → observation → raw` while the injected character
+budget lasts. A row sharing one trigram with the message is therefore a
+candidate ranked below one sharing many. A scan path with no indexable term has
+no ranking signal and orders by recency and `use_count` alone.
+
+Pinned rows bypass matching entirely and are always injected.
 
 ### 4.3 providers
 
@@ -2120,6 +2155,51 @@ limit, may exceed the targets. No cache eviction changes durable history.
   `session_goal_state`. The v45 backup precedes the additive migration,
   which assigns an ID to each existing timed Goal without changing its
   deadline, revision or carrying run. Older binaries reject v46.
+- **Schema v47** adds nullable `sessions.smart_mode_json` (§ Smart Mode) after
+  a verified `pi.sqlite.v46.bak`. It stores a snapshot of the session's
+  per-turn model pair and routing policy, copied from the app-level template:
+  later template edits do not rewrite sessions that already ran on the old
+  pair. `NULL` is the whole meaning of "off", so every existing session keeps
+  single-model behaviour with no backfill. Older binaries reject v47; restore
+  the v46 backup to downgrade.
+- **Schema v48** adds the durable agent memory store (`memories` and its
+  `memories_fts` trigram index) after a verified `pi.sqlite.v47.bak`.
+  Every statement is `IF NOT EXISTS`: a fresh database converges to the same
+  shape, an adopted PiWorkspace profile keeps its live rows untouched, and the
+  FTS index is rebuilt from the table so it stays consistent with the trigram
+  tokenizer. No existing table, column, or row is deleted or rewritten. Older
+  binaries reject v48; restore the v47 backup to downgrade.
+- **Schema v49** retires the inherited Windows PowerShell default
+  (`defaultCommandShell = "windows-powershell"`, ADR 0456) after a verified
+  `pi.sqlite.v48.bak`. No table changes shape: if the persisted `app.app`
+  settings JSON holds exactly that value, it is replaced with the platform
+  default (Git Bash on Windows, `bash` elsewhere); all other stored choices
+  and settings are untouched. The step runs once at the version gate, so a
+  later user choice is honoured on every subsequent launch. Older binaries
+  reject v49; restore the v48 backup to downgrade.
+- **Schema v50** creates the knowledge base tables after a verified
+  `pi.sqlite.v49.bak`. Every knowledge table carries a `project_id` column;
+  personal knowledge uses a reserved key and project scopes use the project's
+  own id, so one database and one backup path serve all scopes. All statements
+  are `IF NOT EXISTS` and additive only: no existing table, column, or row is
+  touched, and a database whose knowledge tables were already bootstrapped
+  converges instead of failing. Older binaries reject v50; restore the v49
+  backup to downgrade.
+- **Schema v51** imports legacy `kv/projectMemory` entries into the durable
+  memory store after a verified `pi.sqlite.v50.bak`. Each normalized project
+  key with no existing owned `memories` rows is converted into `memories`
+  entries with `scope = 'project'` and `source = 'user'`, preserving both the
+  single-blob and `entries-v1` formats. A project that already owns memory
+  rows and unparseable or non-normalizable keys are skipped, and the source
+  `kv` rows are kept unread rather than deleted, so a downgrade still finds
+  the last state it wrote. Older binaries reject v51; restore the v50 backup
+  to downgrade.
+- **Schema v52** adds nullable `models.reported_credits` after a verified
+  `pi.sqlite.v51.bak`. It stores the provider-reported credit multiplier text
+  verbatim (for example `"x0.29 credits"`) without normalization; existing
+  model rows keep `NULL` because an unknown multiplier is not the same as a
+  zero-rated one. Older binaries reject v52; restore the v51 backup to
+  downgrade.
 - **Schema v14 is additive.** It adds nullable `sessions.deleted_at`, the
   partial deletion index, and `session_import_origins`. Existing sessions stay
   active and have no origin rows. The migration runs in the same guarded

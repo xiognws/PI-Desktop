@@ -71,6 +71,11 @@ import {
   taskMessageSnapshot,
 } from "./delegation-message.js";
 import { safeDelegationFailure, terminalDelegationResult } from "./delegation-report.js";
+import {
+  DELEGATION_SWEEP_INTERVAL_MS,
+  delegationBudgetReport,
+  type DelegationBudgetReport,
+} from "./subagent-budget.js";
 import type { DelegationRetryGate } from "./delegation-retry.js";
 import { composeDelegateBrief, delegationUserPrompt, literalDelegationUserPrompt, readDelegationUserPrompt, validateUserRequest, type DelegationUserPrompt } from "./delegation-brief.js";
 import { DelegationInbox, MAX_DELEGATE_INSTRUCTION_CHARS, type QueuedInstruction } from "./delegation-instructions.js";
@@ -1979,6 +1984,10 @@ export class DesktopAgentRuntime {
   private readonly transcriptHistory: UiMessage[];
   private archivedHistory = false;
   private archivedTaskIndexLoaded = false;
+  /** Parent sweep timer (ADR 0480): audits running delegations once a minute
+   * and terminates any that passed the hard ceiling. Armed lazily on the first
+   * Task start, disarmed as soon as nothing is running. */
+  private delegationSweepTimer?: ReturnType<typeof setInterval>;
   private archiveIndexLoad?: Promise<void>;
   /** Row ids already in `transcriptHistory` from live delegate events, so a
    * retried stream appends once. */
@@ -3365,6 +3374,7 @@ This session runs a Smart-mode model pair, and this turn is the orchestrating ha
 No recursive delegation, duplicate work, or agent debates.
 If the user names an expert, use that exact role. Copy only the user's exact relevant words into Task.userRequest; put your additions in Task.task. Do not substitute a role or add conflicting instructions. If the role is unavailable or the relevant text is unclear, tell the user or ask for clarification.
 Allow at most one optional review pass unless the user requests more. Fix and retest concrete, in-scope defects without restarting broad reviews.
+When delegating, specify the objective, scope, and acceptance criteria. Verify results against the user's request before reporting completion.
 Do not invent objections or turn speculative risks into blockers. Stop when the requested work is complete and relevant checks pass, or report a genuine blocker.`
             : this.smartTurn?.tier === "sub"
               ? `## Delegation
@@ -6496,6 +6506,9 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
         });
         this.delegations.set(delegationId, record);
         this.subagentScheduler.recordStarted(this.sessionId, record);
+        // Arm the parent sweep alongside the delegation it now has to watch
+        // (ADR 0480). Idempotent, so concurrent Task starts share one timer.
+        this.armDelegationSweep();
 
         let runPromise: Promise<SubagentRunResult>;
         try {
@@ -6702,6 +6715,44 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     return [...this.delegations.values()].filter(
       (record) => record.status === "running",
     );
+  }
+
+  /**
+   * Parent-side budget audit (ADR 0480). Runs on the sweep cadence (and is
+   * callable directly), reports every running delegation's spend, and aborts
+   * any that passed the hard ceiling. A delegate that outlived its budget must
+   * not depend on its own watchdog timer to be noticed.
+   */
+  auditRunningDelegations(now = Date.now()): DelegationBudgetReport[] {
+    const targets = this.runningDelegations();
+    if (!targets.length) {
+      this.stopDelegationSweep();
+      return [];
+    }
+    const reports = targets.map((record) => delegationBudgetReport(record, now));
+    for (let index = 0; index < targets.length; index += 1) {
+      if (reports[index]?.overHardCeiling) targets[index]?.abort();
+    }
+    return reports;
+  }
+
+  /** Arm the parent sweep once; repeated calls never add a second timer. */
+  private armDelegationSweep(): void {
+    if (this.delegationSweepTimer) return;
+    this.delegationSweepTimer = setInterval(() => {
+      try {
+        this.auditRunningDelegations();
+      } catch {
+        // The sweep must never take the runtime down; the next tick retries.
+      }
+    }, DELEGATION_SWEEP_INTERVAL_MS);
+    this.delegationSweepTimer.unref?.();
+  }
+
+  private stopDelegationSweep(): void {
+    if (!this.delegationSweepTimer) return;
+    clearInterval(this.delegationSweepTimer);
+    this.delegationSweepTimer = undefined;
   }
 
   /** Abort every running delegation (dispose / Stop All / mode drop). */
@@ -10480,6 +10531,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     if (this.disposed) return;
     this.invalidateCacheWarming();
     this.modelSwitch.clear();
+    this.stopDelegationSweep();
     const runner = this.extensionRunner;
     this.extensionRunner = undefined;
     const closingExtensions = runner?.dispose();
