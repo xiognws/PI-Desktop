@@ -74,9 +74,9 @@ describe("mode-specific system prompts", () => {
     expect(TURN_SUMMARY_FORMAT_PROMPT).toContain("验证/Verification");
     expect(TURN_SUMMARY_FORMAT_PROMPT).toContain("风险与待定/Risks and open decisions");
     expect(TURN_SUMMARY_FORMAT_PROMPT).toContain("下一步建议/Next steps");
-    expect(TURN_SUMMARY_FORMAT_PROMPT).toContain("only once the user's request is settled");
-    expect(TURN_SUMMARY_FORMAT_PROMPT).toContain("not while a command, background job or subagent runs");
-    expect(TURN_SUMMARY_FORMAT_PROMPT).toContain("nor because the host asks you to yield");
+    // The when — request settled versus a yield point — is runtime state, not
+    // wording, so the text carries the shape only.
+    expect(TURN_SUMMARY_FORMAT_PROMPT).not.toMatch(/\byield\b|\bturn\b/i);
   });
 
   it("keeps the summary out of every per-mode prompt so it lands exactly once", () => {
