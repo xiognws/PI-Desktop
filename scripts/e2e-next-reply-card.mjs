@@ -23,6 +23,7 @@ import { connectControl, connectRenderer } from "../apps/desktop/test/e2e/plugin
 import { startStubModel } from "../apps/desktop/test/e2e/plugin-ui-slots/stub-model.mjs";
 import { assertDesktopBuild, pluginWindowArgs, repositoryRoot, resolveElectronBinary } from "./e2e/boot.mjs";
 import { Host, resolveHostBinary } from "./e2e/host.mjs";
+import { bundledPluginsDir, enableBundledPlugin } from "./e2e/bundled-plugins.mjs";
 
 const root = repositoryRoot();
 const configuredRoot = process.env.E2E_ROOT?.trim();
@@ -31,8 +32,6 @@ const dataRoot = join(runRoot, "root");
 const dataDir = join(dataRoot, "data");
 const homeDir = join(runRoot, "home");
 
-/** The plugins this build ships; host-core reconciles bundled rows against it. */
-const builtinPluginsDir = join(root, "apps", "desktop", "resources", "plugins");
 const keepArtifacts = process.env.E2E_KEEP_ARTIFACTS === "1";
 const debug = process.env.DEBUG_E2E === "1";
 const configuredTimeout = Number(process.env.E2E_TIMEOUT_MS || 240_000);
@@ -169,7 +168,7 @@ async function seed({ hostBin, stubPort }) {
   writeFileSync(join(project, "README.md"), "next-step card E2E project\n");
   // host-core only knows the bundled plugins a launch tells it about.
   const host = new Host(hostBin, dataDir, {
-    env: { PI_DESKTOP_BUILTIN_PLUGINS_DIR: builtinPluginsDir },
+    env: { PI_DESKTOP_BUILTIN_PLUGINS_DIR: bundledPluginsDir(root) },
   });
   await host.start();
   try {
@@ -185,15 +184,15 @@ async function seed({ hostBin, stubPort }) {
     });
     const providerId = created.provider?.id ?? created.id;
     await host.call("settings.set", { defaultProviderId: providerId, defaultModelId: "stub-1", defaultMode: "agent" });
-    // A bundled plugin is turned on through the registry row host-core
-    // reconciles against the directory this build ships — the same row a user
-    // enables in Settings. Granting the manifest's permissions and enabling it
-    // lets the card load through the ordinary bundled path, with no dev copy.
-    await host.call("plugins.grantPermissions", {
-      id: "local.next-reply",
-      permissions: ["agent.complete", "composer.suggest", "models.list", "renderer.extension"],
-    });
-    await host.call("plugins.enable", { id: "local.next-reply" });
+    // A bundled plugin is a row host-core reconciles from the directory this
+    // build ships: the same row a user enables in Settings. Turning it on that
+    // way keeps the card on the ordinary bundled path, with no dev copy.
+    await enableBundledPlugin(host, "local.next-reply", [
+      "agent.complete",
+      "composer.suggest",
+      "models.list",
+      "renderer.extension",
+    ]);
     return { project: realpathSync(project) };
   } finally {
     await host.stop();

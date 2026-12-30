@@ -132,6 +132,7 @@
     "test:e2e:trusted-extensions": "node scripts/e2e-trusted-extensions.mjs",
     "test:e2e:plugin-ui-slots": "node scripts/e2e-plugin-ui-slots.mjs",
     "test:e2e:next-reply-card": "node scripts/e2e-next-reply-card.mjs",
+    "test:e2e:bundled-plugins": "node scripts/e2e-bundled-plugins-boot.mjs",
     "test:e2e:plugin-slot-history": "node scripts/e2e-plugin-slot-history.mjs",
     "test:e2e:file-manager-theme": "node --test apps/desktop/test/file-manager-theme-user-path.e2e.mjs",
     "test:e2e:file-manager-directory": "node --test apps/desktop/test/file-manager-directory-location-user-path.e2e.mjs",
