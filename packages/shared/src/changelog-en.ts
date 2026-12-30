@@ -2,6 +2,21 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const enEntries: ChangelogEntry[] = [
   {
+    version: "0.25.4",
+    highlights: [
+      "Reach a session from your phone: pair the app by QR over an encrypted channel, and each paired device gets its own access level.",
+      "A pi-host can be reached directly and carries attachments over the pair channel; a local project's session can be quoted into a remote request.",
+      "The knowledge base gets its own page: sessions search it as well as write to it, a correction supersedes the old record, and passing script runs leave exemplars.",
+      "The AutoTest workbench becomes a top-level sidebar page, shipped as a bundled plugin with workflow runs and run controls.",
+      "Every turn closes with the same six-section summary in every mode, and a section the model leaves out is named instead of silently dropped.",
+      "Subagents preview private skill imports in the role editor, authorize each load for one live delegation, and a session can run up to 64 delegates.",
+      "Plugins gain unified editor layouts, live placement and authoring APIs, isolated headless agent runs, and one tracked source for the bundled set with GitHub download proxying.",
+      "Project memory reads and writes the durable memory store, so the memory pane and a project's facts are one system.",
+      "The agent is told which operating system hosts the tools and which directory is the project root.",
+      "Hardware acceleration can be turned off in settings, and the session list shows update times down to the minute.",
+    ],
+  },
+  {
     version: "0.25.3",
     date: "2026-12-24",
     highlights: [

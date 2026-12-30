@@ -62,7 +62,10 @@ if (requested && !isPrereleasePreview && currentVersion !== requested) {
 // carry their own manifest and integrity checks, so the product release
 // surface says nothing about them. scripts/release.mjs applies the same
 // list; keep the two in sync.
-const VERSION_INDEPENDENT_PACKAGES = new Set(["@pi-desktop/python-runtime"]);
+const VERSION_INDEPENDENT_PACKAGES = new Set([
+  "@pi-desktop/python-runtime",
+  "@pi-desktop/autotest-framework",
+]);
 
 // 1. Version surfaces.
 const packageFiles = ["package.json", "docs/package.json"];

@@ -118,12 +118,15 @@ Surfaces in scope:
 | `packages/shared/src/protocol.ts` `APP_VERSION` | Same version |
 | `README.md`, `README.zh-CN.md` | Status section states the current `<major>.<minor>.x` release line; toolchain, command, and roadmap claims still true |
 
-Self-versioned package: `@pi-desktop/python-runtime` is outside the product
-version-surface gate and is never rewritten by `scripts/release.mjs`. It names a
+Self-versioned packages: `@pi-desktop/python-runtime` and
+`@pi-desktop/autotest-framework` are outside the product version-surface gate
+and are never rewritten by `scripts/release.mjs`. `python-runtime` names a
 CPython tree with a pinned wheel set and carries its own version (`3.12.13`);
-`scripts/release.mjs` and `scripts/check-release-docs.mjs` both skip it through
-`VERSION_INDEPENDENT_PACKAGES`. Artifact consistency is guaranteed by its own
-bundle/verify tooling, not by this gate.
+`autotest-framework` ships the Python test framework the AutoTest capability
+runs on and is released on its own schedule (`0.1.0`). Both
+`scripts/release.mjs` and `scripts/check-release-docs.mjs` skip them through
+`VERSION_INDEPENDENT_PACKAGES`. Artifact consistency is guaranteed by each
+package's own bundle/verify tooling, not by this gate.
 
 Blocking steps:
 
