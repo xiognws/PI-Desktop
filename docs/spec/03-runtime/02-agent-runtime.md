@@ -1954,10 +1954,15 @@ system prompt carries the `turnSummary` section only while this session owns no
 running work: no background command waiting for delivery and no running
 delegation. At a yield point — a detached command, a background job or a subagent
 still running — the section is withheld, so the message that lets the turn end is
-one plain progress sentence with no `##`, no bold and no list. The section returns
+one plain progress sentence with no `##`, no bold and no list. Between foreground
+tool calls the section stays present while the request is not closing, so the same
+text also carries the mid-turn note rule: a progress note there is one plain
+sentence with no markdown and never a verbatim repeat of an earlier note — it
+states what changed or what is pending. The section returns
 by itself at the next provider request after that work lands, so the request
 closes with the summary exactly once. `TURN_SUMMARY_FORMAT_PROMPT` therefore
-describes the shape only; how it is worded never changes when a summary appears.
+describes the closing shape and the note rule only; how it is worded never changes
+when a summary appears.
 The renderer does not verify the shape or add missing sections; the summary is the
 model's alone.
 

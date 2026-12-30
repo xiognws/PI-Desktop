@@ -74,6 +74,8 @@ describe("mode-specific system prompts", () => {
     expect(TURN_SUMMARY_FORMAT_PROMPT).toContain("验证/Verification");
     expect(TURN_SUMMARY_FORMAT_PROMPT).toContain("风险与待定/Risks and open decisions");
     expect(TURN_SUMMARY_FORMAT_PROMPT).toContain("下一步建议/Next steps");
+    expect(TURN_SUMMARY_FORMAT_PROMPT).toContain("a progress note is one plain sentence");
+    expect(TURN_SUMMARY_FORMAT_PROMPT).toContain("never a verbatim repeat of an earlier note");
     // The when — request settled versus a yield point — is runtime state, not
     // wording, so the text carries the shape only.
     expect(TURN_SUMMARY_FORMAT_PROMPT).not.toMatch(/\byield\b|\bturn\b/i);
