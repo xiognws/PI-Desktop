@@ -1135,6 +1135,21 @@ Permission confirmation:
 - User denial: give the model an explicit "user denied permission"
 - Sensitive info: redact before persisting/displaying
 
+### 8.1 Same-request duplicate read-only calls
+
+Inside one user request, a `Read` / `Grep` / `Glob` call whose name and
+arguments match a call that already *completed* in that request is refused
+before execution. The model receives an explicit refusal naming the completed
+step, because the earlier result is still in its own context.
+
+- Only completed calls are recorded; a call blocked by a gate, a permission
+  check, or a user denial never counts as delivered.
+- Any other tool clears the record, since a write, a shell command, or a
+  delegated task can change what a file read returns.
+- Duplicate calls emitted inside a single assistant message are not caught:
+  their pre-execution checks run before the first call completes.
+- `PI_TURN_CALL_REPEAT_GUARD=0` disables the guard.
+
 ## 9. Auditing
 
 Each tool call records:

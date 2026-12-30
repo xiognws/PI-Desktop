@@ -87,6 +87,30 @@ function handoffRules(target: number): string {
 - Aim for about ${target} tokens in total.`;
 }
 
+/** Cap for the verbatim request anchor carried into a summary request. */
+const TASK_ANCHOR_MAX_CHARS = 1500;
+
+/**
+ * The request the summarized range was serving, verbatim.
+ *
+ * A summary that only paraphrases progress drops the user's own words, and the
+ * next turn then re-derives intent from the paraphrase and drifts off the task.
+ * Carrying the first user message straight into the request keeps the Goal
+ * section grounded in what was actually asked.
+ */
+function originalRequestAnchor(messages: AgentMessage[]): string {
+  for (const message of messages) {
+    if (message.role !== "user") continue;
+    const text = textFromContent(message.content, "\n").trim();
+    if (text === "") continue;
+    const clipped = text.length > TASK_ANCHOR_MAX_CHARS
+      ? `${text.slice(0, TASK_ANCHOR_MAX_CHARS - 1)}…`
+      : text;
+    return `Original user request (verbatim; use it for the Goal section):\n<original-request>\n${clipped}\n</original-request>\n\n`;
+  }
+  return "";
+}
+
 function newSummaryPrompt(target: number): string {
   return `The messages above are a conversation to summarize. Create a structured context checkpoint summary that another LLM will use to continue the work.
 
@@ -254,13 +278,14 @@ async function requestSummary(
     ? `${prompt(requested)}\n\nAdditional focus: ${options.customInstructions}`
     : prompt(requested);
   const conversation = serializeConversation(convertToLlm(messages));
+  const anchor = originalRequestAnchor(messages);
   let head = `<conversation>\n${conversation}\n</conversation>\n\n`;
   if (previousSummary) {
     head += `<previous-summary>\n${previousSummary}\n</previous-summary>\n\n`;
   }
   const errorLabel = options.errorLabel ?? "Summarization";
   let usage: Usage | undefined;
-  let promptText = head + instructions(target);
+  let promptText = anchor + head + instructions(target);
   for (;;) {
     const sent = await sendSummaryRequest(promptText, model, plan.maxTokens, plan.thinking, options, models);
     if (!sent.ok) return sent;

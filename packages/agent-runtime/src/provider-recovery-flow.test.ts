@@ -57,7 +57,13 @@ function fixture(steps: Step[], retryAfterMs = 1) {
                 index: 0,
                 id: `call_${requests}`,
                 type: "function",
-                function: { name: "Read", arguments: '{"path":"fixture.txt"}' },
+                // Distinct arguments per request: repeating one identical read is
+                // refused by the same-turn repeat guard, which is not what this
+                // provider-recovery scenario is about.
+                function: {
+                  name: "Read",
+                  arguments: `{"path":"fixture.txt","offset":${requests}}`,
+                },
               },
             ],
           }

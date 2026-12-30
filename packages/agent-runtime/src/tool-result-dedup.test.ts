@@ -74,10 +74,10 @@ describe("dedupeRepeatedToolResults", () => {
     expect(out[0]).toContain("computeSomething");
   });
 
-  it("names the tool and invites a re-run rather than pointing at an earlier result", () => {
+  it("states the earlier copy is still current rather than inviting a re-run", () => {
     const out = textOf(dedupeRepeatedToolResults(retryPair()));
 
-    expect(out[1]).toContain("call Bash again if you need it");
+    expect(out[1]).toContain("do not repeat it unless the arguments changed");
     // This module keeps no store of full text, so a pointer at another result
     // could name one that elision already cleared.
     expect(out[1]).not.toContain("c1");

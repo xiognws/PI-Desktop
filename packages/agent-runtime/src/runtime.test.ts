@@ -1213,7 +1213,7 @@ describe("batch turn release", () => {
     (runtime as any).models = { streamSimple: scriptedStream([[
       toolCall("read-1", "Read", { path: "x.txt" }),
       toolCall("write", "Write", { path: "x.txt", content: "x" }),
-      toolCall("read-2", "Read", { path: "x.txt" }),
+      toolCall("read-2", "Read", { path: "x.txt", offset: 1 }),
     ]], requests) };
     try {
       const pending = runtime.prompt("Read, write, read.");
@@ -1228,6 +1228,29 @@ describe("batch turn release", () => {
         ["read-1", false], ["write", true], ["read-2", false],
       ]);
       expect(results[1].text).toContain("not allowed in plan");
+    } finally {
+      drain();
+      await runtime.dispose();
+    }
+  });
+
+  it("refuses a read-only call repeated inside one request", async () => {
+    const { host, entered, finish, drain } = gatedHost();
+    const requests: AgentMessage[][] = [];
+    const runtime = createRuntime({ host, projectPath: "/root" });
+    (runtime as any).models = { streamSimple: scriptedStream([
+      [toolCall("read-1", "Read", { path: "x.txt" })],
+      [toolCall("read-2", "Read", { path: "x.txt" })],
+    ], requests) };
+    try {
+      const pending = runtime.prompt("Read it twice.");
+      await vi.waitFor(() => expect(entered).toEqual(["read-1"]));
+      finish("read-1");
+      await pending;
+      const results = toolResults(requests[2] ?? requests[1]);
+      const refused = results.find(({ id }) => id === "read-2");
+      expect(refused?.isError).toBe(true);
+      expect(refused?.text).toContain("you already called Read");
     } finally {
       drain();
       await runtime.dispose();

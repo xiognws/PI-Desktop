@@ -234,6 +234,7 @@ import { boundLargeToolResults, toolResultBoundingEnabled } from "./tool-result-
 import { elideStaleToolResults, toolResultElisionEnabled } from "./tool-result-elision.js";
 import { dedupeRepeatedToolResults, toolResultDedupEnabled } from "./tool-result-dedup.js";
 import { READ_TOOL_RESULT_TOOL_NAME, readToolResultDescription, readToolResultParameters } from "./read-tool-result-tool.js";
+import { TurnCallRepeatGuard } from "./turn-call-repeat-guard.js";
 import { contextAnchor, preparePluginModelContext, readAuthorizedContext, type ReadPluginModelContext } from "./plugin-model-context.js";
 import { hasOpaqueCachePrefixHooks, SessionInstructions } from "./extensions/session-instructions.js";
 import type {
@@ -1894,6 +1895,7 @@ export class DesktopAgentRuntime {
   private readonly modelSwitch = new ModelSwitchLifecycle();
   private summaryBinding?: RequestModelBinding;
   private turnId?: string;
+  private readonly turnRepeats = new TurnCallRepeatGuard();
   private disposed = false;
   private aborting?: Promise<void>;
   readonly sessionId: string;
@@ -3464,6 +3466,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
   private async afterToolCall(
     context: AfterToolCallContext,
   ): Promise<AfterToolCallResult | undefined> {
+    this.turnRepeats.confirm(context.toolCall);
     const own = this.resolveOwnToolOutcome(context);
     const fromExtensions = await this.extensionToolResult(context, own);
     if (!fromExtensions) return own;
@@ -3600,6 +3603,8 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
       }
       const blocked = await this.extensionToolCall(context);
       if (blocked?.block) return blocked;
+      const repeat = this.turnRepeats.refuse(context.toolCall);
+      if (repeat) return repeat;
       await this.preparePathToolCall(context);
       // Composer prefetches run serially outside the assistant's tool batches.
       if (!this.fileLineReadCalls.has(context.toolCall.id)) await this.registerBatchCall(context);

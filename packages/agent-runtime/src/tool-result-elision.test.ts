@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import {
   TOOL_RESULT_ELISION_KEEP_RECENT,
+  TOOL_RESULT_ELISION_KNOWLEDGE_MAX_CHARS,
   TOOL_RESULT_ELISION_MAX_CHARS,
   TOOL_RESULT_ELISION_PREFIX,
   elideStaleToolResults,
@@ -46,7 +47,7 @@ function toolResult(
 }
 
 /** One call/result pair, both sides present, the way a provider needs them. */
-function pair(index: number, size = 400): AgentMessage[] {
+function pair(index: number, size = 2000): AgentMessage[] {
   const id = `call_${index}`;
   return [
     assistant([toolCall(id)]),
@@ -141,8 +142,8 @@ describe("elideStaleToolResults", () => {
     expect(elideStaleToolResults(messages, { enabled: false })).toBe(messages);
   });
 
-  it("replaces only the stale results and keeps the newest four verbatim", () => {
-    const messages = completedConversation(12);
+  it("replaces only the stale results and keeps the newest window verbatim", () => {
+    const messages = completedConversation(20);
     const before = resultTexts(messages);
     const elided = elideStaleToolResults(messages);
 
@@ -152,7 +153,7 @@ describe("elideStaleToolResults", () => {
     expect(markers(elided)).toHaveLength(
       before.length - TOOL_RESULT_ELISION_KEEP_RECENT,
     );
-    // The newest four are exactly the text they were.
+    // The newest window is exactly the text it was.
     expect(after.slice(-TOOL_RESULT_ELISION_KEEP_RECENT)).toEqual(
       before.slice(-TOOL_RESULT_ELISION_KEEP_RECENT),
     );
@@ -219,8 +220,8 @@ describe("elideStaleToolResults", () => {
   });
 
   it("leaves image and attachment blocks in place", () => {
-    const messages = completedConversation(12);
-    setResult(messages, "call_0", [text("x".repeat(400)), image("AAA")]);
+    const messages = completedConversation(20);
+    setResult(messages, "call_0", [text("x".repeat(2000)), image("AAA")]);
     const elided = elideStaleToolResults(messages);
     const content = (
       elided[resultIndex(elided, "call_0")] as {
@@ -258,10 +259,10 @@ describe("elideStaleToolResults", () => {
     expect(blockText(elided[resultIndex(elided, "call_0")])).toBe("ok");
   });
 
-  it("names the tool, the byte count and the first line, within the cap", () => {
+  it("names the tool, the byte count and a head, within the cap", () => {
     // Long enough that the marker is the shorter of the two.
-    const source = `${"export function a() {\n  return 1;\n}\n".repeat(20)}`;
-    const messages = completedConversation(12);
+    const source = `${"export function a() {\n  return 1;\n}\n".repeat(80)}`;
+    const messages = completedConversation(20);
     setResult(messages, "call_0", [text(source)]);
     const marker = blockText(
       elideStaleToolResults(messages)[resultIndex(messages, "call_0")],
@@ -270,13 +271,19 @@ describe("elideStaleToolResults", () => {
     expect(marker).toContain(`${Buffer.byteLength(source, "utf8")} bytes`);
     // The id, not a preview: it is the only handle the reader resolves.
     expect(marker).toContain('ReadToolResult callId "call_0"');
-    expect(marker.length).toBeLessThanOrEqual(TOOL_RESULT_ELISION_MAX_CHARS);
+    expect(marker.length).toBeLessThanOrEqual(
+      TOOL_RESULT_ELISION_KNOWLEDGE_MAX_CHARS,
+    );
+    // A knowledge result keeps more than its first line, so the model rarely
+    // needs to re-read to recover what it already studied.
+    expect(marker).toContain("head:");
+    expect(marker.split("\n").length).toBeGreaterThan(2);
     expect(marker.endsWith("]")).toBe(true);
   });
 
   it("names the call id in the marker, because that is the only way back", () => {
-    const messages = completedConversation(12);
-    setResult(messages, "call_0", [text("x".repeat(400))]);
+    const messages = completedConversation(20);
+    setResult(messages, "call_0", [text("x".repeat(2000))]);
     const marker = blockText(
       elideStaleToolResults(messages)[resultIndex(messages, "call_0")],
     );
@@ -286,9 +293,13 @@ describe("elideStaleToolResults", () => {
   });
 
   it("shortens the preview rather than exceed the cap, and keeps the sentence", () => {
-    const messages = completedConversation(12);
+    // Bash output is re-runnable, so it gets the short first-line marker; the
+    // knowledge tools keep a multi-line head instead.
+    const messages = completedConversation(20);
     const index = resultIndex(messages, "call_0");
-    setResult(messages, "call_0", [text(`${"a".repeat(500)}\nsecond line`)]);
+    setResult(messages, "call_0", [text(`${"a".repeat(2000)}\nsecond line`)], {
+      toolName: "Bash",
+    });
     // No id: this test is about the preview path, where the first line is all a
     // model gets to decide with. The index is captured first, because every
     // lookup from here on is by the id this removes.
@@ -296,7 +307,7 @@ describe("elideStaleToolResults", () => {
     const marker = blockText(elideStaleToolResults(messages)[index]);
     expect(marker.length).toBeLessThanOrEqual(TOOL_RESULT_ELISION_MAX_CHARS);
     expect(marker).toContain("bytes");
-    expect(marker).toContain("call Read again if you need it]");
+    expect(marker).toContain("call Bash again if you need it]");
     expect(marker).toContain("…");
   });
 
@@ -365,14 +376,14 @@ describe("elideStaleToolResults", () => {
   it("keeps the pairing through the request path's composition with dedupe", () => {
     // What `runtime.ts convertToLlm` actually does: dedupe the wire ids, then
     // elide. Dedupe can renumber ids; elision must not disturb that result.
-    const messages = completedConversation(12);
+    const messages = completedConversation(20);
     const deduped = dedupeToolCallMessages(messages);
     const elided = elideStaleToolResults(deduped.messages);
 
     expect(resultIds(elided)).toEqual(callIds(elided));
     expect(resultIds(elided)).toEqual(resultIds(deduped.messages));
     expect(elided).toHaveLength(deduped.messages.length);
-    expect(markers(elided)).toHaveLength(8);
+    expect(markers(elided)).toHaveLength(20 - TOOL_RESULT_ELISION_KEEP_RECENT);
   });
 });
 
