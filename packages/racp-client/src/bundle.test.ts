@@ -1,9 +1,12 @@
+import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 import { expect, it } from "vitest";
 
 it("bundles for browsers and React Native without Node or ws", async () => {
   const result = await build({
-    entryPoints: [new URL("./index.ts", import.meta.url).pathname],
+    // `URL.pathname` keeps the drive prefix as `/E:/...` on Windows, which the
+    // esbuild resolver reads as a relative path and fails to find.
+    entryPoints: [fileURLToPath(new URL("./index.ts", import.meta.url))],
     bundle: true, write: false, metafile: true, minify: true, format: "esm", platform: "browser", logLevel: "silent",
   });
   const inputs = Object.keys(result.metafile.inputs);

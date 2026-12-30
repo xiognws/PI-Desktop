@@ -643,7 +643,10 @@ pub(crate) async fn handle(
                 let _ = conn.execute_batch(&format!("DETACH DATABASE {RUN_DB_ALIAS};"));
                 report?
             } else {
-                recipe_ingest::HarvestReport { harvested: 0, pruned: 0 }
+                recipe_ingest::HarvestReport {
+                    harvested: 0,
+                    pruned: 0,
+                }
             };
             Ok(json!({
                 "ok": true,
@@ -1258,7 +1261,10 @@ The first note has enough text to chunk.",
             ));
             assert_eq!(row.0, expected);
             assert_eq!(row.1, "harvested");
-            assert!(!row.2.trim().is_empty(), "harvested row keeps the pass time");
+            assert!(
+                !row.2.trim().is_empty(),
+                "harvested row keeps the pass time"
+            );
         }
 
         // A second pass rewrites the same row: the report counts the scripts it
@@ -1283,9 +1289,13 @@ The first note has enough text to chunk.",
         }
 
         // Personal scope has no run database: zero, not an error.
-        let personal = handle(Arc::clone(&state), "knowledge.recipe.harvest", json!({ "scope": "personal" }))
-            .await
-            .unwrap();
+        let personal = handle(
+            Arc::clone(&state),
+            "knowledge.recipe.harvest",
+            json!({ "scope": "personal" }),
+        )
+        .await
+        .unwrap();
         assert_eq!(personal["data"]["harvested"], json!(0));
         assert_eq!(personal["data"]["pruned"], json!(0));
     }

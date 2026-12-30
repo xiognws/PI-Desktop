@@ -25,9 +25,8 @@ pub(crate) fn migrate_v50_to_v51(conn: &Connection, _path: &Path) -> Result<()> 
 /// Import every legacy `kv/projectMemory` row into the memory store.
 pub(crate) fn migrate(conn: &Connection) -> Result<()> {
     let rows: Vec<(String, String, i64)> = {
-        let mut statement = conn.prepare(
-            "SELECT key, value_json, updated_at FROM kv WHERE ns = 'projectMemory'",
-        )?;
+        let mut statement =
+            conn.prepare("SELECT key, value_json, updated_at FROM kv WHERE ns = 'projectMemory'")?;
         let mapped = statement.query_map([], |row| {
             Ok((
                 row.get::<_, String>(0)?,

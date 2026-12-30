@@ -101,7 +101,9 @@ describe.runIf(process.platform !== "win32")("live SSH pairing", () => {
   });
 });
 
-describe("provider import over the real owner-only admin socket", () => {
+// The owner-only admin socket needs POSIX directory permissions and uid
+// ownership; `prepareAdminDirectory` refuses win32 outright.
+describe.runIf(process.platform !== "win32")("provider import over the real owner-only admin socket", () => {
   it("CLI imports selected models, stores keys through host RPC and is idempotent across restart", async () => {
     const { dataDir, host, server, logs } = await fixture();
     const existing = randomUUID();

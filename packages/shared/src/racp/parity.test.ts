@@ -28,7 +28,9 @@ it("classifies every IPC channel exactly once", () => {
 
 it("only shrinks the pending list and keeps the excluded channels fixed", () => {
   expect(Object.keys(PENDING_CHANNELS).length).toBeLessThanOrEqual(MAX_PENDING_CHANNELS);
-  expect(SHELL_CHANNELS).toHaveLength(28);
+  // 27 after the upstream merge dropped `startupAnimationStatus`; the count is a
+  // ratchet, so it only ever follows a real shrink in the shell surface.
+  expect(SHELL_CHANNELS).toHaveLength(27);
   expect(RETIRED_CHANNELS).toHaveLength(6);
   for (const operation of Object.values(PENDING_CHANNELS)) expect(operation).toMatch(/^[a-z][a-zA-Z]*\/[a-z][a-zA-Z]*$/);
   for (const operation of Object.values(COVERED_CHANNELS)) expect(RACP_OPERATIONS).toHaveProperty([operation]);

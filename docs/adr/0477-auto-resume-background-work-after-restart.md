@@ -1,4 +1,4 @@
-# ADR: Auto-resume background work interrupted by a host restart
+# ADR 0477 — auto-resume background work interrupted by a host restart
 
 - Status: Accepted
 - Date: 2026-12-27
