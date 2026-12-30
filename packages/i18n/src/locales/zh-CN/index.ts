@@ -2625,6 +2625,8 @@ sklm: {
     createAction: "创建项目",
     createSaving: "创建中…",
     createFolderRequired: "请至少添加一个文件夹。",
+    projectCreateResultIncomplete: "项目信息不完整，无法创建项目。",
+    projectActivateResultIncomplete: "项目信息不完整，无法打开项目。",
     active: "当前",
     switchProject: "切换项目",
     noProject: "临时会话",
