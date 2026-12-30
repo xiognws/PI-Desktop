@@ -531,21 +531,37 @@ export function useAppShellRuntime() {
 
   useEffect(() => {
     if (!ready) return;
-    // Host-originated settings writes (plugin `app.setTheme`) must reach the
-    // renderer store or the shell keeps painting the previous preference.
+    // Host-originated settings writes (a plugin `app.setTheme`, or another
+    // window that opened the same data directory) must reach the renderer store
+    // or the shell keeps painting the preference it booted with.
     return api.onSettingsChanged((patch) => {
-      const style = patch.subagentStyle;
-      const stylePatch = isSubagentStyle(style) ? { subagentStyle: style } : undefined;
-      if (patch.theme === undefined && !stylePatch) return;
       const current = useAppStore.getState().settings;
       if (!current) return;
-      useAppStore.setState({
-        settings: {
-          ...current,
-          ...(patch.theme === undefined ? {} : { theme: String(patch.theme) as typeof current.theme }),
-          ...stylePatch,
-        },
-      });
+      const known = current as unknown as Record<string, unknown>;
+      const next: Record<string, unknown> = { ...known };
+      let changed = false;
+      for (const [key, value] of Object.entries(patch as Record<string, unknown>)) {
+        if (key === "theme") {
+          if (patch.theme === undefined) continue;
+          next.theme = String(patch.theme);
+          changed = true;
+          continue;
+        }
+        if (key === "subagentStyle") {
+          if (!isSubagentStyle(value)) continue;
+          next.subagentStyle = value;
+          changed = true;
+          continue;
+        }
+        // A key this build does not know is not adopted: the store only holds
+        // settings some control owns.
+        if (!(key in known)) continue;
+        if (Object.is(known[key], value)) continue;
+        next[key] = value;
+        changed = true;
+      }
+      if (!changed) return;
+      useAppStore.setState({ settings: next as unknown as typeof current });
     });
   }, [ready]);
 

@@ -123,6 +123,18 @@ export function createHostRuntime({
       sendToRenderer(IPC.event.backgroundTasksChanged, params);
       return;
     }
+    // Settings are shared by every window that opens this data directory, but
+    // each window owns its own host process. A write made in one of them
+    // arrives here as a patch so the other windows repaint from it instead of
+    // keeping the value they booted with.
+    if (method === "settings.changed") {
+      const patch = (params as { patch?: unknown } | null)?.patch;
+      sendToRenderer(
+        IPC.event.settingsChanged,
+        patch && typeof patch === "object" && !Array.isArray(patch) ? patch : {},
+      );
+      return;
+    }
     if (method === "permissions.request") {
       const permission = params as {
         requestId: string;
