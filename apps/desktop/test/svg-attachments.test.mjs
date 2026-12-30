@@ -1,11 +1,18 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { isAbsolute, join, relative } from "node:path";
 import test from "node:test";
 import { importComposerFiles, saveComposerPasteFiles } from "../electron/main/composer-paste.ts";
 import { appendPromptFallbackPaths, preparePromptAttachments } from "../../../packages/host-runtime/src/prompt-attachments.ts";
+
+import { register } from "node:module";
+import { fileURLToPath } from "node:url";
+import { dirname } from "node:path";
+
+const __here = dirname(fileURLToPath(import.meta.url));
+register(new URL("./helpers/ts-import-hooks.mjs", import.meta.url));
 
 const SVG_MIME = "image/svg+xml";
 const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"><text y="12">SVG regression</text></svg>');
@@ -13,7 +20,7 @@ const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR
 const sessionId = "svg-regression";
 
 async function fixture(t) {
-  const root = await mkdtemp(join(tmpdir(), "pi-svg attachments-"));
+  const root = await realpath(await mkdtemp(join(tmpdir(), "pi-svg attachments-")));
   t.after(() => rm(root, { recursive: true, force: true }));
   const data = join(root, "data");
   const project = join(root, "project");
