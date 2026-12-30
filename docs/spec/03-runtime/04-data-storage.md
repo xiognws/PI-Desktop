@@ -2155,11 +2155,51 @@ limit, may exceed the targets. No cache eviction changes durable history.
   `session_goal_state`. The v45 backup precedes the additive migration,
   which assigns an ID to each existing timed Goal without changing its
   deadline, revision or carrying run. Older binaries reject v46.
-- **Schema v47–v52 are not itemized here.** Recent migrations live as their own
-  modules under `crates/host-core/src/db/` (context strategy, knowledge,
-  project memory, session collaboration, and others); `db.rs` holds the current
-  `SCHEMA_VERSION`. The title above tracks that constant, so this list is
-  behind it until each migration is written up.
+- **Schema v47** adds nullable `sessions.smart_mode_json` (§ Smart Mode) after
+  a verified `pi.sqlite.v46.bak`. It stores a snapshot of the session's
+  per-turn model pair and routing policy, copied from the app-level template:
+  later template edits do not rewrite sessions that already ran on the old
+  pair. `NULL` is the whole meaning of "off", so every existing session keeps
+  single-model behaviour with no backfill. Older binaries reject v47; restore
+  the v46 backup to downgrade.
+- **Schema v48** adds the durable agent memory store (`memories` and its
+  `memories_fts` trigram index; ADR 0371) after a verified `pi.sqlite.v47.bak`.
+  Every statement is `IF NOT EXISTS`: a fresh database converges to the same
+  shape, an adopted PiWorkspace profile keeps its live rows untouched, and the
+  FTS index is rebuilt from the table so it stays consistent with the trigram
+  tokenizer. No existing table, column, or row is deleted or rewritten. Older
+  binaries reject v48; restore the v47 backup to downgrade.
+- **Schema v49** retires the inherited Windows PowerShell default
+  (`defaultCommandShell = "windows-powershell"`, ADR 0456) after a verified
+  `pi.sqlite.v48.bak`. No table changes shape: if the persisted `app.app`
+  settings JSON holds exactly that value, it is replaced with the platform
+  default (Git Bash on Windows, `bash` elsewhere); all other stored choices
+  and settings are untouched. The step runs once at the version gate, so a
+  later user choice is honoured on every subsequent launch. Older binaries
+  reject v49; restore the v48 backup to downgrade.
+- **Schema v50** creates the knowledge base tables after a verified
+  `pi.sqlite.v49.bak`. Every knowledge table carries a `project_id` column;
+  personal knowledge uses a reserved key and project scopes use the project's
+  own id, so one database and one backup path serve all scopes. All statements
+  are `IF NOT EXISTS` and additive only: no existing table, column, or row is
+  touched, and a database whose knowledge tables were already bootstrapped
+  converges instead of failing. Older binaries reject v50; restore the v49
+  backup to downgrade.
+- **Schema v51** imports legacy `kv/projectMemory` entries into the durable
+  memory store after a verified `pi.sqlite.v50.bak`. Each normalized project
+  key with no existing owned `memories` rows is converted into `memories`
+  entries with `scope = 'project'` and `source = 'user'`, preserving both the
+  single-blob and `entries-v1` formats. A project that already owns memory
+  rows and unparseable or non-normalizable keys are skipped, and the source
+  `kv` rows are kept unread rather than deleted, so a downgrade still finds
+  the last state it wrote. Older binaries reject v51; restore the v50 backup
+  to downgrade.
+- **Schema v52** adds nullable `models.reported_credits` after a verified
+  `pi.sqlite.v51.bak`. It stores the provider-reported credit multiplier text
+  verbatim (for example `"x0.29 credits"`) without normalization; existing
+  model rows keep `NULL` because an unknown multiplier is not the same as a
+  zero-rated one. Older binaries reject v52; restore the v51 backup to
+  downgrade.
 - **Schema v14 is additive.** It adds nullable `sessions.deleted_at`, the
   partial deletion index, and `session_import_origins`. Existing sessions stay
   active and have no origin rows. The migration runs in the same guarded
