@@ -1258,6 +1258,35 @@ describe("batch turn release", () => {
     }
   });
 
+  it("serves the same read again in a new request", async () => {
+    const { host, entered, finish, drain } = gatedHost();
+    const requests: AgentMessage[][] = [];
+    const runtime = createRuntime({ host, projectPath: "/root" });
+    (runtime as any).models = { streamSimple: scriptedStream([
+      [toolCall("read-1", "Read", { path: "x.txt" })],
+      // The first request's second round, which ends it with plain text.
+      [{ type: "text", text: "Read it." }],
+      [toolCall("read-2", "Read", { path: "x.txt" })],
+    ], requests) };
+    try {
+      const first = runtime.prompt("Read it.");
+      await vi.waitFor(() => expect(entered).toEqual(["read-1"]));
+      finish("read-1");
+      await first;
+      const second = runtime.prompt("Read it again.");
+      await vi.waitFor(() => expect(entered).toEqual(["read-1", "read-2"]));
+      finish("read-2");
+      await second;
+      const results = toolResults(requests.at(-1) ?? []);
+      const served = results.find(({ id }) => id === "read-2");
+      expect(served?.isError).toBe(false);
+      expect(served?.text).not.toContain("you already called Read");
+    } finally {
+      drain();
+      await runtime.dispose();
+    }
+  });
+
   it("releases a delegate call that fails argument checks before reaching the Host", async () => {
     const { SubagentRun: RealSubagentRun } = await vi.importActual<typeof import("./subagent.js")>("./subagent.js");
     const { host, entered, finish, drain } = gatedHost();
