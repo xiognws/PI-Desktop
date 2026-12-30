@@ -311,6 +311,16 @@ const CORE_TOOL_SPECS = [
       providerId: stringSchema(),
       modelId: stringSchema(),
       thinkingLevel: { type: "string", enum: ["off", "minimal", "low", "medium", "high", "xhigh", "max"] },
+      expert: {
+        type: "object",
+        description: "Expert binding: { pluginId, expertId, boundVersion }",
+        properties: {
+          pluginId: stringSchema(),
+          expertId: stringSchema(),
+          boundVersion: stringSchema(),
+        },
+        required: ["pluginId", "expertId", "boundVersion"],
+      },
     }),
     "session/create",
     (input) => [stripSecretMaterial(input)],
@@ -358,6 +368,15 @@ const CORE_TOOL_SPECS = [
       modelId: stringSchema(),
       thinkingLevel: { type: "string", enum: ["off", "minimal", "low", "medium", "high", "xhigh", "max"] },
       permissionMode: { type: "string", enum: ["inherit", "ask", "accept-edits", "auto"] },
+      expert: {
+        type: "object",
+        description: "Expert binding: { pluginId, expertId, boundVersion }",
+        properties: {
+          pluginId: stringSchema(),
+          expertId: stringSchema(),
+          boundVersion: stringSchema(),
+        },
+      },
       confirm: booleanSchema("Required acknowledgement, including permission-mode changes."),
     }, ["id", "mode", "confirm"]),
     "session/configure",
