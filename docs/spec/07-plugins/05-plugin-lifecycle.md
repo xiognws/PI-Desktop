@@ -203,6 +203,39 @@ On app startup:
 5. Emit `pluginChanged` (`reason: "restore"`) once the pass is done, so the
    renderer re-reads a plugin list it may have fetched before the restore
 
+### 5.1 Bundled plugin source directory
+
+host-core reconciles its registry against the directory named by
+`PI_DESKTOP_BUILTIN_PLUGINS_DIR`. The Electron main process decides that
+directory (`apps/desktop/electron/main/builtin-plugins.ts`) instead of passing
+the shipped path through, for two reasons:
+
+- A portable build unpacks under the OS temporary directory, and each launch
+  gets a fresh random folder there. A registry row recorded against such a path
+  can outlive the files it names while still reading `ready`.
+- A source checkout ships plugins below `apps/desktop`, whose `"type": "module"`
+  claims every `.js` file under it. Most bundled plugins are CommonJS, and Node
+  evaluates such a `main.js` as an ES module, failing with "module is not defined
+  in ES module scope"; a plugin that `require()`s its own sibling files fails one
+  level deeper. The mirror has no package scope above it, which is what a
+  packaged build gives plugins anyway.
+
+So the main process mirrors the shipped directory into
+`<dataDir>/plugins/builtin/<version>/` and hands that path to host-core when
+either condition holds — the source is inside the OS temporary directory, or a
+`package.json` above it declares `"type": "module"`. A source that meets neither
+is used as-is. The mirror is built in a staging directory and renamed into
+place, so a crash or a second instance never sees a half-copied plugin set.
+
+A `.pi-builtin-plugins` marker inside the mirror records what the mirror was
+built from: the app version for a temporary source, and
+`<version> <fingerprint>` for a checkout, where the fingerprint covers each
+mirrored file's path, size, and modification time. A checkout is edited in
+place, so a mirror keyed by version alone would keep serving plugin code the
+developer already changed; a fingerprint the source no longer matches rebuilds
+the mirror. A mirror that cannot be written falls back to the source rather than
+failing the launch.
+
 ## 6. Developer mode
 
 `dev-loaded` plugins:

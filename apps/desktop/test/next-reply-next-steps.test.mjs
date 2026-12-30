@@ -30,23 +30,6 @@ function fakePi() {
   };
 }
 
-const SUMMARY = [
-  "## 问题是什么",
-  "卡片没有端到端验证过。",
-  "",
-  "## 结论",
-  "改成可验证的用例。",
-  "",
-  "## 下一步建议",
-  "1. 重启应用后跑一次带后台作业的请求",
-  "2. **点一下卡片**里的某条建议",
-  "",
-  "## 风险与待定",
-  "- 无",
-].join("\n");
-
-const PLAIN = ["## 结论", "普通回答，没有下一步建议段落。", "", "## 验证", "无"].join("\n");
-
 /** Loads the shipped renderer extension against a fake host and returns its card. */
 async function loadCard(pi) {
   const mod = await import(`${rendererUrl.href}?v=${Math.random()}`);
@@ -56,103 +39,115 @@ async function loadCard(pi) {
   return card.component;
 }
 
-test("renders the summary's next steps as clickable options under the reply", async () => {
+test("the card renders nothing until the host hands it options", async () => {
   const pi = fakePi();
   const Card = await loadCard(pi);
 
+  // SSR runs useState but not useEffect, so the polling that would fetch the
+  // options never starts and the card has nothing to show yet. This is the
+  // regression guard: the old build parsed the reply's own 下一步建议 section
+  // and rendered it synchronously, with no host call at all.
   const html = renderToStaticMarkup(
-    React.createElement(Card, { message: { id: "a1", role: "assistant", content: SUMMARY }, sessionId: "s1" })
+    React.createElement(Card, { message: { id: "a1", role: "assistant", content: "## 下一步建议\n1. 直接显示" }, sessionId: "s1" })
   );
 
-  assert.match(html, /下一步建议/, "the card takes the section title");
-  assert.ok(html.includes("重启应用后跑一次带后台作业的请求"), "first step is rendered");
-  assert.ok(html.includes("**点一下卡片**里的某条建议"), "second step is rendered verbatim");
-  assert.equal((html.match(/<button/g) || []).length, 3, "two steps plus the dismiss button");
-  assert.ok(!html.includes("建议下一句"), "the predicted-reply title is replaced, not shown alongside");
-  assert.ok(!html.includes("普通回答"), "steps come from the section, not the body");
-  assert.deepEqual(pi.calls, [], "no model call is dispatched while the section supplies the steps");
+  assert.equal(html, "", "a 下一步建议 section in the reply no longer renders on its own");
+  assert.deepEqual(pi.calls, [], "no dispatch happens during the initial render");
 });
 
-test("falls back to the predicted next reply when the reply has no next-steps section", async () => {
-  const pi = fakePi();
-  const Card = await loadCard(pi);
-
-  const html = renderToStaticMarkup(
-    React.createElement(Card, { message: { id: "a2", role: "assistant", content: PLAIN }, sessionId: "s1" })
-  );
-
-  assert.equal(html, "", "nothing renders until a suggestion arrives");
-});
-
-test("a click submits exactly that step as the user's message", async () => {
-  // The card's handlers need a React that can be driven outside a DOM, so the
-  // shipped module body runs against a stubbed element factory.
+test("the polling effect always asks the host for options, even with a section in the reply", async () => {
   const loaded = loadStubbedRenderer();
   const pi = fakePi();
   loaded.onLoad(pi);
   const Card = pi.registrations.find(config => config.slot === "entryExtra").component;
 
-  const tree = Card({ message: { id: "a3", role: "assistant", content: SUMMARY }, sessionId: "s1" });
-  const buttons = [];
-  const walk = node => {
-    if (Array.isArray(node)) { for (const child of node) walk(child); return; }
-    if (!node || typeof node !== "object") return;
-    if (node.type === "button" && node.props?.onClick) buttons.push(node);
-    for (const child of node.children || []) walk(child);
+  loaded.render(Card, { message: { id: "a5", role: "assistant", content: "## 下一步建议\n1. 某步" }, sessionId: "s1" });
+  await new Promise(resolve => setTimeout(resolve, 1700));
+  assert.deepEqual(
+    pi.calls.map(call => [call.name, call.payload?.method]),
+    [["plugin.call", "suggestion.get"]],
+    "the card asks the host for its options instead of reading the reply"
+  );
+  loaded.dispose();
+});
+
+test("a click submits exactly that option as the user's message", async () => {
+  const loaded = loadStubbedRenderer();
+  const pi = fakePi();
+  pi.dispatch = (name, payload) => {
+    pi.calls.push({ name, payload });
+    if (payload?.method === "suggestion.get") {
+      return Promise.resolve({ sessionId: "s1", messageId: "a3", texts: ["先看日志", "再看代码"], createdAt: Date.now() });
+    }
+    return Promise.resolve();
   };
-  walk(tree);
+  loaded.onLoad(pi);
+  const Card = pi.registrations.find(config => config.slot === "entryExtra").component;
 
-  assert.equal(buttons.length, 3, "two steps plus dismiss");
-  const second = buttons.find(button => button.props.title === "点一下执行这一步" && button.children.includes("**点一下卡片**里的某条建议"));
-  assert.ok(second, "each step carries the run-this-step hint");
-  second.props.onClick();
+  loaded.render(Card, { message: { id: "a3", role: "assistant", content: "any reply" }, sessionId: "s1" });
+  // The first poll fires after the 1500ms lead-in; let it resolve and the card
+  // re-render with the two stored options before looking for the buttons.
+  await new Promise(resolve => setTimeout(resolve, 1700));
 
-  assert.deepEqual(pi.calls.map(call => call.name), ["composer.submit"]);
-  assert.equal(pi.calls[0].payload.text, "**点一下卡片**里的某条建议", "the clicked step is sent verbatim");
+  const tree = loaded.current();
+  const buttons = collectButtons(tree);
+  assert.equal(buttons.length, 3, "two options plus dismiss");
+  const first = buttons.find(button => button.props.title === "点一下直接发送" && button.children.includes("先看日志"));
+  assert.ok(first, "each option carries the send hint");
+  first.props.onClick();
+  await new Promise(resolve => setTimeout(resolve, 0));
+
+  assert.deepEqual(pi.calls.map(call => call.name).filter(name => name === "composer.submit"), ["composer.submit"]);
+  const submit = pi.calls.find(call => call.name === "composer.submit");
+  assert.equal(submit.payload.text, "先看日志", "the clicked option is sent verbatim");
   await loaded.dispose();
 });
 
-test("steps present: the polling effect returns without starting a model call", async () => {
-  const loaded = loadStubbedRenderer();
-  const pi = fakePi();
-  loaded.onLoad(pi);
-  const Card = pi.registrations.find(config => config.slot === "entryExtra").component;
-
-  Card({ message: { id: "a4", role: "assistant", content: SUMMARY }, sessionId: "s1" });
-  const cleanups = loaded.runEffects();
-  assert.deepEqual(cleanups, [undefined], "the effect opts out of polling");
-  assert.deepEqual(pi.calls, [], "no suggestion.get is dispatched");
-});
-
-test("no section: the polling effect still asks the model for a suggestion", async () => {
-  const loaded = loadStubbedRenderer();
-  const pi = fakePi();
-  loaded.onLoad(pi);
-  const Card = pi.registrations.find(config => config.slot === "entryExtra").component;
-
-  Card({ message: { id: "a5", role: "assistant", content: PLAIN }, sessionId: "s1" });
-  const cleanups = loaded.runEffects();
-  assert.equal(typeof cleanups[0], "function", "the effect installs a timer cleanup");
-
-  await new Promise(resolve => setTimeout(resolve, 1700));
-  assert.deepEqual(pi.calls.map(call => [call.name, call.payload?.method]), [["plugin.call", "suggestion.get"]]);
-  cleanups[0]();
-});
-
 /**
- * Evaluates the shipped module body with a React stand-in that records elements
- * and defers effects, so handlers and effects can be driven without a DOM.
+ * Evaluates the shipped module body with a React stand-in that records elements,
+ * runs deferred effects with dependency comparison, and re-renders when a setter
+ * fires — enough to drive the card's async option fetch and click handler
+ * without a DOM.
  */
 function loadStubbedRenderer() {
   const body = rendererSource
     .replace(/^import React from 'react';\s*$/m, "")
     .replace(/export function /g, "function ");
-  const effects = [];
+
+  let slots = [];
+  let slotIndex = 0;
+  let effectSlots = [];
+  let effectIndex = 0;
+  let currentTree = null;
+  let currentProps = null;
+  let CurrentComponent = null;
+  let rerender = null;
+
+  const shallowEqual = (a, b) => {
+    if (a === b) return true;
+    if (!a || !b || a.length !== b.length) return false;
+    return a.every((value, index) => Object.is(value, b[index]));
+  };
 
   const ReactStub = {
     createElement: (type, props, ...children) => ({ type, props: props || {}, children }),
-    useState: initial => [typeof initial === "function" ? initial() : initial, () => {}],
-    useEffect: (fn) => { effects.push(fn); },
+    useState: initial => {
+      const index = slotIndex++;
+      if (!(index in slots)) slots[index] = typeof initial === "function" ? initial() : initial;
+      const set = next => {
+        slots[index] = typeof next === "function" ? next(slots[index]) : next;
+        if (rerender) rerender();
+      };
+      return [slots[index], set];
+    },
+    useEffect: (fn, deps) => {
+      const index = effectIndex++;
+      const prev = effectSlots[index];
+      if (prev && shallowEqual(prev.deps, deps)) return;
+      effectSlots[index] = { deps, cleanup: prev?.cleanup };
+      const cleanup = fn();
+      effectSlots[index].cleanup = cleanup;
+    },
     useMemo: fn => fn(),
   };
 
@@ -160,9 +155,37 @@ function loadStubbedRenderer() {
   const factory = new Function("React", "pi", "module", "exports", `${body}\nreturn { onLoad, onUnload };`);
   const exported = factory(ReactStub, undefined, module, module.exports);
 
+  function render(Component, props) {
+    CurrentComponent = Component;
+    currentProps = props;
+    slotIndex = 0;
+    effectIndex = 0;
+    currentTree = Component(props);
+    rerender = () => render(CurrentComponent, currentProps);
+  }
+
   return {
     onLoad: (pi) => exported.onLoad(pi),
-    runEffects: () => effects.splice(0, effects.length).map(fn => fn()),
-    dispose: async () => exported.onUnload(),
+    render,
+    current: () => currentTree,
+    dispose: async () => {
+      // Run every pending effect cleanup so no poll timer outlives the test.
+      for (const slot of effectSlots) if (typeof slot?.cleanup === "function") slot.cleanup();
+      effectSlots = [];
+      await exported.onUnload();
+    },
   };
+}
+
+/** Flattens a stub element tree and returns every button node with an onClick. */
+function collectButtons(node) {
+  const buttons = [];
+  const walk = n => {
+    if (Array.isArray(n)) { for (const child of n) walk(child); return; }
+    if (!n || typeof n !== "object") return;
+    if (n.type === "button" && n.props?.onClick) buttons.push(n);
+    for (const child of n.children || []) walk(child);
+  };
+  walk(node);
+  return buttons;
 }

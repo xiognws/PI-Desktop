@@ -6,7 +6,7 @@
 - **Esc**：忽略并清除当前推荐
 - **手动触发**：命令面板执行「生成下一句建议」
 - **完全独立**：仅包含下一句推荐逻辑，不依赖任何本地文件打开组件或平台原生二进制，跨平台通用。
-- **接管下一步建议**：回复以固定的六段总结收尾时，直接用其中的「下一步建议」作为候选（此时不调用模型），点击任意一条即作为用户消息发送。
+- **接管下一步建议**：回复以固定的六段总结收尾时，把其中的「下一步建议」交给会话选中模型总结成 1–2 条可发送选项（不再把原文直接渲染成选项），点击任意一条即作为用户消息发送。
 
 ## English
 
@@ -16,4 +16,4 @@ After each assistant turn, predicts a natural next user reply from recent visibl
 - **Esc**: Dismiss the suggestion
 - **Manual command**: Run `生成下一句建议` from the command palette
 - **Standalone**: Pure reply suggestion plugin with no file-opening dependency or platform-specific binary.
-- **Next steps takeover**: When the reply closes with the fixed six-section summary, its `Next steps` items become the candidates with no model call; clicking one sends it as the user's message.
+- **Next steps takeover**: When the reply closes with the fixed six-section summary, its `Next steps` section is handed to the active session model, which rewrites it into 1-2 sendable options (never shown verbatim); clicking one sends it as the user's message.

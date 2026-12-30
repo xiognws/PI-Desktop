@@ -160,6 +160,7 @@
     "test:e2e:session-experts:migration-sending": "node scripts/e2e-session-experts-migration-sending.mjs",
     "test:e2e:session-experts:composer-ux": "node scripts/e2e-session-experts-composer-ux.mjs",
     "test:e2e:session-experts:mcp": "node scripts/e2e-session-experts-mcp.mjs",
+    "test:e2e:session-experts:bundled": "node scripts/e2e-session-experts-bundled.mjs",
     "test:autotest-ui": "npm --prefix services/autotest/ui test"
   },
   "devDependencies": {

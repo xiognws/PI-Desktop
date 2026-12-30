@@ -4,9 +4,10 @@
  *
  * Runs the real app against a deterministic model stub so that one turn closes
  * with the fixed six-section summary, then drives the bundled `local.next-reply`
- * card through the renderer DOM: the card must offer that summary's 下一步建议
- * items, and a real mouse click must submit the clicked step as the user's
- * message — which the stub then receives as a prompt of its own.
+ * card through the renderer DOM: the plugin hands the summary's 下一步建议
+ * section back to the model, which rewrites it into 1-2 options the card offers,
+ * and a real mouse click must submit the clicked option as the user's message —
+ * which the stub then receives as a prompt of its own.
  *
  * Prerequisites: built JS packages, the desktop bundle, Electron, and a
  * host-core binary (PI_DESKTOP_HOST_BIN overrides the lookup). The runner does
@@ -39,6 +40,9 @@ const timeoutMs = Number.isFinite(configuredTimeout) && configuredTimeout > 0 ? 
 
 const FIRST_STEP = "在合并态复跑 `vitest run src/runtime.test.ts`";
 const SECOND_STEP = "重启应用后点一次卡片按钮";
+// The model rewrites the section into its own options; these differ from the
+// section verbatim so the card proving it went through the model is real.
+const SUMMARY_OPTIONS = ["把后台作业跑完并复跑测试", "点一下卡片确认发送"];
 const SUMMARY_ANSWER = [
   "## 问题是什么",
   "让让路点不再写六段总结。",
@@ -233,21 +237,26 @@ async function drive({ control, renderer, project, seen }) {
     "the next-step card",
     30_000,
   );
-  check("the card is titled as the 下一步建议 takeover", card.text.startsWith("下一步建议"), card.text.slice(0, 60));
+  check("the card is titled as the suggested-next-reply card", card.text.startsWith("建议下一句"), card.text.slice(0, 60));
   const options = card.buttons.filter((button) => button.text !== "忽略");
   check(
-    "the card offers exactly the section's steps",
-    options.length === 2 && options[0].text === FIRST_STEP && options[1].text === SECOND_STEP,
+    "the card offers the model-rewritten options, not the section verbatim",
+    options.length === 2 && options[0].text === SUMMARY_OPTIONS[0] && options[1].text === SUMMARY_OPTIONS[1],
     JSON.stringify(options.map((option) => option.text)),
   );
   check(
-    "clicking a step is explained as running it",
-    options.every((option) => /执行这一步/.test(option.title)),
+    "the section steps are not shown as-is",
+    !card.text.includes(FIRST_STEP) && !card.text.includes(SECOND_STEP),
+    card.text.slice(0, 120),
+  );
+  check(
+    "clicking an option is explained as sending it",
+    options.every((option) => /直接发送/.test(option.title)),
     options.map((option) => option.title).join(" | "),
   );
   check(
-    "the card did not call the model on its own",
-    seen.value === modelCallsAfterTurn,
+    "the card spent a model call to summarise the section",
+    seen.prompts.some((prompt) => prompt.includes("Rewrite that section")),
     `model calls: ${seen.value}, ${modelCallsAfterTurn} of them from the turn`,
   );
 
@@ -270,22 +279,22 @@ async function drive({ control, renderer, project, seen }) {
         .filter((message) => message.role === "user")
         .map((message) => (typeof message.content === "string" ? message.content : JSON.stringify(message.content)))
         .join("\n");
-      if (userText.includes(FIRST_STEP) && seen.value >= 2) return true;
+      if (userText.includes(SUMMARY_OPTIONS[0]) && seen.value >= 2) return true;
       await sleep(200);
     }
     return false;
   })();
-  check("the clicked step is sent as the user's message", sent, `model calls: ${seen.value}`);
+  check("the clicked option is sent as the user's message", sent, `model calls: ${seen.value}`);
 
   const reachedModel = await (async () => {
     const deadline = Date.now() + 15_000;
     while (Date.now() < deadline) {
-      if (seen.prompts.some((prompt) => prompt.includes(FIRST_STEP))) return true;
+      if (seen.prompts.some((prompt) => prompt.includes(SUMMARY_OPTIONS[0]))) return true;
       await sleep(100);
     }
     return false;
   })();
-  check("the model receives exactly the clicked step", reachedModel);
+  check("the model receives exactly the clicked option", reachedModel);
   await control.waitForTurn(sessionId);
   check("the follow-up turn settles", true);
 }
@@ -310,7 +319,10 @@ async function main() {
       : (lastUser?.content ?? []).map((part) => part.text ?? "").join("");
     seen.value += 1;
     seen.prompts.push(text);
-    if (text.includes(FIRST_STEP)) return { text: "开始执行第一条。" };
+    if (text.includes(FIRST_STEP) || text.includes(SUMMARY_OPTIONS[0])) return { text: "开始执行第一条。" };
+    // The plugin hands the reply's own next-steps section back to the model and
+    // asks it to rewrite it; answer with the summary options, not the section.
+    if (text.includes("Rewrite that section")) return { text: SUMMARY_OPTIONS.join("\n") };
     return { text: SUMMARY_ANSWER };
   });
 
