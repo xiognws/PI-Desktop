@@ -130,6 +130,7 @@ and transient 5xx envelopes retain their existing classifications.
 | `SUBAGENT_RETRY_NOT_APPROVED` | no | the next attempt on a repeatedly failing delegation chain was not approved; no work started, summarize existing results instead of automatically retrying |
 | `SUBAGENT_OUTPUT_TRUNCATED` | no | a delegate's report ended at the model output-token limit; the partial report is preserved for diagnosis, but the run is failed rather than presented as a completed delegation |
 | `SUBAGENT_PARENT_FAILED` | no | parent failure interrupted a running delegate; its chain remains manually resumable with Task, subject to the existing history and read-budget gates |
+| `SUBAGENT_BUDGET_EXCEEDED` | no | a delegate passed its total tool-call (`250`, ceiling `800`) or wall-clock (`30 min`, ceiling `90 min`) budget and was aborted with its partial report preserved; remaining work is re-dispatched in smaller packages rather than retried as-is (ADR 0480) |
 ### 3.3 Workspace / tools / permissions
 
 | code | retriable | meaning |

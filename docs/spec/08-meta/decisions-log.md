@@ -5650,3 +5650,18 @@ See ADR 0344.
   their token only inside `Noise_NK`. There is no plaintext fallback. Rotating
   the Host key revokes the devices paired through it.
 - See [ADR: Native secure channel](../../adr/racp-native-secure-channel.md).
+
+## 2026-12-29 — Subagent budgets and the parent delegation sweep (D698)
+
+- Amend D328, ADR 0253 and ADR 0166: a subagent gets no turn limit, but it does
+  get two total budgets — `250` tool calls and `30 min` wall clock by default,
+  raisable per delegation and clamped to `800` calls / `90 min`. A missing,
+  non-positive or non-finite request falls back to the default.
+- Crossing either budget aborts the run and fails it as
+  `SUBAGENT_BUDGET_EXCEEDED`, keeping the partial report so work already done
+  survives. A delegate inside its budget is left alone.
+- The parent audits running delegations once every `60 s`, reports
+  `delegationId`/`agentName`/`toolCalls`/`elapsedMs`/`overBudget`/
+  `overHardCeiling`/`stoppedBySweep`, and aborts anything past the hard ceiling.
+  One timer per runtime, self-disarming when nothing runs and cleared on dispose.
+- See [ADR: Subagent budget and parent sweep](../../adr/0480-subagent-budget-and-parent-sweep.md).

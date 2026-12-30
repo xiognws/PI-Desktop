@@ -27,6 +27,13 @@ import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { composeDelegateInstruction } from "./delegation-brief.js";
 import type { QueuedInstruction } from "./delegation-instructions.js";
+import {
+  resolveSubagentBudget,
+  SUBAGENT_MAX_TOOL_CALLS,
+  SUBAGENT_MAX_TOOL_CALLS_CEILING,
+  SUBAGENT_MAX_WALL_CLOCK_MS,
+  SUBAGENT_MAX_WALL_CLOCK_MS_CEILING,
+} from "./subagent-budget.js";
 import { toolExecutionMode, withDynamicTaskExecutionMode } from "./tool-execution-policy.js";
 import { DESKTOP_AGENT_IDENTITY } from "./agent-identity.js";
 import { initialSystemTranscript, replaceSystemPrompt } from "./system-transcript.js";
@@ -259,7 +266,22 @@ export type SubagentRunOptions = {
    * `workerKey`), only how that model's responses are produced.
    */
   streamFn?: AgentOptions["streamFn"];
+  /**
+   * Total tool-call budget for the run (ADR 0480). Defaults to
+   * `SUBAGENT_MAX_TOOL_CALLS` and is clamped to
+   * `SUBAGENT_MAX_TOOL_CALLS_CEILING` — a caller may raise the default, never
+   * remove the bound. Blowing it settles the run `failed` with
+   * `SUBAGENT_BUDGET_EXCEEDED` and preserves the partial report.
+   */
+  maxToolCalls?: number;
+  /**
+   * Total wall-clock budget in milliseconds (ADR 0480). Defaults to
+   * `SUBAGENT_MAX_WALL_CLOCK_MS`, clamped to
+   * `SUBAGENT_MAX_WALL_CLOCK_MS_CEILING`. Same settlement as `maxToolCalls`.
+   */
+  maxWallClockMs?: number;
 };
+
 
 /**
  * Compose the delegate's system prompt.
@@ -366,7 +388,18 @@ export class SubagentRun {
   private watchdogTimer?: ReturnType<typeof setInterval>;
   private watchdogDeadline = 0;
   private watchdogSuspended = 0;
-  private watchdogTimeout?: { code: "SUBAGENT_IDLE_TIMEOUT"; message: string };
+  /** Set by the idle watchdog or the total-budget watchdog (ADR 0480); the
+   * settle path turns it into the run's failure code. */
+  private watchdogTimeout?: {
+    code: "SUBAGENT_IDLE_TIMEOUT" | "SUBAGENT_BUDGET_EXCEEDED";
+    message: string;
+  };
+  /** Resolved total budgets (ADR 0480). `0` = unbounded, which only happens
+   * when a caller explicitly disables the ceiling — see `resolveBudget()`. */
+  private maxToolCalls = SUBAGENT_MAX_TOOL_CALLS;
+  private maxWallClockMs = SUBAGENT_MAX_WALL_CLOCK_MS;
+  /** Epoch ms when `run()` started; the wall-clock budget's origin. */
+  private startedAt = 0;
   /** Bounded tool executions the watchdog must not mistake for a hang. */
   private toolsInFlight = 0;
   /** Smart-mode escalation: tool-error counters and a once-per-run switch. */
@@ -968,6 +1001,19 @@ export class SubagentRun {
    * all, is not inside a tool call, and is not inside a retry backoff.
    */
   private armWatchdog(): void {
+    // Budgets resolve even when the idle watchdog is disabled: a delegation
+    // must always carry its total bounds (ADR 0480).
+    this.startedAt = Date.now();
+    this.maxToolCalls = resolveSubagentBudget(
+      this.opts.maxToolCalls,
+      SUBAGENT_MAX_TOOL_CALLS,
+      SUBAGENT_MAX_TOOL_CALLS_CEILING,
+    );
+    this.maxWallClockMs = resolveSubagentBudget(
+      this.opts.maxWallClockMs,
+      SUBAGENT_MAX_WALL_CLOCK_MS,
+      SUBAGENT_MAX_WALL_CLOCK_MS_CEILING,
+    );
     const idleMs = this.opts.idleWatchdogMs ?? SUBAGENT_IDLE_WATCHDOG_MS;
     if (!(idleMs > 0)) return;
     this.bumpActivity();
@@ -982,6 +1028,7 @@ export class SubagentRun {
       this.bumpActivity();
       return;
     }
+    if (this.checkBudget()) return;
     if (Date.now() < this.watchdogDeadline) return;
     this.watchdogTimeout = {
       code: "SUBAGENT_IDLE_TIMEOUT",
@@ -989,6 +1036,30 @@ export class SubagentRun {
     };
     this.runAbortController.abort();
     this.agent.abort();
+  }
+
+  /**
+   * Total-budget enforcement (ADR 0480): a delegation may not outlive its
+   * tool-call or wall-clock budget, no matter how productive it looks. Trips
+   * at most once; the settle path maps `watchdogTimeout` to
+   * `SUBAGENT_BUDGET_EXCEEDED` and keeps the partial report.
+   */
+  private checkBudget(): boolean {
+    if (this.watchdogTimeout) return true;
+    const overCalls = this.maxToolCalls > 0 && this.toolCalls >= this.maxToolCalls;
+    const elapsedMs = Date.now() - this.startedAt;
+    const overWallClock = this.maxWallClockMs > 0 && elapsedMs >= this.maxWallClockMs;
+    if (!overCalls && !overWallClock) return false;
+    const reason = overCalls
+      ? `made ${this.toolCalls} tool calls (budget ${this.maxToolCalls})`
+      : `ran ${Math.round(elapsedMs / 1000)}s (budget ${Math.round(this.maxWallClockMs / 1000)}s)`;
+    this.watchdogTimeout = {
+      code: "SUBAGENT_BUDGET_EXCEEDED",
+      message: `The subagent ${reason} and was settled as failed; its partial report was kept.`,
+    };
+    this.runAbortController.abort();
+    this.agent.abort();
+    return true;
   }
 
   private disarmWatchdog(): void {
@@ -1213,6 +1284,9 @@ export class SubagentRun {
           toolName: event.toolName,
           args: event.args,
         });
+        // Enforce the tool-call budget at the increment, not only on the
+        // watchdog tick: a hot tool loop must stop immediately (ADR 0480).
+        this.checkBudget();
         break;
       case "tool_execution_update":
         this.emit({

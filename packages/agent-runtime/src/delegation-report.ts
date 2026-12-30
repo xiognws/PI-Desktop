@@ -31,6 +31,7 @@ const reasons: Record<string, string> = {
   SUBAGENT_IDLE_TIMEOUT: "The subagent reported an idle timeout.",
   SUBAGENT_DURATION_TIMEOUT: "The subagent reported a duration timeout.",
   SUBAGENT_TIMEOUT: "The subagent timed out.",
+  SUBAGENT_BUDGET_EXCEEDED: "The subagent exceeded its tool-call or wall-clock budget.",
 };
 
 // Providers occasionally answer a failed completion with a non-empty stock
