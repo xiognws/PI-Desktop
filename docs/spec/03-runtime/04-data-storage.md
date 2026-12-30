@@ -1,4 +1,4 @@
-# 04. Data Storage (Schema v46)
+# 04. Data Storage (Schema v52)
 
 The Shared TypeScript schema version mirrors the current Rust storage version.
 Changing the storage schema does not by itself change the IPC protocol version.
@@ -741,6 +741,41 @@ CREATE TABLE projects (
   these rows are never pinned so they cannot consume the global pinned budget.
   The runtime labels the text as user-provided context so it cannot become a
   replacement for safety, tool, or collaboration rules.
+
+
+### 4.2a memories recall matching
+
+`memories_fts` is an FTS5 index over `(title, body, tags)` using the `trigram`
+tokenizer. The tokenizer is what makes CJK searchable at all: `unicode61` treats
+a whitespace-free CJK run as a single token. Recall (`memory/store.rs`) builds
+its `MATCH` expression from the turn's query through `RecallPlan::parse`
+(`memory.rs`).
+
+That query is the user's whole message, so the plan must tolerate partial
+overlap. Its terms are OR-ed, never AND-ed:
+
+- **CJK** — a whitespace-delimited token containing CJK is a sentence, not a
+  word, and the sentence itself is a phrase no memory repeats verbatim. It
+  contributes its overlapping `TRIGRAM_MIN_CHARS`-character windows
+  (`上下文压缩` → `上下文`, `下文压`, `文压缩`), capped at `MAX_RECALL_TERMS`.
+- **Latin** — whitespace-delimited words of at least `TRIGRAM_MIN_CHARS`
+  characters, minus `is_recall_stopword` entries, so `how`, `the`, and `use`
+  never consume the term budget.
+- **Below the trigram floor** — such a term cannot be a `MATCH` term at all;
+  FTS5 answers with an empty result rather than an error. These terms narrow
+  with `instr()` on `title` and `body` instead.
+
+The groups combine as `(FTS expression) AND (short OR short …)`: a row must
+satisfy the index match and contain at least one of the short terms.
+
+Ranking, not filtering, decides relevance — `ORDER BY pinned DESC,
+bm25(memories_fts) ASC, use_count DESC, created_at DESC`, walking
+`mental_model → observation → raw` (ADR 0426) while the injected character
+budget lasts. A row sharing one trigram with the message is therefore a
+candidate ranked below one sharing many. A scan path with no indexable term has
+no ranking signal and orders by recency and `use_count` alone.
+
+Pinned rows bypass matching entirely and are always injected.
 
 ### 4.3 providers
 
@@ -2120,6 +2155,11 @@ limit, may exceed the targets. No cache eviction changes durable history.
   `session_goal_state`. The v45 backup precedes the additive migration,
   which assigns an ID to each existing timed Goal without changing its
   deadline, revision or carrying run. Older binaries reject v46.
+- **Schema v47–v52 are not itemized here.** Recent migrations live as their own
+  modules under `crates/host-core/src/db/` (context strategy, knowledge,
+  project memory, session collaboration, and others); `db.rs` holds the current
+  `SCHEMA_VERSION`. The title above tracks that constant, so this list is
+  behind it until each migration is written up.
 - **Schema v14 is additive.** It adds nullable `sessions.deleted_at`, the
   partial deletion index, and `session_import_origins`. Existing sessions stay
   active and have no origin rows. The migration runs in the same guarded
