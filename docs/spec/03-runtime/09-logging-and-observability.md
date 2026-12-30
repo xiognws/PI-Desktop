@@ -147,6 +147,14 @@ record.
 ### Always
 
 - app boot and shutdown;
+- launch phase timing rows on the `lifecycle` channel, emitted before the
+  composition root exists: `launch.entry.evaluated`, `launch.electron.ready`,
+  `launch.storage.begin`, `launch.storage.done`, `launch.splash.created`,
+  `launch.splash.painted`, and `launch.index.imported`. Each carries
+  `elapsedMs` since the main entry ran and `phaseMs` since the previous mark,
+  so a slow launch can be attributed to one phase from the log alone. A mark
+  that cannot be written is dropped; it never fails the launch;
+- `window shown` once the shell is revealed, carrying `rendererReady`.
 - the confirmed shutdown record is synchronously appended before any awaited
   teardown; cancelling the quit does not write it;
 - host/agent spawn, handshake, and unexpected exit;

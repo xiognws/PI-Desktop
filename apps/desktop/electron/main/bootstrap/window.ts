@@ -1212,6 +1212,10 @@ export async function createWindow({
     if (!ready) {
       logger.app("lifecycle", "warn", "window shown without the renderer reporting ready");
     }
+    // Timing row for the last leg of a launch: the window is revealed here,
+    // which is the moment the user can act. Without it the gap between the
+    // backends being up and the shell appearing had no record at all.
+    logger.app("lifecycle", "info", "window shown", { data: { rendererReady: ready } });
     // Capture runs need the deterministic Codex footprint; normal launches
     // must respect restored user bounds and only fix real shelf states.
     ensureStableBounds(process.env.PI_DESKTOP_CAPTURE === "1");
