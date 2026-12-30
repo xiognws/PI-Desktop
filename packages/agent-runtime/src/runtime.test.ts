@@ -2298,6 +2298,31 @@ describe("DesktopAgentRuntime configuration matching", () => {
     await runtime.dispose();
     expect(runtimeFirstMismatch(runtime)).toBe("disposed");
   });
+
+  it("smart-mode delegation inputs hot-apply without counting as a mismatch", async () => {
+    // A smart session carries the worker model and escalation policy through
+    // `setSmartMode`, which the sidecar calls on a reusable runtime after the
+    // match decision. Comparing them in `firstMismatch` retired and rebuilt
+    // the runtime on every smart-mode turn.
+    const runtime = createRuntime();
+    (runtime as any).setSmartMode({
+      smartTurn: { tier: "main", reason: "first-turn" },
+      delegationDefaultModel: "fixture/worker",
+      delegationEscalationPolicy: { afterToolErrors: 3, afterTotalToolErrors: 6, afterSteps: 24, afterBudgetUsed: 0.6 },
+    });
+    expect((runtime as any).delegationDefaultModel).toBe("fixture/worker");
+    expect(runtimeFirstMismatch(runtime)).toBeNull();
+
+    // A different worker assignment on the next turn still matches: the new
+    // values land through setSmartMode, not a rebuild.
+    (runtime as any).setSmartMode({
+      smartTurn: { tier: "sub", reason: "follow-up" },
+      delegationDefaultModel: "fixture/orchestrator",
+    });
+    expect((runtime as any).delegationDefaultModel).toBe("fixture/orchestrator");
+    expect(runtimeFirstMismatch(runtime)).toBeNull();
+    await runtime.dispose();
+  });
 });
 
 describe("DesktopAgentRuntime configuration matching", () => {

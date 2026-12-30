@@ -1153,22 +1153,6 @@ export type RuntimeMatchConfig = {
   /** Resolved keys explicitly opted into Task.model selection; pins alone grant no override. */
   subagentModelKeys?: string[];
   skillReview?: SkillReviewPolicy;
-  /** Smart mode: default delegation model for `Task` without `model`. */
-  delegationDefaultModel?: string;
-  /** Smart mode: which tier this turn was routed to, and why. */
-  smartTurn?: { tier: "main" | "sub"; reason: string };
-  /** Smart mode: the strong half a stuck cheap turn continues on. */
-  escalation?: {
-    provider: RuntimeProviderConfig;
-    policy: {
-      afterToolErrors: number;
-      afterTotalToolErrors: number;
-      afterSteps: number;
-      afterBudgetUsed: number;
-    };
-  };
-  /** Smart mode: escalation policy handed to `Task` children (see AgentRuntimeOptions). */
-  delegationEscalationPolicy?: SmartEscalationPolicy;
 };
 
 /**
@@ -3628,8 +3612,11 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
       ["subagents", safeJson(this.subagents) === safeJson(config.subagents ?? [])],
       ["subagentProviders", safeJson(this.subagentProviders) === safeJson(config.subagentProviders ?? {})],
       ["subagentModelKeys", safeJson([...this.subagentModelKeys].sort()) === safeJson([...new Set(config.subagentModelKeys ?? [])].sort())],
-      ["delegationDefaultModel", (this.delegationDefaultModel ?? "") === (config.delegationDefaultModel ?? "")],
-      ["delegationEscalationPolicy", safeJson(this.delegationEscalationPolicy ?? null) === safeJson(config.delegationEscalationPolicy ?? null)],
+      // Smart-mode delegation inputs (smartTurn, delegationDefaultModel,
+      // escalation, delegationEscalationPolicy) are deliberately absent: the
+      // per-prompt config never carries them and `setSmartMode` hot-applies
+      // them to a reusable runtime, so comparing them here would retire and
+      // rebuild the runtime on every smart-mode turn.
       ["trustedExtensions", trustedExtensionIds(this.trustedExtensionSpecs) === trustedExtensionIds(config.trustedExtensions ?? [])],
       ["expert", (this.expert?.generation ?? "") === (config.expert?.generation ?? "") && (this.expert?.version ?? "") === (config.expert?.version ?? "")],
       ["skillReview", safeJson(this.skillReviewPolicy) === safeJson(config.skillReview ?? {})],
