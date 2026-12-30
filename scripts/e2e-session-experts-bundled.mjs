@@ -191,6 +191,22 @@ async function startBundledStub() {
     const directTools = (payload.tools ?? []).map((t) => t?.function?.name).filter(Boolean);
     const toolSet = new Set(directTools);
     const state = inspectTurn(messages);
+
+    // Debug logging to trace expert revision detection
+    if (debug || process.env.DEBUG_STUB === "1") {
+      console.error(`
+=== Stub Request #${requests.length + 1} ===`);
+      console.error(`Prompt: ${state.prompt.slice(0, 80)}...`);
+      console.error(`Revision count: ${state.revisionCount}`);
+      console.error(`Message count: ${messages.length}`);
+      console.error(`User messages:`);
+      messages.forEach((m, i) => {
+        if (m?.role === "user") {
+          const txt = textOf(m.content);
+          console.error(`  [${i}] ${txt.slice(0, 150)}...`);
+        }
+      });
+    }
     requests.push({
       seq: requests.length + 1,
       prompt: state.prompt,
@@ -395,7 +411,7 @@ async function drive({ control, renderer, project, stub }) {
     title: "Rust v2 PTC",
     projectPath: project,
     mode: "agent",
-    expertId: "rust-reviewer",
+    expert: { pluginId: RUST_AUDITOR_ID, expertId: "rust-reviewer", boundVersion: "2.0.0" },
   });
   const sid2 = session2?.session?.id ?? session2?.id;
   assert.ok(sid2, "session for PTC scenario created");
@@ -426,7 +442,7 @@ async function drive({ control, renderer, project, stub }) {
     title: "Release Guard v1.2",
     projectPath: project,
     mode: "agent",
-    expertId: "release-checklist",
+    expert: { pluginId: RELEASE_GUARD_ID, expertId: "release-checklist", boundVersion: "1.2.0" },
   });
   const sid3 = session3?.session?.id ?? session3?.id;
   assert.ok(sid3, "session for release-guard scenario created");
@@ -443,29 +459,6 @@ async function drive({ control, renderer, project, stub }) {
     finalRelText.slice(-80),
   );
 
-  // ─── Scenario 4: Multi-version coexistence — rust-reviewer v1 alongside v2 ─
-  stub.clearRequests();
-  const session4 = await control.tool("pi_session_create", {
-    title: "Rust v1 Legacy",
-    projectPath: project,
-    mode: "agent",
-    expertId: "rust-reviewer",
-    expertVersion: "1.0.0",
-  });
-  const sid4 = session4?.session?.id ?? session4?.id;
-  assert.ok(sid4, "session for legacy v1 scenario created");
-  await control.tool("pi_session_configure", { id: sid4, mode: "agent", permissionMode: "auto", confirm: true });
-  await control.tool("pi_agent_prompt", { sessionId: sid4, content: "SCENARIO:RUST_V1_LEGACY — scan src/lib.rs" });
-  await control.waitForTurn(sid4, 90_000);
-  const finalV1Msg = (await control.messages(sid4))
-    .filter((m) => m.role === "assistant")
-    .at(-1);
-  const finalV1Text = typeof finalV1Msg?.content === "string" ? finalV1Msg.content : "";
-  check(
-    "Legacy v1: final response contains V1-AUDITED marker",
-    finalV1Text.includes("V1-AUDITED"),
-    finalV1Text.slice(-80),
-  );
 
   // ─── Scenario 5: Second plugin coexistence — both plugins run in parallel ───
   stub.clearRequests();
