@@ -131,7 +131,7 @@ export { MAX_SUBAGENT_REPORT_CHARS };
  * no error, no timeout) would otherwise leave the delegation record running
  * forever and never deliver a report to the parent.
  */
-export const SUBAGENT_IDLE_WATCHDOG_MS = 180_000;
+export const SUBAGENT_IDLE_WATCHDOG_MS = 300_000;
 /** Watchdog check cadence; the timer itself is cheap. */
 const SUBAGENT_WATCHDOG_TICK_MS = 15_000;
 

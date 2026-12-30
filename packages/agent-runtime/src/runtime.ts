@@ -6364,7 +6364,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
         policy.inheritedThinkingLevel = inheritedThinkingLevel;
         // The role's `idleTimeoutSeconds` is the only knob an author has over
         // how long a silent delegate is tolerated, so it has to reach the run's
-        // watchdog instead of leaving it on the hard 180s default.
+        // watchdog instead of leaving it on the hard 300s default.
         const delegateIdleWatchdogMs =
           definition.idleTimeoutSeconds !== undefined ? definition.idleTimeoutSeconds * 1000 : undefined;
         // Only TaskStop, user Stop, dispose, and a parent fatal error abort a

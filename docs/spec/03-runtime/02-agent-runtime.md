@@ -1787,12 +1787,17 @@ falls back to the default. Crossing either budget aborts the run and fails it as
 so the work already done is not lost and the parent can re-dispatch smaller
 packages. A delegate inside its budget is left untouched.
 
-The parent additionally audits its running delegations once every `60 s`. The
+The parent additionally audits its running delegations once every `30 s`. The
 sweep reports each running delegation (`delegationId`, `agentName`, `toolCalls`,
 `elapsedMs`, `overBudget`, `overHardCeiling`, `stoppedBySweep`) and aborts any
 delegation past the hard ceiling. Only one timer exists per runtime regardless of
 how many delegations start; the sweep disarms itself once nothing is running and
 is cleared on dispose.
+
+A delegate also arms its own idle watchdog: `5 min` without provider or tool
+activity settles the run as failed with `SUBAGENT_IDLE_TIMEOUT` instead of
+leaving it hanging, and a delegation definition's `idleTimeoutSeconds` overrides
+that default (a non-positive value leaves the watchdog disarmed).
 
 ## 6. Providers & models
 

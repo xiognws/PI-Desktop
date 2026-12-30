@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { AgentTool } from "@earendil-works/pi-agent-core";
 import type { AgentEventEnvelope } from "@pi-desktop/shared";
 import { Type } from "typebox";
-import { SubagentRun, type SubagentRunOptions } from "./subagent.js";
+import { SUBAGENT_IDLE_WATCHDOG_MS, SubagentRun, type SubagentRunOptions } from "./subagent.js";
 import type { RuntimeProviderConfig } from "./provider-binding.js";
 
 type Request = { model: string; messages: Array<{ role: string; content: unknown; tool_call_id?: string; tool_calls?: Array<{ id: string }> }> };
@@ -80,6 +80,10 @@ async function fixture(options: {
 }
 
 describe("subagent idle watchdog", () => {
+  it("defaults the idle watchdog to five minutes", () => {
+    expect(SUBAGENT_IDLE_WATCHDOG_MS).toBe(300_000);
+  });
+
   it("settles a hung provider request as failed instead of running forever", async () => {
     const f = await fixture({ hang: ["primary"] });
     // Generous enough to cover the first request's lazy adapter import, still
