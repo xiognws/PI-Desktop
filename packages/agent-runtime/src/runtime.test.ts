@@ -4576,6 +4576,14 @@ describe("DesktopAgentRuntime configuration matching", () => {
         /`path` is required.*(file_path|filepath).*Example.*"path"/s,
       ),
     });
+    // The diagnostic names the keys the model actually sent, so it can see
+    // its own shape (`limit` only) and correct the next call in one round.
+    await expect(
+      tool("Read").execute("read-missing-echo", { limit: 5, offset: 2 }),
+    ).rejects.toMatchObject({
+      errorCode: "INVALID_ARGUMENT",
+      message: expect.stringContaining("You sent `limit`, `offset`."),
+    });
     expect(
       host.call.mock.calls.filter((call: unknown[]) => call[0] === "tools.execute"),
     ).toHaveLength(3 + 5);
@@ -12094,6 +12102,26 @@ describe("DesktopAgentRuntime subagents", () => {
     expect(subagentRuns.calls[0].systemPrompt).toContain("You may change files");
     expect(taskTool(runtime).description).toContain("(tools: inherit)");
 
+    await runtime.dispose();
+  });
+
+  it("tells the delegate the absolute project root so relative paths resolve", async () => {
+    const runtime = createRuntime({
+      subagents: [explorer],
+      projectPath: "/work/app",
+    });
+    subagentRuns.calls.length = 0;
+    subagentRuns.deferred = false;
+    await taskTool(runtime).execute("root-1", {
+      agent: "explorer",
+      task: "Find the answer.",
+    });
+
+    // Without the root the delegate spends its first turns guessing where the
+    // tree lives; the parent prompt already carries this block (runtime.ts).
+    expect(subagentRuns.calls[0].systemPrompt).toContain(
+      "This session belongs to the project rooted at the absolute path `/work/app`.",
+    );
     await runtime.dispose();
   });
 

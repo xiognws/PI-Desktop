@@ -6413,6 +6413,11 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
             shellGuidance: () => commandShellGuidance(this.commandShell, this.scratchDir),
             scratchGuidance: !writeScope && this.scratchDir
               ? `Write temporary and intermediate files into the session scratch directory \`${formatScratchDirForShell(this.commandShell, this.scratchDir)}\` (in Bash: ${shellScratchVariable(this.commandShell)}) using absolute paths, never into the workspace.` : undefined,
+            // The delegate resolves relative paths against the project root the
+            // same way the parent does; without it a delegate burns its first
+            // turns discovering where the tree is (issue #454 sibling). The
+            // host still maps a worktree delegation's paths to its own tree.
+            projectPath: this.projectPath,
             scopeTools: tools => this.scopeDelegateTools(tools, definition, delegationId, worktreeKey, applyInstructions, writeScope),
             releaseToolCall: id => { this.failedHostToolCalls.delete(id); },
           });

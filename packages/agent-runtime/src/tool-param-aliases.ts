@@ -29,6 +29,9 @@ export const TOOL_PARAM_ALIASES: Record<string, Record<string, string>> = {
 /** Longest argument value quoted back in a diagnostic. */
 const MAX_QUOTED_VALUE_CHARS = 200;
 
+/** Argument names echoed back when a required one is missing. */
+const MAX_SENT_KEYS_SHOWN = 8;
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -82,6 +85,11 @@ export function rejectConflictingAliasedParams(toolName: string, params: unknown
  * Fails a call that named neither the canonical argument nor its alias. Without
  * this the now-optional canonical argument would reach the host as `undefined`
  * and surface as a confusing host-side error instead of a schema one.
+ *
+ * The message echoes the keys the model actually sent. A weaker model that
+ * omits `path` usually has it under some other spelling we did not anticipate,
+ * and seeing its own payload lets it self-correct in one call instead of
+ * retrying the same wrong shape for several rounds.
  */
 export function requireAliasedParams(toolName: string, params: unknown): void {
   const aliases = TOOL_PARAM_ALIASES[toolName];
@@ -101,8 +109,23 @@ export function requireAliasedParams(toolName: string, params: unknown): void {
             .map((name) => `\`${name}\``)
             .join(", ")} ${acceptedAliases.length > 1 ? "are" : "is"} also accepted)`
         : "";
+    const sent = sentParamsHint(params);
     throw invalidArgument(
-      `Invalid arguments for ${toolName}: \`${canonical}\` is required${aliasHint}. Example: {"${canonical}": "..."}.`,
+      `Invalid arguments for ${toolName}: \`${canonical}\` is required${aliasHint}. ${sent}Example: {"${canonical}": "..."}.`,
     );
   }
+}
+
+/**
+ * Names the keys the caller sent so a missing-argument error is actionable. The
+ * model reads its own payload back and sees the mismatch ("I sent limit and
+ * offset, not path"). Keys only, never values — a payload can be large and can
+ * carry a secret the error would then leak into the transcript.
+ */
+function sentParamsHint(params: Record<string, unknown>): string {
+  const keys = Object.keys(params);
+  if (keys.length === 0) return "You sent no arguments. ";
+  const listed = keys.slice(0, MAX_SENT_KEYS_SHOWN);
+  const more = keys.length > listed.length ? ` and ${keys.length - listed.length} more` : "";
+  return `You sent ${listed.map((name) => `\`${name}\``).join(", ")}${more}. `;
 }
