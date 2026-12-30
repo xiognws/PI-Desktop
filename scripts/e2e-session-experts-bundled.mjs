@@ -368,10 +368,22 @@ async function drive({ control, renderer, project, stub }) {
 
   // ─── Scenario 1: Catalog discovery ──────────────────────────────────────────
   // Verify the expert catalog exposes latest versions from both bundled plugins.
-  const catalog = await control.tool("pi_expert_catalog", {});
-  const experts = catalog?.experts ?? catalog ?? [];
-  const rustExpert = Array.isArray(experts) ? experts.find((e) => e?.expertId === "rust-reviewer" && e?.pluginId === RUST_AUDITOR_ID) : null;
-  const releaseExpert = Array.isArray(experts) ? experts.find((e) => e?.expertId === "release-checklist" && e?.pluginId === RELEASE_GUARD_ID) : null;
+  // Expert catalog is exposed via renderer IPC, not the MCP control plane.
+  const experts = await renderer.until(
+    async ({ rustId, releaseId }) => {
+      const res = await window.piDesktop.invoke("pi-desktop/experts/list", { projectPath: null });
+      const list = res?.data?.experts ?? [];
+      const bundled = list.filter((e) =>
+        e.pluginId === rustId || e.pluginId === releaseId,
+      );
+      return bundled.length >= 2 ? list : null;
+    },
+    { rustId: RUST_AUDITOR_ID, releaseId: RELEASE_GUARD_ID },
+    "bundled plugin experts loaded",
+    30_000,
+  );
+  const rustExpert = experts.find((e) => e?.expertId === "rust-reviewer" && e?.pluginId === RUST_AUDITOR_ID);
+  const releaseExpert = experts.find((e) => e?.expertId === "release-checklist" && e?.pluginId === RELEASE_GUARD_ID);
   check("catalog: rust-reviewer is visible from bundled plugin", rustExpert != null, JSON.stringify(rustExpert));
   check("catalog: rust-reviewer latest version is 2.0.0", rustExpert?.latestVersion === "2.0.0", rustExpert?.latestVersion);
   check("catalog: release-checklist is visible from bundled plugin", releaseExpert != null, JSON.stringify(releaseExpert));
