@@ -5,7 +5,7 @@ fn recall_plan_quotes_indexable_terms_and_keeps_short_ones() {
     let plan = RecallPlan::parse("压缩 20000 keepRecentTokens push");
     assert_eq!(
         plan.match_expression(),
-        "\"20000\" AND \"keepRecentTokens\" AND \"push\""
+        "\"20000\" OR \"keepRecentTokens\" OR \"push\""
     );
     // A term of one or two characters cannot be a trigram, so it never reaches
     // the MATCH expression; `recall` narrows with `instr()` instead.
@@ -23,6 +23,32 @@ fn recall_plan_quotes_indexable_terms_and_keeps_short_ones() {
     // Duplicates are collapsed and an operator-only query is empty.
     assert_eq!(RecallPlan::parse("20000 20000").indexed, vec!["20000"]);
     assert!(RecallPlan::parse("  ** -- ").is_empty());
+}
+
+#[test]
+fn recall_plan_splits_a_cjk_sentence_into_trigrams() {
+    // A CJK message contains no whitespace, so it arrives as one token. Keeping
+    // that token whole made recall demand that a memory repeat the entire
+    // sentence verbatim — which is why written memories stayed invisible while
+    // only pinned rows ever reached the prompt.
+    let plan = RecallPlan::parse("上下文压缩为什么没生效");
+    assert!(
+        plan.indexed.len() > 3,
+        "expected overlapping trigrams, got {:?}",
+        plan.indexed
+    );
+    assert_eq!(plan.indexed[0], "上下文");
+    assert_eq!(plan.indexed[1], "下文压");
+    let expression = plan.match_expression();
+    assert!(expression.contains("\"上下文\" OR \"下文压\""), "{expression}");
+    assert!(!expression.contains("AND"), "{expression}");
+}
+
+#[test]
+fn recall_plan_drops_english_stopwords() {
+    let plan = RecallPlan::parse("how do I use the memory tool");
+    assert_eq!(plan.indexed, vec!["memory", "tool"]);
+    assert_eq!(plan.match_expression(), "\"memory\" OR \"tool\"");
 }
 
 #[test]
@@ -463,4 +489,33 @@ fn recall_stamps_last_injected_at() {
         )
         .unwrap();
     assert!(after.is_some(), "recall stamped the injection time");
+}
+
+/// A Chinese message contains no whitespace, so it reaches recall as a single
+/// token. Under the old AND-ed plan that demanded one memory repeat the entire
+/// sentence verbatim, so nothing ever came back and every written memory stayed
+/// invisible while pinned rows were the only ones injected.
+#[test]
+fn recall_matches_a_cjk_sentence_against_a_stored_memory() {
+    let (db, _dir) = db();
+    db.remember(project_memory(
+        "上下文压缩策略",
+        "压缩阈值按剩余 token 估算，超出时触发 compaction",
+        "/w/pi",
+    ))
+    .unwrap();
+
+    let hits = db
+        .recall(RecallQuery {
+            query: "上下文压缩为什么总是没生效".into(),
+            project_path: Some("/w/pi".into()),
+            limit: Some(10),
+            ..Default::default()
+        })
+        .unwrap();
+    assert!(
+        hits.iter().any(|hit| hit.memory.title == "上下文压缩策略"),
+        "a CJK sentence that shares 上下文压缩 must recall the stored memory: {:?}",
+        hits.iter().map(|hit| hit.memory.title.as_str()).collect::<Vec<_>>()
+    );
 }
