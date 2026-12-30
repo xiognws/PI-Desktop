@@ -74,6 +74,11 @@ export type SettingsIpcDependencies = {
   applyUpdatePreference: (preference: UpdatePreference) => void;
   applyUpdateChannel: (channel: UpdateChannel) => void;
   resolveEffectiveCommandShell: () => Promise<unknown>;
+  /**
+   * Records a post-write side-effect failure. The settings write has already
+   * landed at that point, so the renderer must not be told the save failed.
+   */
+  logWriteSideEffectFailure?: (step: string, error: unknown) => void;
   liveCallService?: Pick<LiveCallService, "beginSettingsWrite" | "settingsWritten">;
 };
 
@@ -97,6 +102,7 @@ export function registerSettingsIpc({
   applyUpdatePreference,
   applyUpdateChannel,
   resolveEffectiveCommandShell,
+  logWriteSideEffectFailure,
   liveCallService,
 }: SettingsIpcDependencies): void {
   let host: HostProcess | null = null;
@@ -128,9 +134,34 @@ export function registerSettingsIpc({
       ? { ...currentSettings, ...(validatedSettings as Partial<AppSettings>) }
       : currentSettings;
     const releaseSettingsWrite = liveCallService?.beginSettingsWrite(prospectiveSettings);
+    // A side effect that runs after `settings.set` has stored the value must
+    // never turn a completed write into a reported failure: the renderer rolls
+    // the control back on a rejected write, which is exactly how a saved theme
+    // ends up applying only after a restart. Each step is isolated and logged.
+    const runSideEffect = async (step: string, run: () => unknown | Promise<unknown>) => {
+      try {
+        await run();
+      } catch (error) {
+        logWriteSideEffectFailure?.(step, error);
+      }
+    };
     let result: { ok: true };
     try {
       result = await owner.call<{ ok: true }>("settings.set", validatedSettings);
+      // Appearance and the menu are what the user just changed and are visible
+      // at once, so they are applied before network and sidecar work: a later
+      // failure must not leave the window painting the previous theme.
+      await runSideEffect("applyApplicationMenuSettings", () =>
+        applyApplicationMenuSettings(validatedSettings as {
+          language?: unknown;
+          theme?: unknown;
+          keybindings?: unknown;
+          developerMode?: unknown;
+          // A docked plugin view follows the saved type scale (D343), so the
+          // Appearance write has to carry it to the host's view zoom.
+          fontScale?: unknown;
+        } | null),
+      );
       // Read before writing: the settings page is where a pair is edited for
       // everyone, and a session only keeps a snapshot so that a turn has a
       // concrete binding. Without this comparison the write looked global and
@@ -166,53 +197,49 @@ export function registerSettingsIpc({
       if (isSubagentStyle(style)) {
         sendToRenderer(IPC.event.settingsChanged, { subagentStyle: style });
       }
-      await liveCallService?.settingsWritten(prospectiveSettings);
+      // Everything after this point runs once the settings are already stored;
+      // none of it may turn a completed write into a reported failure.
+      await runSideEffect("liveCallSettingsWritten", () => liveCallService?.settingsWritten(prospectiveSettings));
     } finally {
       releaseSettingsWrite?.();
     }
     const updatePreference = (validatedSettings as { updatePreference?: unknown })
       .updatePreference;
     if (updatePreference === "automatic" || updatePreference === "manual") {
-      applyUpdatePreference(updatePreference);
+      await runSideEffect("applyUpdatePreference", () => applyUpdatePreference(updatePreference));
     }
     const updateChannel = (validatedSettings as { updateChannel?: unknown })
       .updateChannel;
     if (updateChannel === "stable" || updateChannel === "beta") {
-      applyUpdateChannel(updateChannel);
+      await runSideEffect("applyUpdateChannel", () => applyUpdateChannel(updateChannel));
     }
     if (typeof (validatedSettings as { keepAwakeWhileRunning?: unknown })
       .keepAwakeWhileRunning === "boolean") {
-      applyKeepAwakeWhileRunning(validatedSettings as { keepAwakeWhileRunning: boolean });
+      await runSideEffect("applyKeepAwakeWhileRunning", () =>
+        applyKeepAwakeWhileRunning(validatedSettings as { keepAwakeWhileRunning: boolean }),
+      );
     }
     if (typeof (validatedSettings as { preventScreenSleep?: unknown })
       .preventScreenSleep === "boolean") {
-      applyPreventScreenSleep(validatedSettings as { preventScreenSleep: boolean });
+      await runSideEffect("applyPreventScreenSleep", () =>
+        applyPreventScreenSleep(validatedSettings as { preventScreenSleep: boolean }),
+      );
     }
-    await applyNetworkProxyFromAppSettings(validatedSettings);
-    if (sidecar) {
-      try {
-        await sidecar.call("sidecar.configure", {
+    await runSideEffect("networkProxy", () => applyNetworkProxyFromAppSettings(validatedSettings));
+    const owningSidecar = sidecar;
+    if (owningSidecar) {
+      await runSideEffect("sidecarConfigure", () =>
+        owningSidecar.call("sidecar.configure", {
           hostBinary: owner.binaryPath,
           dataDir,
           networkProxy: currentNetworkProxy(),
           systemProxyRelayUrl: currentSystemProxyRelayUrl(),
-        });
-      } catch {
-        // Sidecar will pick up PI_DESKTOP_PROXY_JSON on the next spawn.
-      }
+        }),
+      );
     }
-    applyApplicationMenuSettings(
-      validatedSettings as {
-        language?: unknown;
-        theme?: unknown;
-        keybindings?: unknown;
-        developerMode?: unknown;
-        // A docked plugin view follows the saved type scale (D343), so the
-        // Appearance write has to carry it to the host's view zoom.
-        fontScale?: unknown;
-      } | null,
+    await runSideEffect("applyDeveloperMode", () =>
+      applyDeveloperMode(validatedSettings as { developerMode?: unknown } | null),
     );
-    applyDeveloperMode(validatedSettings as { developerMode?: unknown } | null);
     return result;
   });
 
