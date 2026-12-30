@@ -83,10 +83,11 @@ test("composer renders atomic inline chips and serializes paths on send", () => 
     /isPluginMark\(reference\)\s*\? \(reference\.plugin\?\.pluginId \?\? ""\)\s*: composerMentionText\(reference\) \?\? reference\.path/,
   );
   assert.match(composer, /chip\.title = origin/);
-  assert.match(
-    composer,
-    /serializeComposerFileReferences\(rawText, activeFileReferences\)/,
-  );
+  // The list that travels with the prompt is the one the hook resolved for this
+  // submit — `activeFileReferences`, or an empty list when a caller overrides
+  // the text — so a stale set can never ride along with an overridden prompt.
+  assert.match(composer, /const references = [^;]*activeFileReferences/);
+  assert.match(composer, /serializeComposerFileReferences\(\s*rawText,\s*references\s*\)/);
   assert.match(
     composer,
     /sendPrompt\(\s*inlineContent,\s*submittedDraft,\s*activeSessionId \?\? undefined,\s*captureAcceptedSession,\s*promoteDraft,\s*\)/,
