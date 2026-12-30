@@ -272,6 +272,7 @@ import {
 } from "./context-budget.js";
 import { PathMutex } from "./path-lock.js";
 import type { DelegationChainRegistry } from "./delegation-chain.js";
+import { accountDelegationTranscript, renderDelegationTranscript } from "./delegation-transcript.js";
 import { retainedTailForContext } from "./checkpoint-retained-tail.js";
 import { readArchivedChainRows, readArchivedTaskIndex, readArchivedUserPrompts } from "./session-history-archive.js";
 import {
@@ -6783,11 +6784,19 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
       name: SUBAGENT_LIST_TOOL_NAME,
       label: "Task List",
       description:
-        "List subagent status once for a user request, a diagnostic, or to find a delegation ID for Task(resume: ...), TaskSend or TaskStop. Do not poll. Reports arrive automatically in a later turn.",
-      parameters: Type.Object({}),
+        "List subagent status once for a user request, a diagnostic, or to find a delegation ID for Task(resume: ...), TaskSend or TaskStop. Do not poll. Reports arrive automatically in a later turn. Pass delegationId to read back what a finished subagent actually did instead of re-running its task.",
+      parameters: Type.Object({
+        delegationId: Type.Optional(Type.String({
+          description: "Read back one finished delegation's recorded work (files read, tool usage, assistant messages) instead of listing. Use when a report is missing or a subagent's result must be re-examined.",
+        })),
+      }),
       executionMode: "sequential",
-      execute: async () => {
+      execute: async (_toolCallId, params) => {
         await this.loadArchivedTaskIndex();
+        const requestedId = typeof (params as { delegationId?: unknown } | null)?.delegationId === "string"
+          ? String((params as { delegationId: string }).delegationId).trim()
+          : "";
+        if (requestedId) return this.readDelegationRecord(requestedId);
         const delegations = [...this.delegations.values()].sort(
           (left, right) => left.startedAt - right.startedAt,
         );
@@ -6830,6 +6839,29 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     };
   }
 
+  /**
+   * `TaskList({ delegationId })`: read back one finished delegation's recorded
+   * work. Lets the parent recover a subagent's actual output instead of paying
+   * for a full re-run when the delivered report degraded (ADR 0337 follow-up).
+   */
+  private async readDelegationRecord(delegationId: string): Promise<AgentToolResult<unknown>> {
+    const textResult = (text: string): AgentToolResult<unknown> => ({ content: [{ type: "text", text }] });
+    const chain = this.delegationChains.lookup(delegationId);
+    if (!chain) {
+      return textResult(`No delegation '${delegationId}' in this session. Use TaskList without arguments to list delegation IDs.`);
+    }
+    const latestDelegationId = chain.latestDelegationId ?? delegationId;
+    const rows = selectChainRows(this.transcriptHistory, chain);
+    if (!rows.length) {
+      return textResult(`Delegation '${delegationId}' has no recorded rows. It may have been pruned or still be running; wait for its delivery instead of polling.`);
+    }
+    const record = this.delegations.get(latestDelegationId);
+    return textResult(renderDelegationTranscript(accountDelegationTranscript(rows), {
+      agent: chain.agentName,
+      delegationId: latestDelegationId,
+      status: record?.status,
+    }));
+  }
   /** Shared cancellation path for TaskStop and explicit desktop controls. */
   async stopSubagents(ids: string[] = [], options: { suppressDelivery?: boolean } = {}) {
     if (!ids.length) this.delegationRetries.invalidate();
