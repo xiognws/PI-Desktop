@@ -22,7 +22,6 @@ import {
   WORKBUDDY_ELECTRON_BIN_ENV,
 } from "./workbuddy/binary.ts";
 import { WORKBUDDY_PRODUCT } from "./workbuddy/index.ts";
-import { ICHANGAN_DEBUG_PORT, ICHANGAN_PRODUCT, resolveIchanganExe } from "./ichangan/index.ts";
 
 /** The directory shared with the standalone `community.workbuddy-connect` plugin. */
 export function legacyProviderDataDir(): string {
@@ -207,19 +206,6 @@ export async function gatewayEnvironment(
   resolveBinary: typeof resolveWorkBuddyElectronBinary = resolveWorkBuddyElectronBinary,
 ): Promise<{ env: NodeJS.ProcessEnv; credential?: InAppCredentialStatus }> {
   const env: NodeJS.ProcessEnv = { ...process.env };
-  // iChangan 的登录令牌只存在于客户端内存里，读它必须走 CDP：端口是上层与网关
-  // 之间唯一的约定，所以在这里注入，而不是让网关自己猜默认值。
-  if (provider.product === ICHANGAN_PRODUCT) {
-    env.PI_ICHANGAN_DEBUG_PORT = String(ICHANGAN_DEBUG_PORT);
-    const exe = resolveIchanganExe(env);
-    if (exe === undefined) {
-      log("warn", "ichangan: client app not found; login state cannot be read", {
-        expected: "PI_ICHANGAN_EXE",
-      });
-      return { env, credential: { desktopApp: "missing", searched: "complete" } };
-    }
-    return { env, credential: { desktopApp: "found", path: exe } };
-  }
   if (provider.product !== WORKBUDDY_PRODUCT) return { env };
   if ((env[WORKBUDDY_ELECTRON_BIN_ENV] ?? "").trim() !== "") return { env };
   // An injected resolver answers with a path only, so a miss through one has no

@@ -1458,8 +1458,6 @@ test("ensure waits for a starting gateway to become serving before handing over 
   );
 });
 
-const ICHANGAN = IN_APP_PROVIDERS[1];
-
 test("a refresh restarts the gateway instead of reusing the running one", async () => {
   const { supervisor, spawned, handles } = harness();
   await supervisor.start();
@@ -1485,17 +1483,4 @@ test("a refresh on a switched-off provider clears state and starts nothing", asy
 
   assert.deepEqual(spawned, [], "a refresh must never switch a provider on");
   assert.equal(refreshed[0].enabled, false);
-});
-
-test("the provider that drives another app's client starts switched off", async () => {
-  assert.equal(ICHANGAN.defaultEnabled, false);
-  const { supervisor, spawned } = harness({ providers: [ICHANGAN], healthy: false });
-
-  await supervisor.start();
-  assert.deepEqual(spawned, [], "a provider that starts off must not spawn on boot");
-  assert.equal(supervisor.status()[0].enabled, false);
-
-  await supervisor.setEnabled(ICHANGAN.id, true);
-  assert.ok(spawned.length >= 1, "switching it on starts its gateway");
-  assert.equal(spawned[0], ICHANGAN.defaultPort);
 });

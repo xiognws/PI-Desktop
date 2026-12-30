@@ -12,7 +12,6 @@
  * read and the model picker are all driven by these fields.
  */
 import { workbuddyProvider } from "./workbuddy/index.ts";
-import { ichanganProvider } from "./ichangan/index.ts";
 
 export type InAppProvider = {
   /** Stable id. Also the provider row's reserved vendor key: `builtin:<id>`. */
@@ -93,7 +92,7 @@ export function inAppProviderIdFromVendorKey(vendorKey: string | undefined | nul
 }
 
 /** Every in-app provider this build ships. */
-export const IN_APP_PROVIDERS: readonly InAppProvider[] = [workbuddyProvider, ichanganProvider];
+export const IN_APP_PROVIDERS: readonly InAppProvider[] = [workbuddyProvider];
 
 /**
  * Where the gateway's credential comes from on this machine, as far as a start got.
