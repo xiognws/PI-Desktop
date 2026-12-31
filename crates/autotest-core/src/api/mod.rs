@@ -7,6 +7,8 @@ pub mod export;
 pub mod misc;
 pub mod projects;
 pub mod repo;
+pub mod repo_migrate;
+pub mod repo_progress;
 pub mod scripts;
 pub mod verdicts;
 
@@ -31,6 +33,7 @@ pub fn build(state: Arc<AppState>) -> Router {
             put(misc::update_settings).get(misc::not_found),
         )
         // ---- framework repository -----------------------------------
+        .route("/api/framework/repo/progress", get(repo::progress))
         .route("/api/framework/repo/conflicts", get(repo::conflicts))
         .route("/api/framework/repo/sync", post(repo::sync))
         .route("/api/framework/repo/commit-push", post(repo::commit_push))

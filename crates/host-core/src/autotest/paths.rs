@@ -1,11 +1,12 @@
 //! Where AutoTest's files live under the user's data directory.
 //!
-//! One rule, mirrored from the engine's `config.rs`: while the framework
-//! checkout (`<dataDir>/AutoTest/frameworks/.git`) exists, project data lives
-//! inside it under `autotest-data/`; before it exists, the host and the engine
-//! both use the legacy tree directly under the data directory. The host never
-//! creates the checkout directory itself — that is the engine's download — so
-//! this module only answers *where*, and callers decide whether to create.
+//! One rule, mirrored from the engine's `config.rs`: the checkout is
+//! `<dataDir>/ComTestTool`, and once its `.git` exists the run-time data lives
+//! beside it under `<dataDir>/AutoTest/autotest-data`; before it exists, the host
+//! and the engine both use the legacy tree directly under the data directory. The
+//! host never creates the checkout directory itself — that is the engine's
+//! download — so this module only answers *where*, and callers decide whether to
+//! create.
 //!
 //! `knowledge_rpc` used to carry its own inline copy of this rule; it now calls
 //! [`project_db`], so the two readers of a project database cannot disagree
@@ -13,9 +14,15 @@
 
 use std::path::{Path, PathBuf};
 
-/// The framework checkout the engine downloads under the data directory.
+/// The customer checkout the engine downloads under the data directory.
 pub fn repo_dir(data_dir: &Path) -> PathBuf {
-    data_dir.join("AutoTest").join("frameworks")
+    data_dir.join("ComTestTool")
+}
+
+/// Run-time data root: beside the checkout, never inside it, so a user who
+/// commits from the checkout cannot stage their own project tree or database.
+fn run_time_root(data_dir: &Path) -> PathBuf {
+    data_dir.join("AutoTest").join("autotest-data")
 }
 
 /// Whether the checkout exists. The engine refuses to place a script before the
@@ -27,7 +34,7 @@ pub fn checkout_ready(data_dir: &Path) -> bool {
 /// Directory holding one subdirectory per project.
 pub fn projects_dir(data_dir: &Path) -> PathBuf {
     if checkout_ready(data_dir) {
-        repo_dir(data_dir).join("autotest-data").join("projects")
+        run_time_root(data_dir).join("projects")
     } else {
         data_dir.join("autotest").join("workspace").join("projects")
     }
@@ -36,7 +43,7 @@ pub fn projects_dir(data_dir: &Path) -> PathBuf {
 /// The cross-project platform database.
 pub fn platform_db(data_dir: &Path) -> PathBuf {
     if checkout_ready(data_dir) {
-        repo_dir(data_dir).join("autotest-data").join("platform.db")
+        run_time_root(data_dir).join("platform.db")
     } else {
         data_dir.join("autotest").join("platform.db")
     }
