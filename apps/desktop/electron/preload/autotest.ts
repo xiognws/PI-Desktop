@@ -22,6 +22,39 @@ const CHANNELS = {
  * of its own. `read` and `write` share the single `autotestCall` channel, and
  * the main process gates them with two disjoint keep-lists.
  */
+/** One `autotestCall` answer: the RACP result the IPC boundary wraps every invoke in. */
+type HostResult<T> =
+  | { ok: true; data: T }
+  | { ok: false; error: { code?: string; message?: string } };
+
+/**
+ * One `autotestCall`, unwrapped.
+ *
+ * `main/ipc/register.ts` answers every invoke with `ok(data)` / `err(...)`, and
+ * the renderer's own bridge unwraps that envelope before any page sees it. This
+ * preload used to hand it over verbatim, so the workbench read `{ ok, data }`
+ * where its pages expect the host payload: the project list stayed empty and a
+ * created project never appeared in it. Same contract as `api.invoke`: payload
+ * on success, thrown `error.message` on refusal.
+ */
+function hostCall<T>(method: string, params: Record<string, unknown>): Promise<T> {
+  return (ipcRenderer.invoke(CHANNELS.call, { method, params }) as Promise<HostResult<T>>).then(
+    (result) => {
+      if (!result || typeof result !== "object" || !("ok" in result)) {
+        throw new Error(`[autotest] malformed host result: ${method}`);
+      }
+      if (!result.ok) {
+        const error = new Error(result.error?.message || `${method} failed`) as Error & {
+          code?: string;
+        };
+        if (result.error?.code) error.code = result.error.code;
+        throw error;
+      }
+      return result.data;
+    },
+  );
+}
+
 const api = {
   /** Insert text into the current session composer; resolves to { ok, error? }. */
   insertContext: (text: string): Promise<{ ok: boolean; error?: string }> =>
@@ -40,7 +73,7 @@ const api = {
    * falls back to `/api/...`.
    */
   read: (method: string, params: Record<string, unknown> = {}): Promise<unknown> =>
-    ipcRenderer.invoke(CHANNELS.call, { method, params }) as Promise<unknown>,
+    hostCall<unknown>(method, params),
   /**
    * Write one AutoTest project.
    *
@@ -50,7 +83,7 @@ const api = {
    * original `/api/...` write requests.
    */
   write: (method: string, params: Record<string, unknown> = {}): Promise<unknown> =>
-    ipcRenderer.invoke(CHANNELS.call, { method, params }) as Promise<unknown>,
+    hostCall<unknown>(method, params),
 };
 
 contextBridge.exposeInMainWorld("autotestHost", api);
