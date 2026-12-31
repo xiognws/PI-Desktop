@@ -45,6 +45,16 @@ export function backgroundContinuationOrigin(request: object) {
 
 export const MAX_CONSECUTIVE_IDENTICAL_FAILURES = 3;
 
+/**
+ * Settlement-race reschedule budget for drain(). The host emits exactly one
+ * notification per settled task, so a drain() that lands while the source turn
+ * is still settling would otherwise leave the continuation Pending forever.
+ * These bounds make that retry visible but finite: 1s, 2s, 4s, 8s, 16s.
+ */
+export const MAX_SETTLEMENT_RESCHEDULES = 5;
+export const RETRY_DELAY_BASE_MS = 1000;
+export const RETRY_DELAY_MAX_MS = 30_000;
+
 export type ContinuationCircuitBreaker = {
   canContinue(sessionId: string): boolean;
   recordContinuation(sessionId: string, failureSignature?: string): boolean;
@@ -231,6 +241,11 @@ export function createBackgroundContinuationCoordinator(deps: {
     let retry = false;
     let reading = true;
     let retryDelay = 1000;
+    // Bounded reschedule counter. A retry that keeps finding the source turn
+    // still settling must not spin forever; after the budget is spent the
+    // continuation stays registered on the host and is picked up by the next
+    // user prompt or wake().
+    let reschedules = 0;
     const host = deps.getHost();
     try {
       await Promise.allSettled(observations);
@@ -246,11 +261,13 @@ export function createBackgroundContinuationCoordinator(deps: {
         await acknowledge(host, sessionId, id);
         received.get(host)?.delete(id);
       }
-      const { tasks } = await host.call<{
+      const { tasks, pending } = await host.call<{
         tasks: Array<{ id: string; sessionId: string; sourceTurnId?: string; requestId?: string; state?: string; exitCode?: number | null }>;
+        pending?: Array<{ id: string; sessionId: string; sourceTurnId?: string }>;
       }>("backgroundContinuations.list", {});
       reading = false;
       readFailures = 0;
+      reschedules = 0;
 
       // Prune notified IDs that are no longer pending on host.
       const liveIds = new Set(tasks.map((t) => t.id));
@@ -307,6 +324,22 @@ export function createBackgroundContinuationCoordinator(deps: {
             // One failed attempt is visible and cannot spend tokens in a retry loop.
             if (await rejectBatch(host, sessionId, ids)) retry = true;
           }
+        }
+      }
+
+      // Safety net for the settlement race. The host settles a yielded task and
+      // bumps the change counter exactly once, so the 250ms watcher emits a
+      // single notification. If that one drain() lands while the source turn is
+      // still settling, `tasks` comes back empty and nothing would ever wake us
+      // again: the continuation would sit Pending forever. The host also reports
+      // every continuation it still holds under `pending`; while any remain,
+      // reschedule instead of going quiet. Bounded by MAX_SETTLEMENT_RESCHEDULES.
+      if (!retry && !disposed && !deps.isQuitting() && deps.getHost() === host) {
+        const unsettled = (pending ?? []).filter(task => !rejected.get(host)?.has(task.id));
+        if (unsettled.length > 0 && reschedules < MAX_SETTLEMENT_RESCHEDULES) {
+          reschedules++;
+          retry = true;
+          retryDelay = Math.min(RETRY_DELAY_MAX_MS, RETRY_DELAY_BASE_MS * 2 ** (reschedules - 1));
         }
       }
     } catch (error) {
