@@ -191,12 +191,16 @@ export function createBackgroundContinuationCoordinator(deps: {
 }) {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let running = false;
-  let readFailures = 0;
   let disposed = false;
   const received = new WeakMap<object, Map<string, string>>();
   const rejected = new WeakMap<Host, Map<string, string>>();
   const notifiedIds = new Set<string>();
   let again = false;
+  // Both counters live for the coordinator's lifetime, not for one drain()
+  // pass: a retry chain has to grow its delay across successive passes, so
+  // re-declaring them inside drain() would reset them every time.
+  let reschedules = 0;
+  let backoffFailures = 0;
   const observations = new Set<Promise<unknown>>();
   const waitingTools = new Set<string>();
   const key = (session: string, call: string) => `${session}:${call}`;
@@ -241,11 +245,6 @@ export function createBackgroundContinuationCoordinator(deps: {
     let retry = false;
     let reading = true;
     let retryDelay = 1000;
-    // Bounded reschedule counter. A retry that keeps finding the source turn
-    // still settling must not spin forever; after the budget is spent the
-    // continuation stays registered on the host and is picked up by the next
-    // user prompt or wake().
-    let reschedules = 0;
     const host = deps.getHost();
     try {
       await Promise.allSettled(observations);
@@ -266,8 +265,10 @@ export function createBackgroundContinuationCoordinator(deps: {
         pending?: Array<{ id: string; sessionId: string; sourceTurnId?: string }>;
       }>("backgroundContinuations.list", {});
       reading = false;
-      readFailures = 0;
       reschedules = 0;
+      // A clean read means the Host answered and the queue made progress; the
+      // busy/read backoff starts over from the base delay.
+      backoffFailures = 0;
 
       // Prune notified IDs that are no longer pending on host.
       const liveIds = new Set(tasks.map((t) => t.id));
@@ -351,13 +352,24 @@ export function createBackgroundContinuationCoordinator(deps: {
         deps.getHost() === host &&
         code !== "METHOD_NOT_FOUND" &&
         code !== -32601;
-      retry = retry || Boolean(host && received.get(host)?.size) || retryRead;
-      if (retryRead) retryDelay = Math.min(30_000, 1000 * 2 ** Math.min(readFailures++, 5));
+      const receivedPending = Boolean(host && received.get(host)?.size);
+      retry = retry || receivedPending || retryRead;
+      // AGENT_BUSY means the source turn is still settling ("Source settlement
+      // pending"). Escalate that counter only: a successful `list` is not a busy
+      // signal, the queue merely had nothing ready yet, and the settlement
+      // reschedule branch applies its own schedule for that case.
+      if (code === "AGENT_BUSY") backoffFailures++;
     } finally {
       running = false;
       if (again || retry) {
         again = false;
         if (!disposed && !deps.isQuitting()) {
+          // Derive the delay from the counter as it stands now, so a chain of
+          // AGENT_BUSY rejections widens 1s, 2s, 4s, ... capped at 30s.
+          if (backoffFailures > 0) {
+            const backoff = RETRY_DELAY_BASE_MS * 2 ** Math.min(backoffFailures - 1, 5);
+            retryDelay = Math.max(retryDelay, Math.min(RETRY_DELAY_MAX_MS, backoff));
+          }
           timer = setTimeout(() => {
             timer = undefined;
             void drain();

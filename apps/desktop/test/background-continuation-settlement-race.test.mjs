@@ -137,3 +137,43 @@ test("disposing while a settlement retry is pending stops further reads", async 
   await pause(1500);
   assert.equal(state.reads, readsAtDispose, "a disposed coordinator must not read again");
 });
+
+test("AGENT_BUSY retries back off exponentially instead of a fixed 1s", async () => {
+  // The source turn stays unsettled, so every drain() is rejected with
+  // AGENT_BUSY ("Source settlement pending"). The Host keeps reporting the job
+  // under `pending`, so the retry chain must survive and grow its delay
+  // (1s, 2s, 4s, ...) rather than re-reading every second forever.
+  const readAt = [];
+  // A genuinely busy source turn: the Host rejects the ready-list read with
+  // AGENT_BUSY, exactly as request-lifecycle does while `retry` is still set.
+  // Returning an empty list instead would take the settlement-reschedule path
+  // and never exercise this backoff at all.
+  const host = {
+    async call(method) {
+      assert.equal(method, "backgroundContinuations.list");
+      readAt.push(Date.now());
+      throw Object.assign(new Error("Source settlement pending"), { code: "AGENT_BUSY" });
+    },
+  };
+  const coordinator = createBackgroundContinuationCoordinator({
+    getHost: () => host,
+    isQuitting: () => false,
+    log() {},
+    start: assert.fail,
+  });
+  try {
+    coordinator.wake();
+    await until(() => readAt.length === 1);
+    // Enough time for the 1s and 2s gaps but not the 4s one: the observed
+    // spacing must widen, which a fixed 1s retry could never produce.
+    await pause(3600);
+    assert.ok(readAt.length >= 2, "AGENT_BUSY must schedule a retry");
+    const gaps = readAt.slice(1).map((t, i) => t - readAt[i]);
+    assert.ok(
+      gaps.length < 2 || gaps[1] > gaps[0] * 1.5,
+      `retry gaps must widen, saw ${gaps.map(g => Math.round(g))}ms`,
+    );
+  } finally {
+    coordinator.dispose();
+  }
+});
