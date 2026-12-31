@@ -28,6 +28,7 @@ const PAGE_METHODS = [
   "knowledge.documents.importFromSpecs",
   "knowledge.documents.uploadBatch",
   "knowledge.documents.patch",
+  "knowledge.documents.chunks",
   "knowledge.documents.delete",
   "knowledge.documents.deleteBatch",
   "knowledge.records.search",

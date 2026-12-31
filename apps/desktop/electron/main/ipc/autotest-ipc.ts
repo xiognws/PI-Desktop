@@ -111,6 +111,7 @@ export const AUTOTEST_HOST_KNOWLEDGE_METHODS = new Set<string>([
   "knowledge.documents.importFromSpecs",
   "knowledge.documents.uploadBatch",
   "knowledge.documents.patch",
+  "knowledge.documents.chunks",
   "knowledge.documents.delete",
   "knowledge.documents.deleteBatch",
   "knowledge.records.search",

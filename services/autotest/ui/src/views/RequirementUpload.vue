@@ -5,7 +5,14 @@ import { Upload, RefreshCw } from 'lucide-vue-next'
 import Badge from '@/components/Badge.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import { useFeedbackRef } from '@/composables/useFeedbackRef'
-import { hasHostWrite, hostWrite, knowledgeRead, knowledgeWrite, readBase64 } from '@/lib/host'
+import {
+  hasHostWrite,
+  hostRead,
+  hostWrite,
+  knowledgeRead,
+  knowledgeWrite,
+  readBase64,
+} from '@/lib/host'
 
 const route = useRoute()
 const projectId = route.params.projectId as string
@@ -62,9 +69,14 @@ function archivedChunks(filename: string): number | null {
 
 async function load() {
   try {
-    const response = await fetch(`/api/projects/${projectId}/requirements`)
-    if (!response.ok) throw new Error(`${response.status} ${response.statusText}`)
-    const data = await response.json()
+    const hostList = hostRead<any>('autotest.requirements.list', { projectId })
+    const data = hostList
+      ? await hostList
+      : await (async () => {
+          const response = await fetch(`/api/projects/${projectId}/requirements`)
+          if (!response.ok) throw new Error(`${response.status} ${response.statusText}`)
+          return response.json()
+        })()
     requirements.value = data.requirements ?? []
     error.value = ''
     await loadKnowledge()

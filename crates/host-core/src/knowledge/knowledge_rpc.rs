@@ -421,6 +421,19 @@ pub(crate) async fn handle(
             }
             Ok(json!({ "ok": true, "data": { "documents": docs, "total": docs.len() } }))
         }
+        "knowledge.documents.chunks" => {
+            // What one document was split into. The page shows an excerpt per
+            // chunk, so the read stays bounded by `limit` instead of returning
+            // a whole PDF's worth of text.
+            let doc_id = str_param(&params, "docId").to_string();
+            if doc_id.is_empty() {
+                return Err(ApiError::bad_request("docId is required").into());
+            }
+            let limit = params.get("limit").and_then(Value::as_i64).unwrap_or(50);
+            let offset = params.get("offset").and_then(Value::as_i64).unwrap_or(0);
+            let data = store::list_document_chunks(&conn, &scope_id, &doc_id, limit, offset)?;
+            Ok(json!({ "ok": true, "data": data }))
+        }
         "knowledge.documents.importText" => {
             let data = import_text(&conn, &scope_id, &params)?;
             Ok(json!({ "ok": true, "summary": "已入库", "data": data }))
