@@ -184,7 +184,7 @@ fn a_case_created_by_the_host_is_listed_and_edited_with_its_version_trail() {
 fn a_script_created_by_the_host_lands_in_the_checkout_target_and_saves_through() {
     let dir = store_dir("autotest-write-script");
     let data_dir = dir.path();
-    std::fs::create_dir_all(data_dir.join("AutoTest").join("frameworks").join(".git")).unwrap();
+    std::fs::create_dir_all(data_dir.join("ComTestTool").join(".git")).unwrap();
     let project = projects::create(data_dir, &serde_json::json!({ "name": "脚本项目" })).unwrap();
     let project_id = project["id"].as_str().unwrap();
 
@@ -197,8 +197,7 @@ fn a_script_created_by_the_host_lands_in_the_checkout_target_and_saves_through()
     let script_id = created["id"].as_str().unwrap();
     assert!(script_id.starts_with("script_"));
     let expected_file = data_dir
-        .join("AutoTest")
-        .join("frameworks")
+        .join("ComTestTool")
         .join("target")
         .join("脚本项目")
         .join("script_1.py");

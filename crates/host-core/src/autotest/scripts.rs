@@ -145,7 +145,7 @@ fn sanitize_project_name(name: &str) -> Option<String> {
     Some(trimmed.to_string())
 }
 
-/// Where a script file goes: `<dataDir>/AutoTest/frameworks/target/<display name>`,
+/// Where a script file goes: `<dataDir>/ComTestTool/target/<display name>`,
 /// the engine's `script_target_dir` rule. Without the framework checkout there is
 /// nowhere to put it — the same `REPO_MISSING` conflict the engine answers.
 fn script_target_dir(
