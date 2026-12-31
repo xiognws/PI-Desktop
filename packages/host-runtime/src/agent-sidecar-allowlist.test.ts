@@ -19,8 +19,19 @@ const MEMORY_HOST_METHODS = [
   "memory.mark_used",
 ] as const;
 
+/**
+ * Knowledge tools resolve the session's project path through `projects.list`
+ * (agent-runtime knowledge-agent-tool and knowledge-search-tool). host-core
+ * implements the method, so the allowlist has to forward it as well.
+ */
+const KNOWLEDGE_HOST_METHODS = ["projects.list"] as const;
+
 describe("sidecar host-method allowlist", () => {
   it.each(MEMORY_HOST_METHODS)("allows %s so durable memory works", (method) => {
+    expect(HOST_PROXY_ALLOWED_METHODS.has(method)).toBe(true);
+  });
+
+  it.each(KNOWLEDGE_HOST_METHODS)("allows %s so knowledge tools work", (method) => {
     expect(HOST_PROXY_ALLOWED_METHODS.has(method)).toBe(true);
   });
 

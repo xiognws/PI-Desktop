@@ -99,6 +99,35 @@ describe("createKnowledgeTool", () => {
     expect((result as { isError?: boolean }).isError).toBe(true);
   });
 
+  it("still works when the host rejects projects.list", async () => {
+    const calls: Call[] = [];
+    const host: KnowledgeToolHost = {
+      call: (async (method: string, params: unknown) => {
+        calls.push({ method, params: (params ?? {}) as Record<string, unknown> });
+        if (method === "projects.list") {
+          // A reduced-RPC host (the agent sidecar before projects.list was
+          // allowlisted) answers with -32601 instead of a project table.
+          throw Object.assign(
+            new Error("host method not allowed from sidecar: projects.list"),
+            { code: -32601 },
+          );
+        }
+        if (method === "knowledge.records.save") {
+          return { id: 9 };
+        }
+        throw new Error(`unexpected host method: ${method}`);
+      }) as KnowledgeToolHost["call"],
+    };
+    const tool = createKnowledgeTool(host, { projectPath: "E:\\proj" });
+
+    const result = await tool.execute("call-6", { title: "t", content: "c" });
+
+    const save = calls.find((call) => call.method === "knowledge.records.save");
+    expect(save?.params).toMatchObject({ scope: "personal" });
+    expect(save?.params).not.toHaveProperty("projectId");
+    expect(textOf(result)).toContain("personal knowledge base");
+  });
+
   it("forwards record type, tags and source reference", async () => {
     const { host, calls } = stubHost([{ id: 4, path: "E:\\proj" }]);
     const tool = createKnowledgeTool(host, { projectPath: "E:\\proj" });
