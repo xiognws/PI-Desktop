@@ -6,6 +6,7 @@ export const KEYBOARD_SHORTCUT_IDS = [
   "openSettings",
   "openSearch",
   "findInChat",
+  "findInWorkspace",
   "openCommandPalette",
   "openPluginLauncher",
   "toggleSidebar",
@@ -44,7 +45,15 @@ export const KEYBOARD_SHORTCUTS: readonly KeyboardShortcutDefinition[] = [
   { id: "openProject", group: "navigation", defaultBinding: "Mod+O" },
   { id: "openSettings", group: "navigation", defaultBinding: "Mod+Comma" },
   { id: "openSearch", group: "navigation", defaultBinding: "Mod+K" },
-  { id: "findInChat", group: "navigation", defaultBinding: "Mod+F" },
+  // `Mod+F` is the platform's own "find" chord, so it belongs to the search
+  // that spans the workspace rather than the one scoped to this conversation.
+  // The conversation-scoped find keeps a binding of its own on `Mod+Shift+F`.
+  { id: "findInWorkspace", group: "navigation", defaultBinding: "Mod+F" },
+  {
+    id: "findInChat",
+    group: "navigation",
+    defaultBinding: "Mod+Shift+F",
+  },
   {
     id: "openCommandPalette",
     group: "navigation",

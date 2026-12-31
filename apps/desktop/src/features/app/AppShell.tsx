@@ -23,6 +23,7 @@ import { StartupRecovery } from "../../components/StartupRecovery";
 import { ToastHost } from "../../components/Toast";
 import { cx, TooltipButton } from "../../components/ui";
 import { WindowControls } from "../../components/WindowControls";
+import { WorkspaceSearchDialog } from "../../components/WorkspaceSearchDialog";
 import { useCopyTex } from "../../hooks/use-copy-tex";
 import { api } from "../../lib/api";
 import { workPanelLayout } from "../../lib/work-panel-resize";
@@ -111,6 +112,15 @@ export function AppShell() {
     requestedWorkPanelWidth,
     commitWidth,
   } = useAppShellRuntime();
+  // The workspace search overlay is owned here rather than in the store: it is
+  // one component with no reader outside this shell, and the shortcut reaches
+  // it through a window event instead of widening the app state.
+  const [workspaceSearchOpen, setWorkspaceSearchOpen] = useState(false);
+  useEffect(() => {
+    const open = () => setWorkspaceSearchOpen(true);
+    window.addEventListener("find-in-workspace", open);
+    return () => window.removeEventListener("find-in-workspace", open);
+  }, []);
   const pluginViewRef = useAppStore((s) => s.pluginViewRef);
   const [toastAnchor, setToastAnchor] = useState<HTMLElement | null>(null);
   useCopyTex();
@@ -366,6 +376,10 @@ export function AppShell() {
         </div>
         <AppOverlayHost active={ready} />
         <SearchDialog open={searchOpen} onClose={() => setSearchOpen(false)} />
+        <WorkspaceSearchDialog
+          open={workspaceSearchOpen}
+          onClose={() => setWorkspaceSearchOpen(false)}
+        />
         <ToastHost anchorElement={toastAnchor} />
         <ResumeBanner />
         <LiveVoiceStatusHost />

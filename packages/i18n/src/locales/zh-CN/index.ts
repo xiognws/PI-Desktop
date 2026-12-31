@@ -157,6 +157,16 @@ export const zhCN = {
     saving: "正在保存…",
     loading: "正在加载…",
   },
+  /** The workspace-wide content search overlay (`Mod+F`). */
+  workspaceSearch: {
+    label: "在工作区中查找",
+    placeholder: "在当前工作区中搜索文本",
+    empty: "没有匹配的文本",
+    hint: "Enter 打开文件 · Esc 关闭",
+    failed: "搜索失败",
+    noSession: "先打开一个项目或对话，现在还没有可搜索的目录",
+    truncated: "仅显示前面的匹配结果",
+  },
   window: {
     minimize: "最小化",
     maximize: "最大化",
@@ -1874,6 +1884,7 @@ sklm: {
       openSettings: "打开设置",
       openSearch: "搜索",
       findInChat: "在当前对话中查找",
+      findInWorkspace: "在工作区中查找",
       openCommandPalette: "命令面板",
       openPluginLauncher: "插件启动器",
       toggleSidebar: "切换侧边栏",
