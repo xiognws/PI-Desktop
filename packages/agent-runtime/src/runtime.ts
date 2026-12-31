@@ -103,6 +103,7 @@ import {
   normalizeContext,
   getCurrentTools,
   toToolDeclaration,
+  validateToolArguments,
   type Api,
   type AssistantMessage,
   type ImageContent,
@@ -407,6 +408,7 @@ import {
 
 import { rebuildNodeNetworkTransport } from "./node-proxy.js";
 import {
+  prepareAliasedToolArguments,
   rejectConflictingAliasedParams,
   requireAliasedParams,
   TOOL_PARAM_ALIASES,
@@ -4992,13 +4994,29 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
           isError: result.isError === true || result.ok === false,
         };
       };
+      const toolParameters =
+        scheduledToolParameters[toolName] ?? parameters[toolName] ?? { command: Type.String() };
       return {
         name: toolName,
         label: toolName,
         description: describe(toolName),
-        parameters: Type.Object(
-          scheduledToolParameters[toolName] ?? parameters[toolName] ?? { command: Type.String() },
-        ),
+        parameters: Type.Object(toolParameters),
+        // pi-agent-core validates arguments against this advertised schema,
+        // where D273 keeps `path` / `pattern` optional so alias spellings
+        // reach `normalizeToolParams`. Running the standard validator in
+        // `prepareArguments` rejects a call that sent no spelling at all
+        // before `execute`, carrying the schema's own parameter
+        // documentation, instead of surfacing as a bare execution-time
+        // rejection (D699).
+        ...(TOOL_PARAM_ALIASES[toolName]
+          ? {
+              prepareArguments: prepareAliasedToolArguments(
+                toolName,
+                { name: toolName, description: describe(toolName), parameters: toolParameters },
+                validateToolArguments,
+              ),
+            }
+          : {}),
         // Normalizing here, above the write lock, means every consumer below
         // this line — the lock key, the host call, the transcript record — sees
         // canonical argument names only (D273).

@@ -5665,3 +5665,24 @@ See ADR 0344.
   `overHardCeiling`/`stoppedBySweep`, and aborts anything past the hard ceiling.
   One timer per runtime, self-disarming when nothing runs and cleared on dispose.
 - See [ADR: Subagent budget and parent sweep](../../adr/0480-subagent-budget-and-parent-sweep.md).
+
+## 2026-12-30 — Aliased tool arguments are validated on the prepareArguments seam (D699)
+
+- D273 keeps `path` / `pattern` `Type.Optional` in the schema sent to the
+  model, so every alias spelling validates. The cost showed up in a transcript
+  where a call arrived as `{"limit":120}`: nothing rejected it until
+  `requireAliasedParams` ran inside `execute`, after the tool had started.
+- The runtime now gives Read / Write / Edit / BrowserPreview / Glob / Grep a
+  pi-agent-core `prepareArguments` hook that runs the standard
+  `validateToolArguments` against a validation-only copy of the schema — the
+  advertised object plus one `anyOf` branch per accepted spelling of each
+  aliased argument. The wire schema is unchanged; the extra branch never
+  reaches a provider.
+- A call that named no spelling is rejected before `beforeToolCall` and the
+  host call, as an `INVALID_ARGUMENT` error carrying the schema's own report
+  (`pattern: missing`, the received arguments) followed by the accepted
+  spellings, so a weaker model still self-corrects in one call (issue #454).
+- Two inputs stay with the existing paths: a non-object argument is returned
+  unchanged, and an empty object is left to pi's own `argumentsError` report,
+  which quotes the model's unparsable text. Tools without aliased arguments
+  declare their own `required`, so they need no hook.

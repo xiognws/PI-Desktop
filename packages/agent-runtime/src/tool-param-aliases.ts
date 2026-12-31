@@ -82,9 +82,10 @@ export function rejectConflictingAliasedParams(toolName: string, params: unknown
 }
 
 /**
- * Fails a call that named neither the canonical argument nor its alias. Without
- * this the now-optional canonical argument would reach the host as `undefined`
- * and surface as a confusing host-side error instead of a schema one.
+ * Fails a call that named neither the canonical argument nor any accepted
+ * alias spelling. Without this the now-optional canonical argument would reach
+ * the host as `undefined` and surface as a confusing host-side error instead
+ * of a schema one.
  *
  * The message echoes the keys the model actually sent. A weaker model that
  * omits `path` usually has it under some other spelling we did not anticipate,
@@ -114,6 +115,102 @@ export function requireAliasedParams(toolName: string, params: unknown): void {
       `Invalid arguments for ${toolName}: \`${canonical}\` is required${aliasHint}. ${sent}Example: {"${canonical}": "..."}.`,
     );
   }
+}
+
+/**
+ * Every accepted spelling of every aliased argument, grouped by the canonical
+ * name they fold onto: `{ path: ["path", "file_path", ...] }`.
+ */
+function spellingGroups(aliases: Record<string, string>): Map<string, string[]> {
+  const groups = new Map<string, string[]>();
+  for (const [alias, canonical] of Object.entries(aliases)) {
+    const names = groups.get(canonical) ?? [canonical];
+    names.push(alias);
+    groups.set(canonical, names);
+  }
+  return groups;
+}
+
+/**
+ * The advertised schema with one extra `anyOf` per aliased argument, requiring
+ * at least one of its spellings.
+ *
+ * Aliased arguments are `Type.Optional` in the schema sent to the model so any
+ * spelling validates (D273), which also lets a call that sent none of them
+ * through. This schema exists only for validation inside the runtime and is
+ * never sent to a provider, so the wire contract keeps accepting every
+ * spelling while a call that sent no spelling at all is rejected.
+ */
+function strictAliasedParameters(
+  parameters: unknown,
+  groups: Map<string, string[]>,
+): unknown {
+  if (!isRecord(parameters)) return parameters;
+  const branches = [...groups.values()].map((names) => ({
+    anyOf: names.map((name) => ({ required: [name] })),
+  }));
+  // One aliased argument is the normal case, so keep the schema flat then.
+  return branches.length === 1
+    ? { ...parameters, anyOf: branches[0]!.anyOf }
+    : { ...parameters, allOf: branches };
+}
+
+/** Names the accepted spellings, so a rejected call can resend one of them. */
+function spellingsHint(groups: Map<string, string[]>): string {
+  return [...groups]
+    .map(
+      ([canonical, names]) =>
+        `\`${canonical}\` accepts any of ${names.map((name) => `\`${name}\``).join(", ")}.`,
+    )
+    .join(" ");
+}
+
+/**
+ * The standard schema check for one tool, on the pi-agent-core `prepareArguments`
+ * seam: the loop runs it before `beforeToolCall` and `execute`.
+ *
+ * The check runs against `strictAliasedParameters`, so a call that named
+ * neither the canonical argument nor any accepted alias spelling fails here as
+ * a schema error naming the missing argument and the arguments the model
+ * actually sent — instead of reaching `execute` and surfacing as a bare
+ * host-side rejection after the tool has started (D699).
+ *
+ * The thrown error is deliberate: pi-agent-core turns it into an error tool
+ * result, so the model reads it and corrects the next call.
+ */
+export function prepareAliasedToolArguments<TTool extends { parameters: unknown }, TToolCall>(
+  toolName: string,
+  tool: TTool,
+  validate: (tool: TTool, toolCall: TToolCall) => unknown,
+): (args: unknown) => unknown {
+  const aliases = TOOL_PARAM_ALIASES[toolName];
+  // A tool without aliased arguments declares its own `required`, so the loop's
+  // standard validation already covers it. Validating here too would only
+  // duplicate that check.
+  if (!aliases) return (args: unknown): unknown => args;
+  const groups = spellingGroups(aliases);
+  const strictTool: TTool = {
+    ...tool,
+    parameters: strictAliasedParameters(tool.parameters, groups),
+  };
+  return (args: unknown): unknown => {
+    if (!isRecord(args)) return args;
+    // pi-agent-core passes `{}` when the model's argument text was not a valid
+    // JSON object, and its own validation reports that by quoting the raw text.
+    // Rejecting the empty object here would replace that report with a bare
+    // "missing argument"; the later `requireAliasedParams` still fails the
+    // call when the model really did send nothing.
+    if (Object.keys(args).length === 0) return args;
+    const call = { type: "toolCall", id: "", name: toolName, arguments: args };
+    try {
+      return validate(strictTool, call as TToolCall);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      // The schema reports the missing argument; the accepted spellings are the
+      // part a weaker model needs to self-correct in one call (issue #454).
+      throw invalidArgument(`${message}\n${spellingsHint(groups)}`);
+    }
+  };
 }
 
 /**

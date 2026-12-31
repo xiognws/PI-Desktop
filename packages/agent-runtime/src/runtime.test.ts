@@ -1188,8 +1188,9 @@ describe("batch turn release", () => {
     const requests: AgentMessage[][] = [];
     const runtime = createRuntime({ host, projectPath: "/root" });
     (runtime as any).models = { streamSimple: scriptedStream([[
-      // Grep without `pattern` passes the schema (the alias makes it optional)
-      // and then throws in execute; the Write is ordered behind its tree claim.
+      // Grep without `pattern` passes the advertised schema (the alias makes it
+      // optional) and fails on the `prepareArguments` seam; the Write is
+      // ordered behind its tree claim.
       toolCall("grep", "Grep", { path: "src" }),
       toolCall("write", "Write", { path: "x.txt", content: "x" }),
     ]], requests) };
@@ -1199,8 +1200,11 @@ describe("batch turn release", () => {
       finish("write");
       await pending;
       const results = toolResults(requests[1]);
-      expect(results.map(({ id, isError }) => [id, isError])).toEqual([["grep", true], ["write", false]]);
-      expect(results[0].text).toContain("`pattern` is required");
+      // The failing call is rejected by the schema check, not by the host: the
+      // message names the missing argument and the spellings it accepts.
+      expect(results[0].text).toContain('Validation failed for tool \\"Grep\\"');
+      expect(results[0].text).toContain("pattern: missing");
+      expect(results[0].text).toContain("`pattern` accepts any of `pattern`, `query`");
     } finally {
       drain();
       await runtime.dispose();
@@ -4589,6 +4593,36 @@ describe("DesktopAgentRuntime configuration matching", () => {
     ).toHaveLength(3 + 5);
 
     await runtime.dispose();
+  });
+
+  it("rejects an aliased tool call with no spelling on the prepareArguments seam", () => {
+    const host = {
+      call: vi.fn().mockImplementation(async (method: string) =>
+        method === "project.instructions.resolve"
+          ? { entries: [] }
+          : { ok: true, content: "done" },
+      ),
+    };
+    const runtime = createRuntime({ host });
+    const tool = (name: string) => (runtime as any).toolCatalog.get(name);
+
+    // Only tools whose canonical argument is optional in the advertised schema
+    // need the seam; the rest declare their own `required`.
+    for (const name of ["Read", "Write", "Edit", "BrowserPreview", "Glob", "Grep"]) {
+      expect(typeof tool(name).prepareArguments).toBe("function");
+    }
+    expect(tool("Bash").prepareArguments).toBeUndefined();
+
+    // The call the transcript recorded for the bug report: `limit` and nothing
+    // else. Failing here means `beforeToolCall` and the host call never run.
+    expect(() => tool("Read").prepareArguments({ limit: 120 })).toThrow(
+      /Validation failed for tool "Read"[\s\S]*path[\s\S]*Received arguments/,
+    );
+    expect(
+      host.call.mock.calls.filter((call: unknown[]) => call[0] === "tools.execute"),
+    ).toHaveLength(0);
+
+    return runtime.dispose();
   });
 
   it("routes matching Bash output through throttled progress and aborts", async () => {

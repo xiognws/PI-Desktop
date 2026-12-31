@@ -473,17 +473,23 @@ tools still follow the per-prompt activation and successful-context restoration
 rules above; directory discovery can call `Glob` directly without a
 `ToolSearch` round trip.
 
-The runtime accepts one alias per canonical argument name and folds it away
-before the host sees the call (D273):
+The runtime accepts several spellings of the canonical argument name and folds
+them away before the host sees the call (D273):
 
-| Tool | Canonical | Accepted alias |
+| Tool | Canonical | Accepted spellings |
 |---|---|---|
-| `Read` / `Write` / `Edit` / `BrowserPreview` | `path` | `file_path` |
+| `Read` / `Write` / `Edit` / `BrowserPreview` | `path` | `file_path`, `filepath`, `filePath`, `filename`, `fileName`, `file` |
 | `Glob` / `Grep` | `pattern` | `query` |
 
-Both spellings are optional in the schema and the runtime requires exactly one;
-a call naming neither fails with `INVALID_ARGUMENT`. Several spellings with the
-same value count as one argument. Spellings with different values fail with
+Every spelling is optional in the schema sent to the model, so any of them
+validates. The runtime requires exactly one: a call naming none is rejected by
+the standard schema check on the pi-agent-core `prepareArguments` seam — before
+`beforeToolCall`, the host call, and the write lock — with the missing argument,
+the arguments the model sent, and the accepted spellings (D699). A call whose
+argument text was not a valid JSON object keeps pi's own `argumentsError`
+report, and the later `requireAliasedParams` guard still fails a call that
+reaches `execute` without a spelling. Several spellings with the same value
+count as one argument. Spellings with different values fail with
 `INVALID_ARGUMENT` before execution, and the message quotes every value, so
 the runtime never silently picks one (D690). `Bash.timeout` accepts up to 100000000 in the schema so a
 millisecond value validates: a value above the honoured 21,600-second ceiling

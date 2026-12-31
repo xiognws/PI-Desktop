@@ -58,6 +58,7 @@ coverage/
 .artifacts/
 crates/host-core/tmp/
 apps/desktop/.jev-service-ui-*
+apps/desktop/.plugin-page-ui-*
 
 .playwright-mcp/
 .claude/
