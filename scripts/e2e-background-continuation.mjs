@@ -33,10 +33,25 @@ await writeFile(join(workspace, "test.cjs"), `const fs=require('fs');const timer
 const host = new Host(resolveHostBinary(), join(scratch, "data"), { quiet: true, env: { PATH: [dirname(process.execPath), process.env.PATH].filter(Boolean).join(delimiter) } });
 let round = 0, job, reportPath, fixtureFailure, resumed = false, settled = false, runtime, bridge, coordinator, wakeTimer;
 const starts = [], errors = [], messages = [], handlers = new Map(), activeTurns = new Map();
+const sse = (delta, finish_reason, model) => `data: ${JSON.stringify({ object: "chat.completion.chunk", created: 1, model, choices: [{ index: 0, delta, finish_reason }] })}\n\n`;
 const provider = createServer(async (req, res) => {
   try {
     let raw = ""; for await (const chunk of req) raw += chunk;
-    const body = JSON.parse(raw); const step = round++;
+    const body = JSON.parse(raw);
+    // The skill-review fork reuses this provider: same credentials, same wire
+    // style. Dispatching by arrival order let its request consume the turn that
+    // belonged to the continuation, so the resume step answered with the
+    // review's own context. Recognise it and settle it immediately.
+    const reviewFork = body.messages.some(
+      message => message.role === "system" && /Other tools are denied at runtime/.test(String(message.content ?? "")),
+    );
+    if (reviewFork) {
+      res.writeHead(200, { "content-type": "text/event-stream" });
+      res.write(sse({ role: "assistant", content: "Nothing to review." }, "stop", body.model));
+      res.end("data: [DONE]\n\n");
+      return;
+    }
+    const step = round++;
     let delta;
     if (step === 0) {
       assert(body.tools.some(tool => tool.function.name === "Bash" && !tool.function.parameters.properties.notifyOnExit));
