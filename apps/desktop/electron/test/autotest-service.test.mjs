@@ -176,6 +176,33 @@ test("restart 重新尝试启动，失败原因不会被吞掉", async () => {
   }
 });
 
+test("传入的 serviceDir 决定工作台位置：dev 的模块目录代表不了仓库", async () => {
+  clearEnv();
+  const root = await mkdtemp(join(tmpdir(), "autotest-svc-"));
+  try {
+    // main 是打包产物，自己的目录在 `out/main/chunks/...`：往上四级是 `apps/`，
+    // 不是仓库根，所以只按模块目录推导时 dev 必然报 bundle not found。
+    const bundleDir = join(root, "apps", "desktop", "out", "main", "chunks");
+    await mkdir(bundleDir, { recursive: true });
+    const serviceDir = join(root, "services", "autotest");
+    await mkdir(join(serviceDir, "prompts"), { recursive: true });
+
+    const guessOnly = new AutotestService({ dataDir: root, moduleDir: bundleDir });
+    assert.equal(guessOnly.state().status, "failed");
+
+    const dist = join(serviceDir, "ui", "dist");
+    await mkdir(dist, { recursive: true });
+    await writeFile(join(dist, "index.html"), "<html></html>");
+
+    const withServiceDir = new AutotestService({ dataDir: root, moduleDir: bundleDir, serviceDir });
+    assert.deepEqual(withServiceDir.state(), { status: "ready", port: 0, error: "" });
+    assert.equal(withServiceDir.uiDistDir(), dist);
+    assert.equal(resolveServiceDir({ dataDir: root, moduleDir: bundleDir, serviceDir }), serviceDir);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("buildServiceEnv 在没有解释器时不设 PYTHONHOME，PYTHONPATH 只剩依赖", () => {
   const env = buildServiceEnv(null, "/svc", "/ws", "/db/platform.db", { PYTHONPATH: "", PATH: "/bin" });
   const sep = process.platform === "win32" ? ";" : ":";

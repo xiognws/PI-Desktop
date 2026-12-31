@@ -40,6 +40,12 @@ export type AutotestServiceOptions = {
   resourcesPath?: string;
   /** 当前模块目录（`.../electron/autotest`），默认按本模块位置推导；测试可覆盖。 */
   moduleDir?: string;
+  /**
+   * `services/autotest` 的绝对路径。主进程用 `app.getAppPath()`（开发期）或
+   * `<resources>/autotest`（打包后）解析后传下来：main 是打包产物，模块目录
+   * 说明不了仓库布局（`out/main/chunks/...` 往上四级不是 `apps/desktop`）。
+   */
+  serviceDir?: string;
   /** 日志出口，默认静默。 */
   log?: (message: string) => void;
 };
@@ -75,11 +81,19 @@ export function resolveEngineBinary(options: AutotestServiceOptions, serviceDir:
   return null;
 }
 
-/** 服务源码目录：打包内 `<resources>/autotest`，开发期是仓库的 `services/autotest`。 */
+/**
+ * 服务目录：调用方给的（主进程解析过的）优先，其次是打包内 `<resources>/autotest`，
+ * 最后才是按本模块位置推的仓库布局。
+ *
+ * 最后那条只是兜底：main 是打包产物，`out/main/chunks/...` 往上四级并不是仓库根，
+ * 所以它在 dev 里必错——调用方必须把 `serviceDir` 传下来，否则工作台会判定
+ * 「bundle not found」。
+ */
 export function resolveServiceDir(options: AutotestServiceOptions): string | null {
   const moduleDir = options.moduleDir ?? MODULE_DIR;
   const candidates = [
     process.env.PI_AUTOTEST_SERVICE_DIR ?? "",
+    options.serviceDir ?? "",
     options.resourcesPath ? join(options.resourcesPath, "autotest") : "",
     // 模块目录是 `<repo>/apps/desktop/electron/autotest`，源码在 `<repo>/services/autotest`。
     join(moduleDir, "..", "..", "..", "..", "services", "autotest"),

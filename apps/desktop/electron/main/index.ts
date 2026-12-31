@@ -106,7 +106,7 @@ import { type RunningSessionEntry } from "./runtime/running-sessions-journal";
 import { createStartupResumeTracker } from "./runtime/startup-resume";
 import { stripWinLongPrefix } from "./path-utils";
 import { sendToLiveRenderer } from "./renderer-send";
-import { resolveAppFeatures } from "./app-features";
+import { resolveAppFeatures, resolveAutotestServiceDir } from "./app-features";
 import {
   resolveWorkbenchTheme,
   resolveWorkbenchThemeDescriptor,
@@ -1128,20 +1128,27 @@ const localApps: LocalAppCatalog = {
 /**
  * Build-time feature switches. Resolved once, before any IPC channel exists:
  * a feature that is off must never look like a channel that failed.
+ *
+ * The same source list answers where the service tree is: `app.getAppPath()` is
+ * the only path Electron resolves correctly in a checkout, and the main bundle
+ * lives under `out/`, so its own module directory cannot name the repository.
  */
-const appFeatures = resolveAppFeatures({
+const featureSources = {
   resourcesPath: app.isPackaged ? process.resourcesPath : null,
   appPath: app.isPackaged ? null : app.getAppPath(),
-});
+};
+const appFeatures = resolveAppFeatures(featureSources);
 
 
 // The workbench is a static bundle served on `autotest://`; all data arrives
 // through host-core IPC, so the service object only resolves where that bundle
 // lives. Absent unless this build was packaged `--with-autotest`.
+const autotestServiceDir = resolveAutotestServiceDir(featureSources);
 const autotestService = appFeatures.autotest
   ? new AutotestService({
       dataDir,
       resourcesPath: process.resourcesPath,
+      ...(autotestServiceDir ? { serviceDir: autotestServiceDir } : {}),
       log: (message) => logger.app("runtime", "info", `[autotest] ${message}`),
     })
   : null;
