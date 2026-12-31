@@ -158,6 +158,69 @@
   text-align: center;
 }
 
+/* Workspace-wide content search (`Mod+F`). Reuses the search dialog shell and
+   only lays out the hit rows, which are taller than one line each. */
+.workspace-search .search-results {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.workspace-search-hit {
+  display: flex;
+  width: 100%;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border: none;
+  border-radius: var(--radius-md);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.workspace-search-hit.is-active {
+  background: var(--ds-bg-hover);
+}
+
+.workspace-search-file {
+  overflow: hidden;
+  color: var(--ds-text-muted);
+  font-size: var(--text-2xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.workspace-search-line {
+  font-variant-numeric: tabular-nums;
+}
+
+.workspace-search-text {
+  overflow: hidden;
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.workspace-search-text mark {
+  border-radius: 2px;
+  background: var(--ds-accent-soft);
+  color: inherit;
+}
+
+.workspace-search-context {
+  overflow: hidden;
+  color: var(--ds-text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--text-2xs);
+  opacity: 0.7;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* Row anchor flash after arriving from a global-search settings hit. */
 .settings-anchor-flash {
   border-radius: var(--radius-md);

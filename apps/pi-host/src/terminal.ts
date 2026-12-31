@@ -1,5 +1,7 @@
 import { randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
 import { createRequire } from "node:module";
+import { delimiter, join } from "node:path";
 
 import { RacpError } from "@pi-desktop/agent-host";
 import type { RacpTerminalAccess, TerminalOpenResult } from "@pi-desktop/racp";
@@ -46,6 +48,124 @@ export function loadPty(): PtyModule | null {
   }
 }
 
+/** A shell plus the arguments a terminal should start it with. */
+export type ShellLaunch = { file: string; args: string[] };
+
+/**
+ * Resolve the best shell available on this machine.
+ *
+ * Windows has three plausible shells and no `$SHELL`, so the order is fixed:
+ * PowerShell 7 (`pwsh`) → Windows PowerShell → `cmd.exe`. Unix keeps the
+ * user's `$SHELL` and falls back to `/bin/sh`.
+ *
+ * Only the executable is chosen: an embedded panel starts an interactive shell
+ * without login flags, which also keeps `pwsh` and `powershell` interchangeable.
+ */
+export function resolveDefaultShell(
+  env: NodeJS.ProcessEnv = process.env,
+  platform: NodeJS.Platform = process.platform,
+): ShellLaunch {
+  if (platform === "win32") {
+    // PowerShell 7 is not always on PATH, so check its install roots too.
+    const programFiles = env.ProgramFiles ?? "C:\\Program Files";
+    const pwsh =
+      findOnPath("pwsh", env, platform) ??
+      firstExisting([
+        join(programFiles, "PowerShell", "7", "pwsh.exe"),
+        join(programFiles, "PowerShell", "7-preview", "pwsh.exe"),
+      ]);
+    if (pwsh) return { file: pwsh, args: [] };
+
+    const systemRoot = env.SystemRoot ?? "C:\\Windows";
+    const legacy =
+      findOnPath("powershell", env, platform) ??
+      firstExisting([
+        join(systemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe"),
+      ]);
+    if (legacy) return { file: legacy, args: [] };
+
+    const cmd =
+      env.ComSpec ??
+      firstExisting([join(systemRoot, "System32", "cmd.exe")]) ??
+      "cmd.exe";
+    return { file: cmd, args: [] };
+  }
+
+  const shell = env.SHELL?.trim();
+  if (shell) return { file: shell, args: [] };
+  return { file: "/bin/sh", args: [] };
+}
+
+/**
+ * Environment every terminal gets.
+ *
+ * `TERM` and `COLORTERM` are what make colour output and 24-bit escapes work;
+ * `LANG` keeps UTF-8 the default so non-ASCII paths survive a round trip. On
+ * Windows the legacy console encoding would otherwise mangle Python output,
+ * hence `PYTHONIOENCODING`.
+ */
+export function buildTerminalEnv(
+  base: NodeJS.ProcessEnv = process.env,
+  platform: NodeJS.Platform = process.platform,
+): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = {
+    ...base,
+    TERM: "xterm-256color",
+    COLORTERM: "truecolor",
+    LANG: base.LANG ?? "C.UTF-8",
+  };
+  if (platform === "win32") {
+    env.PYTHONIOENCODING = env.PYTHONIOENCODING ?? "utf-8";
+  }
+  return env;
+}
+
+/**
+ * Cached default shell. Resolving walks `PATH` and probes install roots, which
+ * is cheap but pointless to repeat for every terminal the session opens.
+ */
+let cachedShell: ShellLaunch | null = null;
+export function defaultShell(): ShellLaunch {
+  cachedShell ??= resolveDefaultShell();
+  return cachedShell;
+}
+
+/** First path in `candidates` that exists. */
+function firstExisting(candidates: string[]): string | null {
+  for (const candidate of candidates) {
+    if (existsSync(candidate)) return candidate;
+  }
+  return null;
+}
+
+/**
+ * Locate an executable on `PATH`. On Windows the candidate names carry a
+ * `PATHEXT` suffix, because `pwsh` only resolves to `pwsh.exe`.
+ */
+function findOnPath(
+  name: string,
+  env: NodeJS.ProcessEnv,
+  platform: NodeJS.Platform,
+): string | null {
+  const pathValue = env.PATH ?? env.Path ?? "";
+  if (!pathValue) return null;
+  const candidates =
+    platform === "win32"
+      ? (env.PATHEXT ?? ".EXE;.CMD;.BAT;.COM")
+          .split(";")
+          .filter(Boolean)
+          .map((ext) => `${name}${ext.toLowerCase()}`)
+      : [name];
+  for (const dir of pathValue.split(delimiter)) {
+    if (!dir) continue;
+    for (const candidate of candidates) {
+      const full = join(dir, candidate);
+      if (existsSync(full)) return full;
+    }
+  }
+  return null;
+}
+
 export type TerminalServiceOptions = {
   pty: PtyModule;
   /** The session's working directory: the Host resolves it, never the client. */
@@ -83,8 +203,16 @@ export class TerminalService implements RacpTerminalAccess {
       throw new RacpError("RATE_LIMITED", "terminal limit reached for this session", { details: { limit: this.maxPerSession } });
     }
     const cwd = await this.options.sessionRoot(sessionId);
-    const shell = this.options.shell ?? process.env.SHELL ?? "/bin/sh";
-    const pty = this.options.pty.spawn(shell, [], { name: "xterm-256color", cols: size.cols, rows: size.rows, cwd, env: { ...process.env, TERM: "xterm-256color" } });
+    const launch = this.options.shell
+      ? { file: this.options.shell, args: [] }
+      : defaultShell();
+    const pty = this.options.pty.spawn(launch.file, launch.args, {
+      name: "xterm-256color",
+      cols: size.cols,
+      rows: size.rows,
+      cwd,
+      env: buildTerminalEnv(),
+    });
     const record: TerminalRecord = { id: `term_${randomUUID()}`, sessionId, pty, cols: size.cols, rows: size.rows, ring: [], ringBytes: 0, sink, exited: null };
     this.terminals.set(record.id, record);
     pty.onData((data) => {

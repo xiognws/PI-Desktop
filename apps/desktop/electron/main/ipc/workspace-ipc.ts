@@ -22,6 +22,8 @@ import {
   IPC,
   isBrowserAction,
   type ProjectGroupRecord,
+  type ProjectSearchRequest,
+  type ProjectSearchResult,
   type RemoteWorkspace,
   type WorkspaceFilesRequest,
 } from "@pi-desktop/shared";
@@ -1108,6 +1110,34 @@ handleWithEvent(
     const root = await optionalWorkspaceRoot(input.sessionId);
     if (!root) return { entries: [], truncated: false };
     return searchWorkspaceFiles(root, String(input.query ?? ""));
+  });
+
+  /**
+   * Content search — the other half of `fsSearch`. That one matches file names
+   * from the shell's index; this one asks the host to read the files and match
+   * lines, with the context around each hit. The host resolves the root from
+   * the session, so no renderer-supplied path ever becomes a search root.
+   */
+  handle(IPC.invoke.projectSearch, async (input: ProjectSearchRequest = { query: "" }) => {
+    const sessionId = typeof input.sessionId === "string" ? input.sessionId.trim() : "";
+    if (!sessionId) {
+      throw Object.assign(new Error("sessionId required"), {
+        errorCode: ErrorCodes.INVALID_ARGUMENT,
+      });
+    }
+    // The remote file protocol has no content-search operation, so a remote
+    // session answers empty rather than searching this machine's disk.
+    if (await remoteFileWorkspace(sessionId)) {
+      return {
+        root: "",
+        files: [],
+        matchCount: 0,
+        filesScanned: 0,
+        truncated: false,
+      } as ProjectSearchResult;
+    }
+    if (!host) throw new Error("host unavailable");
+    return (await host.call("project.search", { ...input, sessionId })) as ProjectSearchResult;
   });
 
   /**

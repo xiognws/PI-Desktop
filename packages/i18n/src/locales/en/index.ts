@@ -156,6 +156,16 @@ export const en = {
     saving: "Saving…",
     loading: "Loading…",
   },
+  /** The workspace-wide content search overlay (`Mod+F`). */
+  workspaceSearch: {
+    label: "Find in workspace",
+    placeholder: "Search text across this workspace",
+    empty: "No matching text",
+    hint: "Enter opens the file · Esc closes",
+    failed: "Search failed",
+    noSession: "Open a project or a conversation first — there is nothing to search yet",
+    truncated: "Showing the first matches only",
+  },
   window: {
     minimize: "Minimize",
     maximize: "Maximize",
@@ -1740,6 +1750,7 @@ sklm: {
       openSettings: "Open settings",
       openSearch: "Search",
       findInChat: "Find in conversation",
+      findInWorkspace: "Find in workspace",
       openCommandPalette: "Command palette",
       openPluginLauncher: "Plugin launcher",
       toggleSidebar: "Toggle sidebar",

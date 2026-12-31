@@ -333,7 +333,8 @@ export const CLIENT_CHANNELS = [
   "modesSkillsOpen", "notificationShowNative", "notificationSetViewingSession", "pluginSessionActive",
   "pluginComposerSuggestionResult", "projectOpenFolder", "projectGet", "projectSet", "projectClear",
   "sessionOpenScratchPath", "skillReveal", "subagentReveal", "updatesOpenReleases",
-  "voiceStart", "voiceStop", "voiceCancel", "voiceGetState", "voiceGetDevices", "voiceCheckPermission",
+  "projectSearch", "voiceStart", "voiceStop", "voiceCancel", "voiceGetState", "voiceGetDevices",
+  "voiceCheckPermission",
   "voiceRequestPermission", "workspaceReviewOpenFile", "worktreeReveal", "composerReferenceResult",
   // Desktop-only surfaces: host-core IPC and the autotest harness never join
   // the RACP wire protocol, so each client serves them on its own platform.
