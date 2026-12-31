@@ -661,6 +661,8 @@ export const IPC = {
     extensionsUiPrompt: "pi-desktop/extensions/event/uiPrompt",
     extensionsStatus: "pi-desktop/extensions/event/status",
     pluginLauncherShown: "pi-desktop/pluginLauncher/event/shown",
+    /** The launcher panel stopped covering the window: native views may attach again. */
+    pluginLauncherHidden: "pi-desktop/pluginLauncher/event/hidden",
     agentMessage: "pi-desktop/agent/event/message",
     agentQueueChanged: "pi-desktop/agent/event/queueChanged",
     hostStatus: "pi-desktop/app/event/hostStatus",

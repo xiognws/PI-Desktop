@@ -395,7 +395,8 @@ export const LIVE_EVENT_CHANNELS = [
 
 /** Meaningful only to the Desktop shell or the local renderer. */
 export const LOCAL_EVENT_CHANNELS = [
-  "pluginViewLayout", "composerReference", "pluginLauncherShown", "pluginViewReveal", "pluginComposerSuggestion",
+  "pluginViewLayout", "composerReference", "pluginLauncherShown", "pluginLauncherHidden",
+  "pluginViewReveal", "pluginComposerSuggestion",
   "windowMaximized", "windowFullScreen", "windowWorkPanelResize", "lifecycleDialogRequest", "lifecycleDialogDismiss",
   "menuCommand", "traySessionActivated", "notificationActivated", "notificationSound", "voiceStateChanged",
   "liveVoiceWidgetState", "liveVoiceWidgetAction",

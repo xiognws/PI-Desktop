@@ -121,6 +121,20 @@ export function AppShell() {
     window.addEventListener("find-in-workspace", open);
     return () => window.removeEventListener("find-in-workspace", open);
   }, []);
+  // The plugin launcher is its own window, so nothing else in this renderer
+  // knows it is covering the main window. The Autotest workbench is a native
+  // view that paints above renderer content: it detaches while the launcher is
+  // up and comes back when the panel closes.
+  const [launcherOpen, setLauncherOpen] = useState(false);
+  useEffect(() => {
+    const offShown = api.onPluginLauncherShown(() => setLauncherOpen(true));
+    const offHidden = api.onPluginLauncherHidden(() => setLauncherOpen(false));
+    return () => {
+      offShown();
+      offHidden();
+    };
+  }, []);
+
   const pluginViewRef = useAppStore((s) => s.pluginViewRef);
   const [toastAnchor, setToastAnchor] = useState<HTMLElement | null>(null);
   useCopyTex();
@@ -306,7 +320,7 @@ export function AppShell() {
                   </div>
                 ) : page === "autotest" ? (
                   <div className="route-surface route-page">
-                    <AutotestPage overlaysOpen={searchOpen} />
+                    <AutotestPage overlaysOpen={searchOpen || launcherOpen} />
                   </div>
                 ) : page === "knowledge" ? (
                   <div className="route-surface route-page">
