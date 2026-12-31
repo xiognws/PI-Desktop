@@ -96,8 +96,9 @@ fn rename_over(from: &Path, to: &Path) -> Result<()> {
             Err(err) => {
                 attempt += 1;
                 if attempt >= 3 {
-                    return Err(anyhow::Error::from(err)
-                        .context(format!("replace {}", to.display())));
+                    return Err(
+                        anyhow::Error::from(err).context(format!("replace {}", to.display()))
+                    );
                 }
                 std::thread::sleep(Duration::from_millis(10 * attempt));
             }

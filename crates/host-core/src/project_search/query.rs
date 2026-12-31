@@ -255,7 +255,10 @@ mod tests {
     #[test]
     fn whole_word_filters_partial_hits() {
         let q = SearchQuery::new("cat", QueryMode::Text, true, true).unwrap();
-        assert_eq!(q.find_in_line("cat concatenate cat"), vec![(0, 3), (16, 19)]);
+        assert_eq!(
+            q.find_in_line("cat concatenate cat"),
+            vec![(0, 3), (16, 19)]
+        );
     }
 
     #[test]

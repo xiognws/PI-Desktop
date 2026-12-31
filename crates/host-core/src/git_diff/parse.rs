@@ -378,7 +378,10 @@ index 111..222 100644
         let del = &f.rows[4];
         assert_eq!((del.old_line_no, del.new_line_no), (Some(2), None));
         let first_add = &f.rows[5];
-        assert_eq!((first_add.old_line_no, first_add.new_line_no), (None, Some(2)));
+        assert_eq!(
+            (first_add.old_line_no, first_add.new_line_no),
+            (None, Some(2))
+        );
         let last_ctx = &f.rows[7];
         assert_eq!(
             (last_ctx.old_line_no, last_ctx.new_line_no),
