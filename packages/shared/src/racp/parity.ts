@@ -323,7 +323,8 @@ export const CLIENT_CHANNELS = [
   // the RACP wire protocol, so each client serves them on its own platform.
   "composerReadClipboardDirectories", "sessionGetScratchPath",
   "appGetFeatures", "appHardwareAccelerationGet", "appHardwareAccelerationSet", "autotestCall",
-  "autotestInsertContext", "autotestWorkbenchAttach", "autotestWorkbenchBounds", "autotestWorkbenchDetach",
+  "autotestInsertContext", "autotestKnowledgeCall", "autotestWorkbenchAttach", "autotestWorkbenchBounds",
+  "autotestWorkbenchDetach",
   "autotestWorkbenchFetch", "autotestWorkbenchLocation", "autotestWorkbenchNavigate",
   "autotestWorkbenchOpenWindow", "autotestWorkbenchRestart", "autotestWorkbenchStatus",
   "gitBranches", "gitCheckout", "gitCommit", "gitStatus", "inAppProvidersCredits", "inAppProvidersList",
