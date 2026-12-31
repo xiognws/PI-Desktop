@@ -110,6 +110,8 @@ const saveError = ref('')
 
 type RepoOp = { busy: boolean; message: string; error: string; conflict: string }
 const syncOp = ref<RepoOp>({ busy: false, message: '', error: '', conflict: '' })
+type SyncProgress = { phase: string; percent: number | null; detail: string }
+const syncProgress = ref<SyncProgress>({ phase: '', percent: null, detail: '' })
 const pushOp = ref<RepoOp>({ busy: false, message: '', error: '', conflict: '' })
 const projectName = ref('')
 
@@ -178,6 +180,9 @@ async function refreshRepoState() {
 async function syncRepo() {
   if (syncOp.value.busy) return
   syncOp.value = { busy: true, message: '', error: '', conflict: '' }
+  syncProgress.value = { phase: '准备下载', percent: null, detail: '' }
+  const progressTimer = window.setInterval(() => { void pollSyncProgress() }, 800)
+  void pollSyncProgress()
   try {
     const res = await fetch('/api/framework/repo/sync', { method: 'POST' })
     let payload: unknown = null
@@ -202,7 +207,24 @@ async function syncRepo() {
   } catch (e) {
     syncOp.value.error = `同步失败：${(e as Error).message}`
   } finally {
+    window.clearInterval(progressTimer)
     syncOp.value.busy = false
+  }
+}
+
+// 首次克隆内网仓库要几分钟，轮询后端进度而不是只转圈。
+async function pollSyncProgress() {
+  try {
+    const res = await fetch('/api/framework/repo/progress')
+    if (!res.ok) return
+    const data = asObject(await res.json())
+    syncProgress.value = {
+      phase: typeof data.phase === 'string' ? data.phase : '',
+      percent: typeof data.percent === 'number' ? data.percent : null,
+      detail: typeof data.detail === 'string' ? data.detail : '',
+    }
+  } catch {
+    // 保留上一次已知进度
   }
 }
 
@@ -437,6 +459,19 @@ onMounted(loadRuntime)
               :title="syncOp.busy ? '处理中，请稍候' : undefined">
                 <Download class="h-4 w-4" :class="syncOp.busy ? 'animate-spin' : ''" /> 下载/更新代码库
               </button>
+            </div>
+            <div v-if="syncOp.busy" class="mt-2">
+              <div class="flex items-center justify-between gap-3 text-meta text-muted">
+                <span class="truncate">{{ syncProgress.detail || syncProgress.phase || '正在下载代码库…' }}</span>
+                <span class="mono shrink-0">{{ syncProgress.percent === null ? '' : `${syncProgress.percent}%` }}</span>
+              </div>
+              <div class="mt-1 h-1.5 overflow-hidden rounded-full bg-line-soft">
+                <div
+                  class="h-full rounded-full bg-accent transition-[width] duration-300 ease-out"
+                  :class="syncProgress.percent === null ? 'w-1/3 animate-pulse' : ''"
+                  :style="syncProgress.percent === null ? undefined : { width: `${syncProgress.percent}%` }"
+                />
+              </div>
             </div>
             <p v-if="syncOp.message" class="mono mt-2 break-all text-meta text-success">{{ syncOp.message }}</p>
             <p v-if="syncOp.error" class="mt-2 text-meta text-danger">{{ syncOp.error }}</p>
