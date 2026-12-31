@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { pluginStrategyKey, type TrustedExtensionSpec } from "@pi-desktop/shared";
-import { automaticCompactionThresholdFor, contextBudgetLimitsFor } from "./context-budget.js";
+import { automaticCompactionThresholdFor, contextBudgetLimitsFor, piDesktopAutoCompactionThresholdForWindow } from "./context-budget.js";
 import { genericModelConfig, modelConfigWithBinding } from "./model-capabilities.js";
 import { clearTrustedExtensionCache } from "./extensions/runner.js";
 import { SubagentRun } from "./subagent.js";
@@ -38,7 +38,7 @@ describe("model switching, subagent isolation, plugins, input limits, and abort/
       ...model, limit: { ...model.limit, context: model.contextWindow, input: 64_000 },
     }, binding);
     expect(contextBudgetLimitsFor(limited, "pi-desktop")).toMatchObject({
-      inputLimit: 64_000, hardLimit: 59_904, autoCompactAt: 48_000,
+      inputLimit: 64_000, hardLimit: 59_904, autoCompactAt: 50_000,
     });
   });
 
@@ -109,7 +109,7 @@ describe("model switching, subagent isolation, plugins, input limits, and abort/
     expect(smallCap).toBeLessThanOrEqual(16_384);
 
     const sameWindow = await createExactRuntime({
-      targetTokens: 231_199,
+      targetTokens: 199_999,
       nextPrompt: "Same window switch.",
       contextWindow: 272_000,
       maxTokens: 8_192,
@@ -145,7 +145,7 @@ describe("model switching, subagent isolation, plugins, input limits, and abort/
       expect(automaticCompactionThresholdFor(limits)).toBe(
         contextStrategy === "codex"
           ? Math.floor(contextWindow * 0.9)
-          : contextWindow - Math.min(Math.max(16_000, Math.floor(contextWindow * 0.15)), Math.floor(contextWindow * 0.25)),
+          : piDesktopAutoCompactionThresholdForWindow(contextWindow),
       );
       return new SubagentRun({
         definition: { name: `worker-${contextWindow}`, description: "Worker", tools: [], prompt: "Be concise.", source: "builtin" },
@@ -189,7 +189,7 @@ describe("model switching, subagent isolation, plugins, input limits, and abort/
     expect(r400Codex.contextCompactions ?? 0).toBe(0);
   });
 
-  it("compacts multi-turn subagents on their own 64K window under PI-Desktop (48K) while keeping Codex (57.6K) uncompacted without system/tool double-counting (#3114 AC §10)", async () => {
+  it("compacts multi-turn subagents on their own 64K window under PI-Desktop (50K) while keeping Codex (57.6K) uncompacted without system/tool double-counting (#3114 AC §10)", async () => {
     const turnCounts = new Map<string, number>();
     const server = createServer(async (request, response) => {
       let raw = "";
@@ -282,7 +282,7 @@ describe("model switching, subagent isolation, plugins, input limits, and abort/
       contextWindow: 272_000,
       maxTokens: 105_000,
       contextStrategy: "pi-desktop",
-      history: historyWithAnchor(225_000),
+      history: historyWithAnchor(195_000),
       subagents: [{
         name: "analyst",
         description: "Runs on 64K model.",
@@ -321,7 +321,7 @@ describe("model switching, subagent isolation, plugins, input limits, and abort/
           return {
             kind: "tools",
             calls: [{ id: "call-task-1", name: "Task", args: { agent: "analyst", task: "Produce full analysis." } }],
-            usage: 225_500,
+            usage: 195_500,
           };
         }
         return { kind: "text", text: "Parent synthesized report after compaction.", usage: 1_500 };
@@ -391,7 +391,7 @@ describe("model switching, subagent isolation, plugins, input limits, and abort/
     expect(fx.errors()).toEqual([]);
     expect(capturedBudgets).toHaveLength(1);
     expect(capturedBudgets[0]!.hardLimit).toBe(258_400);
-    expect(capturedBudgets[0]!.compactAt).toBe(231_200);
+    expect(capturedBudgets[0]!.compactAt).toBe(200_000);
 
     (globalThis as Record<string, unknown>).__pi3114OversizeProjection = true;
     await fx.prompt("Trigger oversized plugin projection.");

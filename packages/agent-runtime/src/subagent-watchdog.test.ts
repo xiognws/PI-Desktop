@@ -6,6 +6,7 @@ import type { AgentEventEnvelope } from "@pi-desktop/shared";
 import { Type } from "typebox";
 import { SUBAGENT_IDLE_WATCHDOG_MS, SubagentRun, type SubagentRunOptions } from "./subagent.js";
 import type { RuntimeProviderConfig } from "./provider-binding.js";
+import { SUBAGENT_CHECKPOINT_STEPS } from "./subagent-budget.js";
 
 type Request = { model: string; messages: Array<{ role: string; content: unknown; tool_call_id?: string; tool_calls?: Array<{ id: string }> }> };
 const cleanups: Array<() => Promise<void>> = [];
@@ -129,6 +130,52 @@ describe("subagent total-budget watchdog", () => {
     const result = await f.run({ maxToolCalls: 50, maxWallClockMs: 60_000 });
     expect(result.status).toBe("completed");
     expect(result.error).toBeUndefined();
+  });
+
+  it("queues a wrap-up instruction once the delegate nears its tool-call ceiling", async () => {
+    const f = await fixture({ toolRounds: { primary: 8 } });
+    const delivered: string[] = [];
+    const result = await f.run({
+      maxToolCalls: 6,
+      maxWallClockMs: 60_000,
+      onInstructionDelivered: (_id, content) => delivered.push(content),
+    });
+    expect(result.error?.code).toBe("SUBAGENT_BUDGET_EXCEEDED");
+    const wrapups = delivered.filter((content) => content.includes("Tool budget nearly spent"));
+    expect(wrapups).toHaveLength(1);
+    expect(wrapups[0]).toContain("Stop exploring now");
+  });
+
+  it("still aborts a delegate that exceeds its tool-call budget after the wrap-up", async () => {
+    const f = await fixture({ toolRounds: { primary: 8 } });
+    const result = await f.run({ maxToolCalls: 6, maxWallClockMs: 60_000 });
+    expect(result.status).toBe("failed");
+    expect(result.error?.code).toBe("SUBAGENT_BUDGET_EXCEEDED");
+  });
+
+  it("tells the delegate its total tool-call budget in the system prompt", async () => {
+    const f = await fixture({ toolRounds: { primary: 2 } });
+    const result = await f.run({ maxToolCalls: 50, maxWallClockMs: 60_000 });
+    expect(result.status).toBe("completed");
+    const system = f.requests[0]?.messages.find((message) => message.role === "system");
+    expect(String(system?.content ?? "")).toContain("Tool-call budget: about 50 tool calls");
+  });
+
+  it("queues a progress checkpoint at the cadence and stays out of the wrap-up zone", async () => {
+    const f = await fixture({ toolRounds: { primary: SUBAGENT_CHECKPOINT_STEPS + 10 } });
+    const delivered: string[] = [];
+    const result = await f.run({
+      maxToolCalls: SUBAGENT_CHECKPOINT_STEPS + 10,
+      maxWallClockMs: 60_000,
+      onInstructionDelivered: (_id, content) => delivered.push(content),
+    });
+    expect(result.error?.code).toBe("SUBAGENT_BUDGET_EXCEEDED");
+    const checkpoints = delivered.filter((content) => content.includes("Progress checkpoint"));
+    expect(checkpoints).toHaveLength(1);
+    expect(checkpoints[0]).toContain(
+      `(${SUBAGENT_CHECKPOINT_STEPS} of about ${SUBAGENT_CHECKPOINT_STEPS + 10} tool calls used)`,
+    );
+    expect(delivered.filter((content) => content.includes("Tool budget nearly spent"))).toHaveLength(1);
   });
 
 });

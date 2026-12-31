@@ -133,7 +133,8 @@
     if (lost) offline.replaceChildren(el("span", { class: "dot offline" }), el("span", { text: t("offline") }));
     offline.hidden = !lost;
     // Mutations wait for the connection; drafts stay where they are.
-    for (const button of app.querySelectorAll("[data-mutation]")) button.disabled = lost || approving.has(button.dataset.approval);
+    for (const button of app.querySelectorAll("[data-mutation]")) button.disabled = lost;
+    decisions.sync();
     state.syncComposer?.();
   }
   // Safari's keyboard does not resize any layout viewport: the layout viewport
@@ -252,7 +253,45 @@
   const { createDrafts, summary: attachmentSummary, chips: attachmentChips } = window.LanAttachments;
   const attachmentDraft = createDrafts({ t, announce, changed: () => state.syncComposer?.(), fail: (code) => notify(errorText(code)) });
   // Projects and recent conversations: beside the page when wide, a drawer on phones.
+  const notifications = window.createLanNotifications({
+    t, call, fail,
+    openSheet: (title, actions, opener) => openSheet(title, actions, opener),
+    open: (sessionId) => { rail.close(false); go(`#/s/${enc(sessionId)}`); },
+    supports: (operation) => state.link?.supports(operation) ?? false,
+  });
+  const browser = window.createLanBrowser({
+    t, el, icon, call: (operation, params) => call(operation, params), errorText: (error) => errorText(error?.code), online: () => state.online,
+  });
+  const pluginPages = window.createLanPluginPages({
+    t, el, icon, call: (operation, params) => call(operation, params), fail, errorText: (error) => errorText(error?.code), online: () => state.online,
+    openSheet: (title, actions, opener) => openSheet(title, actions, opener),
+  });
+  const supports = (operation) => state.link?.supports(operation) ?? false;
+  const paged = {
+    t, supports, online: () => state.online, notify: (message) => notify(message),
+    call: (operation, params) => call(operation, params), errorText: (error) => errorText(error?.code),
+  };
+  const changes = window.createLanChanges(paged);
+  const work = window.createLanWork(paged);
+  const taskPicker = window.createLanTaskPicker({
+    t, supports, call: (operation, params) => call(operation, params),
+    openSheet: (title, actions, opener) => openSheet(title, actions, opener),
+    changed: () => render({ refresh: true }),
+  });
+  const sessionActions = window.createLanSessionActions({
+    changes: (sessionId, opener) => changes.open(sessionId, opener),
+    work: (sessionId, opener) => work.open(sessionId, opener),
+    plugins: (sessionId, opener) => pluginPages.choose(sessionId, opener),
+    browse: (sessionId, opener) => browser.open(sessionId, opener),
+    t, call: (operation, params) => call(operation, params), fail, loadAll,
+    notify: (message) => notify(message),
+    openSheet: (title, actions, opener) => openSheet(title, actions, opener),
+    refresh: () => render({ refresh: true }),
+    supports: (operation) => state.link?.supports(operation) ?? false,
+    online: () => state.online,
+  });
   const rail = window.createLanRail({
+    notifications,
     t, temp: TEMP, home: "#/", search: "#/projects", archived: "#/archived",
     load: async () => {
       const [projects, page] = await Promise.all([loadAll("project/catalog"), call("session/catalog", {})]);
@@ -264,6 +303,7 @@
     onSignOut: (opener) => openSheet(t("signOutConfirm"), [{ icon: "logout", label: t("signOut"), danger: true, run: signOut }], opener),
     menu: (kind, item, title, opener) => openSheet(title, organizeActions(kind, item), opener),
     device: () => state.me?.label ?? "",
+    canManage: () => state.link?.supports("setting/set") ?? false,
   });
   /** What a conversation opened from the new-conversation page does first: send its draft, choose a model or a reasoning level. */
   let handoff = null;
@@ -287,7 +327,7 @@
     attachmentDraft,
     limits: window.LanAttachments.limits,
   });
-  const contextCard = window.createLanContextCard({ t, el, icon, call });
+  const contextCard = window.createLanContextCard({ t, el, icon, call, review: (sessionId, opener) => changes.open(sessionId, opener) });
 
   async function loadAll(operation, params = {}) {
     const items = [];
@@ -328,6 +368,10 @@
     modelPicker.dismiss();
     rail.close(false);
     if (!sheet.hidden) closeSheet(false);
+    browser.close(false);
+    pluginPages.close(false);
+    changes.close(false);
+    work.close(false);
     contextCard.close(false);
     const prefill = takePairingCode();
     if (prefill && !state.me) {
@@ -351,6 +395,7 @@
         if (state.link !== link) return;
         if (connection === "connected") {
           setOffline(false);
+          void notifications.refresh();
           scheduleRefresh();
         } else if (connection !== "connecting") {
           setOffline(true);
@@ -359,6 +404,8 @@
       },
       onChange(change) {
         if (state.link !== link) return;
+        if (!change.sessionId && (!change.topic || change.topic === "notification")) void notifications.refresh();
+        if (change.topic === "notification") return;
         rail.refresh();
         if (state.route.view === "chat" && change.sessionId && change.sessionId !== state.route.sessionId) return;
         scheduleRefresh();
@@ -518,6 +565,7 @@
     if (status === "waiting") return { dot: "waiting", text: t("waiting") };
     return null;
   }
+  const modeMeta = ({ mode }) => (mode ? { text: t(`mode_${mode}`), class: "mode" } : null);
   function scopeMeta(session) {
     if (session.projectId === null) return { icon: "temporary", text: t("temporary"), class: "scope" };
     const label = session.projectLabel || state.projects.get(session.projectId);
@@ -608,7 +656,7 @@
     const title = item.title || t("untitled");
     return row({
       title,
-      meta: [sessionStatus(item.status), showScope ? scopeMeta(item) : null, ...flags(item), item.readOnly ? { icon: "laptop", text: t("readOnly") } : null].filter(Boolean),
+      meta: [sessionStatus(item.status), showScope ? scopeMeta(item) : null, modeMeta(item), ...flags(item), item.readOnly ? { icon: "laptop", text: t("readOnly") } : null].filter(Boolean),
       time: when(item.updatedAt),
       onOpen: () => go(`#/s/${enc(item.id)}`),
       actions: organizeActions("sessions", item),
@@ -646,9 +694,12 @@
     const q = state.query.home.trim();
     const filter = { query: q, archived };
     const browsing = !archived && !q;
-    const [projects, sessions] = await Promise.all([
+    const searching = q && !archived && state.link?.supports("session/search");
+    const [projects, sessions, found] = await Promise.all([
       loadAll("project/catalog", filter),
       browsing ? call("session/catalog", {}).then((page) => page.items) : loadAll("session/catalog", filter),
+      // Titles still answer when the full-text search cannot.
+      searching ? call("session/search", { query: q }).then((page) => page.items, () => []) : [],
     ]);
     if (token !== state.renderToken) return undefined;
     for (const item of projects) state.projects.set(item.id, item.label);
@@ -667,6 +718,15 @@
         el("ul", { class: "list" }, projectRows),
         browsing && !projects.length ? el("p", { class: "hint", text: t("noProjects") }) : null,
       ]));
+    }
+    const quoted = found.filter(({ matches }) => matches.length);
+    if (quoted.length) {
+      parts.push(section("section-messages", t("inMessages"), [el("ul", { class: "list" }, quoted.map(({ session, matches }) => row({
+        title: session.title || t("untitled"),
+        meta: [{ text: matches[0].snippet }],
+        time: when(session.updatedAt),
+        onOpen: () => go(`#/s/${enc(session.id)}`),
+      })))]));
     }
     if (!parts.length) parts.push(emptyState(archived ? t("noArchived") : t("noMatches"), archived ? "archive" : "search"));
 
@@ -716,7 +776,13 @@
     const label = el("span", { class: "sr-only", text: `${t(roleLabel[role])}: ` });
     const files = attachmentChips(item.attachments, t);
     if (role === "assistant") return el("div", { class: `${classes} md` }, [label, window.LanMarkdown.render(item.text, markdownOptions), files]);
-    if (role === "tool") return el("div", { class: classes }, [label, icon("tool", "sm"), el("span", { text: item.text })]);
+    if (role === "tool") {
+      return el("div", { class: item.failed ? `${classes} failed` : classes }, [
+        label, icon("tool", "sm"), el("span", { class: "tool-name", text: item.text }),
+        item.summary ? el("code", { class: "tool-summary", text: item.summary }) : null,
+        item.failed ? el("span", { class: "tool-failed", text: t("stepFailed") }) : null,
+      ]);
+    }
     return el("div", { class: classes }, [label, document.createTextNode(item.text), files]);
   }
   /** Consecutive tool calls fold into one quiet step summary. */
@@ -794,44 +860,19 @@
 
   const freshChat = () => ({ older: [], olderCursor: undefined, phase: null, open: new Set(), items: [], keys: null, pendingTexts: new Set(), hadLive: false });
   const chatState = { sessionId: null, ...freshChat() };
-  const phaseText = { running: "running", "waiting-tool": "approvalNeeded", "waiting-approval": "waitingApproval", "waiting-input": "waitingInput", idle: "replyDone" };
-  const approving = new Set();
-  function toolApprovalCard({ requestId, toolName }) {
-    const route = state.route;
-    const stillOnPage = () => state.me && state.route === route;
-    const busy = approving.has(requestId);
-    const heading = `approval-title-${requestId}`;
-    const summary = `approval-summary-${requestId}`;
-    async function decide(event, decision) {
-      if (!event.currentTarget.isConnected || !stillOnPage() || !state.online || approving.has(requestId)) return;
-      approving.add(requestId);
-      card.setAttribute("aria-busy", "true");
-      for (const button of card.querySelectorAll("button")) button.disabled = true;
-      try {
-        const result = await call("approval/respond", { approvalId: requestId, decision, context: { requestId: newKey() } });
-        if (result.alreadyResolved || result.status !== "resolved") throw new ApiError(409, "TOOL_APPROVAL_STALE");
-        if (stillOnPage()) notify(t(decision === "deny" ? "approvalDenied" : "approvalAllowed"));
-      } catch (error) {
-        if (stillOnPage()) fail(error);
-      } finally {
-        approving.delete(requestId);
-        if (stillOnPage()) await render({ refresh: true });
-      }
-    }
-    const button = (decision, label, className) => el("button", {
-      id: `approval-${decision}-${requestId}`, type: "button", class: className, text: t(label),
-      disabled: !state.online || busy, "data-mutation": true, "data-approval": requestId,
-      onclick: (event) => void decide(event, decision),
-    });
-    const card = el("section", { class: "notice approval-card", "aria-labelledby": heading, "aria-describedby": summary, "aria-busy": busy ? "true" : null }, [
-      el("div", { class: "approval-copy" }, [
-        el("h2", { id: heading, text: t("approvalNeeded") }),
-        el("p", { id: summary, text: `${t(`approvalTool${toolName}`)} · ${t("approvalDetailsOnDesktop")}` }),
-      ]),
-      el("div", { class: "approval-actions" }, [button("deny", "approvalDeny", "secondary"), button("allow-once", "approvalAllowOnce", "primary")]),
-    ]);
-    return card;
-  }
+  const phaseText = { running: "running", "waiting-tool": "approvalNeeded", "waiting-answer": "questionTitle", "waiting-approval": "waitingApproval", "waiting-input": "waitingInput", idle: "replyDone" };
+  const decisions = window.createLanDecisions({
+    t, newKey, fail, notify: (message) => notify(message), online: () => state.online,
+    call: (operation, params) => call(operation, params),
+    stale: () => new ApiError(409, "TOOL_APPROVAL_STALE"),
+    refresh: () => render({ refresh: true }),
+    /** Whether the page still shows what it showed when asked. */
+    current: () => {
+      const route = state.route;
+      return () => Boolean(state.me) && state.route === route;
+    },
+    markdown: (text) => window.LanMarkdown.render(text, markdownOptions),
+  });
   const nearBottom = () => {
     const scroller = document.scrollingElement;
     return scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 120;
@@ -914,14 +955,16 @@
     }
 
     // Announce actionable state changes, not every streamed token.
-    const phase = conversation.toolApproval ? "waiting-tool" : conversation.waiting ? `waiting-${conversation.waiting}` : running ? "running" : "idle";
+    const phase = conversation.toolApproval || conversation.proposal || conversation.confirmation ? "waiting-tool" : conversation.input ? "waiting-answer" : conversation.waiting ? `waiting-${conversation.waiting}` : running ? "running" : "idle";
     if (chatState.phase && chatState.phase !== phase) announce(t(phaseText[phase]));
     chatState.phase = phase;
 
     const notices = [];
-    if (conversation.toolApproval) notices.push(toolApprovalCard(conversation.toolApproval));
+    const restoreDecision = decisions.hold();
+    const decision = decisions.card(conversation);
+    if (decision) notices.push(decision);
     else if (conversation.waiting === "approval") notices.push(notice({ dot: "waiting", text: t("waitingApproval") }));
-    if (conversation.waiting === "input") notices.push(notice({ dot: "waiting", text: t("waitingInput") }));
+    else if (conversation.waiting === "input") notices.push(notice({ dot: "waiting", text: t("waitingInput") }));
     // Name the record that must be restored; a parent archive is not the
     // session's own flag, and restoring the project leaves that flag alone.
     if (session.projectArchived) {
@@ -930,7 +973,7 @@
     if (session.archived) {
       notices.push(notice({ icon: "archive", text: t("archivedSession"), action: { label: t("restore"), run: () => void organize("sessions", session, { archived: false }) } }));
     }
-    if (session.readOnly) notices.push(notice({ icon: "laptop", text: t(session.readOnlyReason === "ptc" ? "readOnlyPtc" : "readOnlySession") }));
+    if (session.readOnly) notices.push(notice({ icon: "laptop", text: t("readOnlySession") }));
 
     const queue = conversation.queue.length
       ? el("div", { class: "queue" }, conversation.queue.map((entry) => el("div", { class: "queue-item" }, [
@@ -958,10 +1001,11 @@
       menu: true,
       subtitle: [
         scopeMeta(session),
+        modeMeta(session),
         !conversation.canSelectModel && conversation.modelLabel ? { text: conversation.modelLabel, class: "model" } : null,
         sessionStatus(conversation.waiting ? "waiting" : running ? "running" : session.status),
       ].filter(Boolean),
-      actions: [contextCard.button(sessionId), moreButton(title, organizeActions("sessions", session))],
+      actions: [contextCard.button(sessionId), moreButton(title, [...organizeActions("sessions", session), ...sessionActions(session)])],
     });
     const jump = el("button", {
       id: "jump-latest",
@@ -973,6 +1017,7 @@
     }, icon("down", "sm"));
     const dock = el("div", { class: "chat-dock" }, [jump, ...notices, queue, composer]);
     const changed = show(`chat:${sessionId}`, head, messages, dock);
+    restoreDecision();
     if (atBottom) scroller.scrollTop = scroller.scrollHeight;
     syncJump();
     contextCard.chatRendered(sessionId);
@@ -986,15 +1031,18 @@
         const trigger = document.getElementById("thinking-trigger");
         if (trigger) trigger.click();
         else if (conversation.canSelectModel) notify(t("thinkingFixed"));
-      } else document.getElementById("model-trigger")?.click();
+      } else document.getElementById(action === "task" ? "task-trigger" : "model-trigger")?.click();
     }
     return changed;
   }
 
   function buildComposer(sessionId, conversation) {
     const running = Boolean(conversation.activeTurnId);
+    // A decision that is still open holds new messages back like a reply does.
+    const queues = running || Boolean(conversation.waiting);
     const modelTrigger = conversation.canSelectModel ? modelPicker.trigger(sessionId, conversation.modelLabel) : null;
     const thinkingTrigger = conversation.canSelectModel ? thinkingPicker.trigger(sessionId, conversation.thinking) : null;
+    const taskTrigger = taskPicker.trigger(sessionId, conversation.session);
     const saving = () => modelPicker.isSaving(sessionId) || thinkingPicker.isSaving(sessionId);
     const route = state.route;
     const deviceId = state.me?.access.deviceId;
@@ -1005,13 +1053,13 @@
     const uploadStatus = el("p", { class: "upload-status", role: "status", text: t("uploadingAttachments"), hidden: true });
     const input = el("textarea", {
       id: "composer-input", rows: "1", "aria-label": t("composer"),
-      placeholder: running ? t("composerFollowUp") : t("composer"), enterkeyhint: "send", autocapitalize: "sentences",
+      placeholder: queues ? t("composerFollowUp") : taskPicker.placeholder(sessionId) ?? t("composer"), enterkeyhint: "send", autocapitalize: "sentences",
     });
     input.value = state.drafts.get(sessionId) || "";
     const send = el("button", {
       type: "button",
       class: "primary send",
-      "aria-label": running ? t("queueMessage") : t("send"),
+      "aria-label": queues ? t("queueMessage") : t("send"),
       onclick: () => void submit(),
     }, icon("send"));
     const stop = running
@@ -1031,6 +1079,7 @@
       send.disabled = state.sending || savingModel || !hasDraft || !state.online || (haveFiles && !limits);
       files.sync(!state.online || state.sending, state.sending);
       uploadStatus.hidden = state.uploadingSession !== sessionId;
+      if (taskTrigger) taskTrigger.disabled = queues || state.sending || !state.online;
       if (modelTrigger) {
         const busy = running || conversation.waiting || conversation.queue.length || state.sending;
         const restriction = !state.online ? "NETWORK" : busy ? "MODEL_BUSY" : null;
@@ -1054,7 +1103,7 @@
       const text = input.value.trim();
       const selected = attachmentDraft.list(sessionId);
       if (!sameChat() || (!text && !selected.length) || state.sending || saving() || !state.online || (selected.length && !limits)) return;
-      const attempt = selected.length ? attachmentDraft.attempt(sessionId, text, selected, running) : null;
+      const attempt = selected.length ? attachmentDraft.attempt(sessionId, text, selected, queues) : null;
       state.sending = true;
       state.uploadingSession = attempt ? sessionId : null;
       // Show the message at once; the Host record replaces it when it lands.
@@ -1071,7 +1120,9 @@
       chatState.keys?.add(`pending:${entry.messageId || text}`);
       document.scrollingElement.scrollTop = document.scrollingElement.scrollHeight;
       try {
-        const result = await sendTurn(sessionId, attempt ?? { text, queue: running, key: newKey() });
+        const task = queues ? {} : await taskPicker.begin(sessionId);
+        const result = await sendTurn(sessionId, { ...(attempt ?? { text, queue: queues, key: newKey() }), ...task });
+        taskPicker.sent(sessionId);
         entry.turnId = result?.id;
         if (attempt && sameDevice()) attachmentDraft.forget(sessionId);
         entry.acked = Date.now();
@@ -1103,9 +1154,9 @@
     setTimeout(fit, 0);
     sync();
     const withFileControls = Boolean(limits || attachmentDraft.list(sessionId).length);
-    return el("div", { class: modelTrigger || withFileControls ? "composer has-model-picker" : "composer" }, [
+    return el("div", { class: modelTrigger || taskTrigger || withFileControls ? "composer has-model-picker" : "composer" }, [
       withFileControls ? files.tray : null, input, uploadStatus,
-      modelTrigger ? el("div", { class: "composer-pickers" }, [modelTrigger, thinkingTrigger]) : null,
+      modelTrigger || taskTrigger ? el("div", { class: "composer-pickers" }, [modelTrigger, thinkingTrigger, taskTrigger]) : null,
       el("div", { class: "actions" }, [files.add, stop, send]),
     ]);
   }

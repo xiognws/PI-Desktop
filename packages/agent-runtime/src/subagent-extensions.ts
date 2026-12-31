@@ -291,6 +291,8 @@ function delegateGuidance(options: {
   skillsGuidance: string | null | undefined;
   shellGuidance: () => string;
   scratchGuidance?: string;
+  /** Absolute project root; the delegate needs it to resolve relative paths. */
+  projectPath?: string;
 }): string[] {
   const { skillsGuidance } = options;
   const tools = new Set(options.baseToolNames);
@@ -318,7 +320,7 @@ function delegateGuidance(options: {
   const skillPrompt = skillsGuidance === undefined && tools.has(SKILL)
     ? pluginSkillsPrompt(options.legacySkills().filter(skill => !skill.id.startsWith("expert:"))) : skillsGuidance;
   if (skillPrompt) blocks.push(skillPrompt);
-  const projectPrompt = projectInstructionsPrompt(options.instructions ?? undefined);
+  const projectPrompt = projectInstructionsPrompt(options.instructions ?? undefined, options.projectPath);
   if (projectPrompt) blocks.push(projectPrompt);
   return blocks;
 }
@@ -340,6 +342,8 @@ export function prepareDelegateRun(options: {
   legacySkills: () => readonly PluginSkillDef[];
   shellGuidance: () => string;
   scratchGuidance?: string;
+  /** Absolute project root; forwarded to the delegate prompt so relative paths resolve. */
+  projectPath?: string;
   scopeTools: (tools: AgentTool[]) => AgentTool[];
   releaseToolCall: (id: string) => void;
 }) {

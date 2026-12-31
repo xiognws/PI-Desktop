@@ -101,7 +101,7 @@ test("the registry keeps output bounded and stops everything on shutdown", () =>
   assert.match(backgroundTasks, /stop_all_running_sync/);
   // The user-visible limit is per session; a process-wide ceiling stays only as
   // a host safety net and must be reported separately.
-  assert.match(backgroundTasks, /MAX_RUNNING_TASKS_PER_SESSION: usize = 10/);
+  assert.match(backgroundTasks, /MAX_RUNNING_TASKS_PER_SESSION: usize = 30/);
   assert.match(backgroundTasks, /MAX_RUNNING_TASKS_TOTAL/);
   assert.doesNotMatch(backgroundTasks, /MAX_RUNNING_TASKS: usize = 32/);
 });

@@ -2,6 +2,16 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const enEntries: ChangelogEntry[] = [
   {
+    version: "0.26.0",
+    highlights: [
+      "Move a supported plugin editor into its own window and dock it again without losing your edits.",
+      "Try a plugin theme for 15 seconds. Keep it to save the change, or let the previous theme return automatically.",
+      "Share an excerpt from a conversation in another local project by pasting its session link into your message.",
+      "Preview a skill before importing it for a single custom subagent. Other roles do not inherit it.",
+      "Manage models and change conversation and behavior settings from a paired browser with Full control.",
+    ],
+  },
+  {
     version: "0.25.4",
     date: "2026-12-30",
     highlights: [
@@ -9,7 +19,6 @@ export const enEntries: ChangelogEntry[] = [
       "A pi-host can be reached directly and carries attachments over the pair channel; a local project's session can be quoted into a remote request.",
       "The knowledge base gets its own page: sessions search it as well as write to it, a correction supersedes the old record, and passing script runs leave exemplars.",
       "The AutoTest workbench becomes a top-level sidebar page, shipped as a bundled plugin with workflow runs and run controls.",
-      "Every turn closes with the same six-section summary in every mode, and a section the model leaves out is named instead of silently dropped.",
       "Subagents preview private skill imports in the role editor, authorize each load for one live delegation, and a session can run up to 64 delegates.",
       "Plugins gain unified editor layouts, live placement and authoring APIs, isolated headless agent runs, and one tracked source for the bundled set with GitHub download proxying.",
       "Project memory reads and writes the durable memory store, so the memory pane and a project's facts are one system.",
@@ -30,8 +39,7 @@ export const enEntries: ChangelogEntry[] = [
       "Built-in local OCR is the first authority for prompt images, raising the input limit to 30 MB for non-vision models.",
       "MinGit is bundled and Windows defaults to Git Bash for a self-contained development environment.",
       "Subagent runtime panel shows task name; execution subagents gain skill_manage access; hung children are reported via idle watchdog.",
-      "Bundled pi.thinkrail plugin and launch mark provide the only boot surface.",
-    ],
+      "Bundled pi.thinkrail plugin and launch mark provide the only boot surface.",    ],
   },
   {
     version: "0.25.2",

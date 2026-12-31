@@ -56,7 +56,11 @@ type NavItem = {
  * destination body comes from `SettingsDestinationContent` so other surfaces
  * can embed one destination without the rail.
  */
-export function SettingsPage() {
+export function SettingsPage({ tabs, projects }: {
+  /** Only these destinations; a browser offers those whose operations it has. */
+  tabs?: readonly SettingsTab[];
+  projects?: ReactNode;
+} = {}) {
   const { t } = useTranslation();
   const tab = useAppStore((s) => s.settingsTab);
   const setSettingsTab = useAppStore((s) => s.setSettingsTab);
@@ -69,8 +73,8 @@ export function SettingsPage() {
   const includeDevelopmentOnly = import.meta.env.DEV;
   const developerMode = settings?.developerMode === true;
   const navEntries = useMemo(
-    () => visibleSettingsNav(developerMode, includeDevelopmentOnly),
-    [developerMode, includeDevelopmentOnly],
+    () => visibleSettingsNav(developerMode, includeDevelopmentOnly).filter((entry) => !tabs || tabs.includes(entry.id)),
+    [developerMode, includeDevelopmentOnly, tabs],
   );
   const tabHidden = isSettingsDestinationHidden(
     tab,
@@ -347,7 +351,7 @@ export function SettingsPage() {
             <PluginScenicThemesDestination destination={activeExtension} selectTheme={selectPluginTheme} />
           ) : <>
 
-          <SettingsDestinationContent tab={tab} tabHidden={tabHidden} />
+          <SettingsDestinationContent tab={tab} tabHidden={tabHidden} projects={projects} />
           </>}
 
           </div>

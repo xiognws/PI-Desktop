@@ -18,8 +18,8 @@ function configured(ceiling: number, percent: number) {
 
 describe("request preparation after a per-model cap", () => {
   for (const [ceiling, percent, window, desktop, codex] of [
-    [1_000_000, 20, 200_000, 170_000, 180_000], [400_000, 32, 128_000, 108_800, 115_200],
-    [200_000, 20, 128_000, 108_800, 115_200], [64_000, 20, 64_000, 48_000, 57_600],
+    [1_000_000, 20, 200_000, 156_250, 180_000], [400_000, 32, 128_000, 100_000, 115_200],
+    [200_000, 20, 128_000, 100_000, 115_200], [64_000, 20, 64_000, 50_000, 57_600],
     [1_000_000, 100, 1_000_000, PI_DESKTOP_COMPACTION_TRIGGER_CAP_1M_TOKENS, 900_000],
   ] as const) {
     for (const [strategy, threshold] of [["pi-desktop", desktop], ["codex", codex]] as const) {
@@ -45,7 +45,7 @@ describe("request preparation after a per-model cap", () => {
   it("retains a published independent input limit and never expands the catalog ceiling", () => {
     const config = { ...configured(1_000_000, 100), catalogContextWindow: 400_000, limit: { context: 400_000, input: 64_000 } };
     const capped = modelConfigWithContextPercent(config, 50);
-    expect(contextBudgetLimitsFor(capped)).toMatchObject({ contextWindow: 200_000, inputLimit: 64_000, autoCompactAt: 48_000 });
+    expect(contextBudgetLimitsFor(capped)).toMatchObject({ contextWindow: 200_000, inputLimit: 64_000, autoCompactAt: 50_000 });
   });
 
   it.each([20, 15, 100])("applies a %i%% change to the same model after the running tool, without replay", async percent => {

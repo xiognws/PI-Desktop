@@ -6,12 +6,19 @@ import { hashToken, isDeviceToken, isPairingToken, newDeviceToken, newPairingTok
 import { formatPairingUri } from "@pi-desktop/racp-client";
 import { RACP_WS_PATH, type LanDevice, type RacpRole } from "@pi-desktop/shared";
 import { sendOriginErrorPage } from "./origin-error";
-import { LanError } from "./ports";
+import { LanError, lanSubject } from "@pi-desktop/host-runtime";
 import { clientAddress, createPublicLogin, isProxyRequest, type PasswordVerifier } from "./public-auth";
 import { LABEL_MAX, MAX_DEVICES, isRoles, savedDevice, type AppPairing, type LanPairedDevice } from "./state";
-import { lanSubject } from "./tool-approvals";
 
-export type LanAsset = { type: string; body: string | Uint8Array };
+export type LanAsset = {
+  type: string;
+  /** Read on request when it is a function, so a large bundle does not stay in memory. */
+  body: string | Uint8Array | (() => Uint8Array);
+  /** The bundled Settings page: inline styles and its own fonts, still no other origin. */
+  bundled?: boolean;
+  /** Its name changes with its content. */
+  immutable?: boolean;
+};
 
 /** The RACP Host behind this listener. Device ids are principal subjects. */
 export type RacpEdge = {
@@ -35,8 +42,8 @@ const EXPIRY_CHECK_MS = 25_000;
 const SESSION_COOKIE = "pi_lan";
 const PUBLIC_COOKIE = "__Host-pi_web";
 /** Some browsers do not let `'self'` cover WebSockets, so the serving host is named. */
-const csp = (socketOrigin: string) =>
-  `default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self' ${socketOrigin}; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`;
+const csp = (socketOrigin: string, bundled = false) =>
+  `default-src 'none'; script-src 'self'; style-src 'self'${bundled ? " 'unsafe-inline'; font-src 'self' data:" : ""}; connect-src 'self' ${socketOrigin}; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`;
 
 type Device = LanPairedDevice & { authority?: string };
 
@@ -268,12 +275,12 @@ export function createLanServer(options: {
       if (asset) {
         response.writeHead(200, {
           "Content-Type": asset.type,
-          "Cache-Control": "no-cache",
-          "Content-Security-Policy": csp(`${login ? "wss" : "ws"}://${request.headers.host}`),
+          "Cache-Control": asset.immutable ? "private, max-age=31536000, immutable" : "no-cache",
+          "Content-Security-Policy": csp(`${login ? "wss" : "ws"}://${request.headers.host}`, asset.bundled),
           "X-Content-Type-Options": "nosniff",
           "Referrer-Policy": "no-referrer",
         });
-        response.end(asset.body);
+        response.end(typeof asset.body === "function" ? asset.body() : asset.body);
         return;
       }
     }

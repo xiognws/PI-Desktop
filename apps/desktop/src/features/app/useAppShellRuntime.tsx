@@ -535,6 +535,9 @@ export function useAppShellRuntime() {
     // window that opened the same data directory) must reach the renderer store
     // or the shell keeps painting the preference it booted with.
     return api.onSettingsChanged((patch) => {
+      // A paired device saved settings: a stale snapshot here would undo them.
+      if (patch.refresh === true) void useAppStore.getState().refreshProviders().catch(() => undefined);
+      if (patch.theme === undefined && patch.subagentStyle === undefined && patch.refresh !== true) return;
       const current = useAppStore.getState().settings;
       if (!current) return;
       const known = current as unknown as Record<string, unknown>;

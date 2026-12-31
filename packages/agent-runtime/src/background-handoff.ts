@@ -96,11 +96,6 @@ export class BackgroundHandoff {
   /** The batch that just ran only started background work. */
   private lastBatchLaunched = false;
 
-  /** Started work whose automatic delivery has not landed yet. */
-  pendingDeliveries(): number {
-    return this.pending.size;
-  }
-
   /** Whether this session still owes the user a result it launched. */
   get hasPendingDeliveries(): boolean {
     return this.pending.size > 0;

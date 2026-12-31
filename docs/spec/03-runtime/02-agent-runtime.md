@@ -745,8 +745,10 @@ known) and effective input limit `W` (further bounded by any independent
 
 1. **Automatic compaction threshold (`autoCompactAt`)** — owned by the active
    built-in policy and independent of `model.maxTokens`:
-   - `pi-desktop` (default): `W - min(max(16,000, floor(W * 0.15)), floor(W * 0.25))`
-     (85% on 128K–1M windows; 75% on 32K–64K small windows).
+   - `pi-desktop` (default): `min(floor(W * 200,000 / 256,000), tier(window))`,
+     tiered on the model's context window (>= 1M compacts at 300,000; >= 256K
+     compacts at 200,000; below 256K the pure 78.125% ratio applies, continuous
+     with the 200K tier).
    - `codex`: `floor(W * 0.90)` (90% of `W`).
    Always clamped to `<= hardLimit`. None of these thresholds are user-configurable.
 2. **Host hard request boundary (`hardLimit`)** — `W - requestHeadroom`, where
@@ -1939,44 +1941,10 @@ gains no affinity header or body key.
 + [optional user custom instructions]
 ```
 
-Every session — builtin `agent`, `ptc`, `plan`, `goal`, or a user-defined mode —
-closes a settled user request with one fixed six-section summary the collapsed
-process never hides: `问题是什么`/`What was asked`, `结论`/`Result`,
-`改动`/`Changes`, `验证`/`Verification`, `风险与待定`/`Risks and open decisions`,
-`下一步建议`/`Next steps`, in that order, in the user's language, with nothing
-written after it. A section states what actually happened, including that nothing
-changed or ran; a check or a file the request did not produce is never invented,
-and an empty section says so rather than being dropped. A mode prompt must not
-restate this shape.
-
-**When** the summary is due is runtime state, not prompt wording. The composed
-system prompt carries the `turnSummary` section only while this session owns no
-running work: no background command waiting for delivery and no running
-delegation. At a yield point — a detached command, a background job or a subagent
-still running — the section is withheld, so the message that lets the turn end is
-one plain progress sentence with no `##`, no bold and no list. Between foreground
-tool calls the section stays present while the request is not closing, so the same
-text also carries the mid-turn note rule: a progress note there is one plain
-sentence with no markdown and never a verbatim repeat of an earlier note — it
-states what changed or what is pending. The section returns
-by itself at the next provider request after that work lands, so the request
-closes with the summary exactly once. `TURN_SUMMARY_FORMAT_PROMPT` therefore
-describes the closing shape and the note rule only; how it is worded never changes
-when a summary appears.
-The renderer does not verify the shape or add missing sections; the summary is the
-model's alone.
-
-Outstanding work is counted by id rather than inferred from the last batch: every
-`Bash` job with `delivery: on_settle` and every running `Task` delegation enters a
-pending set when it launches, and a delivered completion or a status query removes
-exactly the ids it names. Two jobs started in different turns therefore stay
-outstanding independently, and the closing summary waits for the last of them.
-
-The summary's `下一步建议` section is also where the prose ends: the bundled
-`local.next-reply` plugin reads that section from the finished reply and renders
-its items as clickable next-step options below it, where one click submits that
-item as the user's message. Since the runtime withholds the section at a yield
-point, those options appear only once the request is settled.
+The bundled `local.next-reply` plugin suggests the user's next message: after a
+finished assistant turn it hands the recent conversation to the session's model,
+which writes 1–2 sendable options shown below the reply; one click submits that
+text as the user's message.
 
 ### 7.0.0 Chronological system state (issue #1285)
 

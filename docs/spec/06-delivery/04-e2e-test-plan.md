@@ -162,6 +162,13 @@ prevent pnpm from automatically installing into the linked layout (PowerShell:
 `$env:pnpm_config_verify_deps_before_run='false'`).
 
 Use the root `package.json` as the source of truth for executable commands.
+CI schedules independent Electron probes in extensions, interactions and
+transcript lanes. Each lane builds its own Desktop once; the transcript probes
+need the built renderer and workspace packages but not a running native Host.
+All lanes must pass, including both Session Experts Electron shards. A failing
+shard does not cancel its siblings. This scheduling does not narrow the local
+suite selection or change any scenario's assertions.
+
 The minimum selection is:
 
 - Cross-cutting runtime, host, or IPC: `pnpm test:e2e`.
@@ -206,9 +213,11 @@ The minimum selection is:
   `pnpm test:e2e:plugin-ui-slots` and `pnpm test:e2e:plugin-slot-history --base origin/main`
   (both parts of `E2E-PLUGIN-ui-slots-demand`). The latter writes two PNGs
   and raw samples for three synthetic million-token conversations.
-- The closing summary's 下一步建议 section becoming the next-step card, and a real
-  click sending that step as the user's message: `pnpm test:e2e:next-reply-card`
-  (`E2E-NEXT-REPLY-card-takeover`).
+- Bundled plugin suggestion behaviour (next-reply options, drop reasons, manifest
+  surface): `node --test apps/desktop/test/next-reply-plugin.test.mjs` and
+  `apps/desktop/test/next-reply-next-steps.test.mjs`. No real-window E2E remains:
+  the closing-summary card takeover (`E2E-NEXT-REPLY-card-takeover`) was removed
+  with the six-section summary.
 - Every plugin this build ships loading in a real app instance, from the
   data-directory mirror rather than the source checkout (which cannot run their
   CommonJS mains): `pnpm test:e2e:bundled-plugins` (`E2E-PLUGIN-bundled-boot`).

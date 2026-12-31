@@ -3522,6 +3522,125 @@ describe("DesktopAgentRuntime configuration matching", () => {
         .sort();
     }
 
+    it.each([
+      { scenario: "one script", first: [["a", "a", "a"]] },
+      { scenario: "three scripts", first: [["a"], ["a"], ["a"]] },
+      { scenario: "successful reset", first: [["a", "a", "a"]], reset: true },
+      { scenario: "interleaved paths", first: [["a"], ["b"]], multiple: true },
+    ])("counts PTC Edit failures once per reply ($scenario)", async ({ first, reset, multiple }) => {
+      const events: any[] = [];
+      const requests: AgentMessage[][] = [];
+      const failures: string[] = [];
+      const outcomes: Record<string, unknown> = {};
+      const script = (id: string, paths: string[], success = false) => {
+        paths.forEach((_, index) => {
+          const call = `${id}/${index + 1}`;
+          if (!success) failures.push(call);
+          outcomes[call] = success ? { ok: true, content: "edited" }
+            : { ok: false, errorCode: "EDIT_LEGACY_MATCH_FAILED", content: { error: "multiple matches" } };
+        });
+        return toolCall(id, "codemode", {
+          code: `for (const path of ${JSON.stringify(paths)}) {
+            try { await tools.Edit({ path, old_string: "x", new_string: "y" }); } catch {}
+          }`,
+        });
+      };
+      const replies = [
+        ...(reset ? [[script("before", ["a"])], [script("success", ["a"], true)]] : []),
+        first.map((paths, i) => script(`first${i}`, paths)),
+        [script("second", multiple ? ["a", "b"] : ["a"])],
+        [script("c", ["a"]), ...(multiple ? [script("other", ["b"])] : []), script("d", ["a"])],
+      ];
+      const runtime = createRuntime({
+        mode: "ptc",
+        host: mutationHost(outcomes, true),
+        onEvent: envelope => events.push((envelope as any).event),
+      });
+      Object.assign(runtime, { models: { streamSimple: scriptedStream(replies, requests) } });
+      try {
+        await runtime.prompt("Fix the typo");
+      } finally {
+        await runtime.dispose();
+      }
+      expect(requests).toHaveLength(replies.length);
+      expect(events.filter(e => e.type === "tool_end" && e.isError && failures.includes(e.toolCallId))
+        .map(e => e.toolCallId)).toEqual(failures);
+      expect(terminatedIds(events)).toEqual(["c", "c/1", "d", "d/1", ...(multiple ? ["other", "other/1"] : [])]);
+      expect(budgetErrors(events).filter(e => e.type === "error")).toHaveLength(1);
+    });
+
+    it.each(["script first", "direct first", "also mixed on reply one"])("stops mixed Edit failures on the third reply (%s)", async order => {
+      const events: any[] = [];
+      const requests: AgentMessage[][] = [];
+      const args = { path: "a", old_string: "x", new_string: "y" };
+      const script = (id: string) => toolCall(id, "codemode", {
+        code: `try { await tools.Edit(${JSON.stringify(args)}); } catch {}`,
+      });
+      const direct = toolCall("direct", "Edit", args);
+      const first = order === "also mixed on reply one" ? [script("a"), toolCall("early", "Edit", args)] : [script("a")];
+      const last = order === "direct first" ? [direct, script("c")] : [script("c"), direct];
+      const failure = { ok: false, errorCode: "EDIT_LEGACY_MATCH_FAILED", content: { error: "multiple matches" } };
+      const runtime = createRuntime({
+        codemodeEnabled: true,
+        host: mutationHost({ "a/1": failure, early: failure, "b/1": failure, "c/1": failure, direct: failure }, true),
+        onEvent: envelope => events.push((envelope as any).event),
+      });
+      Object.assign(runtime, { models: { streamSimple: scriptedStream([first, [script("b")], last], requests) } });
+      try {
+        await runtime.prompt("Fix the typo");
+      } finally {
+        await runtime.dispose();
+      }
+      expect(requests).toHaveLength(3);
+      const edits = ["a/1", "b/1", "c/1", "direct", ...(first.length === 2 ? ["early"] : [])];
+      expect(events.filter(e => e.type === "tool_end" && e.isError && edits.includes(e.toolCallId))
+        .map(e => e.toolCallId).sort()).toEqual(edits);
+      expect(terminatedIds(events)).toEqual(["c", "c/1", "direct"]);
+      expect(budgetErrors(events).filter(e => e.type === "error")).toHaveLength(1);
+    });
+
+    it.each([
+      { recovery: "script", retry: false },
+      { recovery: "direct", retry: false },
+      { recovery: "script", retry: true },
+      { recovery: "direct", retry: true },
+    ])("continues after mixed Edit recovery via $recovery (retry: $retry)", async ({ recovery, retry }) => {
+      const events: any[] = [];
+      const requests: AgentMessage[][] = [];
+      const args = { path: "a", old_string: "x", new_string: "y" };
+      const script = (id: string) => toolCall(id, "codemode", {
+        code: `try { await tools.Edit(${JSON.stringify(args)}); } catch {}`,
+      });
+      const direct = toolCall("direct", "Edit", args);
+      const scriptedSuccess = recovery === "script";
+      const mixed = scriptedSuccess ? [direct, script("c")] : [script("c"), direct];
+      const failure = { ok: false, errorCode: "EDIT_LEGACY_MATCH_FAILED", content: { error: "multiple matches" } };
+      const success = { ok: true, content: "edited" };
+      const replies = [
+        [script("a")], [script("b")], mixed,
+        ...(retry ? [[script("d")], [script("e")], [script("f")]] : []),
+      ];
+      const runtime = createRuntime({
+        codemodeEnabled: true,
+        host: mutationHost({
+          "a/1": failure, "b/1": failure, "c/1": scriptedSuccess ? success : failure,
+          direct: scriptedSuccess ? failure : success, "d/1": failure, "e/1": failure, "f/1": failure,
+        }, true),
+        onEvent: envelope => events.push((envelope as any).event),
+      });
+      Object.assign(runtime, { models: { streamSimple: scriptedStream(replies, requests) } });
+      try {
+        await runtime.prompt("Fix the typo");
+      } finally {
+        await runtime.dispose();
+      }
+      expect(requests).toHaveLength(retry ? 6 : 4);
+      const stopped = scriptedSuccess ? ["direct"] : ["c", "c/1"];
+      expect(terminatedIds(events)).toEqual([...stopped, ...(retry ? ["f", "f/1"] : [])]);
+      expect(budgetErrors(events).filter(e => e.type === "message_end")).toHaveLength(retry ? 1 : 0);
+      expect(budgetErrors(events).filter(e => e.type === "error")).toHaveLength(retry ? 1 : 0);
+    });
+
     it.each([false, true])(
       "counts one strike and one grace for a whole assistant batch of Edit mismatches (file batches: %s)",
       async (fileBatches) => {
@@ -4256,45 +4375,6 @@ describe("DesktopAgentRuntime configuration matching", () => {
     } finally { await runtime.dispose(); }
   });
 
-  it("withholds the closing summary while the request still owns running work", async () => {
-    const runtime = createRuntime();
-    const internals = runtime as any;
-    const agent = internals.agent as Agent;
-    const heading = "问题是什么/What was asked";
-    try {
-      expect(agent.state.systemPrompt).toContain(heading);
-
-      // A yield point: two detached commands are still waiting, started in
-      // different batches, so one delivery lands while the other is running.
-      const launch = (id: string) => ({
-        toolName: "Bash",
-        details: { state: "running", delivery: "on_settle", job: { kind: "bash", id } },
-      }) as any;
-      internals.backgroundHandoff.shouldEnd([launch("job-1")]);
-      internals.backgroundHandoff.shouldEnd([launch("job-2")]);
-      internals.refreshClosingSummary();
-      expect(agent.state.systemPrompt).not.toContain(heading);
-
-      internals.backgroundHandoff.recordDelivery({ toolName: "BashOutput", toolArgs: { id: "job-1" } });
-      internals.refreshClosingSummary();
-      expect(agent.state.systemPrompt).not.toContain(heading);
-
-      internals.backgroundHandoff.recordDelivery({ toolName: "BashOutput", toolArgs: { id: "job-2" } });
-      internals.refreshClosingSummary();
-      expect(agent.state.systemPrompt).toContain(heading);
-
-      // A running delegation withholds it on the same terms.
-      internals.delegations.set("delegate-1", { delegationId: "delegate-1", status: "running" });
-      internals.refreshClosingSummary();
-      expect(agent.state.systemPrompt).not.toContain(heading);
-
-      // The work landed: the request's closing message carries the summary.
-      internals.delegations.delete("delegate-1");
-      internals.refreshClosingSummary();
-      expect(agent.state.systemPrompt).toContain(heading);
-    } finally { await runtime.dispose(); }
-  });
-
   it("omits legacy notifyOnExit from Bash schema and forwards runInBackground cleanly", async () => {
     for (const enabled of [false, true]) {
       const host = { call: vi.fn().mockResolvedValue({ ok: true, content: "done" }) };
@@ -4495,6 +4575,14 @@ describe("DesktopAgentRuntime configuration matching", () => {
       message: expect.stringMatching(
         /`path` is required.*(file_path|filepath).*Example.*"path"/s,
       ),
+    });
+    // The diagnostic names the keys the model actually sent, so it can see
+    // its own shape (`limit` only) and correct the next call in one round.
+    await expect(
+      tool("Read").execute("read-missing-echo", { limit: 5, offset: 2 }),
+    ).rejects.toMatchObject({
+      errorCode: "INVALID_ARGUMENT",
+      message: expect.stringContaining("You sent `limit`, `offset`."),
     });
     expect(
       host.call.mock.calls.filter((call: unknown[]) => call[0] === "tools.execute"),
@@ -9450,7 +9538,7 @@ describe("DesktopAgentRuntime per-turn context protection", () => {
     expect((runtime as any).contextBudget([])).toMatchObject({
       tokens: expect.any(Number),
       hardLimit: 243_200,
-      autoCompactAt: 217_600,
+      autoCompactAt: 200_000,
       requestHeadroom: 12_800,
       keepRecentTokens: 48_640,
     });
@@ -9472,7 +9560,7 @@ describe("DesktopAgentRuntime per-turn context protection", () => {
 
     expect((runtime as any).contextBudget([])).toMatchObject({
       hardLimit: 29_440,
-      autoCompactAt: 24_000,
+      autoCompactAt: 25_000,
       requestHeadroom: 2_560,
       keepRecentTokens: 8_000,
     });
@@ -12014,6 +12102,26 @@ describe("DesktopAgentRuntime subagents", () => {
     expect(subagentRuns.calls[0].systemPrompt).toContain("You may change files");
     expect(taskTool(runtime).description).toContain("(tools: inherit)");
 
+    await runtime.dispose();
+  });
+
+  it("tells the delegate the absolute project root so relative paths resolve", async () => {
+    const runtime = createRuntime({
+      subagents: [explorer],
+      projectPath: "/work/app",
+    });
+    subagentRuns.calls.length = 0;
+    subagentRuns.deferred = false;
+    await taskTool(runtime).execute("root-1", {
+      agent: "explorer",
+      task: "Find the answer.",
+    });
+
+    // Without the root the delegate spends its first turns guessing where the
+    // tree lives; the parent prompt already carries this block (runtime.ts).
+    expect(subagentRuns.calls[0].systemPrompt).toContain(
+      "This session belongs to the project rooted at the absolute path `/work/app`.",
+    );
     await runtime.dispose();
   });
 

@@ -13,6 +13,20 @@ export const SUBAGENT_MAX_WALL_CLOCK_MS = 30 * 60 * 1000;
 /** Hard ceilings: a caller may raise the default, never remove the bound. */
 export const SUBAGENT_MAX_TOOL_CALLS_CEILING = 800;
 export const SUBAGENT_MAX_WALL_CLOCK_MS_CEILING = 90 * 60 * 1000;
+/**
+ * Tool calls left in hand before the ceiling, once the delegate is told to stop
+ * exploring and write its report from what it already found. The wrap-up is a
+ * nudge inside the budget, never an extension of it: the run still aborts at
+ * `SUBAGENT_MAX_TOOL_CALLS`.
+ */
+export const BUDGET_WRAPUP_STEPS = 5;
+/**
+ * Tool calls between progress checkpoints (ADR 0480): at this cadence the
+ * delegate must write a short progress report for the coordinating agent, so
+ * a tool-only run gets a forced consolidation point and the parent sees the
+ * latest state (TaskList heartbeat) while the delegation is still running.
+ */
+export const SUBAGENT_CHECKPOINT_STEPS = 30;
 
 /**
  * The parent audits every running delegation on this cadence. It is a code-level

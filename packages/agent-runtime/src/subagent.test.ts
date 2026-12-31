@@ -719,6 +719,54 @@ describe("SubagentRun reporting", () => {
     expect(result.report).toContain("[subagent report truncated]");
   });
 
+  it("keeps a partial report on disk when a failed run produced text", async () => {
+    const tmp = mkdtempSync(join(tmpdir(), "pi-subagent-partial-"));
+    try {
+      const { run } = createRun({
+        scratchDir: tmp,
+        parentToolCallId: "call-partial",
+      });
+      const largeReport = "B".repeat(MAX_SUBAGENT_REPORT_CHARS + 500);
+      run.handleEvent({
+        type: "message_end",
+        message: assistantMessage({
+          content: [{ type: "text", text: largeReport }],
+          stopReason: "length",
+        }),
+      });
+      run.agent = {
+        prompt: vi.fn().mockResolvedValue(undefined),
+        waitForIdle: vi.fn().mockResolvedValue(undefined),
+        abort: vi.fn(),
+      };
+
+      const result = await (run as unknown as SubagentRun).run();
+
+      expect(result.status).toBe("failed");
+      expect(result.reportKind).toBe("partial");
+      expect(result.scratchReportPath).toBeDefined();
+      expect(existsSync(result.scratchReportPath!)).toBe(true);
+      expect(readFileSync(result.scratchReportPath!, "utf8")).toBe(largeReport);
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("keeps the empty-report diagnostic when a failed run produced no text", async () => {
+    const { run } = createRun({ scratchDir: undefined });
+    run.agent = {
+      prompt: vi.fn().mockResolvedValue(undefined),
+      waitForIdle: vi.fn().mockResolvedValue(undefined),
+      abort: vi.fn(),
+    };
+
+    const result = await (run as unknown as SubagentRun).run();
+
+    expect(result.report).toContain("No usable report was received");
+    expect(result.reportKind).toBe("diagnostic");
+    expect(result.scratchReportPath).toBeUndefined();
+  });
+
   it("clears truncated output state if a subsequent turn finishes cleanly", async () => {
     const { run } = createRun();
     run.handleEvent({
@@ -972,6 +1020,8 @@ describe("SubagentRun turn accounting", () => {
       }),
       waitForIdle: vi.fn(async () => undefined),
       abort: vi.fn(),
+      clearSteeringQueue: vi.fn(),
+      steer: vi.fn(),
     };
 
     const result = await run.run();

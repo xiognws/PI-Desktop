@@ -29,6 +29,8 @@ import { composeDelegateInstruction } from "./delegation-brief.js";
 import type { QueuedInstruction } from "./delegation-instructions.js";
 import {
   resolveSubagentBudget,
+  BUDGET_WRAPUP_STEPS,
+  SUBAGENT_CHECKPOINT_STEPS,
   SUBAGENT_MAX_TOOL_CALLS,
   SUBAGENT_MAX_TOOL_CALLS_CEILING,
   SUBAGENT_MAX_WALL_CLOCK_MS,
@@ -406,6 +408,10 @@ export class SubagentRun {
   private consecutiveToolErrors = 0;
   private totalToolErrors = 0;
   private escalationUsed = false;
+  /** True once the near-budget wrap-up instruction has been queued (ADR 0480). */
+  private budgetWrapupQueued = false;
+  /** Tool-call count at which the next progress checkpoint fires (ADR 0480). */
+  private nextCheckpointAt = SUBAGENT_CHECKPOINT_STEPS;
 
   constructor(opts: SubagentRunOptions) {
     this.opts = opts;
@@ -416,6 +422,13 @@ export class SubagentRun {
     this.attemptedModels.add(`${opts.provider.id}/${opts.provider.modelId}`);
     const binding = this.modelBinding();
     this.currentBinding = binding;
+    // The tool-call budget is pure arithmetic on the options, so it resolves
+    // at construction: the pace line rides the initial system prompt instead
+    // of a run-time mutation (no extra system row, no stub-agent hazards).
+    this.maxToolCalls = resolveSubagentBudget(
+      this.opts.maxToolCalls, SUBAGENT_MAX_TOOL_CALLS, SUBAGENT_MAX_TOOL_CALLS_CEILING,
+    );
+    const pacedSystemPrompt = this.withBudgetPace(opts.systemPrompt);
     this.catalog = opts.tools.map(tool => withDynamicTaskExecutionMode({
       ...tool,
       // Preserve the parent's provenance decision and reject unproven parallel hints.
@@ -461,13 +474,13 @@ export class SubagentRun {
         }
       },
       initialState: {
-        systemPrompt: opts.systemPrompt,
+        systemPrompt: pacedSystemPrompt,
         model: binding.model,
         tools,
         thinkingLevel: binding.agentThinkingLevel,
         messages: this.configuredExtensions
-          ? this.selectedTranscript(opts.systemPrompt, tools, initialMessages)
-          : initialSystemTranscript(opts.systemPrompt, tools, [...initialMessages]),
+          ? this.selectedTranscript(pacedSystemPrompt, tools, initialMessages)
+          : initialSystemTranscript(pacedSystemPrompt, tools, [...initialMessages]),
       },
       toolExecution: "parallel",
     });
@@ -896,7 +909,9 @@ export class SubagentRun {
     const degradationNote = this.contextDegraded
       ? "Note: this subagent's context exceeded its model's window and older working history was discarded without a summary, so this report may be incomplete."
       : undefined;
-    const scratchReportPath = status === "completed" ? this.saveScratchReport(text) : undefined;
+    const scratchReportPath = status === "completed" || text.trim()
+      ? this.saveScratchReport(text)
+      : undefined;
     const body = scratchReportPath
       ? `Complete subagent report (${text.length} characters) was saved to: ${scratchReportPath}`
       : text;
@@ -1060,6 +1075,74 @@ export class SubagentRun {
     this.runAbortController.abort();
     this.agent.abort();
     return true;
+  }
+
+  /**
+   * Near-budget wrap-up (ADR 0480): once a delegation is within
+   * `BUDGET_WRAPUP_STEPS` tool calls of its ceiling, tell it to stop
+   * exploring and write its report from what it already found, so a run that
+   * still trips the hard ceiling settles with a partial report instead of an
+   * empty one. Queued at most once per run; the hard abort is unchanged.
+   */
+  private queueBudgetWrapup(): void {
+    if (
+      this.budgetWrapupQueued
+      || !this.acceptingInstructions
+      || this.runSignal().aborted
+      || this.watchdogTimeout
+    ) return;
+    if (this.maxToolCalls <= 0) return;
+    const remaining = this.maxToolCalls - this.toolCalls;
+    if (remaining > BUDGET_WRAPUP_STEPS) return;
+    this.budgetWrapupQueued = true;
+    this.appendInstruction({
+      id: randomUUID(),
+      text: `Tool budget nearly spent (${Math.max(remaining, 0)} calls left). Stop exploring now and write your final report from what you have already found; list explicitly what remains unverified.`,
+      status: "queued",
+      queuedAt: Date.now(),
+    });
+  }
+
+  /**
+   * Budget pacing (ADR 0480): a delegate cannot pace itself against a ceiling
+   * it cannot see, and an explorer brief ("do not stop at the first hit")
+   * removes its only natural stopping point. The line rides the system prompt
+   * — operational guidance, like shell guidance — rather than a steering
+   * message, so it costs no request turn and no history noise. Idempotent by
+   * marker, so a parent `setSystemPrompt` reload re-applies it cleanly.
+   */
+  private withBudgetPace(prompt: string): string {
+    if (!prompt || this.maxToolCalls <= 0 || prompt.includes("Tool-call budget:")) return prompt;
+    return `${prompt}\n\nTool-call budget: about ${this.maxToolCalls} tool calls for this whole task. Plan to fit it: build a map of the relevant code first, write down what you find as you go, and stop to write the final report once the task is answerable. Never re-search something you have already read.`;
+  }
+
+  /**
+   * Progress checkpoint (ADR 0480): every `SUBAGENT_CHECKPOINT_STEPS` tool
+   * calls, require a short written report for the coordinating agent — what
+   * has been established (with evidence), what remains, and whether a
+   * correction is needed. A tool-only run cannot notice it is circling; a
+   * written checkpoint is visible to the model itself, reaches the parent's
+   * TaskList heartbeat while the run is still going, and becomes partial-
+   * report material if the run still trips the ceiling. The near-budget
+   * wrap-up owns the endgame; checkpoints stay out of its way.
+   */
+  private queueProgressCheckpoint(): void {
+    if (
+      this.budgetWrapupQueued
+      || !this.acceptingInstructions
+      || this.runSignal().aborted
+      || this.watchdogTimeout
+    ) return;
+    if (this.maxToolCalls <= 0) return;
+    if (this.maxToolCalls - this.toolCalls <= BUDGET_WRAPUP_STEPS) return;
+    if (this.toolCalls < this.nextCheckpointAt) return;
+    this.nextCheckpointAt = this.toolCalls + SUBAGENT_CHECKPOINT_STEPS;
+    this.appendInstruction({
+      id: randomUUID(),
+      text: `Progress checkpoint (${this.toolCalls} of about ${this.maxToolCalls} tool calls used). Before spending more calls, write a short progress report for the coordinating agent: what you have established so far (with file:line evidence), what remains, and whether you are on track or blocked. If the task is already answerable, write the final report and stop. If you need a decision or a correction from the coordinator, say so explicitly.`,
+      status: "queued",
+      queuedAt: Date.now(),
+    });
   }
 
   private disarmWatchdog(): void {
@@ -1286,7 +1369,10 @@ export class SubagentRun {
         });
         // Enforce the tool-call budget at the increment, not only on the
         // watchdog tick: a hot tool loop must stop immediately (ADR 0480).
-        this.checkBudget();
+        if (!this.checkBudget()) {
+          this.queueProgressCheckpoint();
+          this.queueBudgetWrapup();
+        }
         break;
       case "tool_execution_update":
         this.emit({

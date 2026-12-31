@@ -315,7 +315,6 @@ import {
 import {
   composeModeSystemPrompt,
   DEFAULT_RUNTIME_SYSTEM_PROMPT,
-  TURN_SUMMARY_FORMAT_PROMPT,
 } from "./mode-prompts.js";
 import { RuntimeModeState, type ModeTurnNoticeParams } from "./modes/mode-state.js";
 import {
@@ -711,6 +710,9 @@ export type DelegationRecord = {
   toolCalls: number;
   lastToolName?: string;
   lastPhase?: AgentActivityAgentPhase;
+  /** Latest delegate text (checkpoint note or interim answer) shown in the
+   * parent's TaskList heartbeat while the run is still going. */
+  progressNote?: string;
   lastActivityAt: number;
   /** `prompt()` / `executeApprovedPlan()` generation that started this run.
    * Resume-after-idle only waits for the current turn's delegates (D352). */
@@ -743,6 +745,9 @@ function agentActivityEqual(
 ): boolean {
   return JSON.stringify(left) === JSON.stringify(right);
 }
+
+/** Longest delegate text kept as the live heartbeat's progress note. */
+const DELEGATION_PROGRESS_NOTE_CHARS = 600;
 
 function formatDelegationHeartbeat(record: DelegationRecord): string {
   const parts = [
@@ -2152,8 +2157,6 @@ export class DesktopAgentRuntime {
   private readonly uniqueToolCalls: ReturnType<typeof createToolCallIdentity>;
   private readonly systemJournal = new SystemTranscriptJournal();
   private composedSections: Record<string, string> = {};
-  /** Whether the applied prompt carries the closing-summary section. */
-  private closingSummarySection = true;
   private activeCompaction?: ContextCompactionRecord;
   private readonly restoredCheckpointAnchor?: { checkpointId: string; entryId: string };
   private compactionEnabled: boolean;
@@ -2889,7 +2892,6 @@ export class DesktopAgentRuntime {
   }
 
   private prepareBoundModelRequest(binding: RequestModelBinding, context: AgentContext, signal?: AbortSignal): AgentLoopTurnUpdate {
-    this.refreshClosingSummary();
     const project = reprojectCheckpointContext(this.reasoningReplayIdentity(binding.model));
     this.agent.state.messages = project(this.agent.state.messages);
     this.provider = binding.provider;
@@ -3456,40 +3458,11 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
       ...(this.smartOrchestratorTurn()
         ? { [SMART_ORCHESTRATOR_SECTION]: SMART_ORCHESTRATOR }
         : {}),
-      // One closing shape for every mode, builtin or user-defined, so a settled
-      // request reads the same wherever the session runs. Withheld while this
-      // session still owns running work: that message is a progress note, and
-      // the section returns by itself once the work lands.
-      ...(this.closingSummaryDue() ? { turnSummary: TURN_SUMMARY_FORMAT_PROMPT } : {}),
     };
     const composed = Object.values(this.composedSections).filter(Boolean).join("\n\n");
     this.composedSystemPrompt = composed;
     return composed;
   }
-  /**
-   * Whether the next message closes the user's request. A yield point — a
-   * detached command, a background job or a subagent still running — is not
-   * that moment, so the closing-summary section is left out of the composed
-   * prompt and the model writes a progress note instead. When is the runtime's
-   * decision; the prompt text only describes the shape.
-   */
-  private closingSummaryDue(): boolean {
-    return this.backgroundHandoff.pendingDeliveries() === 0 && this.runningDelegations().length === 0;
-  }
-
-  /**
-   * Outstanding work can start or finish inside one run, so the section is
-   * re-applied at each provider request. `composeSystemPrompt` also runs on
-   * unrelated paths such as budget previews, so the applied state is tracked
-   * here rather than inferred from `composedSections`.
-   */
-  private refreshClosingSummary(): void {
-    const due = this.closingSummaryDue();
-    if (this.closingSummarySection === due) return;
-    this.closingSummarySection = due;
-    this.setAgentSystemPrompt(this.composeSystemPrompt());
-  }
-
   /** Host failures and mutation-failure termination reach pi's tool-error channel here. */
   private resolveOwnToolOutcome({ toolCall, assistantMessage }: AfterToolCallContext): SubagentToolOutcome | undefined {
     const terminate = this.terminatingToolCalls.delete(toolCall.id);
@@ -4554,7 +4527,8 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
         signal,
         onUpdate,
       ) => {
-        const scripted = this.activeToolCalls.get(toolCallId)?.scripted;
+        const callerId = this.activeToolCalls.get(toolCallId)?.callerId;
+        const scripted = callerId !== undefined;
         if (scripted && plugin && !plugin.ptcBinding) {
           throw new Error(`Tool ${toolName} is missing its script binding. Refresh the tool catalog.`);
         }
@@ -4845,7 +4819,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
           this.mutationRecovery.countFailure(
             failureKey,
             typeof result.errorCode === "string" ? result.errorCode : undefined,
-            mutationBatch,
+            this.mutationReply(callerId, mutationBatch),
           );
         // The guard counts consecutive failures. A write that landed is
         // progress, so it clears that path's history instead of leaving one
@@ -4863,7 +4837,8 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
             ? `${mutationOwner ?? "parent"}\0${succeededTarget}`
             : undefined;
           if (succeededKey !== undefined) {
-            this.mutationRecovery.recordSuccess(succeededKey, mutationBatch);
+            // A direct sibling may have armed a stop on the issuing reply.
+            this.mutationRecovery.recordSuccess(succeededKey, this.mutationReply(callerId, mutationBatch));
             if (this.pendingMutationTermination?.key === succeededKey) {
               this.pendingMutationTermination = undefined;
             }
@@ -6444,6 +6419,11 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
             shellGuidance: () => commandShellGuidance(this.commandShell, this.scratchDir),
             scratchGuidance: !writeScope && this.scratchDir
               ? `Write temporary and intermediate files into the session scratch directory \`${formatScratchDirForShell(this.commandShell, this.scratchDir)}\` (in Bash: ${shellScratchVariable(this.commandShell)}) using absolute paths, never into the workspace.` : undefined,
+            // The delegate resolves relative paths against the project root the
+            // same way the parent does; without it a delegate burns its first
+            // turns discovering where the tree is (issue #454 sibling). The
+            // host still maps a worktree delegation's paths to its own tree.
+            projectPath: this.projectPath,
             scopeTools: tools => this.scopeDelegateTools(tools, definition, delegationId, worktreeKey, applyInstructions, writeScope),
             releaseToolCall: id => { this.failedHostToolCalls.delete(id); },
           });
@@ -6828,6 +6808,15 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     }
     if (event.type === "message_end" && event.message.role === "assistant") {
       this.appendDelegationRow(record, envelope, event.message);
+      // The delegate's latest text doubles as its live progress note: the
+      // pacing checkpoints ask for written consolidation, and the parent's
+      // TaskList heartbeat surfaces the newest one while the run continues.
+      const note = typeof event.message.content === "string" ? event.message.content.trim() : "";
+      if (note) {
+        record.progressNote = note.length > DELEGATION_PROGRESS_NOTE_CHARS
+          ? `${note.slice(0, DELEGATION_PROGRESS_NOTE_CHARS)}…`
+          : note;
+      }
     }
     if (
       (event.type === "message_start" || event.type === "message_update") &&
@@ -7002,7 +6991,10 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
           delegations.length === 0
             ? "No subagents have been started in this session."
             : delegations
-                .map((record) => `- ${formatDelegationHeartbeat(record)}; delegationIds=${JSON.stringify([record.delegationId])} ${delegationInstructionNote(record)}`.trimEnd())
+                .map((record) => [
+                  `- ${formatDelegationHeartbeat(record)}; delegationIds=${JSON.stringify([record.delegationId])} ${delegationInstructionNote(record)}`.trimEnd(),
+                  ...(record.progressNote ? [`  latest note: ${record.progressNote}`] : []),
+                ].join("\n"))
                 .join("\n"),
           this.delegationChains.resumableBlock({ runningDelegationIds }),
         ]
@@ -7469,6 +7461,19 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     for (const entry of pending) {
       entry.resolve(entry.request.questions.map(() => null));
     }
+  }
+
+  private mutationReply(callerId: string | undefined, batch: object | undefined): object | undefined {
+    if (callerId === undefined) return batch;
+    const messages = this.agent?.state.messages ?? [];
+    for (let index = messages.length - 1; index >= 0; index -= 1) {
+      const message = messages[index];
+      if (message.role === "assistant" && Array.isArray(message.content) &&
+          message.content.some(block => block.type === "toolCall" && block.name === CODEMODE_TOOL_NAME && block.id === callerId)) {
+        return message;
+      }
+    }
+    return batch;
   }
 
   private pathLockKey(params: unknown): string {

@@ -68,6 +68,7 @@ function harness(realCatalog) {
     "@pi-desktop/shared": {
       IPC,
       ErrorCodes,
+      JEV_API_KEY_SECRET_REF: "secret:app:typesafe-jev",
       inferEndpointProfile: () => undefined,
       normalizeApiStyle: (value) => value ?? "chat_completions",
       resolveBindingLimits: () => ({}),
@@ -84,6 +85,10 @@ function harness(realCatalog) {
       probeDiscoveryCandidates: async () => {
         throw new Error("the lookup must not probe the network");
       },
+    },
+    "../proxy-decision": {
+      chromiumProxyResolver: async () => "",
+      proxyRouteForFailure: async () => undefined,
     },
     "@pi-desktop/agent-runtime": {},
     "../models-dev-catalog": modelsDev,
