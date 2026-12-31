@@ -20,32 +20,22 @@ export function applyContextWindowPercent(ceiling: number, preference?: number |
 }
 
 /**
- * PI-Desktop style automatic compaction reserve (issue #3114, inspired by
- * OpenCode): reserve 15% of the effective window, at least 16,000 tokens on
- * regular windows, capped at 25% so small windows (32K / 64K) keep 75% usable.
- */
-export const PI_DESKTOP_COMPACTION_RESERVE_FLOOR_TOKENS = 16_000;
-export const PI_DESKTOP_COMPACTION_RESERVE_RATIO = 0.15;
-export const PI_DESKTOP_COMPACTION_MAX_RESERVE_RATIO = 0.25;
-/**
- * Window-size tier cap for the PI-Desktop automatic compaction trigger
- * (token-budget work). On large windows the pure window-minus-reserve
- * trigger lets the transcript grow so tall that every later reply re-reads
- * the whole context (cache reads are re-billed every turn), so the trigger
- * is capped by the model's context window:
- *   - windows >= 1M  cap the trigger at 300,000 tokens
- *   - windows >= 300K cap the trigger at 200,000 tokens
- *   - smaller windows keep the pure reserve formula (the caps sit far above
- *     the reserve there, so small windows are unaffected).
+ * PI-Desktop style automatic compaction thresholds, tiered on the model's
+ * context window (issue #3114; tier table revised 2026-12-30):
+ *   - windows >= 1M   compact at 300,000 tokens
+ *   - windows >= 256K compact at 200,000 tokens
+ *   - smaller windows compact at window x 200/256 (78.125%), continuous with
+ *     the 200K tier (256K x 200/256 = 200K).
  *
- * The cap basis is the model's context window, not the effective input
+ * The tier basis is the model's context window, not the effective input
  * limit: input limits scale below the window and would push 1M-class models
- * into the 300K tier. Applied in agent-runtime `automaticCompactionThresholdFor`,
- * the single place that sees the full `ContextBudget`.
+ * into a lower tier. Applied in agent-runtime `automaticCompactionThresholdFor`,
+ * `contextBudgetLimitsFor`, and the coordinator policy - the places that see
+ * the full `ContextBudget`.
  */
 export const PI_DESKTOP_COMPACTION_TRIGGER_CAP_1M_TOKENS = 300_000;
-export const PI_DESKTOP_COMPACTION_TRIGGER_CAP_300K_TOKENS = 200_000;
-export const PI_DESKTOP_COMPACTION_TRIGGER_CAP_MIN_WINDOW = 300_000;
+export const PI_DESKTOP_COMPACTION_TRIGGER_CAP_TOKENS = 200_000;
+export const PI_DESKTOP_COMPACTION_TRIGGER_CAP_MIN_WINDOW = 256_000;
 export const PI_DESKTOP_COMPACTION_TRIGGER_CAP_1M_WINDOW = 1_000_000;
 
 export function piDesktopAutoCompactionTriggerCap(
@@ -56,7 +46,7 @@ export function piDesktopAutoCompactionTriggerCap(
     return PI_DESKTOP_COMPACTION_TRIGGER_CAP_1M_TOKENS;
   }
   if (window >= PI_DESKTOP_COMPACTION_TRIGGER_CAP_MIN_WINDOW) {
-    return PI_DESKTOP_COMPACTION_TRIGGER_CAP_300K_TOKENS;
+    return PI_DESKTOP_COMPACTION_TRIGGER_CAP_TOKENS;
   }
   return null;
 }
@@ -76,17 +66,30 @@ export function resolveBuiltinContextStrategy(
     : DEFAULT_CONTEXT_STRATEGY;
 }
 
-/** PI-Desktop style automatic compaction threshold on an effective window. */
+/**
+ * PI-Desktop style automatic compaction threshold below the 256K tier: the
+ * 200:256 tier ratio (78.125% of the window), so the threshold is continuous
+ * with the 200K cap at the tier boundary.
+ */
 export function piDesktopAutoCompactionThreshold(effectiveWindow: number): number {
   const window = Math.max(1, Math.round(effectiveWindow));
-  const reserve = Math.min(
-    Math.max(
-      PI_DESKTOP_COMPACTION_RESERVE_FLOOR_TOKENS,
-      Math.floor(window * PI_DESKTOP_COMPACTION_RESERVE_RATIO),
+  return Math.max(
+    1,
+    Math.floor(
+      (window * PI_DESKTOP_COMPACTION_TRIGGER_CAP_TOKENS) /
+        PI_DESKTOP_COMPACTION_TRIGGER_CAP_MIN_WINDOW,
     ),
-    Math.floor(window * PI_DESKTOP_COMPACTION_MAX_RESERVE_RATIO),
   );
-  return Math.max(1, window - reserve);
+}
+
+/** Final PI-Desktop trigger: proportional threshold capped by the window tier. */
+export function piDesktopAutoCompactionThresholdForWindow(
+  contextWindow: number,
+  inputLimit?: number,
+): number {
+  const cap = piDesktopAutoCompactionTriggerCap(contextWindow);
+  const base = piDesktopAutoCompactionThreshold(inputLimit ?? contextWindow);
+  return cap === null ? base : Math.max(1, Math.min(base, cap));
 }
 
 /** Codex style automatic compaction threshold (90% of the effective window). */

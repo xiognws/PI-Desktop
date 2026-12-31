@@ -23,10 +23,10 @@ describe("272K / 105K exact threshold boundary matrix (#3114 AC §1, §2, §3)",
   const matrix: Array<{ tokens: number; piDesktop: boolean; codex: boolean }> = [
     { tokens: 175_000, piDesktop: false, codex: false },
     { tokens: 183_600, piDesktop: false, codex: false },
-    { tokens: 204_000, piDesktop: false, codex: false },
-    { tokens: 231_199, piDesktop: false, codex: false },
-    { tokens: 231_200, piDesktop: true, codex: false },
-    { tokens: 231_201, piDesktop: true, codex: false },
+    { tokens: 204_000, piDesktop: true, codex: false },
+    { tokens: 199_999, piDesktop: false, codex: false },
+    { tokens: 200_000, piDesktop: true, codex: false },
+    { tokens: 200_001, piDesktop: true, codex: false },
     { tokens: 240_000, piDesktop: true, codex: false },
     { tokens: 244_799, piDesktop: true, codex: false },
     { tokens: 244_800, piDesktop: true, codex: true },
@@ -68,11 +68,11 @@ describe("272K / 105K exact threshold boundary matrix (#3114 AC §1, §2, §3)",
 
 describe("maxTokens invariance and dynamic output budget (#3114 AC §4)", () => {
   it.each([8_192, 16_384, 32_768, 65_536, 105_000])(
-    "triggers PI-Desktop at 231,200 (not 231,199) regardless of maxTokens=%d and preserves user config",
+    "triggers PI-Desktop at 200,000 (not 199,999) regardless of maxTokens=%d and preserves user config",
     async (maxTokens) => {
       const nextPrompt = "Check boundary.";
       const below = await createExactBudgetRuntime({
-        targetTokens: 231_199,
+        targetTokens: 199_999,
         nextPrompt,
         contextWindow: 272_000,
         maxTokens,
@@ -93,7 +93,7 @@ describe("maxTokens invariance and dynamic output budget (#3114 AC §4)", () => 
       expect(wireMaxTokens).toBeGreaterThan(0);
 
       const at = await createExactBudgetRuntime({
-        targetTokens: 231_200,
+        targetTokens: 200_000,
         nextPrompt,
         contextWindow: 272_000,
         maxTokens,
@@ -107,7 +107,7 @@ describe("maxTokens invariance and dynamic output budget (#3114 AC §4)", () => 
   );
 
   it("shrinks wire max_tokens dynamically when remaining context is tight, including on tool follow-up and retry", async () => {
-    // 64K window, 32K maxTokens: send ~38K tokens of real text (+ ~5K system/tools = ~43K < 48K PI-Desktop trigger).
+    // 64K window, 32K maxTokens: send ~38K tokens of real text (+ ~5K system/tools = ~43K < 50K PI-Desktop trigger).
     // Remaining context is ~21K, so wire max_tokens must dynamically shrink below 32K and
     // keep input + output safely under 64K across retry and tool continuation.
     const largeUserPrompt = "module specification details ".repeat(4_300);
@@ -173,7 +173,7 @@ describe("tool bursts, hard-limit safety, and pairing integrity (#3114 AC §6)",
         }
         return { kind: "text", text: "Analyzed both tool outputs." };
       },
-      // Two tool outputs together add ~22K tokens -> ~52K >= 48K PI-Desktop threshold.
+      // Two tool outputs together add ~22K tokens -> ~52K >= 50K PI-Desktop threshold.
       toolResult: (name) => `${name} output: ${"token payload data ".repeat(2_000)}`,
     });
 
@@ -282,7 +282,7 @@ describe("strategy retention, switching, recovery, model switch, and disabled au
   });
 
   it("enforces hardLimit with terminal CONTEXT_TOO_LARGE when auto-compaction is disabled, without blocking below hardLimit", async () => {
-    // At 240,000 tokens on 272K window (above PI-Desktop 231,200, below 258,400 hardLimit):
+    // At 240,000 tokens on 272K window (above PI-Desktop 200,000, below 258,400 hardLimit):
     // disabled auto-compaction must NOT compact and must ALLOW the safe request.
     const belowHard = await createExactBudgetRuntime({
       targetTokens: 240_000,

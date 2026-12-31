@@ -23,9 +23,10 @@ import {
 } from "@pi-desktop/shared";
 export {
   builtinAutoCompactionThresholdFor, resolveEffectiveInputLimit, resolveBuiltinContextStrategy,
-  piDesktopAutoCompactionThreshold, codexAutoCompactionThreshold, type BuiltinContextStrategyId,
-  PI_DESKTOP_COMPACTION_RESERVE_FLOOR_TOKENS, PI_DESKTOP_COMPACTION_RESERVE_RATIO,
-  PI_DESKTOP_COMPACTION_MAX_RESERVE_RATIO, CODEX_AUTO_COMPACTION_TRIGGER_RATIO,
+  piDesktopAutoCompactionThreshold, piDesktopAutoCompactionThresholdForWindow,
+  piDesktopAutoCompactionTriggerCap, codexAutoCompactionThreshold, type BuiltinContextStrategyId,
+  PI_DESKTOP_COMPACTION_TRIGGER_CAP_TOKENS, PI_DESKTOP_COMPACTION_TRIGGER_CAP_1M_TOKENS,
+  CODEX_AUTO_COMPACTION_TRIGGER_RATIO,
 } from "@pi-desktop/shared";
 import { estimateContextTokens } from "./pi-runtime-estimates.js";
 import { DEFAULT_CONTEXT_WINDOW } from "./provider-binding.js";

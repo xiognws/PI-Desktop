@@ -24,7 +24,7 @@ describe("contextBudgetFor", () => {
         contextWindow: 256_000,
         inputLimit: 256_000,
         hardLimit: 243_200,
-        autoCompactAt: 217_600,
+        autoCompactAt: 200_000,
         requestHeadroom: 12_800,
         keepRecentTokens: 48_640,
       });
@@ -32,11 +32,11 @@ describe("contextBudgetFor", () => {
 
   it("derives distinct PI-Desktop and Codex automatic compaction thresholds across windows", () => {
     const cases: Array<{ window: number; piDesktop: number; codex: number }> = [
-      { window: 32_000, piDesktop: 24_000, codex: 28_800 },
-      { window: 64_000, piDesktop: 48_000, codex: 57_600 },
-      { window: 128_000, piDesktop: 108_800, codex: 115_200 },
-      { window: 200_000, piDesktop: 170_000, codex: 180_000 },
-      { window: 272_000, piDesktop: 231_200, codex: 244_800 },
+      { window: 32_000, piDesktop: 25_000, codex: 28_800 },
+      { window: 64_000, piDesktop: 50_000, codex: 57_600 },
+      { window: 128_000, piDesktop: 100_000, codex: 115_200 },
+      { window: 200_000, piDesktop: 156_250, codex: 180_000 },
+      { window: 272_000, piDesktop: 200_000, codex: 244_800 },
       { window: 400_000, piDesktop: 200_000, codex: 360_000 },
       { window: 1_000_000, piDesktop: 300_000, codex: 900_000 },
     ];
@@ -63,9 +63,9 @@ describe("contextBudgetFor", () => {
     expect(midPi.autoCompactAt).toBe(200_000);
     const bigPi = contextBudgetLimitsFor({ contextWindow: 1_000_000, maxTokens: 105_000 }, "pi-desktop");
     expect(bigPi.autoCompactAt).toBe(300_000);
-    // Windows below the cap floor keep the pure reserve formula.
+    // Windows in the 256K tier clamp to the 200,000-token cap.
     const smallPi = contextBudgetLimitsFor({ contextWindow: 272_000, maxTokens: 105_000 }, "pi-desktop");
-    expect(smallPi.autoCompactAt).toBe(231_200);
+    expect(smallPi.autoCompactAt).toBe(200_000);
     // The Codex strategy is not capped.
     const codex = contextBudgetLimitsFor({ contextWindow: 1_000_000, maxTokens: 105_000 }, "codex");
     expect(codex.autoCompactAt).toBe(900_000);
@@ -76,7 +76,7 @@ describe("contextBudgetFor", () => {
     (maxTokens) => {
       const piLimits = contextBudgetLimitsFor({ contextWindow: 272_000, maxTokens }, "pi-desktop");
       const codexLimits = contextBudgetLimitsFor({ contextWindow: 272_000, maxTokens }, "codex");
-      expect(piLimits.autoCompactAt).toBe(231_200);
+      expect(piLimits.autoCompactAt).toBe(200_000);
       expect(codexLimits.autoCompactAt).toBe(244_800);
       expect(piLimits.hardLimit).toBe(258_400);
       expect(codexLimits.hardLimit).toBe(258_400);
@@ -89,7 +89,7 @@ describe("contextBudgetFor", () => {
     const nonRoundPi = contextBudgetLimitsFor({ contextWindow: 131_072, maxTokens: 32_768 }, "pi-desktop");
     const nonRoundCodex = contextBudgetLimitsFor({ contextWindow: 131_072, maxTokens: 32_768 }, "codex");
     expect(Number.isInteger(nonRoundPi.autoCompactAt)).toBe(true);
-    expect(nonRoundPi.autoCompactAt).toBe(131_072 - Math.floor(131_072 * 0.15));
+    expect(nonRoundPi.autoCompactAt).toBe(Math.floor((131_072 * 200_000) / 256_000));
     expect(nonRoundCodex.autoCompactAt).toBe(Math.floor(131_072 * 0.9));
 
     // Independent input limit (e.g. models.dev limit.input < contextWindow)
@@ -104,7 +104,7 @@ describe("contextBudgetFor", () => {
     expect(inputCappedPi.contextWindow).toBe(272_000);
     expect(inputCappedPi.inputLimit).toBe(200_000);
     expect(inputCappedPi.hardLimit).toBe(190_000);
-    expect(inputCappedPi.autoCompactAt).toBe(170_000);
+    expect(inputCappedPi.autoCompactAt).toBe(156_250);
     expect(inputCappedCodex.hardLimit).toBe(190_000);
     expect(inputCappedCodex.autoCompactAt).toBe(180_000);
 
@@ -114,7 +114,7 @@ describe("contextBudgetFor", () => {
       "pi-desktop",
     );
     expect(catalogCapped.contextWindow).toBe(200_000);
-    expect(catalogCapped.autoCompactAt).toBe(170_000);
+    expect(catalogCapped.autoCompactAt).toBe(156_250);
     expect(catalogCapped.hardLimit).toBe(190_000);
   });
 
@@ -124,19 +124,19 @@ describe("contextBudgetFor", () => {
         contextWindow: 32_000,
         inputLimit: 32_000,
         hardLimit: 29_440,
-        autoCompactAt: 24_000,
+        autoCompactAt: 25_000,
         requestHeadroom: 2_560,
         keepRecentTokens: 8_000,
       });
   });
 
-  it("keeps 75% usable on a 64K window under PI-Desktop and 90% under Codex", () => {
+  it("keeps the 200:256 ratio usable on a 64K window under PI-Desktop and 90% under Codex", () => {
     expect(contextBudgetLimitsFor({ contextWindow: 64_000, maxTokens: 16_000 }))
       .toEqual({
         contextWindow: 64_000,
         inputLimit: 64_000,
         hardLimit: 59_904,
-        autoCompactAt: 48_000,
+        autoCompactAt: 50_000,
         requestHeadroom: 4_096,
         keepRecentTokens: 11_980,
       });
@@ -154,7 +154,7 @@ describe("contextBudgetFor", () => {
     expect(budget).toEqual(fallback);
     expect(budget.contextWindow).toBe(128_000);
     expect(budget.hardLimit).toBe(121_600);
-    expect(budget.autoCompactAt).toBe(108_800);
+    expect(budget.autoCompactAt).toBe(100_000);
     expect(budget.requestHeadroom).toBe(6_400);
     expect(budget.keepRecentTokens).toBe(24_320);
   });

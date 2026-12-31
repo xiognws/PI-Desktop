@@ -745,8 +745,10 @@ known) and effective input limit `W` (further bounded by any independent
 
 1. **Automatic compaction threshold (`autoCompactAt`)** — owned by the active
    built-in policy and independent of `model.maxTokens`:
-   - `pi-desktop` (default): `W - min(max(16,000, floor(W * 0.15)), floor(W * 0.25))`
-     (85% on 128K–1M windows; 75% on 32K–64K small windows).
+   - `pi-desktop` (default): `min(floor(W * 200,000 / 256,000), tier(window))`,
+     tiered on the model's context window (>= 1M compacts at 300,000; >= 256K
+     compacts at 200,000; below 256K the pure 78.125% ratio applies, continuous
+     with the 200K tier).
    - `codex`: `floor(W * 0.90)` (90% of `W`).
    Always clamped to `<= hardLimit`. None of these thresholds are user-configurable.
 2. **Host hard request boundary (`hardLimit`)** — `W - requestHeadroom`, where

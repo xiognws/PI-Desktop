@@ -11,7 +11,7 @@ import { automaticCompactionThresholdFor, contextBudgetLimitsFor } from "./conte
  * Chat Completions server. Only the network and Host I/O are faked.
  *
  * Window 100 000 / max output 8 192 → hardLimit 95 000, PI-Desktop automatic
- * threshold 84 000, summary cap 4 750 tokens, file appendix cap 593 tokens.
+ * threshold 78 125, summary cap 4 750 tokens, file appendix cap 593 tokens.
  */
 
 type Body = Record<string, unknown>;
@@ -22,7 +22,7 @@ type Reply =
   | { kind: "hold"; until: Promise<void> };
 
 const HIGH_USAGE = 86_000;
-const AUTO_THRESHOLD = 84_000;
+const AUTO_THRESHOLD = 78_125;
 const SUMMARY_CAP = 4_750;
 const cleanups: Array<() => Promise<void>> = [];
 afterEach(async () => {

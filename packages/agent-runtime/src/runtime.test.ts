@@ -9538,7 +9538,7 @@ describe("DesktopAgentRuntime per-turn context protection", () => {
     expect((runtime as any).contextBudget([])).toMatchObject({
       tokens: expect.any(Number),
       hardLimit: 243_200,
-      autoCompactAt: 217_600,
+      autoCompactAt: 200_000,
       requestHeadroom: 12_800,
       keepRecentTokens: 48_640,
     });
@@ -9560,7 +9560,7 @@ describe("DesktopAgentRuntime per-turn context protection", () => {
 
     expect((runtime as any).contextBudget([])).toMatchObject({
       hardLimit: 29_440,
-      autoCompactAt: 24_000,
+      autoCompactAt: 25_000,
       requestHeadroom: 2_560,
       keepRecentTokens: 8_000,
     });

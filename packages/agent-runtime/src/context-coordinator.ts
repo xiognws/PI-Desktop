@@ -8,7 +8,7 @@ import {
 import {
   automaticCompactionThresholdFor,
   codexAutoCompactionThreshold,
-  piDesktopAutoCompactionThreshold,
+  piDesktopAutoCompactionThresholdForWindow,
   type ContextBudget,
   type ContextBudgetLimits,
 } from "./context-budget.js";
@@ -31,7 +31,7 @@ type Projection = { messages: AgentMessage[]; summary?: string; strategyState?: 
 type BudgetFor = (messages: AgentMessage[], basis: "history" | "projection") => ContextBudget;
 type Policy = {
   checkpointDetails?: { retainedTailShape?: typeof CODEX_USER_TAIL_SHAPE };
-  autoCompactAt?: (limits: Pick<ContextBudgetLimits, "inputLimit" | "hardLimit">) => number;
+  autoCompactAt?: (limits: Pick<ContextBudgetLimits, "inputLimit" | "hardLimit"> & Partial<Pick<ContextBudgetLimits, "contextWindow">>) => number;
   project(input: Input, signal?: AbortSignal): Promise<Projection>;
   retain(users: UserMessage[], active: boolean): UserMessage[];
 };
@@ -40,7 +40,10 @@ const builtinPolicies = new Map<string, Policy>([
   [DEFAULT_CONTEXT_STRATEGY, {
     checkpointDetails: {},
     autoCompactAt: (limits) =>
-      Math.max(1, Math.min(piDesktopAutoCompactionThreshold(limits.inputLimit), limits.hardLimit)),
+      Math.max(1, Math.min(
+        piDesktopAutoCompactionThresholdForWindow(limits.contextWindow ?? limits.inputLimit, limits.inputLimit),
+        limits.hardLimit,
+      )),
     project: async ({ messages }) => ({ messages }),
     retain: (users, active) => active ? users.slice(-1) : [],
   }],
@@ -104,7 +107,7 @@ export class ContextCoordinator {
       Partial<Pick<ContextBudget, "inputLimit" | "autoCompactAt" | "contextWindow" | "requestHeadroom">>,
   ): number {
     if (this.policy.autoCompactAt && typeof budget.inputLimit === "number" && Number.isFinite(budget.inputLimit) && budget.inputLimit > 0) {
-      return this.policy.autoCompactAt({ inputLimit: budget.inputLimit, hardLimit: budget.hardLimit });
+      return this.policy.autoCompactAt({ inputLimit: budget.inputLimit, contextWindow: budget.contextWindow, hardLimit: budget.hardLimit });
     }
     return automaticCompactionThresholdFor(budget, this.usesCheckpoints ? this.id : undefined);
   }
