@@ -184,7 +184,12 @@ async function createProject() {
     const created = createdProject(data)
     // 没有可用 id 就不能塞进列表：否则列表项点进去是 /project/undefined。
     if (!created) {
-      inlineMessage.value = '创建失败：后端未返回有效的项目 id'
+      // 一个「没有 id」的响应必须留下原文，否则这个失败会被误读成后端没做事
+      // （信封没拆的那一版就是这样：项目已经建好，页面只看到 {ok,data}）。
+      console.error('创建项目：响应里没有可用的项目 id', data)
+      const shape =
+        data && typeof data === 'object' ? Object.keys(data as object).join(', ') : typeof data
+      inlineMessage.value = `创建失败：后端未返回有效的项目 id（响应字段：${shape}）`
       return
     }
     projects.value.unshift(created)

@@ -37,8 +37,18 @@ test("every page-side host call goes through the unwrapping helper", () => {
 
 test("success returns the payload and refusal throws the host message", () => {
   assert.match(source, /if \(!result\.ok\) \{/);
-  assert.match(source, /return result\.data;/);
+  assert.match(source, /return result\.data as T;/);
   // A refusal has to look like the renderer's own `invoke` error, or a page
   // that catches one shape would silently ignore the other.
   assert.match(source, /result\.error\?\.message/);
+});
+
+test("a nested host envelope is peeled once more, never twice", () => {
+  // The IPC boundary adds one envelope; a host answering with its own RACP
+  // result adds a second. The page must see neither, and the peel has to stop
+  // after one extra layer: a payload that merely carries an `ok` field is a
+  // project, not an envelope.
+  assert.match(source, /function isEnvelope\(value: unknown\): value is HostResult<unknown>/);
+  assert.match(source, /if \(shape\.ok === true\) return "data" in shape;/);
+  assert.match(source, /return isEnvelope\(payload\) \? peel<T>\(method, payload\) : payload;/);
 });
