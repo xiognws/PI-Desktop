@@ -628,6 +628,7 @@ export const IPC = {
     appHardwareAccelerationSet: "pi-desktop/app/hardwareAcceleration/set",
     autotestInsertContext: "pi-desktop/autotest/insertContext",
     autotestCall: "pi-desktop/autotest/call",
+    autotestKnowledgeCall: "pi-desktop/autotest/knowledge",
     autotestWorkbenchAttach: "pi-desktop/autotest/workbench/attach",
     autotestWorkbenchDetach: "pi-desktop/autotest/workbench/detach",
     autotestWorkbenchBounds: "pi-desktop/autotest/workbench/bounds",

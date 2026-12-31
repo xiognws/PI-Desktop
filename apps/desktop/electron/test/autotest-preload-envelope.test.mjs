@@ -25,14 +25,15 @@ const here = dirname(fileURLToPath(import.meta.url));
 const source = readFileSync(join(here, "..", "preload", "autotest.ts"), "utf8");
 
 test("every page-side host call goes through the unwrapping helper", () => {
-  assert.match(source, /function hostCall<T>\(method: string, params: Record<string, unknown>\)/);
+  assert.match(source, /function hostCall<T>\(/);
   assert.equal(
-    (source.match(/hostCall<unknown>\(method, params\)/g) || []).length,
-    2,
-    "read and write both delegate",
+    (source.match(/hostCall<unknown>\(/g) || []).length,
+    3,
+    "read, write and knowledge all delegate",
   );
-  assert.doesNotMatch(source, /read:[\s\S]*?ipcRenderer\.invoke\(CHANNELS\.call/);
-  assert.doesNotMatch(source, /write:[\s\S]*?ipcRenderer\.invoke\(CHANNELS\.call/);
+  assert.doesNotMatch(source, /read:[\s\S]*?ipcRenderer\.invoke\(/);
+  assert.doesNotMatch(source, /write:[\s\S]*?ipcRenderer\.invoke\(/);
+  assert.doesNotMatch(source, /knowledge: \(method: string[\s\S]*?ipcRenderer\.invoke\(/);
 });
 
 test("success returns the payload and refusal throws the host message", () => {
@@ -50,5 +51,16 @@ test("a nested host envelope is peeled once more, never twice", () => {
   // project, not an envelope.
   assert.match(source, /function isEnvelope\(value: unknown\): value is HostResult<unknown>/);
   assert.match(source, /if \(shape\.ok === true\) return "data" in shape;/);
-  assert.match(source, /return isEnvelope\(payload\) \? peel<T>\(method, payload\) : payload;/);
+  assert.match(source, /return peelHostEnvelope && isEnvelope\(payload\) \? peel<T>\(method, payload\) : payload;/);
+});
+
+test("knowledge keeps its own { ok, summary, data } envelope", () => {
+  // Those methods answer the shape the engine's routes returned, and the pages
+  // read `.data` off it. The extra peel therefore has to be off for that
+  // channel only, or the pages would hold the bare payload and read undefined.
+  assert.match(
+    source,
+    /hostCall<unknown>\(CHANNELS\.knowledge, method, params, \{ peelHostEnvelope: false \}\)/,
+  );
+  assert.match(source, /const \{ peelHostEnvelope = true \} = options;/);
 });
