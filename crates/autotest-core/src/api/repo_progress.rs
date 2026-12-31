@@ -57,6 +57,11 @@ pub fn finish(progress: &SharedRepoProgress) {
     with(progress, |state| {
         state.active = false;
         state.percent = Some(100);
+        // The transfer is over, so the last phase and detail describe a step
+        // that is no longer running. Leaving them behind makes a finished
+        // snapshot read as if git were still mid-transfer.
+        state.phase.clear();
+        state.detail.clear();
     });
 }
 
@@ -216,6 +221,8 @@ mod tests {
         let done = snapshot(&progress);
         assert_eq!(done["active"], false);
         assert_eq!(done["percent"], 100);
+        assert_eq!(done["phase"], "");
+        assert_eq!(done["detail"], "");
 
         fail(&progress, "克隆失败");
         let failed = snapshot(&progress);
