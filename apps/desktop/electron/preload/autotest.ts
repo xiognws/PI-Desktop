@@ -37,20 +37,39 @@ type HostResult<T> =
  * created project never appeared in it. Same contract as `api.invoke`: payload
  * on success, thrown `error.message` on refusal.
  */
+function isEnvelope(value: unknown): value is HostResult<unknown> {
+  if (typeof value !== "object" || value === null) return false;
+  const shape = value as { ok?: unknown; data?: unknown; error?: unknown };
+  if (shape.ok === true) return "data" in shape;
+  if (shape.ok === false) return "error" in shape;
+  return false;
+}
+
+/** One envelope to its payload, or the host's own error. */
+function peel<T>(method: string, result: unknown): T {
+  if (!isEnvelope(result)) {
+    throw new Error(`[autotest] malformed host result: ${method}`);
+  }
+  if (!result.ok) {
+    const error = new Error(result.error?.message || `${method} failed`) as Error & {
+      code?: string;
+    };
+    if (result.error?.code) error.code = result.error.code;
+    throw error;
+  }
+  return result.data as T;
+}
+
 function hostCall<T>(method: string, params: Record<string, unknown>): Promise<T> {
   return (ipcRenderer.invoke(CHANNELS.call, { method, params }) as Promise<HostResult<T>>).then(
     (result) => {
-      if (!result || typeof result !== "object" || !("ok" in result)) {
-        throw new Error(`[autotest] malformed host result: ${method}`);
-      }
-      if (!result.ok) {
-        const error = new Error(result.error?.message || `${method} failed`) as Error & {
-          code?: string;
-        };
-        if (result.error?.code) error.code = result.error.code;
-        throw error;
-      }
-      return result.data;
+      const payload = peel<T>(method, result);
+      // A host that answers with its own RACP result nests a second envelope.
+      // Peel exactly one more layer and stop: the IPC boundary adds one, the
+      // host may add one, nothing adds a third. Without this a nested answer
+      // reaches the page whole, and the page reports the symptom it actually
+      // has — "the backend returned no usable project id".
+      return isEnvelope(payload) ? peel<T>(method, payload) : payload;
     },
   );
 }
