@@ -121,8 +121,9 @@ function createFileOperations(): FileOperations {
  * order (D273 / issue #454). Transcripts recorded before #2552 may carry
  * differing spellings that ran with `path`; current calls with differing
  * spellings fail before execution. `normalizeToolParams` folds an alias only when the call
- * executes, and the runtime defines no `prepareArguments`, so the assistant
- * message still carries the spelling the model sent.
+ * executes, and the runtime's `prepareArguments` only validates — it returns
+ * the arguments unfolded — so the assistant message still carries the
+ * spelling the model sent.
  */
 const FILE_OPERATION_PATH_KEYS = [
   "path",
