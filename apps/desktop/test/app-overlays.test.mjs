@@ -128,3 +128,20 @@ test("the chat home no longer carries the first-run checklist", async () => {
   const chat = await read("../src/components/ChatSurface.tsx");
   assert.doesNotMatch(chat, /OnboardingChecklist/);
 });
+
+test("the launcher reports its own visibility so a native view can detach", async () => {
+  const [launcher, api, shell] = await Promise.all([
+    read("../electron/main/bootstrap/launcher.ts"),
+    read("../src/lib/api.ts"),
+    read("../src/features/app/AppShell.tsx"),
+  ]);
+  // Main: every hide path (blur, Escape, toggle) reaches the main window.
+  assert.match(launcher, /window\.on\("hide", \(\) => \{/);
+  assert.match(launcher, /mainWindow\.webContents\.send\(IPC\.event\.pluginLauncherHidden\)/);
+  assert.match(api, /onPluginLauncherHidden: \(listener: \(\) => void\) => \{/);
+  // The Autotest workbench paints above renderer content, so the launcher
+  // covering the window is one more overlay that detaches it.
+  assert.match(shell, /const \[launcherOpen, setLauncherOpen\] = useState\(false\)/);
+  assert.match(shell, /api\.onPluginLauncherHidden\(\(\) => setLauncherOpen\(false\)\)/);
+  assert.match(shell, /<AutotestPage overlaysOpen=\{searchOpen \|\| launcherOpen\} \/>/);
+});

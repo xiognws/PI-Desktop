@@ -28,20 +28,32 @@ export function engineBinaryName(platform: NodeJS.Platform = process.platform): 
 }
 
 /**
+ * Where the AutoTest service tree lives: `resources/autotest` inside a package,
+ * `services/autotest` in a checkout.
+ *
+ * Resolution has to follow the caller, not the module: the main process is
+ * bundler output whose directory says nothing about the repository
+ * (`out/main/chunks/...` is four levels below `apps/desktop` only by accident),
+ * so the app path — the one piece of information Electron already resolves
+ * correctly — is the only reliable input while developing.
+ */
+export function resolveAutotestServiceDir(sources: AppFeatureSources = {}): string | null {
+  const resourcesPath = sources.resourcesPath?.trim() ? sources.resourcesPath : null;
+  if (resourcesPath) return join(resourcesPath, "autotest");
+  const appPath = sources.appPath?.trim() ? sources.appPath : null;
+  return appPath ? join(appPath, "..", "..", "services", "autotest") : null;
+}
+
+/**
  * AutoTest is available when its engine binary is inside the package, or — in a
  * checkout, where there is no `resources/` — when the workbench has been built.
  */
 export function resolveAppFeatures(sources: AppFeatureSources = {}): AppFeatures {
   const platform = sources.platform ?? process.platform;
-  const resourcesPath = sources.resourcesPath?.trim() ? sources.resourcesPath : null;
-  if (resourcesPath) {
-    const engine = join(resourcesPath, "autotest", engineBinaryName(platform));
-    return { autotest: existsSync(engine) };
-  }
-  const appPath = sources.appPath?.trim() ? sources.appPath : null;
-  if (appPath) {
-    const workbench = join(appPath, "..", "..", "services", "autotest", "ui", "dist", "index.html");
-    return { autotest: existsSync(workbench) };
-  }
-  return { autotest: false };
+  const serviceDir = resolveAutotestServiceDir(sources);
+  if (!serviceDir) return { autotest: false };
+  const marker = sources.resourcesPath?.trim()
+    ? join(serviceDir, engineBinaryName(platform))
+    : join(serviceDir, "ui", "dist", "index.html");
+  return { autotest: existsSync(marker) };
 }

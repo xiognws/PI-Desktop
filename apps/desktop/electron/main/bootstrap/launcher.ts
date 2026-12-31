@@ -192,6 +192,16 @@ export function createLauncher({
         if (state.pluginLauncherWindow === window) state.pluginLauncherWindow = null;
       });
 
+      // A native view paints above renderer content, so the main window has to
+      // learn when this panel stops covering it. `show()` raises the panel;
+      // blur, Escape, and the toggle all hide it.
+      window.on("hide", () => {
+        const mainWindow = state.mainWindow;
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.webContents.send(IPC.event.pluginLauncherHidden);
+        }
+      });
+
       try {
         if (process.env.ELECTRON_RENDERER_URL) {
           const url = new URL(process.env.ELECTRON_RENDERER_URL);
