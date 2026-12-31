@@ -28,7 +28,7 @@
 | 生成脚本落在 checkout 内 `<checkout>/target/<项目 display name>/` | `crates/autotest-core/src/config.rs` | `script_target_dir()`，无 checkout 时返回 409 `REPO_MISSING` |
 | 下载/更新走 `git clone` 与 `git pull --ff-only`，进程内 `GIT_TERMINAL_PROMPT=0`、`GIT_ASKPASS=echo`，即不交互，依赖本机已配置凭据 | `crates/autotest-core/src/api/repo.rs` | clone / sync 实现 |
 | 提交范围白名单只允许 `target/<项目名>` | `crates/autotest-core/src/api/repo.rs` | `validate_merge_path` / `commit_push` |
-| 迁移入口在 clone 成功后执行，幂等，marker 为 `<checkout>/autotest-data/.migrated` | `crates/autotest-core/src/api/repo.rs` | `migrate_legacy_once` |
+| 迁移入口在 clone 成功后执行，幂等，marker 为 `<dataDir>/AutoTest/autotest-data/.migrated` | `crates/autotest-core/src/api/repo_migrate.rs` | `migrate_legacy_once` |
 | Electron 侧不硬编码任何 AutoTest 路径，`repoDir` 完全由 Rust 推导；`AUTOTEST_REPO_DIR` 只是可选覆盖 | `apps/desktop/electron/autotest/service.ts` | `buildServiceEnv`（路径仅出现在过期注释中） |
 | `D:\PiWorkspace\AutoTest` 与小写 `autotest` 是同一目录（Windows 大小写不敏感），其中已有 legacy 的 `platform.db`、`workspace/projects` | 数据目录实测 | 目录列举 |
 
@@ -92,12 +92,14 @@ D:\PiWorkspace\                                     (= <dataDir>)
 - `script_target_dir()` 不变；`repo_ready` 判定不变（`repo_dir/.git` 存在），保留「未下载不能生成脚本」的 409 语义
 - 模块注释同步：checkout 位置由 `<dataDir>/AutoTest` 改为 `<dataDir>/ComTestTool`
 
-### 4.2 `crates/autotest-core/src/api/repo.rs`
+### 4.2 `crates/autotest-core/src/api/repo_migrate.rs`（新增）与 `repo.rs`
 
-- `migrate_legacy_once` 的 marker 从 `<repo_dir>/autotest-data/.migrated` 改为 `<dataDir>/AutoTest/autotest-data/.migrated`
-- 新增一段迁移：旧 checkout 的 `autotest-data/{projects,platform.db}` → 新运行数据根；`frameworks/target/*` → `ComTestTool/target/*`。全部复制不移动、目标已存在则跳过、失败保留原件且不写 marker，并对脚本内绝对路径做 remap（复用现有 `remap_script_paths`）
-- `commit_push` / `merge` 的 `git add` 增加 pathspec 排除：`:(exclude)**/.cache/**`、`:(exclude)**/__pycache__/**`
-- 提交白名单与冲突合并逻辑不变
+`repo.rs` 原为 985 行，贴着 Rust 1000 行棘轮上限，因此这次把迁移职责整体拆成新模块，`repo.rs` 只留 git 操作与路由。
+
+- 新模块承接 `copy_dir`、`remap_script_paths`、`migrate_legacy_once`，并新增上一代 checkout 的迁移段：`AutoTest/frameworks/autotest-data/{projects,platform.db}` → 新运行数据根，`AutoTest/frameworks/target/*` → `ComTestTool/target/*`
+- marker 从 `<checkout>/autotest-data/.migrated` 改为 `<dataDir>/AutoTest/autotest-data/.migrated`（由 `target_workspace.parent()` 取得，不再从 checkout 推导）
+- 全部复制不移动、目标已存在则跳过、失败保留原件且不写 marker；脚本行路径统一 remap 到新 checkout
+- `commit_push` 的 `git add` 增加 pathspec 排除：`:(exclude)target/<项目名>/.cache/**`、`:(exclude)**/__pycache__/**`；提交白名单与冲突合并逻辑不变
 
 ### 4.3 AutoTest 设置页 `services/autotest/ui/src/views/Settings.vue`
 
