@@ -710,6 +710,9 @@ export type DelegationRecord = {
   toolCalls: number;
   lastToolName?: string;
   lastPhase?: AgentActivityAgentPhase;
+  /** Latest delegate text (checkpoint note or interim answer) shown in the
+   * parent's TaskList heartbeat while the run is still going. */
+  progressNote?: string;
   lastActivityAt: number;
   /** `prompt()` / `executeApprovedPlan()` generation that started this run.
    * Resume-after-idle only waits for the current turn's delegates (D352). */
@@ -742,6 +745,9 @@ function agentActivityEqual(
 ): boolean {
   return JSON.stringify(left) === JSON.stringify(right);
 }
+
+/** Longest delegate text kept as the live heartbeat's progress note. */
+const DELEGATION_PROGRESS_NOTE_CHARS = 600;
 
 function formatDelegationHeartbeat(record: DelegationRecord): string {
   const parts = [
@@ -6802,6 +6808,15 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     }
     if (event.type === "message_end" && event.message.role === "assistant") {
       this.appendDelegationRow(record, envelope, event.message);
+      // The delegate's latest text doubles as its live progress note: the
+      // pacing checkpoints ask for written consolidation, and the parent's
+      // TaskList heartbeat surfaces the newest one while the run continues.
+      const note = typeof event.message.content === "string" ? event.message.content.trim() : "";
+      if (note) {
+        record.progressNote = note.length > DELEGATION_PROGRESS_NOTE_CHARS
+          ? `${note.slice(0, DELEGATION_PROGRESS_NOTE_CHARS)}…`
+          : note;
+      }
     }
     if (
       (event.type === "message_start" || event.type === "message_update") &&
@@ -6976,7 +6991,10 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
           delegations.length === 0
             ? "No subagents have been started in this session."
             : delegations
-                .map((record) => `- ${formatDelegationHeartbeat(record)}; delegationIds=${JSON.stringify([record.delegationId])} ${delegationInstructionNote(record)}`.trimEnd())
+                .map((record) => [
+                  `- ${formatDelegationHeartbeat(record)}; delegationIds=${JSON.stringify([record.delegationId])} ${delegationInstructionNote(record)}`.trimEnd(),
+                  ...(record.progressNote ? [`  latest note: ${record.progressNote}`] : []),
+                ].join("\n"))
                 .join("\n"),
           this.delegationChains.resumableBlock({ runningDelegationIds }),
         ]

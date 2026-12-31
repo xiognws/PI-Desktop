@@ -473,6 +473,34 @@ describe("Task delegation on the real child loop", () => {
     expect((await tool(runtime, "TaskSend").execute("late", args)).details).toHaveProperty("error");
   });
 
+  it("surfaces the running child's latest text as the TaskList progress note", async () => {
+    const noteSeen = deferred();
+    let requests = 0;
+    const f = await modelServer(async (req, res) => {
+      requests += 1;
+      if (requests === 1) {
+        // One streamed turn carrying the note text and then a tool call, so
+        // the run continues past the turn that produced the note.
+        const base = { id: "fixture", object: "chat.completion.chunk", created: 1, model: req.model };
+        res.writeHead(200, { "content-type": "text/event-stream" });
+        res.write(`data: ${JSON.stringify({ ...base, choices: [{ index: 0, delta: { role: "assistant", content: "Established the parser lives in src/parser.ts." }, finish_reason: null }] })}\n\n`);
+        res.write(`data: ${JSON.stringify({ ...base, choices: [{ index: 0, delta: { role: "assistant", tool_calls: [{ index: 0, id: "call-note", type: "function", function: { name: "Read", arguments: "{}" } }] }, finish_reason: null }] })}\n\n`);
+        res.write(`data: ${JSON.stringify({ ...base, choices: [{ index: 0, delta: {}, finish_reason: "tool_calls" }] })}\n\n`);
+        res.end("data: [DONE]\n\n");
+        return;
+      }
+      noteSeen.resolve();
+      await new Promise(() => {}); // never answer: the child stays running
+    });
+    const { runtime } = session(f.provider("child"), () => undefined);
+    const id = resultId(await tool(runtime, "Task").execute("task", { agent: "fixer", task: "Find the parser." }));
+    await noteSeen.promise;
+    const listed = await tool(runtime, "TaskList").execute("list", {});
+    const text = listed.content.map((part) => part.type === "text" ? part.text : "").join("\n");
+    expect(text).toContain("latest note: Established the parser lives in src/parser.ts.");
+    expect((await runtime.stopSubagents([id])).details.stopped).toMatchObject([{ status: "stopped" }]);
+  });
+
   it("does not report accepted input as delivered when the running child is cancelled", async () => {
     const entered = deferred();
     const f = await modelServer((_req, res) => {

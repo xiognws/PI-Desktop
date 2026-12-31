@@ -1020,6 +1020,8 @@ describe("SubagentRun turn accounting", () => {
       }),
       waitForIdle: vi.fn(async () => undefined),
       abort: vi.fn(),
+      clearSteeringQueue: vi.fn(),
+      steer: vi.fn(),
     };
 
     const result = await run.run();
