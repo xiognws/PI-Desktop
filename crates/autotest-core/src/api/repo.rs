@@ -17,6 +17,7 @@ use axum::Json;
 use chrono::Local;
 use serde_json::{json, Value};
 
+use crate::api::repo_progress;
 use crate::config::{Paths, DEFAULT_FRAMEWORK_REPO_URL};
 use crate::error::ApiError;
 use crate::state::AppState;
@@ -276,7 +277,10 @@ pub fn parse_divergence(text: &str) -> Option<(i64, i64)> {
     Some((ahead, behind))
 }
 
-fn run_git(cwd: Option<&Path>, args: &[&str]) -> std::io::Result<Output> {
+/// A git command carrying the environment every call needs. Streaming callers
+/// build on this too, so `GIT_TERMINAL_PROMPT` and `core.quotepath` cannot drift
+/// apart between the plain and the progress-reporting paths.
+fn git_command(cwd: Option<&Path>) -> Command {
     let mut command = Command::new("git");
     if let Some(dir) = cwd {
         command.current_dir(dir);
@@ -285,13 +289,15 @@ fn run_git(cwd: Option<&Path>, args: &[&str]) -> std::io::Result<Output> {
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("GIT_ASKPASS", "echo")
         // Git quotes non-ASCII paths by default, which turns a Chinese
-        // `target/<项目显示名>/test.py` into `"target/\346\265..."`. That quoted
+        // `target/<项目显示名>/test.py` into `"target/\346\265...`. That quoted
         // string then fails `git show` and every three-way side is empty.
         .arg("-c")
-        .arg("core.quotepath=false")
-        .args(args)
-        .stdin(Stdio::null())
-        .output()
+        .arg("core.quotepath=false");
+    command
+}
+
+fn run_git(cwd: Option<&Path>, args: &[&str]) -> std::io::Result<Output> {
+    git_command(cwd).args(args).stdin(Stdio::null()).output()
 }
 
 fn git_stdout(cwd: Option<&Path>, args: &[&str]) -> Option<String> {
@@ -416,6 +422,13 @@ fn push(repo: &Path) -> Result<(), RepoError> {
     Err(failure(&output))
 }
 
+/// `GET /api/framework/repo/progress` — how far the running clone or pull got.
+/// The settings page polls this while the sync request is still in flight, so a
+/// multi-minute clone shows a percentage instead of an indeterminate spinner.
+pub async fn progress(State(state): State<Arc<AppState>>) -> Json<Value> {
+    Json(repo_progress::snapshot(&state.repo_progress))
+}
+
 /// `POST /api/framework/repo/sync` — clone into an empty directory, otherwise
 /// `pull --ff-only`. The mutex in `AppState` serialises git operations so two
 /// button presses cannot interleave a clone and a pull.
@@ -427,6 +440,8 @@ pub async fn sync(State(state): State<Arc<AppState>>) -> Result<Json<Value>, Rep
     let paths = state.paths();
     let url = effective_url(&paths);
     let repo = paths.repo_dir.clone();
+    let progress = state.repo_progress.clone();
+    repo_progress::begin(&progress, "准备下载");
     let mut action: &str;
 
     if !repo.join(".git").exists() {
@@ -435,6 +450,7 @@ pub async fn sync(State(state): State<Arc<AppState>>) -> Result<Json<Value>, Rep
                 .map(|mut entries| entries.next().is_none())
                 .unwrap_or(false);
         if !empty {
+            repo_progress::fail(&progress, "目标目录非空");
             return Err(RepoError::structured(
                 StatusCode::CONFLICT,
                 "REPO_NOT_EMPTY",
@@ -449,8 +465,11 @@ pub async fn sync(State(state): State<Arc<AppState>>) -> Result<Json<Value>, Rep
             std::fs::create_dir_all(parent)?;
         }
         let target = repo.to_string_lossy().into_owned();
-        let output = run_git(None, &["clone", "--", &url, &target])?;
+        let mut command = git_command(None);
+        command.args(["clone", "--progress", "--", &url, &target]);
+        let output = repo_progress::run_streaming(&progress, command)?;
         if !output.status.success() {
+            repo_progress::fail(&progress, "克隆失败");
             return Err(failure(&output));
         }
         action = "cloned";
@@ -475,8 +494,11 @@ pub async fn sync(State(state): State<Arc<AppState>>) -> Result<Json<Value>, Rep
         // A locally created branch has no upstream configured. Pull explicitly
         // from the matching remote branch instead of relying on tracking info.
         let branch = current_branch(&repo)?;
-        let output = run_git(Some(&repo), &["pull", "--ff-only", "origin", &branch])?;
+        let mut command = git_command(Some(&repo));
+        command.args(["pull", "--progress", "--ff-only", "origin", &branch]);
+        let output = repo_progress::run_streaming(&progress, command)?;
         if !output.status.success() {
+            repo_progress::fail(&progress, "更新失败");
             let stderr = String::from_utf8_lossy(&output.stderr).to_string();
             if is_remote_moved(&stderr) {
                 let branch = current_branch(&repo)?;
@@ -490,6 +512,7 @@ pub async fn sync(State(state): State<Arc<AppState>>) -> Result<Json<Value>, Rep
         action = "pulled";
     }
 
+    repo_progress::finish(&progress);
     let info = inspect_repo(&repo);
     Ok(Json(json!({
         "ok": true,
