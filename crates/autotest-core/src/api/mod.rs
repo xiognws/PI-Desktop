@@ -7,6 +7,7 @@ pub mod export;
 pub mod misc;
 pub mod projects;
 pub mod repo;
+pub mod repo_migrate;
 pub mod scripts;
 pub mod verdicts;
 

@@ -14,7 +14,7 @@ use serde_json::Value;
 pub const APP_VERSION: &str = "0.2.0";
 /// Default customer checkout until the user chooses a different mirror.
 pub const DEFAULT_FRAMEWORK_REPO_URL: &str =
-    "ssh://gaia.changan.com.cn:30022/changan/changankeji/BSW/hardware_integration_test/autotest-frameworks.git";
+    "ssh://gaia.changan.com.cn:30022/changan/changankeji/BSW/hardware_integration_test/ComTestTool.git";
 pub const PLATFORM_STAGES: [(&str, &str); 3] = [
     ("analyze", "需求分析"),
     ("design", "用例设计"),
@@ -35,11 +35,13 @@ pub struct Paths {
     pub settings_file: PathBuf,
     pub service_root: PathBuf,
     pub port: u16,
-    /// Customer checkout (`<dataDir>/AutoTest`).
+    /// Customer checkout (`<dataDir>/ComTestTool`).
     pub repo_dir: PathBuf,
     /// Desktop data directory, the parent of `repo_dir`.
     pub data_dir: PathBuf,
-    /// Destination layout inside the checkout.
+    /// Destination layout for run-time data, kept outside the checkout: the
+    /// checkout is a git repository whose `target/` is committed, so the project
+    /// tree and platform database must not sit inside it.
     pub target_workspace: PathBuf,
     pub target_platform_db: PathBuf,
     /// Pre-checkout layout, migrated once after the clone.
@@ -81,27 +83,31 @@ impl Paths {
             .unwrap_or_else(|| PathBuf::from("."));
         // Windows filesystems are case-insensitive: `<dataDir>/AutoTest` and the
         // legacy `<dataDir>/autotest` data/settings tree would be the SAME
-        // directory. Keep the user-facing root at `<dataDir>/AutoTest` but put
-        // the git checkout one level below it so clone never sees a non-empty
-        // target and existing user data is never shadowed.
+        // directory. The checkout lives beside that tree rather than inside it,
+        // so clone never sees a non-empty target and existing user data is never
+        // shadowed.
         let repo_dir = std::env::var("AUTOTEST_REPO_DIR")
             .ok()
             .filter(|value| !value.trim().is_empty())
             .map(PathBuf::from)
-            .unwrap_or_else(|| data_dir.join("AutoTest").join("frameworks"));
+            .unwrap_or_else(|| data_dir.join("ComTestTool"));
 
-        let target_workspace = repo_dir.join("autotest-data").join("projects");
-        let target_platform_db = repo_dir.join("autotest-data").join("platform.db");
+        // Run-time data stays outside the checkout: nobody commits the project
+        // tree or the platform database, while the generated scripts under
+        // `<repo>/target/<display name>/` are committed on purpose.
+        let data_root = data_dir.join("AutoTest").join("autotest-data");
+        let target_workspace = data_root.join("projects");
+        let target_platform_db = data_root.join("platform.db");
         let legacy_workspace = data_dir.join("autotest").join("workspace").join("projects");
         let legacy_platform_db = data_dir.join("autotest").join("platform.db");
 
-        // The host passes the in-repo paths. Honour them only once the checkout
-        // actually exists; until then `main` must not create anything under
-        // `AutoTest` or `git clone` would see a non-empty target.
+        // The host passes these paths. Honour them only once the checkout really
+        // exists; until then `main` must not create anything under the
+        // destination roots, where `git clone` would see a non-empty target.
         let repo_ready = repo_dir.join(".git").exists();
         let (workspace, platform_db) = if repo_ready {
             if migrate {
-                if let Err(error) = crate::api::repo::migrate_legacy_once(&Paths {
+                if let Err(error) = crate::api::repo_migrate::migrate_legacy_once(&Paths {
                     workspace: target_workspace.clone(),
                     platform_db: target_platform_db.clone(),
                     settings_file: settings_file.clone(),
@@ -349,7 +355,7 @@ mod tests {
     fn default_repo_url_is_exact() {
         assert_eq!(
             DEFAULT_FRAMEWORK_REPO_URL,
-            "ssh://gaia.changan.com.cn:30022/changan/changankeji/BSW/hardware_integration_test/autotest-frameworks.git"
+            "ssh://gaia.changan.com.cn:30022/changan/changankeji/BSW/hardware_integration_test/ComTestTool.git"
         );
     }
 
