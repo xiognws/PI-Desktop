@@ -111,6 +111,23 @@ D:\PiWorkspace\                                     (= <dataDir>)
 
 - 仅同步过期路径注释，无逻辑改动
 
+### 4.5 `crates/host-core/src/autotest/paths.rs`（集成缺口）
+
+`host-core` 另有一套镜像路径规则，且 `forward.rs` 用 `.env("AUTOTEST_REPO_DIR", ...)` 覆盖引擎默认值，只改引擎侧不会生效：
+
+- `repo_dir()` → `<dataDir>/ComTestTool`；新增 `run_time_root()` → `<dataDir>/AutoTest/autotest-data`
+- `checkout_ready` 仍判 `repo_dir/.git`；未就绪时 `projects_dir` / `platform_db` 回落 legacy（`<dataDir>/autotest/workspace/projects`、`<dataDir>/autotest/platform.db`），与引擎 `config.rs` 的 `repo_ready` 分支保持一致
+- `scripts.rs` 注释、`tests.rs` 与 `tests/workflows.rs` 断言同步到新落位
+
+### 4.6 下载进度（`api/repo_progress.rs` + `Settings.vue`）
+
+真实首次 clone 实测 4.4 GB / 18.5 分钟且全程无反馈，因此补一条可观测链路：
+
+- 引擎：clone / pull 由 `Command::output()` 改为流式读取 stderr（加 `--progress`），`parse_fragment` 解析 `Counting objects` / `Receiving objects` / `Resolving deltas` / `Updating files` 片段的阶段与百分比，非法值（如 `140%`）与 banner 噪声被丢弃
+- 快照挂在 `AppState.repo_progress`，新增 `GET /api/framework/repo/progress` 返回 `{active, phase, percent, detail, error}`
+- 前端：`Settings.vue` 在点击下载后以 800 ms 轮询该接口，`syncOp.busy` 期间渲染百分比 + 阶段文案 + 进度条；百分比未知时用脉冲条兜底；`finally` 中清除定时器避免泄漏
+- 选择轮询而非 SSE：改动面最小，且 clone/pull 已被 `git_lock` 串行化，不存在并发读的复杂度
+
 ---
 
 ## 5. 认证方式
