@@ -97,7 +97,9 @@ fn autotest_project_id(project_id: Option<&str>) -> ApiResult<String> {
         .filter(|id| !id.is_empty())
         .ok_or_else(|| ApiError::bad_request("projectId required for autotest scope"))?;
     if id.contains(['/', '\\']) || id == "." || id == ".." {
-        return Err(ApiError::bad_request("projectId must be a plain project id"));
+        return Err(ApiError::bad_request(
+            "projectId must be a plain project id",
+        ));
     }
     Ok(id.to_string())
 }
@@ -916,7 +918,8 @@ mod tests {
         std::fs::create_dir_all(&project).unwrap();
         // A project the engine created already carries its database.
         Connection::open(project.join("data.db")).expect("project database");
-        let (conn, scope_id) = open_conn(root, "autotest", Some("proj_a1")).expect("autotest scope");
+        let (conn, scope_id) =
+            open_conn(root, "autotest", Some("proj_a1")).expect("autotest scope");
         assert_eq!(scope_id, "proj_a1");
         assert!(project.join("data.db").exists());
         let docs: i64 = conn
@@ -970,12 +973,16 @@ mod tests {
 
         let project_conn = Connection::open(project.join("data.db")).unwrap();
         let in_project: i64 = project_conn
-            .query_row("SELECT COUNT(*) FROM knowledge_records", [], |row| row.get(0))
+            .query_row("SELECT COUNT(*) FROM knowledge_records", [], |row| {
+                row.get(0)
+            })
             .unwrap();
         assert!(in_project >= 1, "the record lives in the project database");
         let client_conn = Connection::open(crate::db::database_file_path(&root)).unwrap();
         let in_client: i64 = client_conn
-            .query_row("SELECT COUNT(*) FROM knowledge_records", [], |row| row.get(0))
+            .query_row("SELECT COUNT(*) FROM knowledge_records", [], |row| {
+                row.get(0)
+            })
             .unwrap();
         assert_eq!(in_client, 0, "nothing leaked into the client database");
     }

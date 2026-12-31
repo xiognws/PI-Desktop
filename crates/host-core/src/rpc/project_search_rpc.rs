@@ -66,7 +66,6 @@ struct SearchRequest {
     options: SearchOptions,
 }
 
-
 /// Read a request, rejecting only what cannot be honoured.
 ///
 /// Numbers above a cap are clamped rather than refused: a caller asking for
@@ -79,11 +78,7 @@ fn parse_request(params: &Value) -> Result<SearchRequest, JsonRpcError> {
         .trim()
         .to_string();
     if pattern.is_empty() {
-        return Err(rpc_err(
-            1002,
-            "query must not be empty",
-            "INVALID_PARAMS",
-        ));
+        return Err(rpc_err(1002, "query must not be empty", "INVALID_PARAMS"));
     }
     let mode = match params.get("mode").and_then(Value::as_str) {
         None | Some("text") => QueryMode::Text,
@@ -137,7 +132,11 @@ fn parse_request(params: &Value) -> Result<SearchRequest, JsonRpcError> {
                 SearchOptions::default().context_lines,
                 MAX_CONTEXT_LINES,
             ),
-            max_files: count("maxFiles", SearchOptions::default().max_files, MAX_FILES_CAP),
+            max_files: count(
+                "maxFiles",
+                SearchOptions::default().max_files,
+                MAX_FILES_CAP,
+            ),
             max_matches: count(
                 "maxMatches",
                 SearchOptions::default().max_matches,
@@ -299,9 +298,10 @@ mod tests {
 
     #[test]
     fn oversized_caps_are_clamped_not_refused() {
-        let request =
-            parse(json!({ "query": "x", "maxFiles": 999_999, "maxMatches": 999_999, "contextLines": 99 }))
-                .expect("a big cap still parses");
+        let request = parse(
+            json!({ "query": "x", "maxFiles": 999_999, "maxMatches": 999_999, "contextLines": 99 }),
+        )
+        .expect("a big cap still parses");
         assert_eq!(request.options.max_files, MAX_FILES_CAP);
         assert_eq!(request.options.max_matches, MAX_MATCHES_CAP);
         assert_eq!(request.options.context_lines, MAX_CONTEXT_LINES);

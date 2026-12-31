@@ -18,8 +18,6 @@ pub mod query;
 // Re-exported as the module's public surface. Nothing consumes it yet (the RPC
 // handler that will is not wired), so the compiler sees the names as unused.
 #[allow(unused_imports)]
-pub use engine::{
-    search_project, FileMatch, LineMatch, MatchRange, SearchOptions, SearchResult,
-};
+pub use engine::{search_project, FileMatch, LineMatch, MatchRange, SearchOptions, SearchResult};
 #[allow(unused_imports)]
 pub use query::{PathMatcher, QueryMode, SearchQuery};

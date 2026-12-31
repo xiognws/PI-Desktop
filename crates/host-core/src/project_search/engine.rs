@@ -245,10 +245,7 @@ fn scan_file(
                 line_text: clamp_line(lines[idx]).to_string(),
                 ranges,
                 context_before: lines[start..idx].iter().map(|l| l.to_string()).collect(),
-                context_after: lines[idx + 1..end]
-                    .iter()
-                    .map(|l| l.to_string())
-                    .collect(),
+                context_after: lines[idx + 1..end].iter().map(|l| l.to_string()).collect(),
             }
         })
         .collect();
