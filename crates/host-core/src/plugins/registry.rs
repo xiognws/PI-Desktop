@@ -107,7 +107,7 @@ impl PluginManager {
                 Err(_) => continue,
             };
             let previous = self.runtime.iter().find(|p| p.id == manifest.id);
-            let now = Utc::now().to_rfc3339();
+            let now = chrono::Utc::now().to_rfc3339();
             let enabled = previous
                 .map(|p| p.enabled)
                 .unwrap_or(manifest.enabled_by_default.unwrap_or(true));
@@ -333,7 +333,7 @@ impl PluginManager {
         let path = PathBuf::from(plugin_path);
         let manifest = Self::read_manifest(&path)?;
         self.ensure_storage_identity_free(&manifest.id)?;
-        let now = Utc::now().to_rfc3339();
+        let now = chrono::Utc::now().to_rfc3339();
         let summary = PluginSummary {
             id: manifest.id.clone(),
             name: manifest.name.clone(),
@@ -373,7 +373,7 @@ impl PluginManager {
             } else {
                 "disabled".into()
             };
-            plugin.updated_at = Some(Utc::now().to_rfc3339());
+            plugin.updated_at = Some(chrono::Utc::now().to_rfc3339());
             let out = plugin.localized(&self.locale);
             self.save()?;
             return Ok(Some(out));
@@ -386,7 +386,7 @@ impl PluginManager {
     pub fn set_scope(&mut self, id: &str, scope: ActivationScope) -> Result<Option<PluginSummary>> {
         if let Some(plugin) = self.runtime.iter_mut().find(|p| p.id == id) {
             plugin.scope = scope.normalized();
-            plugin.updated_at = Some(Utc::now().to_rfc3339());
+            plugin.updated_at = Some(chrono::Utc::now().to_rfc3339());
             let out = plugin.localized(&self.locale);
             self.save()?;
             return Ok(Some(out));
@@ -397,7 +397,7 @@ impl PluginManager {
     pub fn set_auto_update(&mut self, id: &str, enabled: bool) -> Result<Option<PluginSummary>> {
         if let Some(plugin) = self.runtime.iter_mut().find(|p| p.id == id) {
             plugin.auto_update = Some(enabled);
-            plugin.updated_at = Some(Utc::now().to_rfc3339());
+            plugin.updated_at = Some(chrono::Utc::now().to_rfc3339());
             let out = plugin.localized(&self.locale);
             self.save()?;
             return Ok(Some(out));
@@ -452,7 +452,7 @@ impl PluginManager {
                     plugin.permissions.push(perm);
                 }
             }
-            plugin.updated_at = Some(Utc::now().to_rfc3339());
+            plugin.updated_at = Some(chrono::Utc::now().to_rfc3339());
             let out = plugin.localized(&self.locale);
             self.save()?;
             return Ok(Some(out));
@@ -469,7 +469,7 @@ impl PluginManager {
             plugin
                 .permissions
                 .retain(|p| !permissions.iter().any(|x| x == p));
-            plugin.updated_at = Some(Utc::now().to_rfc3339());
+            plugin.updated_at = Some(chrono::Utc::now().to_rfc3339());
             let out = plugin.localized(&self.locale);
             self.save()?;
             return Ok(Some(out));

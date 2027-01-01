@@ -504,6 +504,7 @@ git history.
 | 0479 | [Project memory reads and writes the durable memory store](0479-project-memory-reads-durable-memory-store.md) | Accepted |
 | 0480 | [Subagent tool-call and wall-clock budgets plus a parent delegation sweep](0480-subagent-budget-and-parent-sweep.md) | Accepted (amends 0253, D328, 0166) |
 | 0481 | [Several windows may share one data directory](0481-multi-window-shared-data-directory.md) | Accepted (amends the leader lock) |
+| 0482 | [AutoTest knowledge is the knowledge module on its own database](0482-autotest-knowledge-reuses-the-knowledge-module.md) | Accepted (extends the scope set in `knowledge_rpc::open_conn`) |
 | theme-authoring-preview | [Isolated theme authoring and time-limited trials](theme-authoring-preview.md) | Proposed |
 | plugin-composer-reference | [Append references in the live composer](plugin-composer-reference.md) | Proposed |
 | plugin-panel-capture | [Capture a plugin surface](plugin-panel-capture.md) | Proposed |

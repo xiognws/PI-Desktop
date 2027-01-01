@@ -2006,9 +2006,10 @@ pub mod pins;
 pub mod tidy;
 mod usage;
 
-// The archive protocol and its guards, re-exported so the tests and the
-// maintenance RPC handlers read them as part of the registry's own surface.
-pub(crate) use archive_fs::{archive_dir, archive_skill_files, archived_skill, delete_skill_files};
+// The delete guard, re-exported so the lifecycle tests read it as part of the
+// registry's own surface. Only the test target consumes it.
+#[cfg(test)]
+pub(crate) use archive_fs::delete_skill_files;
 
 #[cfg(test)]
 mod tests;

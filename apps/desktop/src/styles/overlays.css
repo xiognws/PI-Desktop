@@ -206,7 +206,7 @@
 }
 
 .workspace-search-text mark {
-  border-radius: 2px;
+  border-radius: var(--radius-3xs);
   background: var(--ds-accent-soft);
   color: inherit;
 }

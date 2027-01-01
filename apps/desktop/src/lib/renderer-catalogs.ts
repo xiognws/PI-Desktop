@@ -28,6 +28,11 @@ export function loadRendererCatalog(locale: AppLocale): Promise<EnglishCatalog> 
   return pending;
 }
 
+/** Keep named i18next namespaces separate from the flat default catalog. */
+export function rendererNamespaces({ lan, remote, ...translation }: EnglishCatalog) {
+  return { translation: flattenCatalog(translation), lan, remote };
+}
+
 export async function loadRendererResources(
   locale: AppLocale,
 ): Promise<Record<string, { translation: Record<string, string> }>> {

@@ -16,7 +16,7 @@ the same tables — `knowledge_docs`, `knowledge_records`, `knowledge_fts`,
 by the same code shapes and searched the same way. The two are copies of one
 design.
 
-Once the workbench began running inside the desktop shell (ADR 0413), its pages
+Once the workbench began running inside the desktop shell, its pages
 lost the engine's HTTP routes: `/api/...` answers 410 there by design, so every
 missed migration shows up as a 410 instead of a silent empty list. That is what
 happened to the knowledge and pipeline pages — they were still calling

@@ -14,7 +14,7 @@ use crate::Result;
 
 pub fn row_to_value(row: &Row<'_>) -> rusqlite::Result<Value> {
     let mut map = Map::new();
-    for (index, name) in row.as_ref().column_names().iter().enumerate() {
+    for (index, name) in row.as_ref().column_names().enumerate() {
         let value = match row.get_ref(index)? {
             ValueRef::Null => Value::Null,
             ValueRef::Integer(number) => Value::from(number),

@@ -11,9 +11,9 @@ mod gen_ui;
 mod git_branch_rpc;
 mod git_rpc;
 mod goals_rpc;
-mod local_inference_rpc;
 #[cfg(windows)]
 mod launcher_windows;
+mod local_inference_rpc;
 mod market_browse_rpc;
 mod market_install_rpc;
 mod memory_rpc;

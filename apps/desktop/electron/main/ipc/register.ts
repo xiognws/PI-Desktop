@@ -63,6 +63,10 @@ import { registerAutotestIpc } from "./autotest-ipc";
 import type { LiveCallService } from "../live-voice/call-service";
 import type { ComposerSuggestionAnswer } from "../services/composer-suggestion";
 import type { LiveVoiceWidget } from "../live-voice/widget-window";
+import type { createTraySessions } from "../tray-sessions";
+import type { SessionSkillScopes } from "../runtime/session-skill-scopes";
+import type { ModeServices } from "../runtime/mode-services";
+import type { ExpertServices } from "../experts";
 import type { IpcRegistrar } from "./types";
 
 import { registerLanWebUiIpc } from "../lan-webui/ipc";
