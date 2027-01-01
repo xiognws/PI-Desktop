@@ -475,7 +475,7 @@ impl McpServerRegistry {
         let directory = capability_dir(level, project_path.as_deref(), "servers")?;
         fs::create_dir_all(&directory)?;
         let path = directory.join(format!("{}.json", config.id));
-        fs::write(&path, serde_json::to_string_pretty(&config)?)
+        crate::atomic_json::write_atomic(&path, &serde_json::to_value(&config)?)
             .with_context(|| format!("write {}", path.display()))?;
         if let Some(enabled) = input.enabled {
             self.state.set_enabled(
@@ -620,7 +620,7 @@ impl McpServerRegistry {
             // removed only after the destination exists: a failure in between
             // leaves a shadowed duplicate rather than no server at all.
             fs::create_dir_all(&directory)?;
-            fs::write(&target_path, serde_json::to_string_pretty(&config)?)
+            crate::atomic_json::write_atomic(&target_path, &serde_json::to_value(&config)?)
                 .with_context(|| format!("write {}", target_path.display()))?;
             fs::remove_file(&source_path).ok();
         } else {

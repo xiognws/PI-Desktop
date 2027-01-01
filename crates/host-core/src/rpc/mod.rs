@@ -21,6 +21,7 @@ mod plugin_reviews_rpc;
 mod private_skill_rpc;
 mod project_group_rpc;
 mod project_remove_rpc;
+mod project_search_rpc;
 mod provider_preferences;
 mod remote_tools;
 mod response_limits;
@@ -2029,6 +2030,10 @@ pub(crate) async fn handle_request(
     }
     if method.starts_with("git.status") || method.starts_with("git.commit") {
         return git_rpc::handle(&state, method, params).await;
+    }
+
+    if method.starts_with("project.search") {
+        return project_search_rpc::handle(&state, method, params).await;
     }
 
     if method.starts_with("computer.") {

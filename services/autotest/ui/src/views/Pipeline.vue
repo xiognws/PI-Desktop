@@ -11,7 +11,7 @@ import { useRoute } from 'vue-router'
 import { AlertCircle, ArrowRight, Loader2, Lock, Play, RefreshCw } from 'lucide-vue-next'
 import { exceptionSummary } from '@/lib/exceptionClasses'
 import { useFeedbackRef } from '@/composables/useFeedbackRef'
-import { hostWriteOr, knowledgeWrite } from '@/lib/host'
+import { hasHostBridge, hostRead, hostWriteOr, knowledgeRead, knowledgeWrite } from '@/lib/host'
 import { RUN_STATUS, styleOf } from '@/lib/status'
 
 const route = useRoute()
@@ -182,12 +182,35 @@ async function api(path: string, init?: RequestInit) {
   return body
 }
 
+/**
+ * The shell's bridge peels both envelope layers, so a host payload arrives as
+ * the innermost object (`{ runs }`, `{ run_id, steps, … }`), while the
+ * engine-served page still gets `{ ok, data, summary }`. Read either shape
+ * instead of assuming the engine's one.
+ */
+function payloadOf<T = any>(body: any): T {
+  return (body?.data ?? body) as T
+}
+
+/** Same for the envelope's `summary`, which the shell strips. */
+function summaryOf(body: any, fallback: string): string {
+  return body?.summary ?? body?.data?.summary ?? fallback
+}
+
 async function loadAssets() {
+  // Host reads in the desktop shell (ADR 0413 step B); the routes stay for the
+  // engine-served page. These four feed every step blocker below: while they
+  // fall back to `/api` the shell answers 410, the asset counts stay 0, and ① is
+  // never unlocked, which makes the whole seven-step chain unclickable.
+  const hostRequirements = hostRead<any>('autotest.requirements.list', { projectId })
+  const hostDocuments = knowledgeRead<any>('knowledge.documents.list', { scope: 'project', projectId })
+  const hostCases = hostRead<any>('autotest.cases.list', { projectId })
+  const hostScripts = hostRead<any>('autotest.scripts.list', { projectId })
   const [reqs, docs, cases, scripts] = await Promise.all([
-    api('/requirements').catch(() => ({ requirements: [] })),
-    api('/knowledge/documents').catch(() => ({})),
-    api('/cases').catch(() => ({ cases: [] })),
-    api('/scripts').catch(() => ({ scripts: [] })),
+    (hostRequirements ?? api('/requirements')).catch(() => ({ requirements: [] })),
+    (hostDocuments ?? api('/knowledge/documents')).catch(() => ({})),
+    (hostCases ?? api('/cases')).catch(() => ({ cases: [] })),
+    (hostScripts ?? api('/scripts')).catch(() => ({ scripts: [] })),
   ])
   requirements.value = reqs.requirements ?? []
   knowledge.value = (docs.documents ?? docs.data?.documents ?? []) as { filename: string; chunk_count: number }[]
@@ -199,8 +222,9 @@ async function loadAssets() {
 }
 
 async function loadRuns() {
-  const body = await api('/workflow/runs?limit=20').catch(() => ({ data: { runs: [] } }))
-  runs.value = body.data?.runs ?? []
+  const hostRuns = hostRead<any>('autotest.runs.list', { projectId, limit: 20 })
+  const body = await (hostRuns ?? api('/workflow/runs?limit=20')).catch(() => ({ data: { runs: [] } }))
+  runs.value = payloadOf<any>(body)?.runs ?? []
   if (!runId.value && runs.value.length) runId.value = runs.value[0].id
   if (runId.value) await loadStatus()
 }
@@ -210,8 +234,11 @@ async function loadStatus() {
     status.value = null
     return
   }
-  const body = await api(`/workflow/runs/${runId.value}/status`).catch(() => null)
-  status.value = body?.data ?? null
+  // Host read in the desktop shell (ADR 0413 step B); the route stays for the
+  // engine-served page.
+  const hostStatus = hostRead<any>('autotest.runs.status', { projectId, runId: runId.value })
+  const body = await (hostStatus ?? api(`/workflow/runs/${runId.value}/status`)).catch(() => null)
+  status.value = payloadOf<any>(body) ?? null
   if (status.value?.execution) {
     caseCount.value = caseCount.value || 0
   }
@@ -242,32 +269,33 @@ async function runStage(key: string) {
           method: 'POST',
           body: JSON.stringify(payload),
         }))
-      message.value = body.summary || '已入库'
+      message.value = summaryOf(body, '已入库')
     } else if (key === 'parse') {
       const body = await stageWrite('prd-parse', {
         requirement_ref: reference.value,
         module: '',
         run_id: runId.value || undefined,
       })
-      runId.value = body.data?.run_id || runId.value
-      message.value = body.summary || '解析完成'
+      runId.value = payloadOf<any>(body)?.run_id || runId.value
+      message.value = summaryOf(body, '解析完成')
     } else if (key === 'design') {
       const body = await stageWrite('case-design', { run_id: runId.value })
-      designGaps.value = body.data?.uncovered || []
-      performanceGaps.value = body.data?.stats?.performance_gaps || {}
+      const design = payloadOf<any>(body)
+      designGaps.value = design?.uncovered || []
+      performanceGaps.value = design?.stats?.performance_gaps || {}
       exceptionCoverage.value = {
-        byClass: body.data?.by_exception_class || {},
-        gaps: body.data?.exception_gaps || {},
+        byClass: design?.by_exception_class || {},
+        gaps: design?.exception_gaps || {},
       }
-      message.value = body.summary || '用例已生成'
+      message.value = summaryOf(body, '用例已生成')
     } else if (key === 'review') {
       const body = await stageWrite('case-review', { run_id: runId.value })
-      reviewCoverage.value = body.data?.exception_coverage || {}
-      message.value = body.summary || '评审完成'
+      reviewCoverage.value = payloadOf<any>(body)?.exception_coverage || {}
+      message.value = summaryOf(body, '评审完成')
     } else if (key === 'author') {
       const body = await stageWrite('script-author', { run_id: runId.value })
-      contractGap.value = body.data?.contract_missing_points || []
-      message.value = body.summary || '脚本已生成'
+      contractGap.value = payloadOf<any>(body)?.contract_missing_points || []
+      message.value = summaryOf(body, '脚本已生成')
     } else if (key === 'execute') {
       await hostWriteOr(
         'autotest.runs.execute',
@@ -282,8 +310,14 @@ async function runStage(key: string) {
       await waitForExecution()
       message.value = '执行完成'
     } else if (key === 'report') {
-      const body = await api(`/workflow/runs/${runId.value}/report`, { method: 'POST', body: '{}' })
-      message.value = body.summary || '报告已生成'
+      // Host write in the desktop shell (ADR 0413 step D); the route stays for
+      // the engine-served page.
+      const body = await hostWriteOr<any>(
+        'autotest.runs.report',
+        { projectId, runId: runId.value, body: {} },
+        () => api(`/workflow/runs/${runId.value}/report`, { method: 'POST', body: '{}' }),
+      )
+      message.value = summaryOf(body, '报告已生成')
     }
     await loadAssets()
     await loadStatus()
@@ -309,6 +343,13 @@ async function waitForExecution() {
 }
 
 async function loadPrompts() {
+  // No host read for prompts yet (only a save), and the shell answers 410 to
+  // `/api`, so the list stays empty there instead of firing a request that can
+  // only fail. The engine-served page keeps its route.
+  if (hasHostBridge()) {
+    promptRefs.value = []
+    return
+  }
   try {
     const body = await api('/workflow/prompts')
     promptRefs.value = (body.data?.prompts || []).map((item: { stage: string; ref: string }) => ({
@@ -323,6 +364,12 @@ async function loadPrompts() {
 async function loadContractGap() {
   // 进页面就把"缺被测件契约"的功能点摆出来：这是骨架补不上断言的真正原因，
   // 不该只有点过「执行」之后才看得到。
+  // Same as `loadPrompts`: there is no host read for the scaffold yet, so the
+  // shell shows "no gap list" rather than firing a request that ends in 410.
+  if (hasHostBridge()) {
+    contractGap.value = []
+    return
+  }
   try {
     const body = await api('/workflow/dut-contract/scaffold')
     contractGap.value = (body.data?.entries ?? []).map((item: { function_point: string }) => item.function_point)

@@ -14,6 +14,7 @@ import {
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { openChatFind } from "../../components/ChatFind";
+import { openWorkspaceFind } from "../../components/WorkspaceSearchDialog";
 import { installRendererApi } from "../../capture/renderer-api";
 import { api } from "../../lib/api";
 import { applyRendererPalette } from "../../lib/renderer-palette";
@@ -965,6 +966,7 @@ export function useAppShellRuntime() {
         return;
       }
       if (shortcut.id === "findInChat") return openChatFind(e);
+      if (shortcut.id === "findInWorkspace") return openWorkspaceFind(e);
       if (shortcut.id === "voiceToggle" || shortcut.id === "voiceCancel") {
         if (runLiveVoiceShortcut(shortcut.id)) e.preventDefault();
         return;

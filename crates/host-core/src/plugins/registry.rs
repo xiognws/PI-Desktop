@@ -312,7 +312,9 @@ impl PluginManager {
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent)?;
         }
-        fs::write(path, serde_json::to_string_pretty(&self.runtime)?)?;
+        // The plugin registry is the file the whole plugins page boots from:
+        // a half-written one costs every installed plugin, so stage and rename.
+        crate::atomic_json::write_atomic(&path, &serde_json::to_value(&self.runtime)?)?;
         Ok(())
     }
 

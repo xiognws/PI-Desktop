@@ -156,6 +156,16 @@ export const en = {
     saving: "Saving…",
     loading: "Loading…",
   },
+  /** The workspace-wide content search overlay (`Mod+F`). */
+  workspaceSearch: {
+    label: "Find in workspace",
+    placeholder: "Search text across this workspace",
+    empty: "No matching text",
+    hint: "Enter opens the file · Esc closes",
+    failed: "Search failed",
+    noSession: "Open a project or a conversation first — there is nothing to search yet",
+    truncated: "Showing the first matches only",
+  },
   window: {
     minimize: "Minimize",
     maximize: "Maximize",
@@ -1740,6 +1750,7 @@ sklm: {
       openSettings: "Open settings",
       openSearch: "Search",
       findInChat: "Find in conversation",
+      findInWorkspace: "Find in workspace",
       openCommandPalette: "Command palette",
       openPluginLauncher: "Plugin launcher",
       toggleSidebar: "Toggle sidebar",
@@ -3100,13 +3111,6 @@ importConfirm: "Imported extensions run inside the agent process with the same a
     moreActions: "More actions",
     tabInstalled: "Installed",
     tabMarket: "Marketplace",
-    autotestEntryTitle: "AutoTest workbench",
-    autotestEntryDescription:
-      "Run and inspect this repository's automated tests in their own window, with live progress, run history, and generated reports.",
-    autotestEntryOpen: "Open workbench",
-    autotestEntryOpening: "Opening…",
-    autotestEntryFailed:
-      "The AutoTest workbench did not open. Check the application logs and try again.",
     browseMarket: "Browse marketplace",
     checkUpdates: "Check for updates",
     applyAutoUpdates: "Apply automatic updates",

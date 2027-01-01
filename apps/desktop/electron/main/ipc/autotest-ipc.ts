@@ -92,6 +92,32 @@ export const AUTOTEST_HOST_WRITE_METHODS = new Set<string>([
   "autotest.plans.fire",
 ]);
 
+/**
+ * Host methods the workbench may reach for AutoTest's own knowledge base.
+ *
+ * A third keep-list, and a fixed scope. `knowledge.*` is a shared module with a
+ * `scope` parameter, so an exit that let the page choose one would hand external
+ * content the client's `pi.sqlite`: personal notes plus every client project's
+ * knowledge. This exit answers only the methods below and always sends
+ * `scope: "autotest"` with the project id the page named (ADR 0482), which
+ * resolves to that project's own `data.db` and to nothing else.
+ *
+ * The list is exactly what the pipeline and knowledge pages call — no more. A
+ * page that needs another method adds it here, deliberately.
+ */
+export const AUTOTEST_HOST_KNOWLEDGE_METHODS = new Set<string>([
+  "knowledge.documents.list",
+  "knowledge.documents.stats",
+  "knowledge.documents.importFromSpecs",
+  "knowledge.documents.uploadBatch",
+  "knowledge.documents.patch",
+  "knowledge.documents.chunks",
+  "knowledge.documents.delete",
+  "knowledge.documents.deleteBatch",
+  "knowledge.records.search",
+  "knowledge.recipe.locators",
+]);
+
 /** Whether either keep-list allows `method` through `autotestCall`. */
 export function isAutotestHostMethod(method: string): boolean {
   return AUTOTEST_HOST_READ_METHODS.has(method) || AUTOTEST_HOST_WRITE_METHODS.has(method);
@@ -268,6 +294,36 @@ export function registerAutotestIpc({
           ? (payload.params as Record<string, unknown>)
           : {};
       return host.call(method, params);
+    },
+  );
+
+  /**
+   * The workbench's knowledge exit (ADR 0482).
+   *
+   * Same host process, different surface: `knowledge.*` methods only, and the
+   * scope is written here instead of read from the page, so external content
+   * cannot reach the personal or client-project knowledge in `pi.sqlite`. The
+   * project id still has to name a real AutoTest project; host-core validates it
+   * as a single path segment before it can name a database.
+   */
+  registrar.handle(
+    IPC.invoke.autotestKnowledgeCall,
+    async (payload: { method?: unknown; params?: unknown }) => {
+      const method = typeof payload?.method === "string" ? payload.method : "";
+      if (!AUTOTEST_HOST_KNOWLEDGE_METHODS.has(method)) {
+        throw new Error(`[autotest] knowledge method refused: ${method}`);
+      }
+      const host = getHost();
+      if (!host) throw new Error("[autotest] host unavailable");
+      const incoming =
+        payload?.params && typeof payload.params === "object"
+          ? (payload.params as Record<string, unknown>)
+          : {};
+      const projectId = typeof incoming.projectId === "string" ? incoming.projectId : "";
+      if (!projectId) throw new Error("[autotest] knowledge needs a projectId");
+      // The page's own `scope` is dropped: AutoTest knowledge is never personal
+      // and never the client's project scope.
+      return host.call(method, { ...incoming, scope: "autotest", projectId });
     },
   );
 }

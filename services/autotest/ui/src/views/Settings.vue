@@ -16,7 +16,7 @@ const tabs = [
 // 以为改了就生效。现在这一页只显示真实存在、且真实生效的东西。
 
 const DEFAULT_FRAMEWORK_REPO_URL =
-  'ssh://gaia.changan.com.cn:30022/changan/changankeji/BSW/hardware_integration_test/autotest-frameworks.git'
+  'ssh://gaia.changan.com.cn:30022/changan/changankeji/BSW/hardware_integration_test/ComTestTool.git'
 const MERGE_HINT = '请在会话中让 Agent 合并后确认'
 
 type Tone = 'neutral' | 'accent' | 'success' | 'warn' | 'danger'
@@ -110,6 +110,8 @@ const saveError = ref('')
 
 type RepoOp = { busy: boolean; message: string; error: string; conflict: string }
 const syncOp = ref<RepoOp>({ busy: false, message: '', error: '', conflict: '' })
+type SyncProgress = { phase: string; percent: number | null; detail: string }
+const syncProgress = ref<SyncProgress>({ phase: '', percent: null, detail: '' })
 const pushOp = ref<RepoOp>({ busy: false, message: '', error: '', conflict: '' })
 const projectName = ref('')
 
@@ -178,6 +180,9 @@ async function refreshRepoState() {
 async function syncRepo() {
   if (syncOp.value.busy) return
   syncOp.value = { busy: true, message: '', error: '', conflict: '' }
+  syncProgress.value = { phase: '准备下载', percent: null, detail: '' }
+  const progressTimer = window.setInterval(() => { void pollSyncProgress() }, 800)
+  void pollSyncProgress()
   try {
     const res = await fetch('/api/framework/repo/sync', { method: 'POST' })
     let payload: unknown = null
@@ -202,7 +207,24 @@ async function syncRepo() {
   } catch (e) {
     syncOp.value.error = `同步失败：${(e as Error).message}`
   } finally {
+    window.clearInterval(progressTimer)
     syncOp.value.busy = false
+  }
+}
+
+// 首次克隆内网仓库要几分钟，轮询后端进度而不是只转圈。
+async function pollSyncProgress() {
+  try {
+    const res = await fetch('/api/framework/repo/progress')
+    if (!res.ok) return
+    const data = asObject(await res.json())
+    syncProgress.value = {
+      phase: typeof data.phase === 'string' ? data.phase : '',
+      percent: typeof data.percent === 'number' ? data.percent : null,
+      detail: typeof data.detail === 'string' ? data.detail : '',
+    }
+  } catch {
+    // 保留上一次已知进度
   }
 }
 
@@ -374,19 +396,26 @@ onMounted(loadRuntime)
           </div>
         </section>
 
-        <!-- 测试代码库：frameworks 仓库的下载/更新与提交推送 -->
+        <!-- 测试代码库：ComTestTool 代码库的下载/更新与提交推送 -->
         <section v-if="activeTab === 'system'" class="rounded-[12px] border border-line bg-surface">
           <div class="border-b border-line px-4 py-3">
             <h2 class="text-body font-medium text-fg">测试代码库</h2>
           </div>
 
-          <!-- 仓库缺失：醒目提示，但不禁用其它设置控件 -->
+          <!-- 仓库缺失：给出首次使用入口的三步引导，不禁用其它设置控件 -->
           <div
             v-if="runtime.frameworkRepoStatus === 'missing'"
-            class="m-4 flex items-center gap-2 rounded-[8px] border border-danger-line bg-danger-soft px-3 py-2 text-meta text-danger"
+            class="m-4 rounded-[8px] border border-danger-line bg-danger-soft px-3 py-2 text-meta text-danger"
           >
-            <AlertTriangle class="h-4 w-4 shrink-0" />
-            <span>请先下载测试代码库</span>
+            <p class="flex items-center gap-2 font-medium">
+              <AlertTriangle class="h-4 w-4 shrink-0" />
+              <span>测试代码库尚未下载</span>
+            </p>
+            <ol class="mt-2 list-decimal space-y-1 pl-5">
+              <li>在浏览器中打开内部 Gitea 并登录，确认能打开该仓库页面。</li>
+              <li>确认本机 git 凭据可用（SSH key 或 credential helper）；本应用不保存任何账号与密码。</li>
+              <li>回到本页点击下方「下载代码库」。</li>
+            </ol>
           </div>
 
           <dl class="divide-y divide-line-soft text-body">
@@ -416,7 +445,7 @@ onMounted(loadRuntime)
               type="text"
               class="mono mt-2 h-9 w-full rounded-[8px] border border-line-strong bg-surface px-2 text-meta text-fg"
             />
-            <p class="mt-2 text-meta text-muted-2">默认指向内部 Gitea 的 autotest-frameworks；修改后请点击「保存设置」。</p>
+            <p class="mt-2 text-meta text-muted-2">默认指向内部 Gitea 的 ComTestTool；修改后请点击「保存设置」。</p>
           </div>
 
           <!-- 下载/更新：本区块唯一主操作 -->
@@ -430,6 +459,19 @@ onMounted(loadRuntime)
               :title="syncOp.busy ? '处理中，请稍候' : undefined">
                 <Download class="h-4 w-4" :class="syncOp.busy ? 'animate-spin' : ''" /> 下载/更新代码库
               </button>
+            </div>
+            <div v-if="syncOp.busy" class="mt-2">
+              <div class="flex items-center justify-between gap-3 text-meta text-muted">
+                <span class="truncate">{{ syncProgress.detail || syncProgress.phase || '正在下载代码库…' }}</span>
+                <span class="mono shrink-0">{{ syncProgress.percent === null ? '' : `${syncProgress.percent}%` }}</span>
+              </div>
+              <div class="mt-1 h-1.5 overflow-hidden rounded-full bg-line-soft">
+                <div
+                  class="h-full rounded-full bg-accent transition-[width] duration-300 ease-out"
+                  :class="syncProgress.percent === null ? 'w-1/3 animate-pulse' : ''"
+                  :style="syncProgress.percent === null ? undefined : { width: `${syncProgress.percent}%` }"
+                />
+              </div>
             </div>
             <p v-if="syncOp.message" class="mono mt-2 break-all text-meta text-success">{{ syncOp.message }}</p>
             <p v-if="syncOp.error" class="mt-2 text-meta text-danger">{{ syncOp.error }}</p>
@@ -457,7 +499,7 @@ onMounted(loadRuntime)
                 <Upload class="h-4 w-4" /> 提交并推送
               </button>
             </div>
-            <p class="mt-2 text-meta text-muted-2">仅提交 target/&lt;项目显示名&gt;/；远端分叉时需在会话中合并后再推送。</p>
+            <p class="mt-2 text-meta text-muted-2">仅提交 target/&lt;项目显示名&gt;/；.cache 与 __pycache__ 不会上传。该目录就是本地写脚本的基础，可直接用编辑器修改后提交。远端分叉时需在会话中合并后再推送。</p>
             <p v-if="pushOp.message" class="mono mt-2 break-all text-meta text-success">{{ pushOp.message }}</p>
             <p v-if="pushOp.error" class="mt-2 text-meta text-danger">{{ pushOp.error }}</p>
             <p

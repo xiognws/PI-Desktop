@@ -1,10 +1,10 @@
 //! Framework repository integration (stage 1).
 //!
-//! The customer checkout lives at `<dataDir>/AutoTest`. It is downloaded on an
-//! explicit user action, holds generated scripts under `target/<display name>/`,
-//! and keeps all generated runtime data under `autotest-data/`. Only paths under
+//! The customer checkout lives at `<dataDir>/ComTestTool`. It is downloaded on an
+//! explicit user action and holds generated scripts under `target/<display
+//! name>/`; run-time data lives beside it, never inside it, so only paths under
 //! `target/` are ever staged — the runtime tree is never committed and never
-//! force-pushed.
+//! force-pushed. Layout migration lives in [`crate::api::repo_migrate`].
 
 use std::path::{Component, Path};
 use std::process::{Command, Output, Stdio};
@@ -17,6 +17,7 @@ use axum::Json;
 use chrono::Local;
 use serde_json::{json, Value};
 
+use crate::api::repo_progress;
 use crate::config::{Paths, DEFAULT_FRAMEWORK_REPO_URL};
 use crate::error::ApiError;
 use crate::state::AppState;
@@ -276,7 +277,10 @@ pub fn parse_divergence(text: &str) -> Option<(i64, i64)> {
     Some((ahead, behind))
 }
 
-fn run_git(cwd: Option<&Path>, args: &[&str]) -> std::io::Result<Output> {
+/// A git command carrying the environment every call needs. Streaming callers
+/// build on this too, so `GIT_TERMINAL_PROMPT` and `core.quotepath` cannot drift
+/// apart between the plain and the progress-reporting paths.
+fn git_command(cwd: Option<&Path>) -> Command {
     let mut command = Command::new("git");
     if let Some(dir) = cwd {
         command.current_dir(dir);
@@ -285,13 +289,15 @@ fn run_git(cwd: Option<&Path>, args: &[&str]) -> std::io::Result<Output> {
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("GIT_ASKPASS", "echo")
         // Git quotes non-ASCII paths by default, which turns a Chinese
-        // `target/<项目显示名>/test.py` into `"target/\346\265..."`. That quoted
+        // `target/<项目显示名>/test.py` into `"target/\346\265...`. That quoted
         // string then fails `git show` and every three-way side is empty.
         .arg("-c")
-        .arg("core.quotepath=false")
-        .args(args)
-        .stdin(Stdio::null())
-        .output()
+        .arg("core.quotepath=false");
+    command
+}
+
+fn run_git(cwd: Option<&Path>, args: &[&str]) -> std::io::Result<Output> {
+    git_command(cwd).args(args).stdin(Stdio::null()).output()
 }
 
 fn git_stdout(cwd: Option<&Path>, args: &[&str]) -> Option<String> {
@@ -416,6 +422,13 @@ fn push(repo: &Path) -> Result<(), RepoError> {
     Err(failure(&output))
 }
 
+/// `GET /api/framework/repo/progress` — how far the running clone or pull got.
+/// The settings page polls this while the sync request is still in flight, so a
+/// multi-minute clone shows a percentage instead of an indeterminate spinner.
+pub async fn progress(State(state): State<Arc<AppState>>) -> Json<Value> {
+    Json(repo_progress::snapshot(&state.repo_progress))
+}
+
 /// `POST /api/framework/repo/sync` — clone into an empty directory, otherwise
 /// `pull --ff-only`. The mutex in `AppState` serialises git operations so two
 /// button presses cannot interleave a clone and a pull.
@@ -427,6 +440,8 @@ pub async fn sync(State(state): State<Arc<AppState>>) -> Result<Json<Value>, Rep
     let paths = state.paths();
     let url = effective_url(&paths);
     let repo = paths.repo_dir.clone();
+    let progress = state.repo_progress.clone();
+    repo_progress::begin(&progress, "准备下载");
     let mut action: &str;
 
     if !repo.join(".git").exists() {
@@ -435,6 +450,7 @@ pub async fn sync(State(state): State<Arc<AppState>>) -> Result<Json<Value>, Rep
                 .map(|mut entries| entries.next().is_none())
                 .unwrap_or(false);
         if !empty {
+            repo_progress::fail(&progress, "目标目录非空");
             return Err(RepoError::structured(
                 StatusCode::CONFLICT,
                 "REPO_NOT_EMPTY",
@@ -449,14 +465,17 @@ pub async fn sync(State(state): State<Arc<AppState>>) -> Result<Json<Value>, Rep
             std::fs::create_dir_all(parent)?;
         }
         let target = repo.to_string_lossy().into_owned();
-        let output = run_git(None, &["clone", "--", &url, &target])?;
+        let mut command = git_command(None);
+        command.args(["clone", "--progress", "--", &url, &target]);
+        let output = repo_progress::run_streaming(&progress, command)?;
         if !output.status.success() {
+            repo_progress::fail(&progress, "克隆失败");
             return Err(failure(&output));
         }
         action = "cloned";
         // Migration is fail-soft: it never removes the original data, and a
         // failure only leaves the marker absent so the next sync retries.
-        match crate::api::repo::migrate_legacy_once(&paths) {
+        match crate::api::repo_migrate::migrate_legacy_once(&paths) {
             Ok(changes) => {
                 if !changes.is_empty() {
                     tracing::info!(changes = ?changes, "legacy autotest data migrated");
@@ -475,8 +494,11 @@ pub async fn sync(State(state): State<Arc<AppState>>) -> Result<Json<Value>, Rep
         // A locally created branch has no upstream configured. Pull explicitly
         // from the matching remote branch instead of relying on tracking info.
         let branch = current_branch(&repo)?;
-        let output = run_git(Some(&repo), &["pull", "--ff-only", "origin", &branch])?;
+        let mut command = git_command(Some(&repo));
+        command.args(["pull", "--progress", "--ff-only", "origin", &branch]);
+        let output = repo_progress::run_streaming(&progress, command)?;
         if !output.status.success() {
+            repo_progress::fail(&progress, "更新失败");
             let stderr = String::from_utf8_lossy(&output.stderr).to_string();
             if is_remote_moved(&stderr) {
                 let branch = current_branch(&repo)?;
@@ -490,6 +512,7 @@ pub async fn sync(State(state): State<Arc<AppState>>) -> Result<Json<Value>, Rep
         action = "pulled";
     }
 
+    repo_progress::finish(&progress);
     let info = inspect_repo(&repo);
     Ok(Json(json!({
         "ok": true,
@@ -550,7 +573,20 @@ pub async fn commit_push(
         ));
     }
 
-    let add = run_git(Some(&paths.repo_dir), &["add", "--", &rel])?;
+    // `.cache/` holds this machine's action cache and `__pycache__/` is
+    // interpreter output: both are run state, so they must never reach the
+    // remote, even if the repository carries no .gitignore for them.
+    let action_cache = format!(":(exclude){rel}/.cache/**");
+    let add = run_git(
+        Some(&paths.repo_dir),
+        &[
+            "add",
+            "--",
+            &rel,
+            &action_cache,
+            ":(exclude)**/__pycache__/**",
+        ],
+    )?;
     if !add.status.success() {
         return Err(failure(&add));
     }
@@ -690,139 +726,6 @@ pub async fn merge(
     })))
 }
 
-fn copy_dir(src: &Path, dst: &Path) -> std::io::Result<()> {
-    std::fs::create_dir_all(dst)?;
-    for entry in std::fs::read_dir(src)? {
-        let entry = entry?;
-        let kind = entry.file_type()?;
-        let target = dst.join(entry.file_name());
-        if kind.is_dir() {
-            copy_dir(&entry.path(), &target)?;
-        } else if kind.is_file() {
-            std::fs::copy(entry.path(), &target)?;
-        }
-    }
-    Ok(())
-}
-
-/// Point each migrated script row at the generated file in the checkout's
-/// `target/<display name>/`, copying the file there when it is not already
-/// present. The original project directory is left untouched so a failed
-/// migration can always be retried.
-fn remap_script_paths(project_dir: &Path, fallback_name: &str, repo: &Path) -> Result<(), String> {
-    let db_path = project_dir.join("data.db");
-    if !db_path.is_file() {
-        return Ok(());
-    }
-    let display = std::fs::read_to_string(project_dir.join("project.json"))
-        .ok()
-        .and_then(|text| serde_json::from_str::<Value>(&text).ok())
-        .and_then(|config| {
-            config
-                .get("name")
-                .and_then(Value::as_str)
-                .filter(|name| !name.trim().is_empty())
-                .map(str::to_string)
-        })
-        .unwrap_or_else(|| fallback_name.to_string());
-    let display = validate_project_name(&display).unwrap_or_else(|_| fallback_name.to_string());
-    let target_dir = repo.join("target").join(display);
-
-    let conn = rusqlite::Connection::open(&db_path).map_err(|error| error.to_string())?;
-    let rows: Vec<(String, String, String)> = conn
-        .prepare("SELECT id, name, filepath FROM scripts WHERE filepath IS NOT NULL")
-        .map_err(|error| error.to_string())?
-        .query_map([], |row| {
-            Ok((
-                row.get::<_, String>(0)?,
-                row.get::<_, String>(1)?,
-                row.get::<_, String>(2)?,
-            ))
-        })
-        .map_err(|error| error.to_string())?
-        .filter_map(Result::ok)
-        .collect();
-    for (id, name, filepath) in rows {
-        let file_name = Path::new(&filepath)
-            .file_name()
-            .map(|part| part.to_string_lossy().into_owned())
-            .unwrap_or(name);
-        let destination = target_dir.join(file_name);
-        if !destination.exists() {
-            if let Some(parent) = destination.parent() {
-                std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
-            }
-            let _ = std::fs::copy(Path::new(&filepath), &destination);
-        }
-        conn.execute(
-            "UPDATE scripts SET filepath = ?1 WHERE id = ?2",
-            rusqlite::params![destination.to_string_lossy(), id],
-        )
-        .map_err(|error| error.to_string())?;
-    }
-    Ok(())
-}
-
-/// One-time, non-destructive migration of the pre-checkout layout into
-/// `<repo>/autotest-data/`. Existing targets are never overwritten; a failed
-/// copy leaves the original in place and keeps the marker absent so the next
-/// sync retries.
-pub fn migrate_legacy_once(paths: &Paths) -> Result<Vec<String>, String> {
-    let data_root = paths.repo_dir.join("autotest-data");
-    let marker = data_root.join(".migrated");
-    if marker.exists() {
-        return Ok(Vec::new());
-    }
-    std::fs::create_dir_all(&data_root).map_err(|error| error.to_string())?;
-    let mut changes = Vec::new();
-    let mut failed = false;
-
-    if paths.legacy_platform_db.is_file() && !paths.target_platform_db.is_file() {
-        if let Some(parent) = paths.target_platform_db.parent() {
-            if let Err(error) = std::fs::create_dir_all(parent) {
-                tracing::warn!(%error, "could not create migrated database directory");
-                failed = true;
-            }
-        }
-        match std::fs::copy(&paths.legacy_platform_db, &paths.target_platform_db) {
-            Ok(_) => changes.push("platform.db".to_string()),
-            Err(error) => {
-                tracing::warn!(%error, "platform.db migration failed; original kept");
-                failed = true;
-            }
-        }
-    }
-
-    if let Ok(entries) = std::fs::read_dir(&paths.legacy_workspace) {
-        for entry in entries.flatten() {
-            let source = entry.path();
-            let name = entry.file_name().to_string_lossy().into_owned();
-            let destination = paths.target_workspace.join(&name);
-            if destination.exists() {
-                continue;
-            }
-            match copy_dir(&source, &destination) {
-                Ok(()) => {
-                    changes.push(format!("projects/{name}"));
-                    if let Err(error) = remap_script_paths(&destination, &name, &paths.repo_dir) {
-                        tracing::warn!(%error, project = %name, "script path remap failed");
-                        failed = true;
-                    }
-                }
-                Err(error) => {
-                    tracing::warn!(%error, project = %name, "project migration failed; original kept");
-                    failed = true;
-                }
-            }
-        }
-    }
-
-    if !failed {
-        let _ = std::fs::write(&marker, "migrated\n");
-    }
-    Ok(changes)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -902,73 +805,6 @@ mod tests {
         std::fs::write(root.join("README.txt"), "not a git checkout").unwrap();
         let info = inspect_repo(&root);
         assert_eq!(info.status, RepoStatus::Error);
-        let _ = std::fs::remove_dir_all(&root);
-    }
-
-    #[test]
-    fn migration_keeps_originals_and_redirects_script_paths() {
-        let root = std::env::temp_dir().join(format!("pi-repo-migrate-{}", uuid::Uuid::new_v4()));
-        let repo = root.join("AutoTest");
-        let legacy_projects = root.join("autotest").join("workspace").join("projects");
-        let legacy_db = root.join("autotest").join("platform.db");
-        std::fs::create_dir_all(&legacy_projects).unwrap();
-        std::fs::create_dir_all(repo.join(".git")).unwrap();
-        std::fs::write(&legacy_db, b"legacy platform db").unwrap();
-
-        let project = legacy_projects.join("proj_1");
-        std::fs::create_dir_all(project.join("scripts")).unwrap();
-        std::fs::write(project.join("project.json"), r#"{"name":"电池包"}"#).unwrap();
-        let script = project.join("scripts").join("case_1.py");
-        std::fs::write(&script, b"def test_x(): pass\n").unwrap();
-        let conn = rusqlite::Connection::open(project.join("data.db")).unwrap();
-        let insert = format!(
-            "CREATE TABLE scripts (id TEXT, name TEXT, filepath TEXT); \
-             INSERT INTO scripts VALUES ('s1','case_1.py','{}');",
-            script.to_string_lossy()
-        );
-        conn.execute_batch(&insert).unwrap();
-        drop(conn);
-
-        let paths = Paths {
-            workspace: legacy_projects.clone(),
-            platform_db: legacy_db.clone(),
-            settings_file: root.join("settings.json"),
-            service_root: root.clone(),
-            port: 0,
-            repo_dir: repo.clone(),
-            data_dir: root.clone(),
-            target_workspace: repo.join("autotest-data").join("projects"),
-            target_platform_db: repo.join("autotest-data").join("platform.db"),
-            legacy_workspace: legacy_projects.clone(),
-            legacy_platform_db: legacy_db.clone(),
-            repo_ready: true,
-        };
-
-        let changes = migrate_legacy_once(&paths).unwrap();
-        assert!(changes.iter().any(|item| item == "platform.db"));
-        assert!(paths.target_platform_db.is_file());
-        assert!(legacy_db.is_file(), "original platform.db must be kept");
-        assert!(paths.target_workspace.join("proj_1").is_dir());
-
-        let conn =
-            rusqlite::Connection::open(paths.target_workspace.join("proj_1").join("data.db"))
-                .unwrap();
-        let filepath: String = conn
-            .query_row("SELECT filepath FROM scripts WHERE id='s1'", [], |row| {
-                row.get(0)
-            })
-            .unwrap();
-        let expected = repo.join("target").join("电池包").join("case_1.py");
-        assert_eq!(filepath, expected.to_string_lossy());
-        assert!(expected.is_file());
-        drop(conn);
-
-        // A second run must not overwrite an existing target.
-        let sentinel = paths.target_workspace.join("proj_1").join("KEEP.txt");
-        std::fs::write(&sentinel, b"user data").unwrap();
-        let _ = std::fs::remove_file(repo.join("autotest-data").join(".migrated"));
-        migrate_legacy_once(&paths).unwrap();
-        assert_eq!(std::fs::read_to_string(&sentinel).unwrap(), "user data");
         let _ = std::fs::remove_dir_all(&root);
     }
 

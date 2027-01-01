@@ -23,6 +23,7 @@ import { StartupRecovery } from "../../components/StartupRecovery";
 import { ToastHost } from "../../components/Toast";
 import { cx, TooltipButton } from "../../components/ui";
 import { WindowControls } from "../../components/WindowControls";
+import { WorkspaceSearchDialog } from "../../components/WorkspaceSearchDialog";
 import { useCopyTex } from "../../hooks/use-copy-tex";
 import { api } from "../../lib/api";
 import { workPanelLayout } from "../../lib/work-panel-resize";
@@ -111,6 +112,29 @@ export function AppShell() {
     requestedWorkPanelWidth,
     commitWidth,
   } = useAppShellRuntime();
+  // The workspace search overlay is owned here rather than in the store: it is
+  // one component with no reader outside this shell, and the shortcut reaches
+  // it through a window event instead of widening the app state.
+  const [workspaceSearchOpen, setWorkspaceSearchOpen] = useState(false);
+  useEffect(() => {
+    const open = () => setWorkspaceSearchOpen(true);
+    window.addEventListener("find-in-workspace", open);
+    return () => window.removeEventListener("find-in-workspace", open);
+  }, []);
+  // The plugin launcher is its own window, so nothing else in this renderer
+  // knows it is covering the main window. The Autotest workbench is a native
+  // view that paints above renderer content: it detaches while the launcher is
+  // up and comes back when the panel closes.
+  const [launcherOpen, setLauncherOpen] = useState(false);
+  useEffect(() => {
+    const offShown = api.onPluginLauncherShown(() => setLauncherOpen(true));
+    const offHidden = api.onPluginLauncherHidden(() => setLauncherOpen(false));
+    return () => {
+      offShown();
+      offHidden();
+    };
+  }, []);
+
   const pluginViewRef = useAppStore((s) => s.pluginViewRef);
   const [toastAnchor, setToastAnchor] = useState<HTMLElement | null>(null);
   useCopyTex();
@@ -296,7 +320,7 @@ export function AppShell() {
                   </div>
                 ) : page === "autotest" ? (
                   <div className="route-surface route-page">
-                    <AutotestPage overlaysOpen={searchOpen} />
+                    <AutotestPage overlaysOpen={searchOpen || launcherOpen} />
                   </div>
                 ) : page === "knowledge" ? (
                   <div className="route-surface route-page">
@@ -366,6 +390,10 @@ export function AppShell() {
         </div>
         <AppOverlayHost active={ready} />
         <SearchDialog open={searchOpen} onClose={() => setSearchOpen(false)} />
+        <WorkspaceSearchDialog
+          open={workspaceSearchOpen}
+          onClose={() => setWorkspaceSearchOpen(false)}
+        />
         <ToastHost anchorElement={toastAnchor} />
         <ResumeBanner />
         <LiveVoiceStatusHost />

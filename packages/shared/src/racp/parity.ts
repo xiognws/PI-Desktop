@@ -316,13 +316,15 @@ export const CLIENT_CHANNELS = [
   "modesSkillsOpen", "notificationShowNative", "notificationSetViewingSession", "pluginSessionActive",
   "pluginComposerSuggestionResult", "projectOpenFolder", "projectGet", "projectSet", "projectClear",
   "sessionOpenScratchPath", "skillReveal", "subagentReveal", "updatesOpenReleases",
-  "voiceStart", "voiceStop", "voiceCancel", "voiceGetState", "voiceGetDevices", "voiceCheckPermission",
+  "projectSearch", "voiceStart", "voiceStop", "voiceCancel", "voiceGetState", "voiceGetDevices",
+  "voiceCheckPermission",
   "voiceRequestPermission", "workspaceReviewOpenFile", "worktreeReveal", "composerReferenceResult",
   // Desktop-only surfaces: host-core IPC and the autotest harness never join
   // the RACP wire protocol, so each client serves them on its own platform.
   "composerReadClipboardDirectories", "sessionGetScratchPath",
   "appGetFeatures", "appHardwareAccelerationGet", "appHardwareAccelerationSet", "autotestCall",
-  "autotestInsertContext", "autotestWorkbenchAttach", "autotestWorkbenchBounds", "autotestWorkbenchDetach",
+  "autotestInsertContext", "autotestKnowledgeCall", "autotestWorkbenchAttach", "autotestWorkbenchBounds",
+  "autotestWorkbenchDetach",
   "autotestWorkbenchFetch", "autotestWorkbenchLocation", "autotestWorkbenchNavigate",
   "autotestWorkbenchOpenWindow", "autotestWorkbenchRestart", "autotestWorkbenchStatus",
   "gitBranches", "gitCheckout", "gitCommit", "gitStatus", "inAppProvidersCredits", "inAppProvidersList",
@@ -394,7 +396,8 @@ export const LIVE_EVENT_CHANNELS = [
 
 /** Meaningful only to the Desktop shell or the local renderer. */
 export const LOCAL_EVENT_CHANNELS = [
-  "pluginViewLayout", "composerReference", "pluginLauncherShown", "pluginViewReveal", "pluginComposerSuggestion",
+  "pluginViewLayout", "composerReference", "pluginLauncherShown", "pluginLauncherHidden",
+  "pluginViewReveal", "pluginComposerSuggestion",
   "windowMaximized", "windowFullScreen", "windowWorkPanelResize", "lifecycleDialogRequest", "lifecycleDialogDismiss",
   "menuCommand", "traySessionActivated", "notificationActivated", "notificationSound", "voiceStateChanged",
   "liveVoiceWidgetState", "liveVoiceWidgetAction",

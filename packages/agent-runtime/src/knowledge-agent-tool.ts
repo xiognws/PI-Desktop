@@ -120,7 +120,15 @@ export async function resolveProjectId(
   if (!target) {
     return undefined;
   }
-  const listed = await host.call<ProjectListPayload>("projects.list", {});
+  let listed: ProjectListPayload | undefined;
+  try {
+    listed = await host.call<ProjectListPayload>("projects.list", {});
+  } catch {
+    // Best effort: the project id only widens scope resolution. Hosts with a
+    // reduced RPC surface reject the lookup, and that must not take the whole
+    // tool down — the same tolerance host-ports applies to withSessionProjectIds.
+    return undefined;
+  }
   const match = (listed?.projects ?? []).find(
     (project) =>
       typeof project.path === "string" &&

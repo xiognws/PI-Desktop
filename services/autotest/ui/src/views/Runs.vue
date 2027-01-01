@@ -11,7 +11,7 @@ import { announce } from '@/composables/useAnnounce'
 import { useTablePrefs } from '@/composables/useTablePrefs'
 import { useListQuery } from '@/composables/useListQuery'
 import { useFeedbackRef } from '@/composables/useFeedbackRef'
-import { hostRead, hostWriteOr } from '@/lib/host'
+import { hostRead, hostWrite, hostWriteOr } from '@/lib/host'
 import { RUN_STATUS, RUN_STEP_STATUS, styleOf } from '@/lib/status'
 import { batchOutcomeSummary } from '@/lib/batchOutcome'
 import { toast } from '@/composables/useToast'
@@ -245,14 +245,23 @@ async function executeRunCore(runId: string): Promise<string> {
 
 /** 为一个运行生成报告；返回摘要，失败往上抛。 */
 async function generateReportCore(runId: string): Promise<string> {
-  const res = await fetch(`/api/projects/${projectId}/workflow/runs/${runId}/report`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({}),
-  })
-  const body = await res.json().catch(() => ({}))
-  if (!res.ok || body?.ok === false) {
-    throw new Error(body?.summary || body?.detail || `HTTP ${res.status}`)
+  // Host-first, like `refreshDetail` below: the shell answers `/api/...` with
+  // 410 on purpose, so over `/api` this button could never report anything.
+  const hostReport = hostWrite<any>('autotest.runs.report', { projectId, runId, body: {} })
+  let body: any
+  if (hostReport) {
+    body = await hostReport
+  } else {
+    const res = await fetch(`/api/projects/${projectId}/workflow/runs/${runId}/report`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({}),
+    })
+    body = await res.json().catch(() => ({}))
+    if (!res.ok) throw new Error(body?.summary || body?.detail || `HTTP ${res.status}`)
+  }
+  if (body?.ok === false) {
+    throw new Error(body?.summary || body?.detail || '生成报告失败')
   }
   return body?.summary || '报告已生成'
 }

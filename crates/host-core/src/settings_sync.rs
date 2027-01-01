@@ -12,6 +12,7 @@
 //! belongs to a write made before that window existed — the window's own boot
 //! read the same stored settings — so it is not replayed.
 
+use std::collections::HashMap;
 use std::time::Duration;
 
 use serde_json::{json, Value};
@@ -28,11 +29,61 @@ pub const SYNC_KEY: &str = "settings.sync";
 /// How often a host process looks for a write made by another one.
 const POLL_INTERVAL: Duration = Duration::from_millis(300);
 
+/// How long an identical patch to the same database folds into the previous
+/// write.
+///
+/// Settings UIs re-submit the value already stored more often than it looks: a
+/// switch re-renders, a save button always saves. Every such write bumps `rev`,
+/// and every other window then announces a change that changes nothing. Folding
+/// repeats inside a short window removes that class of no-op broadcast without
+/// ever delaying a real edit — a different value is written immediately.
+const COALESCE_WINDOW: Duration = Duration::from_millis(50);
+
+/// The last patch written, per database instance.
+///
+/// Keyed by the database address so two open directories — a second
+/// installation, a test fixture running in parallel — never fold each other's
+/// writes. Entries older than [`COALESCE_WINDOW`] are dropped on every
+/// insertion, so the map never grows past the number of live databases.
+static LAST_PATCH: std::sync::Mutex<Option<HashMap<usize, (String, std::time::Instant)>>> =
+    std::sync::Mutex::new(None);
+
 /// Record this host's settings patch for the other windows in the directory.
 ///
 /// A failure here is not a settings failure: the write itself already landed,
 /// and a window that cannot publish still applies its own change locally.
+///
+/// An identical patch (same database, same payload) inside
+/// [`COALESCE_WINDOW`] is skipped. Call [`record_uncoalesced`] when the write
+/// must happen regardless — on shutdown, or from a test that depends on it.
 pub fn record(db: &Database, patch: &Value) -> anyhow::Result<()> {
+    let signature = patch.to_string();
+    let identity = db as *const Database as usize;
+    let folded = match LAST_PATCH.lock() {
+        Ok(mut guard) => {
+            let last = guard.get_or_insert_with(HashMap::new);
+            last.retain(|_, (_, at)| at.elapsed() < COALESCE_WINDOW);
+            let repeated = last.get(&identity).is_some_and(|(previous, at)| {
+                *previous == signature && at.elapsed() < COALESCE_WINDOW
+            });
+            if !repeated {
+                last.insert(identity, (signature, std::time::Instant::now()));
+            }
+            repeated
+        }
+        // A poisoned lock means another thread panicked mid-record; writing
+        // this patch is always safe, so do not swallow the caller's write.
+        Err(_) => false,
+    };
+    if folded {
+        return Ok(());
+    }
+    record_uncoalesced(db, patch)
+}
+
+/// Record a patch even when it repeats the previous one. This is the write the
+/// coalescer in [`record`] wraps.
+pub fn record_uncoalesced(db: &Database, patch: &Value) -> anyhow::Result<()> {
     let row = json!({
         "rev": now_ms(),
         "pid": std::process::id(),
@@ -121,6 +172,44 @@ mod tests {
         assert!(revision(&row) > 0);
     }
 
+    #[test]
+    fn identical_patch_inside_the_window_is_folded() {
+        // Each test uses its own payload: the coalescer is keyed by payload, so
+        // a shared key would make these tests order-dependent.
+        let dir = tempfile::tempdir().expect("temp dir");
+        let db = Database::open(&dir.path().join("fold.sqlite")).expect("open");
+        record(&db, &json!({ "fold": 1 })).expect("first");
+        let first = revision(&read(&db).expect("row"));
+        std::thread::sleep(Duration::from_millis(3));
+        record(&db, &json!({ "fold": 1 })).expect("second");
+        assert_eq!(
+            revision(&read(&db).expect("row")),
+            first,
+            "a repeated patch must not bump the revision"
+        );
+    }
+
+    #[test]
+    fn a_different_patch_is_written_immediately() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let db = Database::open(&dir.path().join("distinct.sqlite")).expect("open");
+        record(&db, &json!({ "distinct": 1 })).expect("first");
+        let first = revision(&read(&db).expect("row"));
+        std::thread::sleep(Duration::from_millis(3));
+        record(&db, &json!({ "distinct": 2 })).expect("second");
+        assert!(revision(&read(&db).expect("row")) > first);
+    }
+
+    #[test]
+    fn record_uncoalesced_always_writes() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let db = Database::open(&dir.path().join("forced.sqlite")).expect("open");
+        record_uncoalesced(&db, &json!({ "forced": true })).expect("first");
+        let first = revision(&read(&db).expect("row"));
+        std::thread::sleep(Duration::from_millis(3));
+        record_uncoalesced(&db, &json!({ "forced": true })).expect("second");
+        assert!(revision(&read(&db).expect("row")) > first);
+    }
     #[tokio::test]
     async fn watcher_announces_another_hosts_patch_once() {
         let current = cell(json!({ "rev": 1, "pid": 1, "patch": { "theme": "dark" } }));

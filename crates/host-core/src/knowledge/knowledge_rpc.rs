@@ -38,27 +38,44 @@ const MAX_BATCH_FILES: usize = 50;
 
 /// Open the connection a scope's rows live in, and return its scope key.
 ///
-/// Both scopes share the host's single database; the key that separates them is
-/// returned alongside the connection so no caller can pair one scope's rows
-/// with the other's filter.
+/// Personal and project scopes share the host's single database and are
+/// separated by the `project_id` column, so the key is returned alongside the
+/// connection and no caller can pair one scope's rows with the other's filter.
+/// The `autotest` scope runs this same knowledge implementation against a
+/// different database: the AutoTest project's own `data.db` (ADR 0482).
 fn open_conn(
     data_dir: &Path,
     scope: &str,
     project_id: Option<&str>,
 ) -> ApiResult<(Connection, String)> {
-    // Every scope lives in the host's single database. The knowledge tables
-    // are keyed by `project_id`, so a scope is just the value written into
-    // that column: personal knowledge uses a reserved key, and a project
-    // scope uses its own id. No per-project database file is involved.
-    let path = crate::db::database_file_path(data_dir);
-    let scope_id = match scope {
-        "personal" => PERSONAL_PROJECT_ID.to_string(),
-        "project" => project_id
-            .map(str::trim)
-            .filter(|id| !id.is_empty())
-            .ok_or_else(|| ApiError::bad_request("projectId required for project scope"))?
-            .to_string(),
-        other => return Err(ApiError::bad_request(format!("unknown scope: {other}"))),
+    let (path, scope_id) = match scope {
+        // The tables an AutoTest project already carries are the ones
+        // `ensure_knowledge_tables` creates, so the scope is a database choice,
+        // not a second implementation. Nothing AutoTest imports can reach the
+        // client's `pi.sqlite` this way.
+        "autotest" => {
+            let id = autotest_project_id(project_id)?;
+            let dir = autotest_project_dir(data_dir, &id);
+            if !dir.is_dir() {
+                return Err(ApiError::not_found(format!(
+                    "autotest project not found: {}",
+                    dir.display()
+                )));
+            }
+            (dir.join("data.db"), id)
+        }
+        _ => {
+            let scope_id = match scope {
+                "personal" => PERSONAL_PROJECT_ID.to_string(),
+                "project" => project_id
+                    .map(str::trim)
+                    .filter(|id| !id.is_empty())
+                    .ok_or_else(|| ApiError::bad_request("projectId required for project scope"))?
+                    .to_string(),
+                other => return Err(ApiError::bad_request(format!("unknown scope: {other}"))),
+            };
+            (crate::db::database_file_path(data_dir), scope_id)
+        }
     };
     if !path.exists() {
         return Err(ApiError::not_found(format!(
@@ -71,6 +88,25 @@ fn open_conn(
     let _ = conn.execute_batch("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;");
     super::store::ensure_knowledge_tables(&conn)?;
     Ok((conn, scope_id))
+}
+
+/// The `projectId` of an `autotest` scope request, as a plain path segment.
+fn autotest_project_id(project_id: Option<&str>) -> ApiResult<String> {
+    let id = project_id
+        .map(str::trim)
+        .filter(|id| !id.is_empty())
+        .ok_or_else(|| ApiError::bad_request("projectId required for autotest scope"))?;
+    if id.contains(['/', '\\']) || id == "." || id == ".." {
+        return Err(ApiError::bad_request(
+            "projectId must be a plain project id",
+        ));
+    }
+    Ok(id.to_string())
+}
+
+/// The AutoTest project directory an `autotest` scope reads and writes.
+fn autotest_project_dir(data_dir: &Path, id: &str) -> PathBuf {
+    crate::autotest::paths::projects_dir(data_dir).join(id)
 }
 
 fn scope_of(params: &Value) -> ApiResult<String> {
@@ -93,6 +129,15 @@ fn int_param(params: &Value, key: &str, default: i64) -> i64 {
 /// scope or for an id that is not a plain path segment). Knowledge imports and
 /// deletes keep originals under `<project>/knowledge/<doc_id>/`.
 fn project_dir_of(data_dir: &Path, params: &Value) -> Option<PathBuf> {
+    // AutoTest knowledge keeps its documents beside the project it serves, so
+    // the originals a project imported travel with that project.
+    if scope_of(params).ok().as_deref() == Some("autotest") {
+        let id = str_param(params, "projectId").trim();
+        if id.is_empty() || id.contains(['/', '\\']) || id == "." || id == ".." {
+            return None;
+        }
+        return Some(autotest_project_dir(data_dir, id));
+    }
     // Knowledge attachments live beside the database, keyed by project id, so
     // an import and its original file travel with the install data.
     let id = str_param(params, "projectId").trim();
@@ -377,6 +422,19 @@ pub(crate) async fn handle(
                 }
             }
             Ok(json!({ "ok": true, "data": { "documents": docs, "total": docs.len() } }))
+        }
+        "knowledge.documents.chunks" => {
+            // What one document was split into. The page shows an excerpt per
+            // chunk, so the read stays bounded by `limit` instead of returning
+            // a whole PDF's worth of text.
+            let doc_id = str_param(&params, "docId").to_string();
+            if doc_id.is_empty() {
+                return Err(ApiError::bad_request("docId is required").into());
+            }
+            let limit = params.get("limit").and_then(Value::as_i64).unwrap_or(50);
+            let offset = params.get("offset").and_then(Value::as_i64).unwrap_or(0);
+            let data = store::list_document_chunks(&conn, &scope_id, &doc_id, limit, offset)?;
+            Ok(json!({ "ok": true, "data": data }))
         }
         "knowledge.documents.importText" => {
             let data = import_text(&conn, &scope_id, &params)?;
@@ -844,6 +902,89 @@ mod tests {
         assert!(open_conn(root, "project", None).is_err());
         assert!(open_conn(root, "personal", None).is_err(), "no main db yet");
         assert!(open_conn(root, "bogus", None).is_err());
+    }
+
+    #[test]
+    fn autotest_scope_opens_the_projects_database_and_nothing_else() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        // The scope names a database that has to exist, and its id is a path
+        // segment, never a way out of the projects root.
+        assert!(open_conn(root, "autotest", None).is_err());
+        assert!(open_conn(root, "autotest", Some("proj_missing")).is_err());
+        assert!(open_conn(root, "autotest", Some("../escape")).is_err());
+
+        let project = crate::autotest::paths::projects_dir(root).join("proj_a1");
+        std::fs::create_dir_all(&project).unwrap();
+        // A project the engine created already carries its database.
+        Connection::open(project.join("data.db")).expect("project database");
+        let (conn, scope_id) =
+            open_conn(root, "autotest", Some("proj_a1")).expect("autotest scope");
+        assert_eq!(scope_id, "proj_a1");
+        assert!(project.join("data.db").exists());
+        let docs: i64 = conn
+            .query_row("SELECT COUNT(*) FROM knowledge_docs", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(docs, 0);
+        drop(conn);
+        assert!(
+            !crate::db::database_file_path(root).exists(),
+            "the client database must stay untouched"
+        );
+    }
+
+    #[tokio::test]
+    async fn autotest_scope_keeps_knowledge_in_the_projects_database() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().to_path_buf();
+        let project = crate::autotest::paths::projects_dir(&root).join("proj_kb");
+        std::fs::create_dir_all(&project).unwrap();
+        Connection::open(project.join("data.db")).expect("project database");
+        let state = Arc::new(Mutex::new(
+            crate::state::AppState::open(&root).expect("app state"),
+        ));
+
+        let saved = handle(
+            Arc::clone(&state),
+            "knowledge.records.save",
+            json!({
+                "scope": "autotest",
+                "projectId": "proj_kb",
+                "recordType": "spec",
+                "title": "过压保护阈值",
+                "content": "过压保护在 0x22 寄存器配置，阈值 18V",
+                "module": "power",
+                "tags": "power",
+                "sourceRef": "proj_kb/specs/temp-control.md#1",
+            }),
+        )
+        .await
+        .expect("records.save");
+        assert_eq!(saved["ok"], json!(true));
+
+        let found = handle(
+            Arc::clone(&state),
+            "knowledge.records.search",
+            json!({ "scope": "autotest", "projectId": "proj_kb", "q": "过压保护", "limit": 20 }),
+        )
+        .await
+        .expect("records.search");
+        assert!(found["data"]["total"].as_u64().unwrap() >= 1);
+
+        let project_conn = Connection::open(project.join("data.db")).unwrap();
+        let in_project: i64 = project_conn
+            .query_row("SELECT COUNT(*) FROM knowledge_records", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert!(in_project >= 1, "the record lives in the project database");
+        let client_conn = Connection::open(crate::db::database_file_path(&root)).unwrap();
+        let in_client: i64 = client_conn
+            .query_row("SELECT COUNT(*) FROM knowledge_records", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(in_client, 0, "nothing leaked into the client database");
     }
 
     #[tokio::test]

@@ -7,6 +7,7 @@ use std::time::Instant;
 
 use serde_json::Value;
 
+use crate::api::repo_progress::SharedRepoProgress;
 use crate::config::Paths;
 use crate::exec::CancelFlag;
 
@@ -19,6 +20,10 @@ pub struct AppState {
     pub pending_framework_repo_url: Mutex<String>,
     /// Serialises clone / pull / commit / push so two requests cannot race.
     pub git_lock: Mutex<()>,
+    /// Progress of the clone or pull holding `git_lock`. A first clone takes
+    /// minutes on the internal network, so the settings page polls this instead
+    /// of showing an indeterminate spinner.
+    pub repo_progress: SharedRepoProgress,
     pub env_cache: Mutex<HashMap<String, (Instant, Value)>>,
     /// `"<project_id>:<execution_id>"` → the flag the runner polls. Execution ids
     /// are per project database, so the key needs both halves.
@@ -39,6 +44,7 @@ impl AppState {
             pending_workspace: Mutex::new(pending),
             pending_framework_repo_url: Mutex::new(pending_url),
             git_lock: Mutex::new(()),
+            repo_progress: crate::api::repo_progress::new_shared(),
             env_cache: Mutex::new(HashMap::new()),
             runs: Mutex::new(HashMap::new()),
             held_resources: Mutex::new(HashMap::new()),

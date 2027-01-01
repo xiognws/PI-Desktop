@@ -1,4 +1,5 @@
 import type { AppFeatures, LanAdminAction, LanAdminView, LanCatalogChangedEvent, ReviewContextLines, ReviewContextResult, ReviewTurnsPage, ReviewChangesPage } from "@pi-desktop/shared";
+import type { ProjectSearchRequest, ProjectSearchResult } from "@pi-desktop/shared";
 type ClipboardDirectoryPaste = {
   items: Array<{ kind: "directory"; path: string; name: string } | { kind: "file"; name: string }>;
   token: string | null;
@@ -2032,6 +2033,13 @@ export const api = {
   gitBranches: (sessionId: string) => invoke<GitBranchList>(IPC.invoke.gitBranches, { sessionId }),
   gitCheckout: (input: GitCheckoutRequest) => invoke<GitCheckoutResult>(IPC.invoke.gitCheckout, input),
   workspaceDiff: (sessionId?: string) => invoke<WorkspaceDiff>(IPC.invoke.workspaceDiff, { ...(sessionId ? { sessionId } : {}) }),
+  /**
+   * Content search: matching lines inside the session's workspace, with the
+   * context around each hit. `fsSearch` matches file names only, so this is
+   * what the composer's "search in files" path calls.
+   */
+  projectSearch: (input: ProjectSearchRequest) =>
+    invoke<ProjectSearchResult>(IPC.invoke.projectSearch, input),
   workspaceReviewTurns: (input: { sessionId: string; before?: number; limit?: number }) =>
     invoke<ReviewTurnsPage>(IPC.invoke.workspaceReviewTurns, input),
   workspaceReviewChanges: (input: { sessionId: string; turnId?: string; snapshotId?: string; offset?: number; limit?: number }) =>
@@ -2520,6 +2528,10 @@ export const api = {
   onPluginLauncherShown: (listener: () => void) => {
     if (!window.piDesktop?.on) return () => undefined;
     return window.piDesktop.on(IPC.event.pluginLauncherShown, () => listener());
+  },
+  onPluginLauncherHidden: (listener: () => void) => {
+    if (!window.piDesktop?.on) return () => undefined;
+    return window.piDesktop.on(IPC.event.pluginLauncherHidden, () => listener());
   },
   onInAppProvidersChanged: (listener: () => void) => {
     if (!window.piDesktop?.on) return () => undefined;

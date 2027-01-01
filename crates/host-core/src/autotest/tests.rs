@@ -1,4 +1,4 @@
-﻿//! Preparing AutoTest storage from the host side.
+//! Preparing AutoTest storage from the host side.
 //!
 //! These run against real files in the test store directory: the point of the
 //! module is which file is opened and what shape it ends up in, and an in-memory
@@ -60,11 +60,10 @@ fn a_fresh_data_dir_gets_a_platform_database_and_no_projects() {
 fn the_checkout_tree_wins_once_it_exists() {
     let dir = store_dir("autotest-storage-checkout");
     let data_dir = dir.path();
-    std::fs::create_dir_all(data_dir.join("AutoTest").join("frameworks").join(".git")).unwrap();
+    std::fs::create_dir_all(data_dir.join("ComTestTool").join(".git")).unwrap();
     let report = storage::ensure_storage(data_dir).unwrap();
     let expected = data_dir
         .join("AutoTest")
-        .join("frameworks")
         .join("autotest-data")
         .join("platform.db");
     assert_eq!(std::path::Path::new(&report.platform_db), expected);

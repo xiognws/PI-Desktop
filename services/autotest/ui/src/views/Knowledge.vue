@@ -245,11 +245,26 @@ async function upload(files: FileList | null) {
 
 async function previewChunks(doc: Doc, offset = 0) {
   try {
-    const res = await fetch(
-      `/api/projects/${projectId}/knowledge/documents/${doc.doc_id}/chunks?offset=${offset}&limit=${CHUNK_PAGE}`,
-    )
-    const body = await res.json()
-    if (!res.ok) throw new Error(body?.detail || `HTTP ${res.status}`)
+    // Same host-first rule as the rest of this page: the shell has no
+    // `/api/...` route (it answers 410 on purpose), so the host read is the
+    // live path and the fetch only serves the engine's own HTTP.
+    const hostChunks = knowledgeRead<any>('knowledge.documents.chunks', {
+      scope: 'project',
+      projectId,
+      docId: doc.doc_id,
+      offset,
+      limit: CHUNK_PAGE,
+    })
+    let body: any
+    if (hostChunks) {
+      body = await hostChunks
+    } else {
+      const res = await fetch(
+        `/api/projects/${projectId}/knowledge/documents/${doc.doc_id}/chunks?offset=${offset}&limit=${CHUNK_PAGE}`,
+      )
+      body = await res.json()
+      if (!res.ok) throw new Error(body?.detail || `HTTP ${res.status}`)
+    }
     chunkOffset.value = offset
     chunkDoc.value = {
       doc,
