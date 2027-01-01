@@ -57,8 +57,10 @@ coverage/
 # Test-run scratch created by the suites themselves
 .artifacts/
 crates/host-core/tmp/
-apps/desktop/.jev-service-ui-*
-apps/desktop/.plugin-page-ui-*
+# Electron probe harnesses staged on demand from the built renderer bundle,
+# each with its own Chromium profile: .jev-service-ui-*, .plugin-page-ui-*,
+# .plugin-provider-catalog-ui-*, and whatever probe is added next.
+apps/desktop/.*-ui-*/
 
 .playwright-mcp/
 .claude/
