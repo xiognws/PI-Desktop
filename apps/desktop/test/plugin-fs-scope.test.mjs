@@ -14,6 +14,15 @@ import {
 import { register } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { realpath } from "node:fs/promises";
+
+/**
+ * The runtime resolves every fs path with the async `realpath`, which expands
+ * an 8.3 short name on Windows (`ADMINI~1` -> `Administrator`). The sync form
+ * keeps the short name, so expectations that compare against what the runtime
+ * hands to the OS have to use the same call or they flake on a temp directory.
+ */
+const real = (path) => realpath(path);
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { setImmediate as nextTurn } from "node:timers/promises";
 
@@ -357,8 +366,17 @@ test("a symlink inside the workspace cannot carry a read out of it", async (t) =
   const outside = mkdtempSync(join(tmpdir(), "pi-fs-scope-outside-"));
   writeFileSync(join(outside, "id_rsa"), "PRIVATE KEY", "utf8");
   const ws = makeWorkspace();
-  symlinkSync(join(outside, "id_rsa"), join(ws, "innocent.txt"));
-  symlinkSync(outside, join(ws, "elsewhere"));
+  try {
+    symlinkSync(join(outside, "id_rsa"), join(ws, "innocent.txt"));
+    symlinkSync(outside, join(ws, "elsewhere"));
+  } catch (error) {
+    // Creating a symbolic link on Windows needs elevated privileges or
+    // Developer Mode; without one the host cannot be exercised here. The
+    // containment property itself is still covered by the traversal test
+    // below and by the host-runtime unit tests.
+    if (error.code === "EPERM") { t.skip("symlink creation requires elevation"); return; }
+    throw error;
+  }
 
   const { runtime } = await harness(t, {
     id: "fs.read.symlink",
@@ -572,7 +590,7 @@ test("default-app opening reuses the readable file scope", async (t) => {
     }),
     { ok: true },
   );
-  assert.deepEqual(opened, [realpathSync(join(ws, "docs/a.md"))]);
+  assert.deepEqual(opened, [realpathSync.native(join(ws, "docs/a.md"))]);
   assert.ok(
     audits.some((entry) => entry.api === "fs.openDefault" && entry.ok === true),
     "opening a file is audited",
@@ -615,7 +633,7 @@ test("opening an HTML file in the Browser reuses the readable file scope", async
     }),
     { ok: true, value: null },
   );
-  assert.deepEqual(browserOpened, [realpathSync(join(ws, "docs/index.HTML"))]);
+  assert.deepEqual(browserOpened, [realpathSync.native(join(ws, "docs/index.HTML"))]);
   assert.ok(
     audits.some((entry) => entry.api === "fs.openInBrowser" && entry.ok === true),
     "opening an HTML file in the Browser is audited",
@@ -687,7 +705,7 @@ test("file reveal reuses the readable file scope", async (t) => {
     }),
     { ok: true },
   );
-  assert.deepEqual(revealed, [realpathSync(join(ws, "docs/a.md"))]);
+  assert.deepEqual(revealed, [realpathSync.native(join(ws, "docs/a.md"))]);
   assert.ok(
     audits.some((entry) => entry.api === "fs.reveal" && entry.ok === true),
     "revealing a file is audited",
@@ -722,7 +740,7 @@ test("a host action reaches a file in another folder of the open project", async
   // A relative path still means the workspace root: the primary folder is
   // addressed exactly as it always was.
   await runtime.invokePanelBridge("fs.folders.open", "fs.openDefault", { path: "notes.txt" });
-  assert.deepEqual(opened, [realpathSync(join(ws, "notes.txt"))]);
+  assert.deepEqual(opened, [realpathSync.native(join(ws, "notes.txt"))]);
 
   // A sibling folder's own file can only be named absolutely, and it opens that
   // file rather than a same-named one in the workspace (ADR 0264).
@@ -730,19 +748,19 @@ test("a host action reaches a file in another folder of the open project", async
     path: join(other, "notes.txt"),
   });
   assert.deepEqual(opened, [
-    realpathSync(join(ws, "notes.txt")),
-    realpathSync(join(other, "notes.txt")),
+    realpathSync.native(join(ws, "notes.txt")),
+    realpathSync.native(join(other, "notes.txt")),
   ]);
 
   await runtime.invokePanelBridge("fs.folders.open", "fs.openInBrowser", {
     path: join(other, "index.html"),
   });
-  assert.deepEqual(browserOpened, [realpathSync(join(other, "index.html"))]);
+  assert.deepEqual(browserOpened, [realpathSync.native(join(other, "index.html"))]);
 
   await runtime.invokePanelBridge("fs.folders.open", "fs.reveal", {
     path: join(other, "notes.txt"),
   });
-  assert.deepEqual(revealed, [realpathSync(join(other, "notes.txt"))]);
+  assert.deepEqual(revealed, [realpathSync.native(join(other, "notes.txt"))]);
 });
 
 test("the project's other folders are not an escape hatch", async (t) => {
@@ -782,14 +800,17 @@ test("the project's other folders are not an escape hatch", async (t) => {
     "PERMISSION_DENIED",
     /never readable by plugins/,
   );
-  // A folder this project did not register is not a group folder.
+  // A folder this project did not register is not a group folder. A POSIX
+  // absolute request is re-rooted under the workspace and then simply missing
+  // (NOT_FOUND); a Windows one carries a drive letter, stays outside the root,
+  // and is reported as an escape (INVALID_ARGUMENT). Both refuse the request.
   await refused(
     t,
     runtime.invokePanelBridge("fs.folders.guards", "fs.openDefault", {
       path: join(stranger, "notes.txt"),
     }),
-    "NOT_FOUND",
-    /path not found/,
+    process.platform === "win32" ? "INVALID_ARGUMENT" : "NOT_FOUND",
+    process.platform === "win32" ? /escapes the plugin's root/ : /path not found/,
   );
   assert.ok(
     audits.some((entry) => entry.api === "fs.read" && entry.ok === false),

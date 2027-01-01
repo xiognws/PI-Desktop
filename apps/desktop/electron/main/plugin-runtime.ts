@@ -1242,7 +1242,12 @@ function busSubscribeAllowed(declared: string[] | undefined, pattern: string): b
  */
 function realpathOrSelf(path: string): string {
   try {
-    return realpathSync(resolve(path));
+    // `realpathSync.native` resolves the same way the async `realpath` used by
+    // `resolveRealPathWithinRoot` does. The JS implementation keeps an 8.3 short
+    // name (`ADMINI~1`) where the native one returns the long form, and mixing
+    // the two makes `relative(root, full)` come out as a `../../..` escape on
+    // Windows temp directories.
+    return realpathSync.native(resolve(path));
   } catch {
     return resolve(path);
   }

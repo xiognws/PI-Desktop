@@ -56,8 +56,11 @@ test("the workbench preload exposes only insertContext, the keep-listed read/wri
   assert.match(source, /insertContext/);
   // ADR 0413 step B: the page's read bridge rides the same `autotestCall`
   // channel the native pages use, so main's keep-list is the whole surface.
+  // `hostCall` wraps the single `ipcRenderer.invoke(channel, ...)` the
+  // preload is allowed to make.
   assert.match(source, /read:\s*\(method: string/);
-  assert.match(source, /ipcRenderer\.invoke\(CHANNELS\.call/);
+  assert.match(source, /hostCall<unknown>\(CHANNELS\.call/);
+  assert.match(source, /ipcRenderer\.invoke\(channel, \{ method, params \}\)/);
   assert.ok(IPC_WHITELIST.has(IPC.invoke.autotestCall));
   // ADR 0413 step D: the write bridge rides the same channel; main decides on a
   // separate write keep-list, so this exit adds no capability by itself.
