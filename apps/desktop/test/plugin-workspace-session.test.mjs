@@ -89,7 +89,9 @@ test('remote session identity never becomes the visible local workspace',async t
 test('absolute reveal uses only the invoking project registered roots',async t=>{
   const f=await fixture(t);
   await f.tool.execute({reveal:join(f.sibling,'marker.txt')},{sessionId:'a'});
-  assert.deepEqual(f.revealed,[realpathSync(join(f.sibling,'marker.txt'))]);
+  // `realpathSync.native` matches the async `realpath` the runtime uses; the JS
+  // variant keeps the Windows 8.3 short name and would compare two spellings.
+  assert.deepEqual(f.revealed,[realpathSync.native(join(f.sibling,'marker.txt'))]);
   await assert.rejects(f.tool.execute({reveal:join(f.c,'marker.txt')},{sessionId:'a'}));
   assert.equal(f.revealed.length,1);
 });

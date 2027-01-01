@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { realpathSync } from "node:fs";
 import { lstat, realpath } from "node:fs/promises";
 import { isAbsolute, relative, resolve } from "node:path";
 import type { PluginFsPolicy, PluginManifest } from "@pi-desktop/plugin-sdk";
@@ -36,13 +37,26 @@ function local(value: string | null | undefined) {
   return resolve(path);
 }
 
+function canonicalOrSelf(path: string) {
+  try {
+    // `realpath` (libuv) already expands Windows 8.3 short names such as
+    // `ADMINI~1`, so the literal request has to be expanded the same way before
+    // the two are compared. The JS `realpathSync` keeps the short name and would
+    // report every temp-directory grant as a linked root.
+    return realpathSync.native(resolve(path));
+  } catch {
+    return resolve(path);
+  }
+}
+
 async function identify(path: string, denied: (path: string) => boolean) {
   try {
     const before = await lstat(path, { bigint: true });
     if (!before.isDirectory() || !before.ino) return null;
     const canonical = await realpath(path);
     // A linked ancestor, junction or root replacement must not silently move a grant.
-    if (relative(path, canonical) !== "" || denied(canonical)) return null;
+    // The identity comparison below is what still catches a reparse point here.
+    if (relative(canonicalOrSelf(path), canonical) !== "" || denied(canonical)) return null;
     const after = await lstat(canonical, { bigint: true });
     if (!after.isDirectory() || after.dev !== before.dev || after.ino !== before.ino ||
         after.birthtimeNs !== before.birthtimeNs) return null;

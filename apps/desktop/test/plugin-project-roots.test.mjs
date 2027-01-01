@@ -7,7 +7,10 @@ import { join } from "node:path";
 import test, { after } from "node:test";
 import { fileURLToPath } from "node:url";
 
-const base = realpathSync(mkdtempSync(join(tmpdir(), "pi-project-roots-")));
+// `realpathSync.native` expands Windows 8.3 short names the way the runtime's
+// async `realpath` does. The JS variant keeps `ADMINI~1`, which would make every
+// canonical path the runtime returns look like a different directory.
+const base = realpathSync.native(mkdtempSync(join(tmpdir(), "pi-project-roots-")));
 after(() => rmSync(base, { recursive: true, force: true, maxRetries: 3 }));
 process.env.PI_DESKTOP_DATA_DIR = join(base, "data");
 register(new URL("./helpers/ts-import-hooks.mjs", import.meta.url));
