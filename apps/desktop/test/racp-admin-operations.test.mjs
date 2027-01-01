@@ -484,7 +484,9 @@ test("a phone uploads a plugin package and a skill, which exist only while they 
   const { pair, handlers, dataDir } = await setup(t);
   const read = [];
   const take = (result) => async (input) => {
-    read.push({ ...input, text: await readFile(input.uploadPath, "utf8"), uploadPath: input.uploadPath.split("/").at(-1) });
+    // The upload path is an absolute native path, so split on any separator;
+    // a POSIX-only "/" split leaves the whole Windows path in the assertion.
+    read.push({ ...input, text: await readFile(input.uploadPath, "utf8"), uploadPath: input.uploadPath.split(/[\\/]/).at(-1) });
     return result;
   };
   handlers.set({
@@ -691,6 +693,12 @@ test("the browser's pages call only what the bridge carries or hide it", async (
     .map(([body, name]) => [name, [...body.matchAll(/IPC\.invoke\.(\w+)/g)].map((match) => match[1])]));
   /** Behind `isRemoteClient()`, or on a destination the browser does not list. */
   const hidden = new Set(["appOpenFeedback", "closeBehaviorGet", "closeBehaviorSet", "devtoolsToggle", "logOpenFolder", "pluginCreateFromTemplate", "pluginImportExtension", "pluginLoadDev",
+    // Fork-only settings surfaces (memory pane, in-app providers, hardware
+    // acceleration) exist on this desktop only; the browser has no destination
+    // that renders them, so the bridge neither carries nor needs them.
+    "appHardwareAccelerationGet", "appHardwareAccelerationSet",
+    "inAppProvidersList", "inAppProvidersRefresh", "inAppProvidersSetEnabled",
+    "memoryForget", "memoryStats", "memoryTidy", "memoryUpdate",
     "pluginLoadDevConfirm", "pluginOpenPanel", "pluginScenicThemesSetBlur", "remoteHostList", "remoteHostPair", "remoteHostReconnect", "remoteHostRemove", "remoteHostUpdate",
     "skillReveal", "startupAnimationOpenFolder", "startupAnimationStatus", "storageChoose", "storageMigrate", "subagentReveal",
     "subagentSkillPreview", "windowControl"]);

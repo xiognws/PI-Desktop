@@ -113,6 +113,17 @@ function resolveSpecifier(fromFile, specifier) {
   return candidates.find(isFile) ?? null;
 }
 
+/**
+ * Bundler fixtures under `scripts/e2e` are not modules of this tree: esbuild
+ * compiles them with `resolveDir` pointing at `apps/desktop/src`, so their
+ * `./components/...` specifiers name renderer files, not neighbours on disk.
+ * TypeScript never type-checks them, and the fixture only resolves once the
+ * bundler runs, so probing from the fixture's own directory is meaningless.
+ */
+function isBundlerFixture(fromFile) {
+  return relative(repoRoot, fromFile).split(sep).join("/").startsWith("scripts/e2e/");
+}
+
 /** True when a specifier carries a bundler query/virtual suffix such as `?raw`. */
 function isVirtualSpecifier(specifier) {
   return specifier.includes("?") || specifier.startsWith("\0");
@@ -254,6 +265,7 @@ for (const file of files) {
   }
 
   for (const specifier of moduleSpecifiers(sourceFile)) {
+    if (isBundlerFixture(file)) continue;
     if (!specifier.startsWith(".")) continue;
     if (isVirtualSpecifier(specifier)) continue;
     if (!resolveSpecifier(file, specifier)) importProblems.push({ file, specifier });
@@ -265,7 +277,6 @@ for (const file of files) {
 }
 
 const rel = (file) => relative(args.cwd, file).split(sep).join("/");
-
 if (importProblems.length > 0 || duplicateProblems.length > 0) {
   for (const problem of importProblems) {
     console.error(
