@@ -50,6 +50,7 @@ mod git_diff;
 mod keyboard;
 mod knowledge;
 mod local_inference;
+mod local_time;
 mod mcp_servers;
 mod memory;
 mod mode_runs;
@@ -87,6 +88,7 @@ mod state;
 mod task_slot;
 #[cfg(test)]
 mod test_temp;
+mod timestamps;
 mod todos;
 mod tool_budget;
 mod tool_result_readback;

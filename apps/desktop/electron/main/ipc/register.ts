@@ -1,3 +1,4 @@
+import { registerSessionConfigureIpc } from "./session-configure-ipc";
 import { registerSessionModelIpc } from "./session-model-ipc";
 import { join } from "node:path";
 import { dialog, safeStorage, shell, type BrowserWindow, type IpcMain, type IpcMainInvokeEvent } from "electron";
@@ -8,7 +9,6 @@ import type { HostProcess } from "../host-process";
 import { ROUTE_LOCAL, type BackendRouter } from "../remote/backend-router";
 import { registerAgentExtensionIpc } from "../agent-extensions-ipc";
 import { readNpmPath, writeNpmPath } from "../npm-preferences";
-import type { SessionSkillScopes } from "../runtime/session-skill-scopes";
 import { markComposerReferences } from "../session-references";
 import { registerAgentIpc } from "./agent-ipc";
 import { registerAppIpc } from "./app-ipc";
@@ -32,8 +32,6 @@ import { registerModesIpc } from "./modes-ipc";
 import { registerInAppProviderIpc } from "../providers/ipc";
 import type { InAppProviders } from "../providers/in-app-providers";
 import { registerExpertsIpc } from "./experts-ipc";
-import type { ExpertServices } from "../experts";
-import type { ModeServices } from "../runtime/mode-services";
 import { createModeSkillRuntime } from "../runtime/mode-skills";
 import { resolveSessionCapabilityTarget } from "../runtime/provider-catalog";
 import { registerProviderIpc } from "./provider-ipc";
@@ -66,7 +64,6 @@ import type { LiveCallService } from "../live-voice/call-service";
 import type { ComposerSuggestionAnswer } from "../services/composer-suggestion";
 import type { LiveVoiceWidget } from "../live-voice/widget-window";
 import type { IpcRegistrar } from "./types";
-import type { createTraySessions } from "../tray-sessions";
 
 import { registerLanWebUiIpc } from "../lan-webui/ipc";
 import { tapInvoke } from "../racp-host/tap";
@@ -358,6 +355,10 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
   registerSessionModelIpc({ registrar, getHost, getSidecar, activeTurns, acquireSessionOperation,
     enrichSession, plugins, isTurnDispatchable, approvedExecutionIdsBySession,
     getTurnFinalization: dependencies.getTurnFinalization, resolveSessionModel: dependencies.resolveSessionModel });
+  const { configureHeldSession } = registerSessionConfigureIpc({
+    registrar, getHost, getSidecar, activeTurns, plugins, sessionCapabilityContext, enrichSession, acquireSessionOperation,
+    modeCatalog: dependencies.modeServices.catalog, getExpertServices: () => dependencies.expertServices ?? null,
+  });
   registerSessionIpc({
     requestActivity: () => getAgentHostBridge()?.requests?.activity() ?? {},
     registrar,
@@ -789,6 +790,11 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
       getBridge: () => getAgentHostBridge(),
       invoke: (channel, args) => invokeInternal(channel, args),
       acquireSessionOperation,
+      configureHeldSession: async (sessionId, config) => {
+        await configureHeldSession(sessionId, config);
+        traySessions.observeInvoke(IPC.invoke.sessionConfigure);
+        tapInvoke(IPC.invoke.sessionConfigure);
+      },
       readCachedModels: async (providerId) => {
         const result: { models: ModelInfo[] } = await invokeInternal(IPC.invoke.providersListModels, [{ providerId, source: "cache" }]);
         return result.models;
@@ -804,7 +810,6 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
           defaultThinkingLevel: bindingForModel(target.provider, target.modelId)?.defaultThinkingLevel };
       },
       channels: {
-        sessionConfigure: IPC.invoke.sessionConfigure,
         sessionRename: IPC.invoke.sessionRename,
         projectGroupRename: IPC.invoke.projectGroupRename,
       },

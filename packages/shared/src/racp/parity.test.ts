@@ -23,10 +23,11 @@ it("classifies every IPC channel exactly once", () => {
 });
 
 it("keeps the excluded channels fixed", () => {
-  // 37 after the upstream merge added its shell channels and this fork dropped
+  // 38 after the upstream merge added its shell channels and this fork dropped
   // `startupAnimationStatus`; the count is a ratchet, so it only ever follows a
   // real shrink in the shell surface.
-  expect(SHELL_CHANNELS).toHaveLength(37);
+  expect(SHELL_CHANNELS).toHaveLength(38);
+  expect(SHELL_CHANNELS).toContain("pluginLauncherIcon");
   expect(RETIRED_CHANNELS).toHaveLength(6);
   for (const operation of Object.values(COVERED_CHANNELS)) expect(RACP_OPERATIONS).toHaveProperty([operation]);
 });

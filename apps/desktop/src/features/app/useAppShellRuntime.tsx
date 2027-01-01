@@ -134,14 +134,12 @@ export function useAppShellRuntime() {
   );
   const appShellRef = useRef<HTMLDivElement>(null);
   const sidebarCollapsedRef = useRef(sidebarCollapsed);
-  const sidebarWidthRef = useRef(sidebarWidth);
   const shellWidthRef = useRef(shellWidth);
   const workPanelWidthRef = useRef(workPanelWidth);
   const workPanelYieldedWidthRef = useRef(workPanelYieldedWidth);
   const workPanelOpenRef = useRef(workPanelVisible);
   const workPanelMaximizedRef = useRef(false);
   sidebarCollapsedRef.current = sidebarCollapsed;
-  sidebarWidthRef.current = sidebarWidth;
   shellWidthRef.current = shellWidth;
   workPanelWidthRef.current = workPanelWidth;
   workPanelYieldedWidthRef.current = workPanelYieldedWidth;
@@ -163,7 +161,7 @@ export function useAppShellRuntime() {
     observer.observe(shell);
     return () => observer.disconnect();
   }, []);
-  const resolveSidebarMax = () => {
+  const resolveSidebarMax = (candidateWidth: number) => {
     const containerWidth =
       appShellRef.current?.clientWidth || shellWidthRef.current;
     return sidebarWidthBudget({
@@ -171,7 +169,7 @@ export function useAppShellRuntime() {
       workPanelOpen: workPanelOpenRef.current,
       workPanelWidth: workPanelRequestedWidth({
         containerWidth,
-        sidebarWidth: sidebarWidthRef.current,
+        sidebarWidth: candidateWidth,
         sidebarCollapsed: sidebarCollapsedRef.current,
         preferredWidth: workPanelWidthRef.current,
         yieldedWidth: workPanelYieldedWidthRef.current,
@@ -179,17 +177,15 @@ export function useAppShellRuntime() {
       workPanelMaximized: workPanelMaximizedRef.current,
     });
   };
-  const handleSidebarWidthChange = useCallback((width: number) => {
-    setSidebarWidth(clampSidebarWidth(width, resolveSidebarMax()));
-  }, []);
   const handleSidebarWidthCommit = useCallback((width: number) => {
-    const nextWidth = clampSidebarWidth(width, resolveSidebarMax());
+    const nextWidth = clampSidebarWidth(width, resolveSidebarMax(width));
     sidebarPreferredWidthRef.current = nextWidth;
     setSidebarWidth(nextWidth);
     saveSidebarWidth(nextWidth);
   }, []);
-  const handleSidebarResizeCollapse = useCallback(() => {
+  const handleSidebarResizeCollapse = useCallback((previewWidth: number) => {
     autoCollapsedSidebarRef.current = false;
+    setSidebarWidth(previewWidth);
     setSidebarCollapsed(true);
   }, []);
   // Reopening prefers the right column: the work panel gives up width first so
@@ -1148,7 +1144,9 @@ export function useAppShellRuntime() {
     sidebarExiting,
     sidebarWidth,
     sidebarWidthMax,
-    handleSidebarWidthChange,
+    handleSidebarWidthChange: workPanelMaximized || workPanelYieldedWidth !== null
+      ? setSidebarWidth
+      : undefined,
     handleSidebarWidthCommit,
     handleSidebarResizeCollapse,
     toggleSidebar,
