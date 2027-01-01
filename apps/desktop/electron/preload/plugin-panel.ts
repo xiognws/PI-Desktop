@@ -15,6 +15,8 @@ import {
   PLUGIN_PANEL_LOCALE_ARGUMENT_PREFIX,
   PLUGIN_PANEL_WINDOW_CONTROL_CHANNEL,
   PLUGIN_PANEL_WINDOW_STATE_CHANNEL,
+  resolvePluginPanelChromeLabels,
+  type PluginPanelChromeLabels,
   type PluginPanelWindowControlAction,
   type PluginPanelTheme,
 } from "../shared/plugin-panel-chrome";
@@ -153,15 +155,6 @@ window.addEventListener(
   },
   true,
 );
-
-type ChromeLabels = {
-  toolbar: string;
-  minimize: string;
-  maximize: string;
-  restore: string;
-  close: string;
-  safeArea: string;
-};
 
 function isDevelopmentPanel(): boolean {
   return process.argv.includes("--pi-plugin-panel-development=1");
@@ -574,26 +567,8 @@ function publishPanelShape(): void {
   document.documentElement?.setAttribute("data-pi-plugin-panel-shape", shape);
 }
 
-function chromeLabels(input = panelLocale()): ChromeLabels {
-  const locale = input.replaceAll("_", "-").toLowerCase();
-  if (locale.startsWith("zh")) {
-    return {
-      toolbar: "插件面板窗口控制",
-      minimize: "最小化",
-      maximize: "最大化",
-      restore: "还原",
-      close: "关闭",
-      safeArea: "开发提示 · 顶部 46px 为拖拽区",
-    };
-  }
-  return {
-    toolbar: "Plugin panel window controls",
-    minimize: "Minimize",
-    maximize: "Maximize",
-    restore: "Restore",
-    close: "Close",
-    safeArea: "Dev hint · top 46px is drag-only",
-  };
+function chromeLabels(input = panelLocale()): PluginPanelChromeLabels {
+  return resolvePluginPanelChromeLabels(input);
 }
 
 function createControlButton(

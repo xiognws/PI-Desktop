@@ -155,15 +155,15 @@ async function checkCloudSyncVisibility() {
   const remoteButton = navButton("Remote hosts");
   assert(remoteButton, "Remote hosts must appear in Settings search");
   assert(
-    remoteButton.querySelector(".settings-nav-experimental")?.textContent?.trim() === "Experimental",
-    "Remote hosts must carry the Experimental badge",
+    !remoteButton.querySelector(".settings-nav-experimental"),
+    "Remote hosts must appear without an Experimental badge",
   );
   flushSync(() => remoteButton.click());
   await settle();
   assert(useAppStore.getState().settingsTab === "remoteHosts", "Remote hosts must open");
   assert(
-    document.querySelector(".settings-section-title")?.textContent?.includes("Experimental"),
-    "Remote hosts page title must carry the Experimental badge",
+    document.querySelector(".settings-section-title")?.textContent?.trim() === "Remote hosts",
+    "Remote hosts page title must appear without an Experimental badge",
   );
   await setSettingsSearch("");
 
@@ -226,8 +226,7 @@ async function exerciseUpdatePreference() {
   return { updatePreference: settings.updatePreference, updateMode: updateState.mode };
 }
 
-async function exerciseSimplifiedChinese() {
-  await select("Appearance");
+async function exerciseLanguage(locale, nativeName, appearance, languageLabel) {
   const trigger = document.querySelector(".settings-language-trigger");
   assert(trigger instanceof HTMLButtonElement, "Language picker trigger must render");
   flushSync(() => trigger.click());
@@ -237,28 +236,28 @@ async function exerciseSimplifiedChinese() {
   assert(search instanceof HTMLInputElement, "Language picker search must render");
   const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
   assert(setter, "Language search input must expose its value setter");
-  setter.call(search, "简体中文");
+  setter.call(search, nativeName);
   search.dispatchEvent(new Event("input", { bubbles: true }));
   await settle();
 
   const option = [...document.querySelectorAll(".settings-language-option")]
-    .find((candidate) => candidate.textContent?.includes("简体中文"));
-  assert(option instanceof HTMLButtonElement, "Simplified Chinese must be searchable");
+    .find((candidate) => candidate.querySelector(".settings-language-option-native")?.textContent === nativeName);
+  assert(option instanceof HTMLButtonElement, `${nativeName} must be searchable`);
   const languageChanged = new Promise((resolve) => i18n.once("languageChanged", resolve));
   flushSync(() => option.click());
   await languageChanged;
   await settle();
 
-  assert(settings.language === "zh-CN", "Choosing Simplified Chinese must persist zh-CN");
-  assert(useAppStore.getState().settings?.language === "zh-CN", "App settings must retain zh-CN");
-  assert(document.documentElement.lang === "zh-CN", "Document language must update to zh-CN");
-  assert(navButton("外观"), "Settings navigation must switch to Simplified Chinese");
+  assert(settings.language === locale, `Choosing ${nativeName} must persist ${locale}`);
+  assert(useAppStore.getState().settings?.language === locale, `App settings must retain ${locale}`);
+  assert(document.documentElement.lang === locale, `Document language must update to ${locale}`);
+  assert(navButton(appearance), `Settings navigation must switch to ${nativeName}`);
   assert(!navButton("Appearance"), "English navigation must be replaced after switching locales");
   const languageTitle = [...document.querySelectorAll(".settings-row-title")]
-    .find((node) => node.textContent?.trim() === "语言");
+    .find((node) => node.textContent?.trim() === languageLabel);
   assert(languageTitle, "The language setting label must be translated");
   const selectedLabel = document.querySelector(".settings-language-trigger-label");
-  assert(selectedLabel?.textContent?.trim() === "简体中文", "Picker must show the selected native name");
+  assert(selectedLabel?.textContent?.trim() === nativeName, "Picker must show the selected native name");
   return { locale: i18n.language, language: settings.language, label: selectedLabel.textContent.trim() };
 }
 async function exerciseProxyDraftRestoration() {
@@ -374,7 +373,8 @@ window.settingsScrollProbe = async () => {
     checks.push({ theme, ok: true });
   }
   checks.push(await exerciseUpdatePreference());
-  checks.push(await exerciseSimplifiedChinese());
+  await select("Appearance");
+  checks.push(await exerciseLanguage("zh-CN", "简体中文", "外观", "语言"));
   return { ok: true, checks };
 };
 

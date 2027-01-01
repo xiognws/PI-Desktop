@@ -162,6 +162,9 @@ describe("changelog catalog", () => {
     expect(notes?.split("\n").length).toBe(
       getChangelogEntry("0.2.7", "en")?.highlights.length,
     );
+    // zh-CN is the only shipped translation, so it proves locale selection and
+    // the English fallback path both work without an unshipped catalog.
+    expect(formatChangelogNotes("0.1.1", "zh-CN")).toContain("首次公开发布");
     expect(formatChangelogNotes("9.9.9", "en")).toBeUndefined();
     expect(formatChangelogNotes("0.2.0-rc.6", "en")).toBeUndefined();
   });

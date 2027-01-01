@@ -35,7 +35,7 @@ import type { PluginRuntime } from "../plugin-runtime";
 import type { RuntimeState } from "./context";
 import type { FinishTurn } from "./plans";
 import { formatSkillToolContent, type LoadedSkillDocument } from "../skill-document";
-import { currentSystemProxyRelayUrl } from "../network-proxy";
+import { currentSystemProxyRelayUrl, defaultSessionFetch, resolveDefaultSessionProxy } from "../network-proxy";
 import type { ExpertServices } from "../experts";
 import { clearActiveBackgroundSubagents, recordActiveBackgroundSubagents } from "./background-subagent-registry";
 import { registerReadToolResultTool } from "./read-tool-result-local-tool";
@@ -661,7 +661,7 @@ export function createSidecarRuntime({
         providerId: provider.id, vendorKey: provider.vendorKey, baseUrl: provider.baseUrl, modelId,
       });
     },
-    // Fake-IP tolerance belongs to the network policy, not to the proxy switch.
+    fetchImpl: defaultSessionFetch, routeImpl: resolveDefaultSessionProxy,
     allowFakeIp: () => relaxedNetworkPolicyEnabled(),
   }));
   // Granted native application control (ADR 0342, ADR 0344). The host

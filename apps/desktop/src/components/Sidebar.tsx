@@ -251,7 +251,7 @@ export function Sidebar({
   const refreshProject = useAppStore((s) => s.refreshProject);
   const clearProject = useAppStore((s) => s.clearProject);
   const activateProject = useAppStore((s) => s.activateProject);
-  const renameProject = useAppStore((s) => s.renameProject);
+  const applyEditedProjectGroup = useAppStore((s) => s.applyEditedProjectGroup);
   const toggleSessionPinned = useAppStore((s) => s.toggleSessionPinned);
   const archiveSessionAction = useAppStore((s) => s.archiveSession);
   const restoreSession = useAppStore((s) => s.restoreSession);
@@ -1280,10 +1280,6 @@ export function Sidebar({
     } catch (error) {
       reportError(error);
     }
-  };
-
-  const editProjectEntry = (entry: ProjectEntry, name: string) => {
-    renameProject(entry.path, name);
   };
 
   const forkSession = async (session: SessionSummary) => {
@@ -2550,15 +2546,7 @@ export function Sidebar({
           project={editProjectFor}
           onClose={() => setEditProjectFor(null)}
           onSaved={(group) => {
-            editProjectEntry(editProjectFor, group.name);
-            // A promoted primary owns the group name from now on, so the entry
-            // that opens there later already carries it.
-            if (
-              normalizeProjectPath(editProjectFor.path) !==
-              normalizeProjectPath(group.primaryPath)
-            ) {
-              renameProject(group.primaryPath, group.name);
-            }
+            void applyEditedProjectGroup(editProjectFor.path, group);
           }}
           onError={reportError}
         />

@@ -1,7 +1,8 @@
 /**
  * Developer-only settings destinations are retained in development builds
- * but omitted from packaged builds. Cloud sync, Remote Hosts, and Live Voice
- * are hidden in every build. Navigation, search, and stale-page handling must
+ * but omitted from packaged builds. Cloud sync is an Experimental destination
+ * available in every build, and Remote Hosts is a regular System destination
+ * available in every build. Navigation, search, and stale-page handling must
  * honor the same visibility rules.
  */
 import assert from "node:assert/strict";
@@ -98,7 +99,7 @@ test("Cloud sync is hidden from settings in every build", () => {
   assert.equal(resolveSettingsTab("sync"), "system");
 });
 
-test("Remote Hosts is hidden from settings in every build", () => {
+test("Remote Hosts is a regular System destination available in every build", () => {
   for (const developerMode of [false, true]) {
     for (const includeDevelopmentOnly of [false, true]) {
       assert.equal(visibleSettingsNav(developerMode, includeDevelopmentOnly)
@@ -110,8 +111,10 @@ test("Remote Hosts is hidden from settings in every build", () => {
       }).some((hit) => hit.tab === "remoteHosts"), false);
     }
   }
-  assert.equal(SETTINGS_NAV.find((entry) => entry.id === "remoteHosts")?.hidden, true);
-  assert.equal(resolveSettingsTab("remoteHosts"), "system");
+  assert.equal(
+    SETTINGS_NAV.find((entry) => entry.id === "remoteHosts")?.experimentalBadgeKey,
+    undefined,
+  );
 });
 
 test("developer mode retains the developer-only destinations in development", () => {

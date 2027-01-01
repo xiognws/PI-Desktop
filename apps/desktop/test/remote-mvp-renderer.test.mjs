@@ -70,14 +70,9 @@ function defaultRead(channel) {
   return {};
 }
 
-test("Settings omits Remote Hosts from every build", () => {
-  for (const developerMode of [false, true]) {
-    for (const includeDevelopmentOnly of [false, true]) {
-      const nav = visibleSettingsNav(developerMode, includeDevelopmentOnly)
-        .find((item) => item.id === "remoteHosts");
-      assert.equal(nav, undefined);
-    }
-  }
+test("packaged non-developer Settings exposes Remote Hosts without an experimental badge", () => {
+  const nav = visibleSettingsNav(false, false).find((item) => item.id === "remoteHosts");
+  assert.ok(nav); assert.equal(nav.experimentalBadgeKey, undefined);
 });
 
 test("legacy history opens through the regular store without project or model transfer", async () => {
@@ -90,7 +85,7 @@ test("legacy history opens through the regular store without project or model tr
   assert.equal(useAppStore.getState().page, "chat");
   assert.equal(useAppStore.getState().workspace.path, "/local/private");
   assert.ok(!calls.some((call) => [IPC.invoke.remoteHostProjects, IPC.invoke.remoteHostCreateSession,
-    IPC.invoke.remoteHostRegisterProject, IPC.invoke.remoteHostSyncProviders].includes(call.channel)));
+    IPC.invoke.remoteHostRegisterProject].includes(call.channel)));
   workflow.dispose();
 });
 
@@ -125,7 +120,7 @@ test("reconnect failure remains visible; retry reloads inventory without resendi
   await workflow.reconnect(); assert.equal(workflow.getSnapshot().error, "SSH unavailable"); assert.equal(workflow.getSnapshot().busy, false);
   fail = false; await workflow.reconnect();
   assert.equal(workflow.getSnapshot().error, null); assert.equal(workflow.getSnapshot().sessions.length, 1);
-  assert.ok(!calls.some((call) => [IPC.invoke.agentPrompt, IPC.invoke.remoteHostCreateSession, IPC.invoke.remoteHostSyncProviders].includes(call.channel)));
+  assert.ok(!calls.some((call) => [IPC.invoke.agentPrompt, IPC.invoke.remoteHostCreateSession].includes(call.channel)));
   workflow.dispose();
 });
 
