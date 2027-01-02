@@ -20,11 +20,19 @@ const MEMORY_HOST_METHODS = [
 ] as const;
 
 /**
- * Knowledge tools resolve the session's project path through `projects.list`
- * (agent-runtime knowledge-agent-tool and knowledge-search-tool). host-core
- * implements the method, so the allowlist has to forward it as well.
+ * Knowledge tools (ADR 0478) reach the host knowledge base through these
+ * methods: `projects.list` maps the session's project path onto a project id,
+ * and `knowledge.records.save` / `knowledge.records.search` are the in-session
+ * write and read paths. host-core implements all three, so the allowlist has
+ * to forward them as well — leaving the record methods out rejected every
+ * in-session knowledge read and write with "host method not allowed from
+ * sidecar" while the Knowledge page kept working through `knowledge-ipc`.
  */
-const KNOWLEDGE_HOST_METHODS = ["projects.list"] as const;
+const KNOWLEDGE_HOST_METHODS = [
+  "projects.list",
+  "knowledge.records.save",
+  "knowledge.records.search",
+] as const;
 
 describe("sidecar host-method allowlist", () => {
   it.each(MEMORY_HOST_METHODS)("allows %s so durable memory works", (method) => {

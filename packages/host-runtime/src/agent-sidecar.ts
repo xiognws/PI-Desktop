@@ -120,11 +120,17 @@ const HOST_PROXY_ALLOWED = new Set([
   "memory.update",
   "memory.forget",
   "memory.mark_used",
-  // Knowledge tools map the session's project path onto a project id through
-  // this read-only method (agent-runtime knowledge-agent-tool and
-  // knowledge-search-tool). host-core implements it; leaving it out rejected
-  // every knowledge read and write with "host method not allowed from sidecar".
+  // Knowledge tools (ADR 0478): `projects.list` maps the session's project
+  // path onto a project id, while `knowledge.records.save` /
+  // `knowledge.records.search` are the in-session write and read paths into
+  // the host knowledge base the Knowledge page shows. host-core implements
+  // all three; the renderer reaches the same records through
+  // `knowledge-ipc` without this allowlist, so leaving them out here silently
+  // broke every in-session read and write with
+  // "host method not allowed from sidecar".
   "projects.list",
+  "knowledge.records.save",
+  "knowledge.records.search",
 ]);
 
 /** Read-only view of the sidecar host-method allowlist, for regression tests. */
